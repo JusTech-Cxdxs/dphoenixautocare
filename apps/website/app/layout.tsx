@@ -42,6 +42,10 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
+  // The site has its own light and dark themes. Saying so in the page head
+  // stops phone browsers (Samsung Internet, Chrome's dark theme for web pages)
+  // from repainting it themselves, which can leave light text on a light card.
+  colorScheme: 'light dark',
   themeColor: [
     { media: '(prefers-color-scheme: light)', color: '#0a1628' },
     { media: '(prefers-color-scheme: dark)', color: '#020617' },
