@@ -112,7 +112,7 @@ export default async function DashboardPage() {
     getMyBroadcasts(),
     canBroadcast(),
     getPlatformGlance(),
-    prisma.user.findUnique({ where: { id: me.id }, select: { fullName: true } }).catch(() => null),
+    prisma.user.findUnique({ where: { id: me.id }, select: { fullName: true, organisation: { select: { isDemo: true } } } }).catch(() => null),
     getMyNumbers().catch(() => []),
     worksJobs ? getMyJobs().catch(() => []) : Promise.resolve([]),
     getMyPending().catch(() => []),
@@ -122,7 +122,9 @@ export default async function DashboardPage() {
   const allowedQuick = QUICK.filter((q, i) => quickAllowed[i] && inView(q.href) && QUICK.findIndex((x) => x.href === q.href) === i && (doesSupport || q.href !== '/crm/support/new'));
   const forEveryone = (q: (typeof QUICK)[number]) => q.href === '/support/help' || q.href === '/support/features';
   const quick = [...allowedQuick.filter((q) => !forEveryone(q)).slice(0, 8), ...allowedQuick.filter(forEveryone)];
-  const firstName = person?.fullName?.trim().split(/\s+/)[0];
+  // Demo people are named after their role ("Managing Director", "Front Desk"),
+  // so the greeting uses the whole name there, never "Good evening, Managing".
+  const firstName = person?.organisation?.isDemo ? person.fullName?.trim() : person?.fullName?.trim().split(/\s+/)[0];
   const today = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Africa/Lagos' }).format(new Date());
 
   const canCrm = await allows('crm.view');

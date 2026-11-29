@@ -11,7 +11,9 @@ export const metadata: Metadata = {
     shortcut: '/icons/favicon-32.png',
     apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180' }],
   },
-  title: portalConfig.productName,
+  // The tab names the business (NEXT_PUBLIC_ORGANISATION_NAME), like the sign-in
+  // page and the installed app; "Powered by EJO 100" stays in the description.
+  title: portalConfig.organisationName,
   description: portalConfig.poweredBy,
   // Added to an iPhone's home screen it opens full screen, named after the organisation.
   appleWebApp: { capable: true, title: portalConfig.organisationName, statusBarStyle: 'default' },
