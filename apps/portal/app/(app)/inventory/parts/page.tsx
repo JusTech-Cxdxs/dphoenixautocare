@@ -94,7 +94,7 @@ export default async function InventoryPartsPage({
       </form>
       <div className="mb-8 -mt-4"><SourceFilterBar action="/inventory/parts" values={sp} keep={{ q }} /></div>
 
-      {canManage ? <FormJumpLink target="add-part">New Part</FormJumpLink> : null}
+      {canManage ? <FormJumpLink target="add-part" startOpen={Boolean(error)}>Add a new part</FormJumpLink> : null}
       <div className={canManage ? 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]' : 'grid gap-6'}>
         <div>
           {parts.length === 0 ? (
@@ -173,7 +173,7 @@ export default async function InventoryPartsPage({
         </div>
 
         {canManage ? (
-        <div id="add-part" className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
+        <div id="add-part" data-panel=""{...(error ? { "data-open": "" } : {})} className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
           <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Add a Part</h2>
           <form action={createPartFormAction} className="mt-4 space-y-3">
             <FormPendingOverlay />

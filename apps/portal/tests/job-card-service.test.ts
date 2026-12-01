@@ -218,8 +218,8 @@ test('Vehicle Service entry points are hidden and creation refused; old records 
   }
   assert.match(read('app/(app)/workshop/vehicle-service/book/page.tsx'), /if \(!separateVehicleServiceOn\(\)\) notFound\(\);/);
   const list = read('app/(app)/workshop/vehicle-service/page.tsx');
-  assert.match(list, /\{separateVehicleServiceOn\(\) \? \(\s*<FormJumpLink target="open-vehicle-service">/);
-  assert.match(list, /\{separateVehicleServiceOn\(\) \? \(\s*<div id="open-vehicle-service"/);
+  assert.match(list, /\{separateVehicleServiceOn\(\) \? \(\s*<FormJumpLink target="open-vehicle-service"[ >]/);
+  assert.match(list, /\{separateVehicleServiceOn\(\) \? \(\s*<div id="open-vehicle-service"[ >]/);
   const vs = read('lib/actions/vehicle-service.ts');
   const create = vs.slice(vs.indexOf('export async function createVehicleService('));
   assert.ok(create.indexOf('if (!separateVehicleServiceOn()) throw new VehicleServiceActionError(VEHICLE_SERVICE_OFF_MESSAGE);') > -1);

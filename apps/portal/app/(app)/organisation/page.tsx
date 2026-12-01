@@ -36,17 +36,17 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
       <SubNav tabs={ORGANISATION_TABS} active="/organisation" label="Organisation" />
 
       {error ? (
-        <div className="mb-6 max-w-xl">
+        <div className="mb-6 max-w-3xl">
           <FormFeedbackBanner kind="error" message={error} />
         </div>
       ) : null}
       {status === 'updated' ? (
-        <div className="mb-6 max-w-xl">
+        <div className="mb-6 max-w-3xl">
           <FormFeedbackBanner kind="success" message="Organisation details updated." />
         </div>
       ) : null}
       {status === 'billing-updated' ? (
-        <div className="mb-6 max-w-xl">
+        <div className="mb-6 max-w-3xl">
           <FormFeedbackBanner kind="success" message="Billing and tax settings updated." />
         </div>
       ) : null}
@@ -54,7 +54,7 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
       {!organisation ? (
         <div className="rounded-[var(--ejo-radius-lg)] border border-dashed border-[var(--ejo-border)]"><EmptyState compact icon="building" title="No organisation record found yet." /></div>
       ) : isEditing ? (
-        <form action={updateOrganisationFormAction} className="max-w-xl space-y-4 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
+        <form action={updateOrganisationFormAction} className="max-w-3xl space-y-4 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
           <FormPendingOverlay />
           <input type="hidden" name="organisationId" value={organisation.id} />
 
@@ -76,7 +76,7 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
               className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]"
             />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="app-organisation-website" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Website</label>
               <input id="app-organisation-website"
@@ -110,7 +110,7 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
               className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]"
             />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="app-organisation-poBox" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">PO Box</label>
               <input id="app-organisation-poBox"
@@ -146,17 +146,17 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
           </div>
         </form>
       ) : (
-        <div className="max-w-xl rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
-          <dl className="grid grid-cols-2 gap-4">
-            <div className="col-span-2">
+        <div className="max-w-3xl rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
+          <dl className="grid gap-4 sm:grid-cols-2 [&>div]:min-w-0 [&_dd]:break-words">
+            <div className="sm:col-span-2">
               <dt className="text-xs font-medium text-[var(--ejo-text-muted)]">Organisation Name</dt>
               <dd className="mt-0.5 text-sm text-[var(--ejo-text)]">{organisation.name}</dd>
             </div>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <dt className="text-xs font-medium text-[var(--ejo-text-muted)]">Legal Name</dt>
               <dd className="mt-0.5 text-sm text-[var(--ejo-text)]">{organisation.legalName ?? '—'}</dd>
             </div>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <dt className="text-xs font-medium text-[var(--ejo-text-muted)]">Organisation ID for the website</dt>
               <dd className="mt-0.5 font-mono text-sm text-[var(--ejo-text)]">{organisation.slug}</dd>
               <dd className="mt-0.5 text-xs text-[var(--ejo-text-muted)]">The value for WEBSITE_ORGANISATION_SLUG in the website&apos;s hosting settings.</dd>
@@ -169,11 +169,11 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
               <dt className="text-xs font-medium text-[var(--ejo-text-muted)]">Email</dt>
               <dd className="mt-0.5 text-sm text-[var(--ejo-text)]">{organisation.email ?? '—'}</dd>
             </div>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <dt className="text-xs font-medium text-[var(--ejo-text-muted)]">Hotlines</dt>
               <dd className="mt-0.5 text-sm text-[var(--ejo-text)]">{organisation.hotlines.length > 0 ? organisation.hotlines.join(', ') : '—'}</dd>
             </div>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <dt className="text-xs font-medium text-[var(--ejo-text-muted)]">HQ Address</dt>
               <dd className="mt-0.5 text-sm text-[var(--ejo-text)]">{organisation.hqAddress ?? '—'}</dd>
             </div>
@@ -213,7 +213,7 @@ const inputClass = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--e
 function BillingAndTax({ organisation, isEditing }: { organisation: { id: string; vatEnabled: boolean; vatRate: unknown; vatNumber: string | null; discountApprovalPercent: number | null; depositRequired: boolean; depositPercent: number }; isEditing: boolean }) {
   const rate = Number(organisation.vatRate);
   return (
-    <section className="mt-8 max-w-xl" aria-labelledby="billing-and-tax">
+    <section className="mt-8 max-w-3xl" aria-labelledby="billing-and-tax">
       <h2 id="billing-and-tax" className="text-base font-semibold text-[var(--ejo-text)]">Billing &amp; tax</h2>
       <p className="mb-3 mt-1 text-sm text-[var(--ejo-text-muted)]">
         How estimates, invoices and receipts work out what the customer pays. VAT is added after any discount.
@@ -226,7 +226,7 @@ function BillingAndTax({ organisation, isEditing }: { organisation: { id: string
             <input type="checkbox" name="vatEnabled" defaultChecked={organisation.vatEnabled} />
             Charge VAT
           </label>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="vatRate" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">VAT rate (%)</label>
               <input id="vatRate" name="vatRate" type="number" min="0" max="100" step="0.01" defaultValue={rate.toFixed(2)} className={inputClass} />
@@ -270,11 +270,11 @@ function BillingAndTax({ organisation, isEditing }: { organisation: { id: string
               <dt className="text-xs font-medium text-[var(--ejo-text-muted)]">Tax ID (TIN) on invoices</dt>
               <dd className="mt-0.5 text-sm text-[var(--ejo-text)]">{organisation.vatNumber ?? '—'}</dd>
             </div>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <dt className="text-xs font-medium text-[var(--ejo-text-muted)]">Discounts above this % need the Manager</dt>
               <dd className="mt-0.5 text-sm text-[var(--ejo-text)]">{organisation.discountApprovalPercent != null ? `${organisation.discountApprovalPercent}% of the customer's subtotal` : 'Every discount needs the Manager'}</dd>
             </div>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <dt className="text-xs font-medium text-[var(--ejo-text-muted)]">Require a deposit before work starts (individual customers only)</dt>
               <dd className="mt-0.5 text-sm text-[var(--ejo-text)]">{organisation.depositRequired ? `Yes, ${organisation.depositPercent}% of the estimate` : 'No — the customer’s approval starts the work'}</dd>
             </div>
@@ -305,7 +305,7 @@ async function WhereCustomersPay({ organisationId }: { organisationId: string })
   });
   if (!branches.length) return null;
   return (
-    <section className="mt-8 max-w-xl" aria-labelledby="where-customers-pay">
+    <section className="mt-8 max-w-3xl" aria-labelledby="where-customers-pay">
       <h2 id="where-customers-pay" className="text-base font-semibold text-[var(--ejo-text)]">Where customers pay</h2>
       <p className="mb-3 mt-1 text-sm text-[var(--ejo-text-muted)]">
         The bank account printed on estimates, invoices and payment requests, set for each branch.

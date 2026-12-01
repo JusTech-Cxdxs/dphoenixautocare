@@ -61,6 +61,49 @@ export async function pulseRanOn(organisationId: string, dayKey: string): Promis
   return Boolean(await prisma.demoRecord.findUnique({ where: { model_recordId: { model: PULSE_MODEL, recordId: pulseDayId(organisationId, dayKey) } }, select: { id: true } }));
 }
 
+/**
+ * A vehicle the Service Tracker shows as due soon or overdue is the front
+ * desk's to remind, so the demo's own daily check-ins never keep one in the
+ * workshop: any still only checked in is closed off (the customer did not
+ * come back), and the tracker offers its reminder again. Only the pulse's own
+ * job cards are touched, only while checked in, each with its approved
+ * cancellation and audit entries, listed in demo_records. Returns how many.
+ */
+export async function releaseDueVehicles(organisationId: string, now: Date = new Date()): Promise<number> {
+  const org = await prisma.organisation.findUnique({ where: { id: organisationId }, select: { isDemo: true, slug: true } });
+  if (!org?.isDemo || org.slug === REAL_ORG_SLUG) return 0;
+  const workshop = await demoWorkshopBranch(organisationId);
+  if (!workshop) return 0;
+  const due = new Set((await loadServiceTracking({ branchId: workshop.id })).filter((t) => t.status !== 'ON_TRACK').map((t) => t.vehicleId));
+  if (!due.size) return 0;
+  const pulseJobs = (await prisma.demoRecord.findMany({ where: { organisationId, model: PULSE_JOB }, select: { recordId: true } })).map((r) => r.recordId);
+  const held = await prisma.jobCard.findMany({ where: { id: { in: pulseJobs }, status: 'CHECKED_IN', vehicleId: { in: [...due] } }, select: { id: true } });
+  if (!held.length) return 0;
+  const people = new Map((await prisma.user.findMany({ where: { organisationId, email: { in: [staff('frontdesk'), staff('manager')] } }, select: { id: true, email: true } })).map((u) => [u.email, u.id]));
+  const frontdesk = people.get(staff('frontdesk'));
+  const manager = people.get(staff('manager'));
+  if (!frontdesk || !manager) return 0;
+  setAuditActor(null, 'demo:pulse', organisationId);
+  let released = 0;
+  await prisma.$transaction(async (tx) => {
+    const registry: { organisationId: string; model: string; recordId: string }[] = [];
+    for (const j of held) {
+      if ((await tx.jobCard.updateMany({ where: { id: j.id, status: 'CHECKED_IN' }, data: { status: 'CANCELLED' } })).count !== 1) continue;
+      const requestId = randomUUID();
+      await tx.cancellationRequest.create({ data: { id: requestId, jobCardId: j.id, reason: 'The customer did not come back to approve the work.', requestedById: frontdesk, requestedAt: now, status: 'APPROVED', decidedById: manager, decidedAt: now, decisionNotes: 'Closed off; the customer can book again.', createdAt: now } });
+      const audits = [randomUUID(), randomUUID()];
+      await tx.auditLog.createMany({ data: [
+        { id: audits[0]!, organisationId, userId: frontdesk, action: 'cancellation.requested', entityType: 'JobCard', entityId: j.id, createdAt: now },
+        { id: audits[1]!, organisationId, userId: manager, action: 'cancellation.approved', entityType: 'JobCard', entityId: j.id, createdAt: now },
+      ] });
+      registry.push({ organisationId, model: 'CancellationRequest', recordId: requestId }, ...audits.map((id) => ({ organisationId, model: 'AuditLog', recordId: id })));
+      released += 1;
+    }
+    if (registry.length) await tx.demoRecord.createMany({ data: registry });
+  }, { timeout: 60_000, maxWait: 20_000 });
+  return released;
+}
+
 /** Adds today's working day to one demo organisation, once per Lagos day. Throws only on a database failure (then nothing is left half-written). */
 export async function runDemoPulse(organisationId: string, now: Date = new Date(), env: Record<string, string | undefined> = process.env): Promise<PulseResult> {
   const day = pulseDay(now);
@@ -77,6 +120,8 @@ export async function runDemoPulse(organisationId: string, now: Date = new Date(
   const dept = (slug: string) => workshop.departments.find((d) => d.slug === slug)?.id ?? null;
   setAuditActor(null, 'demo:pulse', organisationId);
 
+  // Earlier check-ins holding a vehicle that is now due go first (releaseDueVehicles).
+  await releaseDueVehicles(organisationId, now).catch((e) => console.error('Demo pulse: releasing due vehicles failed:', e instanceof Error ? e.message : e));
   // What is free to come in today: demo vehicles with no open job card or
   // service, and never one the Service Tracker shows as due soon or overdue:
   // those stay out so the front desk always has someone to remind.

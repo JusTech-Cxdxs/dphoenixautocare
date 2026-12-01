@@ -232,6 +232,13 @@ body {
   .ejo-side-panel { position: sticky; top: 1.5rem; align-self: start; max-height: calc(var(--ejo-main-h, calc(100dvh - 8rem)) - 3rem); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 }
 
+/* Below 1280 px the side form is not beside the list: it waits behind its
+   button (components/ui/FormJumpLink.tsx) and, opened, sits above the list. */
+@media (max-width: 1279.98px) {
+  [data-panel]:not([data-open]) { display: none; }
+  [data-panel][data-open] { order: -1; }
+}
+
 /* ResponsiveTable (components/ui/ResponsiveTable.tsx).
    Wide tables scroll sideways inside their own box, with a soft shadow on the
    edge that has more to see; the page itself never scrolls sideways. */

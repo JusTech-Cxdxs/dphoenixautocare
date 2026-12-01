@@ -73,7 +73,7 @@ export default async function WorkshopVehiclesPage({
       </form>
       <div className="mb-6"><SourceFilterBar action="/workshop/vehicles" values={sp} keep={{ q, type: vehicleType }} /></div>
 
-      <FormJumpLink target="register-vehicle">New vehicle</FormJumpLink>
+      <FormJumpLink target="register-vehicle" startOpen={Boolean(error)}>Register a new vehicle</FormJumpLink>
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <ResponsiveTable className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]">
           {vehicles.length === 0 ? (
@@ -133,7 +133,7 @@ export default async function WorkshopVehiclesPage({
           )}
         </ResponsiveTable>
 
-        <div id="register-vehicle" className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
+        <div id="register-vehicle" data-panel=""{...(error ? { "data-open": "" } : {})} className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
           <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Register vehicle</h2>
           <form action={createVehicleFormAction} className="mt-4 space-y-4">
               <FormPendingOverlay />

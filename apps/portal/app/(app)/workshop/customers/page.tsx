@@ -79,7 +79,7 @@ export default async function WorkshopCustomersPage({
         </button>
       </form>
 
-      <FormJumpLink target="add-customer">New customer</FormJumpLink>
+      <FormJumpLink target="add-customer" startOpen={Boolean(error)}>Add a new customer</FormJumpLink>
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <ResponsiveTable className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]">
           {customers.length === 0 ? (
@@ -118,7 +118,7 @@ export default async function WorkshopCustomersPage({
           )}
         </ResponsiveTable>
 
-        <div id="add-customer" className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
+        <div id="add-customer" data-panel=""{...(error ? { "data-open": "" } : {})} className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
           <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Add customer</h2>
           <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">
             If the email already belongs to an existing customer, their existing record is reused —

@@ -203,7 +203,7 @@ export default async function VehicleServicePage({
 
       {/* No separate Vehicle Service for new work in this edition: past ones stay listed and searchable here. */}
       {separateVehicleServiceOn() ? (
-        <FormJumpLink target="open-vehicle-service">New Vehicle Service</FormJumpLink>
+        <FormJumpLink target="open-vehicle-service" startOpen={Boolean(error)}>Open a new Vehicle Service</FormJumpLink>
       ) : (
         <p role="status" data-testid="vehicle-service-off" className="mb-4 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-info)]/30 bg-[var(--ejo-info)]/5 px-3 py-2 text-sm text-[var(--ejo-text)]">
           {VEHICLE_SERVICE_OFF_MESSAGE}{' '}
@@ -271,7 +271,7 @@ export default async function VehicleServicePage({
         </ResponsiveTable>
 
         {separateVehicleServiceOn() ? (
-        <div id="open-vehicle-service" className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
+        <div id="open-vehicle-service" data-panel=""{...(error ? { "data-open": "" } : {})} className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
           <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Open a Vehicle Service</h2>
           <form action={createVehicleServiceFormAction} className="mt-4 space-y-3">
             <FormPendingOverlay />

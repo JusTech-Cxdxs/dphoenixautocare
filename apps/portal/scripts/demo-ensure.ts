@@ -14,7 +14,7 @@
 import { prisma } from '@ejo/database';
 import { loadWorkshopDemo } from '../lib/workshop/demo/load';
 import { REAL_ORG_SLUG } from '../lib/demo/organisation';
-import { runDemoPulse } from '../lib/demo/pulse';
+import { releaseDueVehicles, runDemoPulse } from '../lib/demo/pulse';
 
 async function main() {
   if ((process.env.DEMO_LOAD ?? '').toLowerCase() === 'off') { console.log('Demo records: skipped (DEMO_LOAD=off).'); return; }
@@ -24,6 +24,8 @@ async function main() {
     const records = await prisma.demoRecord.count({ where: { organisationId: org.id } });
     if (records > 0) {
       console.log(`Demo records (${org.name}): already loaded (${records} records); left as they are. Reload with npm run demo:reset.`);
+      const released = await releaseDueVehicles(org.id);
+      if (released) console.log(`Demo records (${org.name}): ${released} vehicles due for a service released from the workshop, so the Service Tracker offers their reminders.`);
       const pulse = await runDemoPulse(org.id);
       console.log(`Demo daily pulse (${org.name}, ${pulse.dayKey}): ${pulse.reason}${pulse.ran ? ` — ${JSON.stringify(pulse.counts)}` : ''}.`);
       continue;

@@ -101,7 +101,7 @@ export default async function WorkshopJobCardsPage({
         </button>
       </form>
 
-      <FormJumpLink target="open-job-card">New Job Card</FormJumpLink>
+      <FormJumpLink target="open-job-card" startOpen={Boolean(error || prefill)}>Open a new Job Card</FormJumpLink>
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <ResponsiveTable className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]">
           {shown.length === 0 ? (
@@ -168,7 +168,7 @@ export default async function WorkshopJobCardsPage({
           )}
         </ResponsiveTable>
 
-        <div id="open-job-card" className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
+        <div id="open-job-card" data-panel=""{...(error || prefill ? { "data-open": "" } : {})} className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
           <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Open Job Card</h2>
           {enyoPrefill ? (
             <p role="status" className="mt-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-primary)]/30 bg-[var(--ejo-primary)]/5 px-3 py-2 text-xs text-[var(--ejo-text)]">
