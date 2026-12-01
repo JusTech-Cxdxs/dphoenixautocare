@@ -10,7 +10,7 @@ export function RoomGrid({ grid }: { grid: SchedulingAnalytics['grid'] }) {
   return (
     <>
     <ResponsiveTable layout="scroll" minWidth="40rem" label="Rooms by hour">
-      <table className="w-full border-separate border-spacing-1 text-xs">
+      <table className="w-full table-fixed border-separate border-spacing-1 text-xs">
         <thead>
           <tr>
             <th className="w-32 text-left font-semibold text-[var(--ejo-text-muted)]">Room</th>
@@ -25,7 +25,7 @@ export function RoomGrid({ grid }: { grid: SchedulingAnalytics['grid'] }) {
                 <td key={s.hour} className="h-9 p-0">
                   {s.busy ? (
                     <LoadingLink href={`/schedule/${s.busy.id}`} title={`${s.busy.number} — ${s.busy.title}`} className="flex h-full items-center justify-center rounded bg-[var(--ejo-primary)]/80 px-1 text-[10px] font-medium text-white hover:opacity-90">
-                      <span className="truncate">{s.busy.title}</span>
+                      <span className="min-w-0 truncate">{s.busy.title}</span>
                     </LoadingLink>
                   ) : (
                     <span className="block h-full rounded bg-[var(--ejo-success)]/15" title="Free" />
