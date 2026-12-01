@@ -31,7 +31,7 @@ export default async function LinePage() {
               </li>
             ))}
           </ul>
-          <div className="flex gap-3 overflow-x-auto pb-2" aria-label="Stations">
+          <div className="flex flex-wrap gap-3" aria-label="Stations">
             {b.stations.map((s) => (
               <section key={s.code} aria-labelledby={`col-${s.code}`} className="w-60 shrink-0 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]" data-column={s.code}>
                 <h2 id={`col-${s.code}`} className="border-b border-[var(--ejo-border)] px-3 py-2 text-sm font-semibold text-[var(--ejo-text)]"><span className="font-mono text-xs text-[var(--ejo-text-muted)]">{s.code}</span> {s.name}<span className="block text-xs font-normal text-[var(--ejo-text-muted)]">{STATION_KIND_WORDS[s.kind]} · {s.standardMinutes} min{s.median !== null ? ` · median ${s.median}` : ''}{s.median !== null && s.median > s.standardMinutes ? ' · slow' : ''}</span></h2>

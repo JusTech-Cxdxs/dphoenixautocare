@@ -58,6 +58,19 @@ export function AppShell({
   // Closes on navigation.
   useEffect(() => { setDrawer(false); }, [pathname]);
 
+  // The working area's visible height, for side panels (.ejo-side-panel): a
+  // form beside a long list fits this height and scrolls on its own.
+  const mainRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main || typeof ResizeObserver === 'undefined') return;
+    const set = () => main.style.setProperty('--ejo-main-h', `${main.clientHeight}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(main);
+    return () => ro.disconnect();
+  }, []);
+
   // Drawer: Esc closes, Tab stays inside, the page behind does not scroll; focus returns to the menu button.
   useEffect(() => {
     if (!drawer) return;
@@ -119,7 +132,7 @@ export function AppShell({
         {/* The working area. Loading and saving overlays cover only this box
             (see CONTENT_AREA_ATTR), so the menu, header and ticker never disappear. */}
         <div data-ejo-content="" className="relative flex min-h-0 min-w-0 flex-1">
-          <main id="main" tabIndex={-1} className="ejo-scroll flex min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-[var(--ejo-bg)] pb-[env(safe-area-inset-bottom)] focus:outline-none">
+          <main ref={mainRef} id="main" tabIndex={-1} className="ejo-scroll flex min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-[var(--ejo-bg)] pb-[env(safe-area-inset-bottom)] focus:outline-none">
             <NavigationLoadingProvider>{children}</NavigationLoadingProvider>
           </main>
         </div>

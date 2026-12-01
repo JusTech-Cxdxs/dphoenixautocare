@@ -39,7 +39,7 @@ export default async function AddStaffPage() {
             roles={roles.filter((r) => !r.isPlatform).map((r) => ({ value: r.id, label: r.name, description: ROLE_DESCRIPTIONS[r.slug] }))}
           />
         </div>
-        <aside className="space-y-4 lg:sticky lg:top-4 lg:self-start">
+        <aside className="space-y-4 ejo-side-panel-lg">
           <SectionCard icon="info" title="When you add them">
             <ol className="space-y-4">
               {next.map((s) => (

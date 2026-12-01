@@ -3,12 +3,13 @@ import { Icon, type IconName } from './Icon';
 
 /**
  * A module's own tabs (Security, Scheduling…): icons, the current one in
- * green; on phones it scrolls sideways inside itself (never the page).
+ * green; on a narrow screen the tabs wrap onto a second line (nothing ever
+ * scrolls sideways).
  */
 export function SubNav({ tabs, active, label }: { tabs: { href: string; label: string; icon: IconName }[]; active: string; label: string }) {
   return (
-    <nav aria-label={label} className="ejo-scroll -mx-4 mb-6 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-      <div className="inline-flex min-w-max gap-1 rounded-full border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-1 sm:flex sm:min-w-0 sm:flex-wrap sm:rounded-[var(--ejo-radius-lg)]">
+    <nav aria-label={label} className="mb-6">
+      <div className="flex flex-wrap gap-1 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-1">
         {tabs.map((t) => {
           const on = active === t.href;
           return (

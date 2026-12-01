@@ -1,4 +1,5 @@
 import { prisma } from '@ejo/database';
+import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { whatsAppCloudConfig, listWhatsAppTemplates, type MetaTemplate } from '@ejo/utils/whatsapp-cloud';
 import { WHATSAPP_TEMPLATES, type WhatsAppTemplateDef } from '@ejo/utils/whatsapp-templates';
 import { guardPage, myOrganisationId } from '@/lib/authz/server';
@@ -85,8 +86,8 @@ export default async function WhatsAppSettingsPage() {
         <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">
           Create each one in WhatsApp Manager exactly as docs/WHATSAPP_TEMPLATES.md gives it. {meta ? (meta.ok ? 'Status as Meta reports it now.' : `Meta's list could not be read: ${meta.message}`) : 'Set WHATSAPP_BUSINESS_ACCOUNT_ID to see each one’s approval here.'}
         </p>
-        <div className="mt-3 overflow-x-auto" tabIndex={0} role="region" aria-label="Table">
-          <table className="w-full min-w-[640px] text-left text-sm">
+        <ResponsiveTable flush className="mt-3" label="Name in Meta">
+          <table className="w-full text-left text-sm">
             <thead className="text-[11px] uppercase tracking-wide text-[var(--ejo-text-muted)]"><tr><th className="py-2 pr-3 font-medium">Name in Meta</th><th className="py-2 pr-3 font-medium">Category</th><th className="py-2 pr-3 font-medium">PDF</th><th className="py-2 pr-3 font-medium">When</th><th className="py-2 font-medium">Status</th></tr></thead>
             <tbody className="divide-y divide-[var(--ejo-border)]">
               {all.map((t) => {
@@ -94,16 +95,16 @@ export default async function WhatsAppSettingsPage() {
                 return (
                   <tr key={t.key} data-testid={`wa-template-${t.key}`}>
                     <td className="py-2 pr-3 font-mono text-xs text-[var(--ejo-text)]">{t.name}</td>
-                    <td className="py-2 pr-3 text-xs text-[var(--ejo-text-muted)]">{t.category}</td>
-                    <td className="py-2 pr-3 text-xs text-[var(--ejo-text-muted)]">{t.header === 'DOCUMENT' ? 'Yes' : 'No'}</td>
-                    <td className="py-2 pr-3 text-xs text-[var(--ejo-text-muted)]">{t.when}</td>
-                    <td className="py-2"><span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${TONE[s] ?? 'text-[var(--ejo-text-muted)]'}`}>{s === 'MISSING' ? 'Missing' : s === '—' ? '—' : s.charAt(0) + s.slice(1).toLowerCase()}</span></td>
+                    <td data-label="Category" className="py-2 pr-3 text-xs text-[var(--ejo-text-muted)]">{t.category}</td>
+                    <td data-label="PDF" className="py-2 pr-3 text-xs text-[var(--ejo-text-muted)]">{t.header === 'DOCUMENT' ? 'Yes' : 'No'}</td>
+                    <td data-label="When" className="py-2 pr-3 text-xs text-[var(--ejo-text-muted)]">{t.when}</td>
+                    <td data-label="Status" className="py-2"><span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${TONE[s] ?? 'text-[var(--ejo-text-muted)]'}`}>{s === 'MISSING' ? 'Missing' : s === '—' ? '—' : s.charAt(0) + s.slice(1).toLowerCase()}</span></td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-        </div>
+        </ResponsiveTable>
       </section>
 
       {failures.length ? (

@@ -1,4 +1,5 @@
 import { guardOrganisationWide } from '@/lib/authz/server';
+import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { getTeamPerformance } from '@/lib/actions/team';
 import { HQ_PERIODS } from '@/lib/hq-core';
 import { RATING_LABEL, STANDARDS } from '@/lib/team-core';
@@ -45,8 +46,8 @@ export default async function TeamPerformancePage({ searchParams }: { searchPara
 
       <SectionCard icon="users" title="Everyone, most work first" description="Open a person to see each kind of step. Times run from when the step reached them to when they did it." flush>
         {t.people.length ? (
-          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Team performance">
-            <table className="w-full min-w-[880px] text-left text-sm">
+          <ResponsiveTable label="Team performance">
+            <table className="w-full text-left text-sm">
               <caption className="sr-only">Team performance, {t.period.label}</caption>
               <thead>
                 <tr className="border-b border-[var(--ejo-border)] text-[11px] uppercase tracking-wide text-[var(--ejo-text-muted)]">
@@ -76,18 +77,18 @@ export default async function TeamPerformancePage({ searchParams }: { searchPara
                         ) : <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Nothing handled in this period.</p>}
                       </details>
                     </th>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.handled}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{hrs(r.medianHours)}</td>
-                    <td className={`px-3 py-3 text-right tabular-nums ${r.withinPct !== null && r.withinPct < 60 ? 'font-semibold text-[var(--ejo-warning-text)]' : ''}`}>{r.withinPct === null ? '—' : `${r.withinPct}%`}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.value ? naira(r.value) : '—'}</td>
-                    <td className={`px-3 py-3 text-right tabular-nums ${r.rework ? 'font-semibold text-[var(--ejo-error)]' : ''}`}>{r.rework || '—'}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.openNow || '—'}</td>
-                    <td className="px-4 py-3"><StatusChip tone={TONE[r.rating]} label={RATING_LABEL[r.rating]} /></td>
+                    <td data-label="Handled" className="px-3 py-3 text-right tabular-nums">{r.handled}</td>
+                    <td data-label="Median time" className="px-3 py-3 text-right tabular-nums">{hrs(r.medianHours)}</td>
+                    <td data-label="Within standard" className={`px-3 py-3 text-right tabular-nums ${r.withinPct !== null && r.withinPct < 60 ? 'font-semibold text-[var(--ejo-warning-text)]' : ''}`}>{r.withinPct === null ? '—' : `${r.withinPct}%`}</td>
+                    <td data-label="Value" className="px-3 py-3 text-right tabular-nums">{r.value ? naira(r.value) : '—'}</td>
+                    <td data-label="Rework" className={`px-3 py-3 text-right tabular-nums ${r.rework ? 'font-semibold text-[var(--ejo-error)]' : ''}`}>{r.rework || '—'}</td>
+                    <td data-label="Open now" className="px-3 py-3 text-right tabular-nums">{r.openNow || '—'}</td>
+                    <td data-label="Rating" className="px-4 py-3"><StatusChip tone={TONE[r.rating]} label={RATING_LABEL[r.rating]} /></td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
+          </ResponsiveTable>
         ) : <p className="p-4 text-sm text-[var(--ejo-text-muted)]">Nobody handled a step in this period yet.</p>}
       </SectionCard>
 

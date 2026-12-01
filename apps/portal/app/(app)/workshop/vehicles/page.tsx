@@ -133,7 +133,7 @@ export default async function WorkshopVehiclesPage({
           )}
         </ResponsiveTable>
 
-        <div id="register-vehicle" className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 xl:sticky xl:top-6 scroll-mt-20">
+        <div id="register-vehicle" className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
           <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Register vehicle</h2>
           <form action={createVehicleFormAction} className="mt-4 space-y-4">
               <FormPendingOverlay />

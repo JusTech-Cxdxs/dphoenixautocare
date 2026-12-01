@@ -53,7 +53,7 @@ export function PermissionsMatrix({ roles, rows }: { roles: string[]; rows: Matr
 
       {view === 'role' ? (
         <div className="mt-4 grid gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
-          <nav aria-label="Roles" className={`${card} self-start p-2 lg:sticky lg:top-20`}>
+          <nav aria-label="Roles" className={`${card} self-start p-2 ejo-side-panel-lg`}>
             {roleList.length === 0 ? <p className="p-2 text-xs text-[var(--ejo-text-muted)]">No role matches.</p> : null}
             {roleList.map((r) => (
               <button key={r.name} type="button" onClick={() => setPicked(r.i)} className={`flex w-full items-center justify-between rounded-[var(--ejo-radius-md)] px-3 py-2 text-left text-sm ${current === r.i ? 'bg-[var(--ejo-primary)]/10 font-semibold text-[var(--ejo-primary)]' : 'text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]'}`}>

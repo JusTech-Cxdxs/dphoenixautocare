@@ -74,7 +74,7 @@ export default async function SettingsPage() {
     <div className="w-full max-w-6xl p-4 sm:p-8">
       <PageHeader icon="settings" title="Settings" description="Every administration area in one place, and whether the automatic jobs are running." />
 
-      <nav aria-label="Settings areas" className="mt-6 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
+      <nav aria-label="Settings areas" className="mt-6 flex flex-wrap gap-2">
         {[...groups.map((g) => ({ id: g.id, title: g.title })), { id: 'health', title: 'System health' }].map((g) => (
           <a key={g.id} href={`#${g.id}`} className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-4 text-sm font-medium text-[var(--ejo-text)] hover:border-[var(--ejo-primary)] hover:text-[var(--ejo-primary)] sm:min-h-9">{g.title}</a>
         ))}

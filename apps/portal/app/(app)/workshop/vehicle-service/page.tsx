@@ -271,7 +271,7 @@ export default async function VehicleServicePage({
         </ResponsiveTable>
 
         {separateVehicleServiceOn() ? (
-        <div id="open-vehicle-service" className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 xl:sticky xl:top-6 scroll-mt-20">
+        <div id="open-vehicle-service" className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
           <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Open a Vehicle Service</h2>
           <form action={createVehicleServiceFormAction} className="mt-4 space-y-3">
             <FormPendingOverlay />

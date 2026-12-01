@@ -37,7 +37,7 @@ export function BranchLensBar({ options }: { options: NonNullable<LensOptions> }
     <section aria-label="Branch view" className="border-b border-[var(--ejo-border)] bg-[var(--ejo-surface)]/70 px-3 py-2 sm:px-5" data-testid="branch-lens" aria-busy={pending}>
       <div className="flex items-center gap-2">
         <span className="hidden shrink-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--ejo-text-muted)] sm:inline-flex"><Icon name="branch" size={14} />Viewing</span>
-        <nav aria-label="Branch" className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
+        <nav aria-label="Branch" className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           <button type="button" onClick={() => pick('')} aria-pressed={!current} disabled={pending} className={chip(!current)}>
             <Icon name="building" size={13} />All branches<span className={`rounded-full px-1.5 text-[10px] ${!current ? 'bg-white/20' : 'bg-[var(--ejo-bg)] text-[var(--ejo-text-muted)]'}`}>{here.length}</span>
           </button>

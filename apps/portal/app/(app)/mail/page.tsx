@@ -153,7 +153,7 @@ export default async function MailPage({ searchParams }: { searchParams: Promise
       <div className="grid gap-4 lg:grid-cols-[200px_minmax(0,1fr)] xl:grid-cols-[210px_minmax(260px,0.9fr)_minmax(0,1.6fr)]">
         {/* Folders and today's digest */}
         <aside className={`min-w-0 space-y-4 ${selectedId ? 'hidden lg:block' : ''}`} aria-label="Mail folders">
-          <nav aria-label="Folders" className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
+          <nav aria-label="Folders" className="flex flex-wrap gap-2 lg:flex-col lg:flex-nowrap">
             {VIEWS.map((v) => {
               const active = v.key === view && !cat;
               return (
@@ -166,7 +166,7 @@ export default async function MailPage({ searchParams }: { searchParams: Promise
             })}
           </nav>
           {account.aiConsent && Object.keys(list.counts.byCategory).length ? (
-            <nav aria-label="Categories" className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:gap-0.5 lg:overflow-visible lg:pb-0">
+            <nav aria-label="Categories" className="flex flex-wrap gap-2 lg:flex-col lg:flex-nowrap lg:gap-0.5">
               <p className="hidden px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--ejo-text-muted)] lg:block">Sorted by Enyo</p>
               {MAIL_CATEGORIES.filter((c) => list.counts.byCategory[c]).map((c) => (
                 <LoadingLink key={c} href={href({ view, q, cat: cat === c ? null : c })} aria-current={cat === c ? 'page' : undefined}

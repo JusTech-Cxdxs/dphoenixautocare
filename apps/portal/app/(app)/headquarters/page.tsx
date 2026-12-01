@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { BRANCH_TYPE_WORDS, isBranchType } from '@/lib/branch-types';
 import { guardOrganisationWide } from '@/lib/authz/server';
 import { HistoryToggle } from '@/components/HistoryToggle';
@@ -54,8 +55,8 @@ function WeeklySales({ weeks }: { weeks: { label: string; sales: number }[] }) {
 
 function BranchTable({ rows, period }: { rows: HqRow[]; period: string }) {
   return (
-    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Branches side by side">
-      <table className="w-full min-w-[860px] text-left text-sm">
+    <ResponsiveTable label="Branches side by side">
+      <table className="w-full text-left text-sm">
         <caption className="sr-only">Branches side by side, {period}</caption>
         <thead>
           <tr className="border-b border-[var(--ejo-border)] text-[11px] uppercase tracking-wide text-[var(--ejo-text-muted)]">
@@ -75,20 +76,20 @@ function BranchTable({ rows, period }: { rows: HqRow[]; period: string }) {
           {rows.map((b) => (
             <tr key={b.id} className="border-b border-[var(--ejo-border)] last:border-0 hover:bg-[var(--ejo-bg)]">
               <th scope="row" className="px-4 py-3 font-medium text-[var(--ejo-text)]">{b.name}<span className="block text-xs font-normal text-[var(--ejo-text-muted)]">{isBranchType(b.type) && b.type !== 'WORKSHOP' ? `${BRANCH_TYPE_WORDS[b.type]} · ` : ''}{pluralize(b.staff, 'person', 'people')}</span>{b.plant ? <span className="mt-1 block text-xs font-normal text-[var(--ejo-text-muted)]"><Link href="/plant" className="text-[var(--ejo-primary)] hover:underline">{b.plant.kits} kits at arrival · {b.plant.line} on the line · {b.plant.pdi} at PDI · {b.plant.yard} in the yard</Link>{b.plant.releaseWaiting ? ` · ${b.plant.releaseWaiting} waiting for release` : ''}</span> : null}</th>
-              <td className="px-3 py-3 text-right tabular-nums">{b.opened}</td>
-              <td className="px-3 py-3 text-right tabular-nums">{b.finished}</td>
-              <td className="px-3 py-3 text-right tabular-nums">{naira(b.collected)}{b.fromSap ? <span className="block text-xs text-[var(--ejo-text-muted)]" title={`Invoiced ${SAP_WORD}before EJO 100, dated in this period`}>+ {naira(b.fromSap)} before EJO</span> : null}</td>
-              <td className="px-3 py-3 text-right tabular-nums">{b.inWorkshop}</td>
-              <td className={`px-3 py-3 text-right tabular-nums ${b.ready >= 5 ? 'font-semibold text-[var(--ejo-warning-text)]' : ''}`}>{b.ready}</td>
-              <td className="px-3 py-3 text-right tabular-nums">{b.waiting}{b.oldestWaitingHours !== null ? <span className={`block text-xs ${b.oldestWaitingHours >= 48 ? 'font-semibold text-[var(--ejo-error)]' : 'text-[var(--ejo-text-muted)]'}`}>oldest {hours(b.oldestWaitingHours)}</span> : null}</td>
-              <td className="px-3 py-3 text-right tabular-nums">{b.supportOpen}{b.supportLate ? <span className="block text-xs font-semibold text-[var(--ejo-error)]">{b.supportLate} late</span> : null}</td>
-              <td className={`px-3 py-3 text-right tabular-nums ${(b.turnaroundHours ?? 0) > 72 ? 'font-semibold text-[var(--ejo-warning-text)]' : ''}`}>{hours(b.turnaroundHours)}</td>
-              <td className="px-4 py-3"><StatusChip tone={TONE[b.health.tone]} label={b.health.label} />{b.health.reasons.length ? <span className="mt-1 block max-w-[16rem] text-xs text-[var(--ejo-text-muted)]">{b.health.reasons.join('; ')}</span> : null}</td>
+              <td data-label="Opened" className="px-3 py-3 text-right tabular-nums">{b.opened}</td>
+              <td data-label="Finished" className="px-3 py-3 text-right tabular-nums">{b.finished}</td>
+              <td data-label="Collected" className="px-3 py-3 text-right tabular-nums">{naira(b.collected)}{b.fromSap ? <span className="block text-xs text-[var(--ejo-text-muted)]" title={`Invoiced ${SAP_WORD}before EJO 100, dated in this period`}>+ {naira(b.fromSap)} before EJO</span> : null}</td>
+              <td data-label="In now" className="px-3 py-3 text-right tabular-nums">{b.inWorkshop}</td>
+              <td data-label="Ready" className={`px-3 py-3 text-right tabular-nums ${b.ready >= 5 ? 'font-semibold text-[var(--ejo-warning-text)]' : ''}`}>{b.ready}</td>
+              <td data-label="Waiting" className="px-3 py-3 text-right tabular-nums">{b.waiting}{b.oldestWaitingHours !== null ? <span className={`block text-xs ${b.oldestWaitingHours >= 48 ? 'font-semibold text-[var(--ejo-error)]' : 'text-[var(--ejo-text-muted)]'}`}>oldest {hours(b.oldestWaitingHours)}</span> : null}</td>
+              <td data-label="Support" className="px-3 py-3 text-right tabular-nums">{b.supportOpen}{b.supportLate ? <span className="block text-xs font-semibold text-[var(--ejo-error)]">{b.supportLate} late</span> : null}</td>
+              <td data-label="Turnaround" className={`px-3 py-3 text-right tabular-nums ${(b.turnaroundHours ?? 0) > 72 ? 'font-semibold text-[var(--ejo-warning-text)]' : ''}`}>{hours(b.turnaroundHours)}</td>
+              <td data-label="Health" className="px-4 py-3"><StatusChip tone={TONE[b.health.tone]} label={b.health.label} />{b.health.reasons.length ? <span className="mt-1 block max-w-[16rem] text-xs text-[var(--ejo-text-muted)]">{b.health.reasons.join('; ')}</span> : null}</td>
             </tr>
           ))}
         </tbody>
       </table>
-    </div>
+    </ResponsiveTable>
   );
 }
 

@@ -31,6 +31,10 @@ import { isOffPermission, permissionShown } from '@/lib/edition';
 import { featureOn, moduleIsOn } from '@/lib/modules';
 import { separateVehicleServiceOn, OPEN_SERVICE_JOB_CARD } from '@/lib/service-entry';
 
+// Room for the demo's day to be added after the page is sent (ensureDemoPulse,
+// once per Lagos day): cut off half-way, it would roll back and add nothing.
+export const maxDuration = 60;
+
 /** The shortcuts a person sees — only for what they may do. */
 const QUICK: { key: PermissionKey; label: string; href: string; icon: IconName }[] = [
   // Customer care (the support department)
@@ -215,7 +219,7 @@ export default async function DashboardPage() {
       {quick.length ? (
         <div className="mb-6">
           <h2 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ejo-text-muted)]"><Icon name="bolt" size={13} />Quick actions</h2>
-          <div className="ejo-stagger flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible">
+          <div className="ejo-stagger flex flex-wrap gap-2">
             {quick.map((q) => (
               <LoadingLink key={q.href} href={q.href} className="ejo-lift ejo-press group inline-flex shrink-0 items-center gap-2 rounded-full border border-[var(--ejo-border)] bg-[var(--ejo-surface)] py-1.5 pl-1.5 pr-3.5 text-sm font-medium text-[var(--ejo-text)] hover:border-[var(--ejo-primary)]/50 hover:text-[var(--ejo-primary)]">
                 <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--ejo-primary)]/10 text-[var(--ejo-primary)] transition-colors group-hover:bg-[var(--ejo-primary)] group-hover:text-[var(--ejo-on-primary)]"><Icon name={q.icon} size={15} /></span>

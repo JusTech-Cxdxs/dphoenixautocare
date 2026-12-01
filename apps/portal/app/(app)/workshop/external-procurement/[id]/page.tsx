@@ -398,7 +398,7 @@ export default async function ExternalProcurementDetailPage({
           ) : null}
         </div>
 
-        <div className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:overflow-y-auto">
+        <div className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel">
           <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Timeline</h2>
           <dl className="mt-3 space-y-3 text-sm">
             <div>

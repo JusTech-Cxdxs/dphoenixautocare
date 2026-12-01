@@ -869,7 +869,7 @@ export default async function PartDetailPage({
           {part.warrantyPolicyId || partWarrantyTrace.length > 0 ? <PartWarrantyTraceTable rows={partWarrantyTrace} canSeeCustomers={canSeeCustomers} /> : null}
         </div>
 
-        <div className="h-fit space-y-4 xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:overflow-y-auto xl:pb-6">
+        <div className="h-fit space-y-4 ejo-side-panel xl:pb-6">
           <div className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5">
             <p className="text-xs text-[var(--ejo-text-muted)]">On Hand</p>
             <p className="mt-1 text-2xl font-bold text-[var(--ejo-text)]">

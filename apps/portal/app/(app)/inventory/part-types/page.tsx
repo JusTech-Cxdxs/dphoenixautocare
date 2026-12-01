@@ -117,7 +117,7 @@ export default async function PartTypesPage({
           )}
         </div>
 
-        <div className="h-fit space-y-4 xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:overflow-y-auto">
+        <div className="h-fit space-y-4 ejo-side-panel">
           <RevealPanel label="Add a category" icon="layers" open={Boolean(error)}>
             <form action={createPartCategoryFormAction} className="space-y-2">
               <FormPendingOverlay />

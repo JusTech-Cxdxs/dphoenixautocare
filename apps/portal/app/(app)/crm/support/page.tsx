@@ -84,7 +84,7 @@ export default async function SupportCentrePage({ searchParams }: { searchParams
         <aside className="space-y-4">
           <nav aria-label="Teams" className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-2">
             <p className="px-2 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-[var(--ejo-text-muted)]">Teams</p>
-            <ul className="flex gap-1 overflow-x-auto lg:block lg:space-y-0.5">
+            <ul className="flex flex-wrap gap-1 lg:block lg:space-y-0.5">
               {[{ id: '', name: 'All teams', open: inbox.queues.reduce((n, x) => n + x.open, 0) }, ...inbox.queues].map((x) => {
                 const on = (inbox.queueId ?? '') === x.id;
                 return (
@@ -110,7 +110,7 @@ export default async function SupportCentrePage({ searchParams }: { searchParams
         </aside>
 
         <div className="min-w-0">
-          <nav aria-label="Support views" className="-mx-1 mb-3 flex gap-1 overflow-x-auto px-1 pb-1">
+          <nav aria-label="Support views" className="mb-3 flex flex-wrap gap-1">
             {TABS.map((key) => {
               const active = inbox.filter === key;
               const n = key in inbox.counts ? inbox.counts[key as keyof typeof inbox.counts] : null;

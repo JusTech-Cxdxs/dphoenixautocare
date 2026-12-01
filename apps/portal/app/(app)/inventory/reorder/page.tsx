@@ -1,4 +1,5 @@
 import { getPrincipal, guardPage, myOrganisationId, reachWhere } from '@/lib/authz/server';
+import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { reorderList } from '@/lib/enyo/ml/models';
 import { getEnyoSettings } from '@/lib/enyo/settings';
 import { PageHeader, SectionCard, EmptyState } from '@/components/ui';
@@ -47,8 +48,8 @@ export default async function ReorderSuggestionsPage() {
         ) : list.rows.length === 0 ? (
           <EmptyState icon="check-circle" title="Nothing to reorder">Every forecast part in your branches is above its reorder point.</EmptyState>
         ) : (
-          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Table">
-            <table className="w-full min-w-[640px] text-sm">
+          <ResponsiveTable label="Part">
+            <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-[var(--ejo-border)] text-left text-xs text-[var(--ejo-text-muted)]">
                   <th className="px-4 py-2 font-medium">Part</th>
@@ -67,17 +68,17 @@ export default async function ReorderSuggestionsPage() {
                       <a href={`/inventory/parts/${r.partId}`} className="font-medium text-[var(--ejo-primary)] hover:underline">{r.name}</a>
                       {r.partNumber ? <span className="block text-xs text-[var(--ejo-text-muted)]">{r.partNumber}</span> : null}
                     </td>
-                    <td className="px-4 py-2.5 text-[var(--ejo-text)]">{r.branchName}</td>
-                    <td className={`px-4 py-2.5 text-right tabular-nums ${r.onHand <= 0 ? 'font-semibold text-[var(--ejo-error)]' : 'text-[var(--ejo-text)]'}`}>{qty(r.onHand)} {pluralizeWord(r.onHand, r.unit)}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums text-[var(--ejo-text)]">{qty(r.reorderPoint)}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums text-[var(--ejo-text)]">{qty(r.forecast4w)}</td>
-                    <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-[var(--ejo-text)]">{qty(r.suggestedQuantity)}</td>
-                    <td className="px-4 py-2.5 text-xs text-[var(--ejo-text-muted)]">{METHOD[r.method] ?? r.method}</td>
+                    <td data-label="Branch" className="px-4 py-2.5 text-[var(--ejo-text)]">{r.branchName}</td>
+                    <td data-label="Available" className={`px-4 py-2.5 text-right tabular-nums ${r.onHand <= 0 ? 'font-semibold text-[var(--ejo-error)]' : 'text-[var(--ejo-text)]'}`}>{qty(r.onHand)} {pluralizeWord(r.onHand, r.unit)}</td>
+                    <td data-label="Reorder point" className="px-4 py-2.5 text-right tabular-nums text-[var(--ejo-text)]">{qty(r.reorderPoint)}</td>
+                    <td data-label="Next 4 weeks" className="px-4 py-2.5 text-right tabular-nums text-[var(--ejo-text)]">{qty(r.forecast4w)}</td>
+                    <td data-label="Suggested order" className="px-4 py-2.5 text-right font-semibold tabular-nums text-[var(--ejo-text)]">{qty(r.suggestedQuantity)}</td>
+                    <td data-label="Based on" className="px-4 py-2.5 text-xs text-[var(--ejo-text-muted)]">{METHOD[r.method] ?? r.method}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
+          </ResponsiveTable>
         )}
       </SectionCard>
     </div>

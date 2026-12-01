@@ -121,7 +121,7 @@ export default async function RolePage({ params, searchParams }: { params: Promi
           )}
         </div>
 
-        <aside className="space-y-4 xl:sticky xl:top-4 xl:self-start">
+        <aside className="space-y-4 ejo-side-panel">
           <SectionCard icon="users" title={`Who holds it · ${holders.length}`} flush>
             {holders.length ? (
               <ul className="max-h-[28rem] divide-y divide-[var(--ejo-border)] overflow-y-auto">

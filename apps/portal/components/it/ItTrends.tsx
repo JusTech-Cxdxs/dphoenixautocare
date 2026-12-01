@@ -1,4 +1,5 @@
 import { getItTrends, getWebsiteTraffic } from '@/lib/actions/it-trends';
+import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { secondsText } from '@/lib/it-trends-core';
 import { AskEnyoButton } from '@/components/enyo/AskEnyoButton';
 import { SectionCard, StatTile } from '@/components/ui';
@@ -98,16 +99,16 @@ export async function WebsiteSection() {
         { name: 'Chatted with Enyo', color: 'var(--ejo-success)', values: w.days.map((d) => d.chatted) },
       ]} />
       <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Top pages">
-          <table className="w-full min-w-[420px] text-left text-sm">
+        <ResponsiveTable label="Top pages">
+          <table className="w-full text-left text-sm">
             <caption className="mb-1 text-left text-xs font-semibold uppercase tracking-wide text-[var(--ejo-text-muted)]">Top pages</caption>
             <thead><tr className="text-[11px] uppercase tracking-wide text-[var(--ejo-text-muted)]"><th className="py-1.5 font-semibold">Page</th><th className="px-2 py-1.5 text-right font-semibold">Views</th><th className="px-2 py-1.5 text-right font-semibold">Visitors</th><th className="py-1.5 text-right font-semibold">Time on page</th></tr></thead>
             <tbody>
-              {w.topPages.length ? w.topPages.map((p) => <tr key={p.path} className="border-t border-[var(--ejo-border)]"><td className="max-w-[16rem] truncate py-1.5 font-mono text-xs">{p.path}</td><td className="px-2 py-1.5 text-right tabular-nums">{p.views}</td><td className="px-2 py-1.5 text-right tabular-nums">{p.visitors}</td><td className="py-1.5 text-right tabular-nums">{secondsText(p.avgSeconds)}</td></tr>)
+              {w.topPages.length ? w.topPages.map((p) => <tr key={p.path} className="border-t border-[var(--ejo-border)]"><td className="max-w-[16rem] truncate py-1.5 font-mono text-xs">{p.path}</td><td data-label="Views" className="px-2 py-1.5 text-right tabular-nums">{p.views}</td><td data-label="Visitors" className="px-2 py-1.5 text-right tabular-nums">{p.visitors}</td><td data-label="Time on page" className="py-1.5 text-right tabular-nums">{secondsText(p.avgSeconds)}</td></tr>)
                 : <tr><td colSpan={4} className="py-2 text-[var(--ejo-text-muted)]">No visits counted yet.</td></tr>}
             </tbody>
           </table>
-        </div>
+        </ResponsiveTable>
         <div className="space-y-4 text-sm">
           <div>
             <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--ejo-text-muted)]">Devices</h3>

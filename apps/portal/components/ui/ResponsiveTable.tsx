@@ -1,4 +1,6 @@
-import type { CSSProperties, ReactNode } from 'react';
+'use client';
+
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 
 /**
  * The one wrapper every staff-portal table sits in, so nothing collides on a
@@ -10,8 +12,9 @@ import type { CSSProperties, ReactNode } from 'react';
  *                    <td> without data-label spans the card (the main line,
  *                    an empty-state row), data-actions lays out its buttons as
  *                    touch targets, data-hide-stacked hides a cell on a card.
- *                    Wider boxes show the table, scrolling sideways inside
- *                    the box when it still does not fit.
+ *                    Wider boxes show the table; a table that still does not
+ *                    fit its box (it measures itself) becomes cards too, so
+ *                    a list never scrolls sideways.
  *  layout "scroll" — wide admin and analytics tables: always a table, which
  *                    scrolls sideways inside the box with a soft edge shadow.
  *
@@ -44,8 +47,38 @@ export function ResponsiveTable({
     ...(fadeBg ? { '--ejo-fade-bg': fadeBg } : {}),
   } as CSSProperties;
   const scrollOnly = layout === 'scroll';
+  const box = useRef<HTMLDivElement>(null);
+  // Cards whenever the table is wider than its box; back to a table once the
+  // box is as wide as the table needs (its width measured before it stacked).
+  useEffect(() => {
+    const el = box.current;
+    if (scrollOnly || !el || typeof ResizeObserver === 'undefined') return;
+    let needs = 0;
+    let frame = 0;
+    const check = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const table = el.querySelector(':scope > table');
+        if (!table) return;
+        if (el.hasAttribute('data-stacked')) {
+          if (needs && el.clientWidth >= needs) { el.removeAttribute('data-stacked'); check(); }
+          return;
+        }
+        needs = table.scrollWidth;
+        if (needs > el.clientWidth + 1) el.setAttribute('data-stacked', '');
+      });
+    };
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    // New rows (filters, live updates) can make the table wider: measure again from a table.
+    const mo = new MutationObserver(() => { if (el.hasAttribute('data-stacked')) { el.removeAttribute('data-stacked'); } check(); });
+    mo.observe(el, { childList: true, subtree: true });
+    return () => { cancelAnimationFrame(frame); ro.disconnect(); mo.disconnect(); };
+  }, [scrollOnly]);
   return (
     <div
+      ref={box}
       className={`${scrollOnly ? '' : 'ejo-stack '}${flush ? 'ejo-stack-flush ' : ''}ejo-scroll-x ${className}`}
       style={style}
       // Any box can end up scrolling sideways (a narrow column, zoomed text),

@@ -215,6 +215,17 @@ body {
 .ejo-page table tbody tr { transition: background-color 120ms ease; }
 .ejo-page table tbody tr:hover { background: color-mix(in srgb, var(--ejo-primary) 4%, transparent); }
 
+/* A form or summary beside a long list (Open Job Card, Add customer, Register
+   vehicle, Add part, …): it stays in view and scrolls on its own, never longer
+   than the visible working area (--ejo-main-h, set by components/AppShell.tsx),
+   so its last button is always reachable without scrolling the list to its end. */
+@media (min-width: 1024px) {
+  .ejo-side-panel-lg { position: sticky; top: 1.5rem; align-self: start; max-height: calc(var(--ejo-main-h, calc(100dvh - 8rem)) - 3rem); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+}
+@media (min-width: 1280px) {
+  .ejo-side-panel { position: sticky; top: 1.5rem; align-self: start; max-height: calc(var(--ejo-main-h, calc(100dvh - 8rem)) - 3rem); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+}
+
 /* ResponsiveTable (components/ui/ResponsiveTable.tsx).
    Wide tables scroll sideways inside their own box, with a soft shadow on the
    edge that has more to see; the page itself never scrolls sideways. */
@@ -255,7 +266,7 @@ body {
   .ejo-stack > table > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .ejo-stack > table > tbody > tr {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.5rem), 1fr));
     gap: 0.625rem 1rem;
     padding: 0.875rem 1rem;
     border-bottom: 1px solid var(--ejo-border);
@@ -291,6 +302,53 @@ body {
   .ejo-stack > table > tbody > tr > td[data-actions] { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 0.5rem; }
   .ejo-stack > table > tbody > tr > td[data-actions] > :is(a, button, form, div) { min-height: 2.5rem; display: inline-flex; align-items: center; }
 }
+/* The same, wherever a table measured itself wider than its box (ResponsiveTable
+   sets data-stacked): no list ever scrolls sideways; it becomes cards instead. */
+.ejo-stack[data-stacked] > table { min-width: 0; }
+.ejo-stack[data-stacked] > table, .ejo-stack[data-stacked] > table > tbody, .ejo-stack[data-stacked] > table > tfoot { display: block; width: 100%; }
+/* Totals: the label on the left, the figure on the right. */
+.ejo-stack[data-stacked] > table > tfoot > tr { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 1rem; padding: 0.75rem 1rem; border-top: 1px solid var(--ejo-border); }
+.ejo-stack-flush[data-stacked] > table > tfoot > tr { padding-inline: 0; }
+.ejo-stack[data-stacked] > table > tfoot > tr > td { display: block; padding: 0; text-align: left; }
+.ejo-stack[data-stacked] > table > tfoot > tr > td:empty { display: none; }
+.ejo-stack[data-stacked] > table > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ejo-stack[data-stacked] > table > tbody > tr {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.5rem), 1fr));
+  gap: 0.625rem 1rem;
+  padding: 0.875rem 1rem;
+  border-bottom: 1px solid var(--ejo-border);
+}
+.ejo-stack-flush[data-stacked] > table > tbody > tr { padding-inline: 0; }
+.ejo-stack[data-stacked] > table > tbody > tr:last-child { border-bottom: 0; }
+.ejo-stack[data-stacked] > table > tbody > tr > td {
+  display: block;
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* On a card there is room to wrap: chips and references never get cut off. */
+.ejo-stack.ejo-scroll-x[data-stacked] > table > tbody > tr > td,
+.ejo-stack.ejo-scroll-x[data-stacked] > table > tbody > tr > td :is(.font-mono, .truncate, .whitespace-nowrap) { white-space: normal; overflow: visible; text-overflow: clip; }
+.ejo-stack.ejo-scroll-x[data-stacked] > table > tbody > tr > td .rounded-full:has(> .truncate) { border-radius: 0.75rem; }
+.ejo-stack[data-stacked] > table > tbody > tr > td:not([data-label]),
+.ejo-stack[data-stacked] > table > tbody > tr > td[data-wide] { grid-column: 1 / -1; }
+.ejo-stack[data-stacked] > table > tbody > tr > td[data-label]::before {
+  content: attr(data-label);
+  display: block;
+  margin-bottom: 0.125rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ejo-text-muted);
+}
+.ejo-stack[data-stacked] > table > tbody > tr > td:empty,
+.ejo-stack[data-stacked] > table > tbody > tr > td[data-hide-stacked] { display: none; }
+.ejo-stack[data-stacked] > table > tbody > tr > td[data-actions] { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 0.5rem; }
+.ejo-stack[data-stacked] > table > tbody > tr > td[data-actions] > :is(a, button, form, div) { min-height: 2.5rem; display: inline-flex; align-items: center; }
 
 /* Estimate lines (components/EstimateLinesTable.tsx): the same idea, laid out
    as a line card: type and amount on top, the description, quantity × price,

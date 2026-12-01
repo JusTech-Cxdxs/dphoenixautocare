@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { guardAnyPage } from '@/lib/authz/server';
 import { getSapPostings } from '@/lib/actions/sap-postings';
 import { KINDS } from '@/lib/sap/postings';
@@ -23,8 +24,8 @@ export default async function SapPostingsPage() {
       {scopes.length === 0 ? <EmptyState icon="inbox" title="No branch you send to SAP." /> : scopes.map((s) => (
         <SectionCard key={s.id} icon={s.id === 'organisation' ? 'users' : 'building'} title={s.name}
           description={s.start ? `Postings since ${formatDateTimeCompact(s.start)} (signed off as cut over)${s.sapPlant ? ` · SAP plant ${s.sapPlant}` : ''}.` : s.id === 'organisation' ? 'Postings start the day the first branch is signed off as cut over.' : 'Postings start the day this branch is signed off as cut over (Data Exchange → Cut-over checklist).'}>
-          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Table">
-            <table className="w-full min-w-[36rem] text-left text-sm" data-testid="posting-tally">
+          <ResponsiveTable label="Kind">
+            <table className="w-full text-left text-sm" data-testid="posting-tally">
               <thead className="text-xs text-[var(--ejo-text-muted)]">
                 <tr><th className="py-1 pr-3 font-medium">Kind</th><th className="py-1 pr-3 font-medium">Not in a file yet</th><th className="py-1 pr-3 font-medium">Sent, waiting for SAP</th><th className="py-1 pr-3 font-medium">Posted</th><th className="py-1 pr-3 font-medium">Rejected</th></tr>
               </thead>
@@ -35,16 +36,16 @@ export default async function SapPostingsPage() {
                   return (
                     <tr key={k.kind} data-kind={k.kind}>
                       <td className="py-2 pr-3"><span className="font-medium text-[var(--ejo-text)]">{KINDS[k.kind].label}</span><span className="block text-xs text-[var(--ejo-text-muted)]">{KINDS[k.kind].what}</span></td>
-                      <td className="py-2 pr-3 tabular-nums">{cell(k.notSent)}{k.notSent.more ? '+' : ''}</td>
-                      <td className="py-2 pr-3 tabular-nums">{cell(k.sent)}</td>
-                      <td className="py-2 pr-3 tabular-nums">{cell(k.posted)}</td>
-                      <td className="py-2 pr-3 tabular-nums">{k.rejected.count ? <span className="text-[var(--ejo-error)]">{cell(k.rejected)}</span> : '0'}{k.resend.count ? <span className="block text-xs text-[var(--ejo-text-muted)]">{nf(k.resend.count)} to send again</span> : null}</td>
+                      <td data-label="Not in a file yet" className="py-2 pr-3 tabular-nums">{cell(k.notSent)}{k.notSent.more ? '+' : ''}</td>
+                      <td data-label="Sent, waiting for SAP" className="py-2 pr-3 tabular-nums">{cell(k.sent)}</td>
+                      <td data-label="Posted" className="py-2 pr-3 tabular-nums">{cell(k.posted)}</td>
+                      <td data-label="Rejected" className="py-2 pr-3 tabular-nums">{k.rejected.count ? <span className="text-[var(--ejo-error)]">{cell(k.rejected)}</span> : '0'}{k.resend.count ? <span className="block text-xs text-[var(--ejo-text-muted)]">{nf(k.resend.count)} to send again</span> : null}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
-          </div>
+          </ResponsiveTable>
           {s.may.make && s.start ? <div className="mt-4"><MakePostingFile scope={s.id} kinds={s.kinds.map((k) => ({ kind: k.kind, label: KINDS[k.kind].label }))} today={today} yesterday={dayBefore(today)} /></div> : null}
           {s.files.length ? (
             <ul className="mt-4 divide-y divide-[var(--ejo-border)] rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)]">

@@ -173,7 +173,7 @@ export default async function InventoryPartsPage({
         </div>
 
         {canManage ? (
-        <div id="add-part" className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 xl:sticky xl:top-6 scroll-mt-20">
+        <div id="add-part" className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
           <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Add a Part</h2>
           <form action={createPartFormAction} className="mt-4 space-y-3">
             <FormPendingOverlay />

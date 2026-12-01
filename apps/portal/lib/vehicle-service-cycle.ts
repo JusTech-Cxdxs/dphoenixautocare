@@ -1,7 +1,7 @@
 import { prisma, type Prisma } from '@ejo/database';
 import { serviceCycleFrom } from '@ejo/utils';
-import { addWorkingDays } from '@/lib/utils/working-days';
-import { featureOn } from '@/lib/modules';
+import { addWorkingDays } from './utils/working-days';
+import { featureOn } from './modules';
 
 /**
  * The next-service clock for Vehicle Services and service Job Cards.

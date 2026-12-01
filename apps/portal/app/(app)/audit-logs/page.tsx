@@ -1,4 +1,5 @@
 import { guardPage } from '@/lib/authz/server';
+import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { canSeeAuditLogs, getAuditLogPage, listAuditUsers } from '@/lib/actions/audit-logs';
 import { searchStaffOptions, loadStaffOptions } from '@/lib/actions/security';
 import { SearchableSelect } from '@/components/SearchableSelect';
@@ -97,12 +98,12 @@ export default async function AuditLogsPage({ searchParams }: { searchParams: Pr
                       {r.changes.length ? (
                         <details className="mt-2">
                           <summary className="cursor-pointer text-xs text-[var(--ejo-primary)]">What changed ({pluralize(r.changes.length, 'field')})</summary>
-                          <div className="mt-2 overflow-x-auto rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)]" tabIndex={0} role="region" aria-label="Table">
+                          <ResponsiveTable className="mt-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)]" label="Field">
                             <table className="w-full text-xs">
                               <thead className="bg-[var(--ejo-bg)]"><tr className="text-left text-[var(--ejo-text-muted)]"><th className="px-2 py-1">Field</th><th className="px-2">Before</th><th className="px-2">After</th></tr></thead>
-                              <tbody>{r.changes.map((c) => <tr key={c.field} className="border-t border-[var(--ejo-border)] align-top"><td className="px-2 py-1 text-[var(--ejo-text)]">{c.field}</td><td className="break-all px-2 text-[var(--ejo-error)]/80 line-through decoration-1">{c.before}</td><td className="break-all px-2 text-[var(--ejo-success)]">{c.after}</td></tr>)}</tbody>
+                              <tbody>{r.changes.map((c) => <tr key={c.field} className="border-t border-[var(--ejo-border)] align-top"><td className="px-2 py-1 text-[var(--ejo-text)]">{c.field}</td><td data-label="Before" className="break-all px-2 text-[var(--ejo-error)]/80 line-through decoration-1">{c.before}</td><td data-label="After" className="break-all px-2 text-[var(--ejo-success)]">{c.after}</td></tr>)}</tbody>
                             </table>
-                          </div>
+                          </ResponsiveTable>
                         </details>
                       ) : null}
                     </div>

@@ -1386,7 +1386,7 @@ export default async function VehicleServiceDetailPage({
           ) : null}
         </div>
 
-        <div className="space-y-4 xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:overflow-y-auto xl:pb-6">
+        <div className="space-y-4 ejo-side-panel xl:pb-6">
           {isApprover && service.approvalStatus === 'PENDING' && !isReadOnly ? (
             <div id="review-approval" className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-warning)]/30 bg-[var(--ejo-warning)]/5 p-5">
               <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Review this Vehicle Service</h2>

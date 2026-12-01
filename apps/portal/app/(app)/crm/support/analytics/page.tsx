@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { guardPage } from '@/lib/authz/server';
 import { getSupportAnalytics } from '@/lib/actions/support-analytics';
 import { PageHeader, SectionCard, StatTile, BarRow, EmptyState, CHART } from '@/components/ui';
@@ -102,32 +103,32 @@ export default async function SupportAnalyticsPage({ searchParams }: { searchPar
           </div>
 
           <SectionCard icon="layers" title="Teams" className="mt-6" flush>
-            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Table">
-              <table className="w-full min-w-[34rem] text-sm">
+            <ResponsiveTable label="Teams">
+              <table className="w-full text-sm">
                 <thead><tr className="border-b border-[var(--ejo-border)] text-left text-xs text-[var(--ejo-text-muted)]"><th className="px-5 py-2 font-medium">Team</th><th className="px-3 py-2 font-medium">Requests</th><th className="px-3 py-2 font-medium">Open</th><th className="px-3 py-2 font-medium">Target met</th><th className="px-3 py-2 font-medium">Satisfied</th></tr></thead>
                 <tbody>{a.queues.map((q) => (
                   <tr key={q.id} className="border-b border-[var(--ejo-border)] last:border-0">
                     <td className="px-5 py-2"><Link href={href({ queue: q.id })} prefetch={false} className="font-medium text-[var(--ejo-primary)] hover:underline">{q.name}</Link></td>
-                    <td className="px-3 py-2 tabular-nums">{q.total}</td><td className="px-3 py-2 tabular-nums">{q.open}</td><td className="px-3 py-2 tabular-nums">{pct(q.slaAttainment)}</td><td className="px-3 py-2 tabular-nums">{pct(q.csat)}</td>
+                    <td data-label="Requests" className="px-3 py-2 tabular-nums">{q.total}</td><td data-label="Open" className="px-3 py-2 tabular-nums">{q.open}</td><td data-label="Target met" className="px-3 py-2 tabular-nums">{pct(q.slaAttainment)}</td><td data-label="Satisfied" className="px-3 py-2 tabular-nums">{pct(q.csat)}</td>
                   </tr>
                 ))}</tbody>
               </table>
-            </div>
+            </ResponsiveTable>
           </SectionCard>
 
           {a.agents.length ? (
             <SectionCard icon="users" title="People" description="For the people who run the centre. Small numbers say little; satisfaction shows from 3 ratings." className="mt-6" flush>
-              <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Table">
-                <table className="w-full min-w-[34rem] text-sm">
+              <ResponsiveTable label="People">
+                <table className="w-full text-sm">
                   <thead><tr className="border-b border-[var(--ejo-border)] text-left text-xs text-[var(--ejo-text-muted)]"><th className="px-5 py-2 font-medium">Colleague</th><th className="px-3 py-2 font-medium">Requests</th><th className="px-3 py-2 font-medium">Resolved</th><th className="px-3 py-2 font-medium">First answer (median)</th><th className="px-3 py-2 font-medium">Reopened</th><th className="px-3 py-2 font-medium">Satisfied</th></tr></thead>
                   <tbody>{a.agents.map((p) => (
                     <tr key={p.userId} className="border-b border-[var(--ejo-border)] last:border-0">
-                      <td className="px-5 py-2 font-medium text-[var(--ejo-text)]">{p.name}</td><td className="px-3 py-2 tabular-nums">{p.handled}</td><td className="px-3 py-2 tabular-nums">{p.resolved}</td>
-                      <td className="px-3 py-2 tabular-nums">{minutesLabel(p.firstResponseMedianMin)}</td><td className="px-3 py-2 tabular-nums">{p.reopened}</td><td className="px-3 py-2 tabular-nums">{pct(p.csat)}</td>
+                      <td className="px-5 py-2 font-medium text-[var(--ejo-text)]">{p.name}</td><td data-label="Requests" className="px-3 py-2 tabular-nums">{p.handled}</td><td data-label="Resolved" className="px-3 py-2 tabular-nums">{p.resolved}</td>
+                      <td data-label="First answer (median)" className="px-3 py-2 tabular-nums">{minutesLabel(p.firstResponseMedianMin)}</td><td data-label="Reopened" className="px-3 py-2 tabular-nums">{p.reopened}</td><td data-label="Satisfied" className="px-3 py-2 tabular-nums">{pct(p.csat)}</td>
                     </tr>
                   ))}</tbody>
                 </table>
-              </div>
+              </ResponsiveTable>
             </SectionCard>
           ) : null}
         </>
