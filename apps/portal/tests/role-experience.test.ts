@@ -55,7 +55,8 @@ test('Approvals is in the menu for people who decide things, not for the worksho
   for (const role of ['technician', 'receptionist', 'security-officer', 'calendar-user', 'broadcaster', 'warranty-officer']) {
     assert.ok(!keys([role]).includes('approvals'), `${role}: no Approvals`);
   }
-  assert.ok(navigationFor(who([], { isSuperAdmin: true })).some((i) => i.key === 'approvals'), 'the platform team');
+  // The platform support account decides nothing in the workshop: no Approvals.
+  assert.ok(!navigationFor(who([], { isSuperAdmin: true })).some((i) => i.key === 'approvals'), 'the platform support account');
 });
 
 test('delivery costs (goods receipts, pricing) are for the Store, Finance, management and Warranty only', () => {

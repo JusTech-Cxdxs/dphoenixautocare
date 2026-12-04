@@ -40,7 +40,7 @@ test('the lens narrows, never widens, and is never a permission', () => {
   // Logs follow the lens by who acted; a quoted error reference is always found.
   assert.match(read('lib/actions/audit-logs.ts'), /f\.userId \? \{ userId: f\.userId \} : await lensPeopleWhere\(\)/);
   assert.match(read('lib/actions/error-log.ts'), /ref \? \{ ref \} : await lensPeopleWhere\(\)/);
-  assert.match(read('app/(app)/layout.tsx'), /assist \? null : await getBranchLensOptions\(\)/);
+  assert.match(read('app/(app)/layout.tsx'), /assist \|\| !featureOn\('multiBranch'\) \? null : await getBranchLensOptions\(\)/);
 });
 
 test('team performance: counts, speed against the standard, rework, rating', () => {

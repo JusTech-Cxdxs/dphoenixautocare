@@ -1,10 +1,10 @@
 /**
- * Deleting a staff member: two steps, both for the platform administrator
- * only. First the Recycle bin (restorable), then "Delete permanently" from the
- * bin, confirmed by typing their email. Permanent deletion removes the
+ * Deleting a staff member: two steps, both for the MD only. First the
+ * Recycle bin (restorable), then "Delete permanently" from the bin, confirmed
+ * by typing their email (or, for someone without a login, their full name). Permanent deletion removes the
  * account, sessions and sign-in records and erases the personal details, but
  * keeps the name on past work and records who deleted them, when and why. The
- * Owner / MD and the Front Desk can only switch someone off. Read from the
+ * Administrator can only switch someone off. Read from the
  * source: the database half is exercised by the browser tests.
  */
 import { test } from 'node:test';
@@ -22,11 +22,11 @@ const fnBody = (file: string, name: string) => {
   return s.slice(at, end < 0 ? undefined : end);
 };
 
-test('only the platform administrator moves staff to the bin or deletes them permanently', () => {
+test('only the MD moves staff to the bin or deletes them permanently', () => {
   for (const fn of ['deleteStaffToBin', 'deleteStaffPermanently']) {
     const body = fnBody('lib/actions/users-admin.ts', fn);
-    const guard = body.indexOf('if (!p.isSuperAdmin) throw new Error(');
-    assert.ok(guard > 0, `${fn}: platform administrator only`);
+    const guard = body.indexOf("if (!p.roleSlugs.includes('owner')) throw new Error(");
+    assert.ok(guard > 0, `${fn}: the MD only`);
     assert.ok(guard < body.indexOf('prisma.'), `${fn}: checked before anything is read or changed`);
     assert.match(body, /You can switch the account off instead\./, `${fn}: the plain-words way out`);
     assert.match(body, /userId === p\.userId\) throw new Error\('You cannot delete your own account\.'\)/, fn);
@@ -36,31 +36,32 @@ test('only the platform administrator moves staff to the bin or deletes them per
   }
 });
 
-test('the Owner / MD and the Front Desk switch a person off; they have no delete', () => {
+test('the Administrator switches a person off; only the MD has delete', () => {
   const set = fnBody('lib/actions/users-admin.ts', 'setStaffActive');
   // (Switching off signs the person out; it never deletes or erases them.)
   assert.doesNotMatch(set, /eraseStaffAccount|moveStaffToBin|user\.delete\(|user\.deleteMany\(/);
   const page = src('app/(app)/users/page.tsx');
-  // The delete form on the Users page is shown to the platform team only.
+  // The delete form on the Users page is shown to the MD only.
   const del = page.indexOf('action={deleteStaffFormAction}');
   assert.ok(del > 0);
-  assert.match(page.slice(Math.max(0, del - 300), del), /\{isPlatformTeam && /);
-  assert.match(src('lib/actions/users-admin.ts'), /isPlatformTeam: p\.isSuperAdmin,/);
-  // On the Recycle bin, "Delete permanently" is shown to the platform administrator only.
+  assert.match(page.slice(Math.max(0, del - 300), del), /\{isMd && /);
+  assert.match(src('lib/actions/users-admin.ts'), /isMd: p\.roleSlugs\.includes\('owner'\),/);
+  // On the Recycle bin, "Delete permanently" is shown to the MD only.
   const bin = src('app/(app)/recycle-bin/page.tsx');
-  assert.match(bin, /\{isPlatform && r\.entityType === 'User' \? \(\s*r\.staffEmail \? <DeleteStaffPermanently /);
-  assert.match(src('lib/actions/recycle-bin.ts'), /isPlatform: p\.isSuperAdmin,/);
+  assert.match(bin, /isMd && r\.staffEmail \? <DeleteStaffPermanently /);
+  assert.match(src('lib/actions/recycle-bin.ts'), /isMd: p\.roleSlugs\.includes\('owner'\),/);
 });
 
 test('permanent deletion: from the bin only, with a reason and the email typed exactly', () => {
   const body = fnBody('lib/actions/users-admin.ts', 'deleteStaffPermanently');
   assert.match(body, /Give the reason for deleting this staff member permanently\./);
   assert.match(body, /if \(!user\.binnedAt\) throw new Error\('Move the account to the Recycle bin first\./);
-  assert.match(body, /confirmEmail\.trim\(\)\.toLowerCase\(\) !== user\.email\.toLowerCase\(\)/);
+  assert.match(body, /const typed = confirmEmail\.trim\(\)\.toLowerCase\(\);/);
+  assert.match(body, /typed !== user\.email\.toLowerCase\(\) && typed !== user\.fullName\.trim\(\)\.toLowerCase\(\)/);
   assert.match(body, /This staff member has already been deleted permanently\./);
   // Every refusal comes before the erase.
   const erase = body.indexOf('eraseStaffAccount(');
-  for (const m of ['binnedAt)', 'confirmEmail', 'isSuperAdmin', 'erasedAt)']) assert.ok(body.indexOf(m) < erase, m);
+  for (const m of ['binnedAt)', 'confirmEmail', "includes('owner')", 'erasedAt)']) assert.ok(body.indexOf(m) < erase, m);
   // The record of the deletion: who, when (the audit entry's own time) and why, by name, never the email.
   assert.match(body, /action: 'user\.deleted_permanently'/);
   const audit = body.slice(body.indexOf("action: 'user.deleted_permanently'"));

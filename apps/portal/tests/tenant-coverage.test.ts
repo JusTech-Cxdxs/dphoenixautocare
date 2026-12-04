@@ -85,6 +85,10 @@ const READ_FENCES = [
   'myBuild(', 'lineFence(',
   // The demo console (lib/actions/demo-console.ts): the platform team only (platformTeam() — the Master Administrator), any organisation by design (platformOrg).
   'platformOrg(',
+  // The short job flow (lib/actions/job-flow.ts): the job card loaded, then authorize('workshop.job.run_alone', { branchId }) at its branch.
+  'runningThe(',
+  // Staff records (lib/actions/users-admin.ts): the person found inside the administrator's own organisation.
+  'manageableStaff(',
 ];
 
 /** Reads that need no record fence, with the reason. */

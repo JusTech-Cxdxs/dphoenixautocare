@@ -52,9 +52,11 @@ test('the CSV export neutralises spreadsheet formulas and quotes every cell', ()
   assert.ok(csv.startsWith('\uFEFF"A","B"\r\n"1",""'));
 });
 
-test('Headquarters: leadership with the whole organisation in view; a branch manager is kept to the branch', () => {
-  assert.ok(navigationFor(who(['executive'])).some((i) => i.key === 'headquarters'));
-  assert.ok(navigationFor(who(['administrator'])).some((i) => i.key === 'headquarters'));
+test('Headquarters: kept behind the multiBranch setting (one workshop: in nobody\'s menu); a branch manager is kept to the branch', () => {
+  // One workshop (multiBranch off): Headquarters is in nobody's menu, and the page is not found.
+  assert.ok(!navigationFor(who(['executive'])).some((i) => i.key === 'headquarters'));
+  assert.ok(!navigationFor(who(['owner'])).some((i) => i.key === 'headquarters'));
+  assert.match(read('app/(app)/headquarters/layout.tsx'), /if \(!featureOn\('multiBranch'\)\) notFound\(\)/);
   assert.ok(!navigationFor(who(['workshop-manager'])).some((i) => i.key === 'headquarters'), 'branch scope: not in the menu');
   assert.ok(!navigationFor(who(['technician'])).some((i) => i.key === 'headquarters'));
   assert.equal(decide(who(['technician']), 'analytics.business.view').allowed, false);
