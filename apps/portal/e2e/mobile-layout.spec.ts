@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { CUSTOMER, SUPERMANAGER } from './people';
 import { as, open, expectHealthy, noSidewaysScroll } from './helpers';
 import { db, freshVehicle } from './db';
-import { addLine, assignTechnician, card, expectEstimateTotal, jcForm, managerApprovesEstimate, notifyCustomer, openJobCard, recordPayment, submitEstimate, supervisorApproves, supervisorApprovesEstimate, technicianAccepts } from './workflows';
+import { addLine, assignTechnician, card, expectEstimateTotal, jcForm, managerApprovesEstimate, notifyCustomer, openJobCard, recordPayment, showOpenJobCardForm, submitEstimate, supervisorApproves, supervisorApprovesEstimate, technicianAccepts } from './workflows';
 import { EXTERNAL_PROCUREMENT_ENABLED, INVENTORY_ENABLED, WARRANTY_ENABLED } from './edition';
 
 /**
@@ -170,7 +170,7 @@ async function formFitsPhone(form: Locator, what: string) {
 test('opening a Job Card on a phone: the form fits and nothing overlaps', async ({ page }) => {
   await as(page, 'receptionist');
   await open(page, '/workshop/job-cards');
-  const form = jcForm(page, 'Open Job Card');
+  const form = await showOpenJobCardForm(page);
   await form.getByRole('button', { name: '+ Add another complaint' }).click();
   await formFitsPhone(form, 'Open Job Card');
   await noSidewaysScroll(page, '/workshop/job-cards');

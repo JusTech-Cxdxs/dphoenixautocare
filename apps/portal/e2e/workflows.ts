@@ -56,24 +56,39 @@ export async function pickSearchable(scope: Locator | Page, page: Page, text: st
 export const suggestion = (page: Page, option: RegExp | string): Locator =>
   page.locator('button[role="option"]').filter({ hasText: option }).first();
 
+/**
+ * The "Open Job Card" form on the Job Cards page. On a narrow screen it sits
+ * behind a button above the list, so this shows it first.
+ */
+export async function showOpenJobCardForm(page: Page): Promise<Locator> {
+  const reveal = page.getByRole('button', { name: 'Open a new Job Card' });
+  const form = jcForm(page, 'Open Job Card');
+  // Wait for the page to show one of the two before deciding which it is.
+  await expect(reveal.or(form).first()).toBeVisible();
+  if (await reveal.isVisible().catch(() => false)) {
+    // The button answers once the page is ready: tap again until the form shows.
+    await expect(async () => {
+      if (!(await form.isVisible()) && (await reveal.isVisible())) await reveal.click();
+      await expect(form).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 30_000 });
+  }
+  return form;
+}
+
 /** Front desk opens a Job Card for a vehicle; returns its path. */
 export async function openJobCard(page: Page, opts: { plate: string; customer?: string; supervisor?: Person; complaint?: string; mileage?: number; service?: boolean }): Promise<string> {
   return test.step(`front desk opens a ${opts.service ? 'service ' : ''}Job Card for ${opts.plate}`, async () => {
     await page.goto('/workshop/job-cards');
-    // On a narrow screen the form sits behind a button above the list.
-    const reveal = page.getByRole('button', { name: 'Open a new Job Card' });
-    const form = jcForm(page, 'Open Job Card');
-    // Wait for the page to show one of the two before deciding which it is.
-    await expect(reveal.or(form).first()).toBeVisible();
-    if (await reveal.isVisible().catch(() => false)) {
-      // The button answers once the page is ready: tap again until the form shows.
+    const form = await showOpenJobCardForm(page);
+    // "What is this visit for?" — Repair is chosen by default. The choice
+    // answers once the page is ready: choose again until it holds.
+    if (opts.service) {
+      const service = form.getByRole('radio', { name: 'Service' });
       await expect(async () => {
-        if (!(await form.isVisible()) && (await reveal.isVisible())) await reveal.click();
-        await expect(form).toBeVisible({ timeout: 2000 });
+        await service.click({ timeout: 2000 });
+        await expect(service).toBeChecked({ timeout: 1000 });
       }).toPass({ timeout: 30_000 });
     }
-    // "What is this visit for?" — Repair is chosen by default.
-    if (opts.service) await form.getByRole('radio', { name: 'Service' }).check();
     await form.getByPlaceholder('Search by name, email, or phone…').fill(opts.customer ?? CUSTOMER.name);
     await page.getByRole('option', { name: new RegExp(opts.customer ?? CUSTOMER.name) }).first().click();
     const vehicle = form.locator('select[name="vehicleId"]');

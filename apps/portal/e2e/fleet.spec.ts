@@ -67,7 +67,9 @@ test('one fleet: the figures, and each vehicle with mileage, last service, next 
   await as(page, 'receptionist');
   await page.goto(`/fleet/${FLEET.id}`);
   await expect(page.getByRole('heading', { name: FLEET.name, level: 1 })).toBeVisible();
+  // The page arrives in two steps; wait until it has settled into one copy.
   const figures = page.getByTestId('fleet-figures');
+  await expect(figures).toHaveCount(1);
   await expect(figures).toContainText('Vehicles');
   await expect(figures).toContainText('Overdue for service');
   await expect(figures).toContainText('In the workshop now');
