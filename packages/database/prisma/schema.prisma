@@ -123,6 +123,17 @@ model Organisation {
   // only while depositRequired is on.
   depositRequired Boolean @default(false)
   depositPercent  Int     @default(70)
+  // How the workshop runs (Organisation → How the workshop runs).
+  // The MD approves each estimate before it goes to the customer: off unless
+  // switched on (Front Desk then sends it to the MD instead of the customer).
+  estimateNeedsMdApproval Boolean @default(false)
+  // The Front Desk (Admin) role sees the business's money totals (Business
+  // Analytics, the figures on the dashboard). Amounts on a job stay visible.
+  frontDeskSeesMoney      Boolean @default(true)
+  // Roles switched on beyond the edition's own two (Owner / MD and Front
+  // Desk (Admin)): their slugs. A role not listed is hidden from the role
+  // pickers; people who already hold it keep it.
+  extraRoles              String[] @default([])
   // A demonstration organisation: the only kind that gets demo people with
   // sign-ins and demo records (apps/portal/lib/demo). Set by the platform
   // team or `npm run demo:reset`; a real organisation never has it.
@@ -863,6 +874,9 @@ model JobCard {
   complaint   String?       // legacy single-field complaint, kept for Job Cards created before per-item complaints existed — new Job Cards use `complaints` below instead
   diagnosis   String?       // technician/service-advisor findings, filled in after inspection
   mileageAtCheckIn Int?
+  // Who did the work, as written on the paper job sheet, where the
+  // technicians do not sign in themselves (the one-person workshop).
+  technicianName   String?
 
   assignedTechnicianId String? // User.id — nullable until a technician is assigned
   // Separate from status/approvalStatus: being assigned is not the same as

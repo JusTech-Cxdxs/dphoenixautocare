@@ -156,13 +156,32 @@ async function currentUserIsMasterAdminUncached(): Promise<boolean> {
 }
 
 
+/**
+ * May this person do any step of a job themselves? The platform's Master
+ * Administrator, and a person who runs jobs alone ('workshop.job.run_alone':
+ * the Owner / MD and the Front Desk (Admin) of a one-person workshop). The
+ * steps a supervisor, a technician or a manager would take are theirs to
+ * take; the tenant fence, the money rules and the audit trail are not eased.
+ */
+async function actsForAnyRoleUncached(branchId: string | null): Promise<boolean> {
+  if (await currentUserIsMasterAdmin()) return true;
+  // A person who runs jobs alone does so on the jobs of their own
+  // organisation only: the job's branch is checked (the tenant fence), and
+  // with no job named nothing is eased.
+  return branchId ? allows('workshop.job.run_alone', { branchId }) : false;
+}
+const actsForAnyRoleCached = cache(actsForAnyRoleUncached);
+export async function actsForAnyRole(branchId?: string | null): Promise<boolean> {
+  return actsForAnyRoleCached(branchId ?? null);
+}
+
 /** Only the Job Card's assigned supervisor, or a Master Administrator, may approve or reject it. */
-export async function requireJobCardApprover(jobCard: { supervisorId: string | null }): Promise<{ id: string }> {
+export async function requireJobCardApprover(jobCard: { supervisorId: string | null; branchId: string }): Promise<{ id: string }> {
   const user = await requireUser();
   if (jobCard.supervisorId === user.id) {
     return user;
   }
-  if (await currentUserIsMasterAdmin()) {
+  if (await actsForAnyRole(jobCard.branchId)) {
     return user;
   }
   return refuse('workshop.job.supervise', 'requireJobCardApprover', 'Only the assigned supervisor can approve or reject this Job Card.');
@@ -1205,7 +1224,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
   // bypasses it. CHECKED_OUT and cancellation moves are covered by the guards
   // above; this only handles plain single-step moves.
   if (priorStatus !== status && priorStatus !== JobCardStatus.CANCELLED) {
-    const isMasterAdmin = await currentUserIsMasterAdmin();
+    const isMasterAdmin = await actsForAnyRole(jobCard.branchId);
     if (!isMasterAdmin) {
       const managers = await listEligibleManagersForBranch(jobCard.branchId);
       const roleContext = {
@@ -1514,7 +1533,7 @@ export async function approveJobCard(jobCardId: string, notes?: string): Promise
   await refuseDuringAssist('approveJobCard');
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
-    select: { supervisorId: true, jobNumber: true, approvalStatus: true },
+    select: { branchId: true, supervisorId: true, jobNumber: true, approvalStatus: true },
   });
   if (!jobCard) {
     throw new WorkshopActionError('Job Card not found.');
@@ -1562,7 +1581,7 @@ export async function rejectJobCard(jobCardId: string, reason: string, notes?: s
   }
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
-    select: { supervisorId: true, jobNumber: true, approvalStatus: true },
+    select: { branchId: true, supervisorId: true, jobNumber: true, approvalStatus: true },
   });
   if (!jobCard) {
     throw new WorkshopActionError('Job Card not found.');
@@ -1623,7 +1642,7 @@ export async function reassignSupervisor(jobCardId: string, newSupervisorId: str
   if (!jobCard) {
     throw new WorkshopActionError('Job Card not found.');
   }
-  if (jobCard.createdById !== user.id && !(await currentUserIsMasterAdmin())) {
+  if (jobCard.createdById !== user.id && !(await actsForAnyRole(jobCard.branchId))) {
     return refuse('workshop.job_card.create', 'reassignSupervisor', 'Only this Job Card\'s creator can reassign the supervisor.');
   }
   if (!jobCard.departmentId) {
@@ -1716,9 +1735,9 @@ export async function assignTechnician(jobCardId: string, technicianId: string) 
   // Only this job's supervisor (Master Admin always) assigns its technician,
   // checked on the record itself.
   await authorizeOnJobCard('workshop.technician.assign', jobCardId, 'assignTechnician');
-  const current = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { status: true, supervisorId: true } });
+  const current = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { status: true, supervisorId: true, branchId: true } });
   if (!current) throw new WorkshopActionError('Job Card not found.');
-  if (current.supervisorId !== actor.id && !(await currentUserIsMasterAdmin())) {
+  if (current.supervisorId !== actor.id && !(await actsForAnyRole(current.branchId))) {
     return refuse('workshop.technician.assign', 'assignTechnician', 'Only the assigned supervisor can assign the technician on this Job Card.');
   }
   if (['CLOSED', 'CHECKED_OUT', 'CANCELLED'].includes(current.status)) throw new WorkshopActionError('This Job Card is finished — the technician can no longer change.');
@@ -1794,12 +1813,12 @@ export async function assignTechnician(jobCardId: string, technicianId: string) 
 }
 
 /** Only the assigned technician, or a Master Administrator, may respond to an assignment. */
-async function requireAssignedTechnician(jobCard: { assignedTechnicianId: string | null }): Promise<{ id: string }> {
+async function requireAssignedTechnician(jobCard: { assignedTechnicianId: string | null; branchId: string }): Promise<{ id: string }> {
   const user = await requireUser();
   if (jobCard.assignedTechnicianId === user.id) {
     return user;
   }
-  if (await currentUserIsMasterAdmin()) {
+  if (await actsForAnyRole(jobCard.branchId)) {
     return user;
   }
   return refuse('workshop.job.work', 'requireAssignedTechnician', 'Only the assigned technician can respond to this assignment.');
@@ -1865,7 +1884,7 @@ async function notifySupervisorOfTechnicianResponse(params: {
 export async function acceptTechnicianAssignment(jobCardId: string): Promise<void> {
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
-    select: { assignedTechnicianId: true, jobNumber: true, technicianAcceptanceStatus: true },
+    select: { branchId: true, assignedTechnicianId: true, jobNumber: true, technicianAcceptanceStatus: true },
   });
   if (!jobCard) {
     throw new WorkshopActionError('Job Card not found.');
@@ -1906,7 +1925,7 @@ export async function rejectTechnicianAssignment(jobCardId: string, reason: stri
   }
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
-    select: { assignedTechnicianId: true, jobNumber: true, technicianAcceptanceStatus: true },
+    select: { branchId: true, assignedTechnicianId: true, jobNumber: true, technicianAcceptanceStatus: true },
   });
   if (!jobCard) {
     throw new WorkshopActionError('Job Card not found.');
@@ -2029,12 +2048,13 @@ export type EstimateLineItemInput = {
 async function requireEstimateContributor(jobCard: {
   supervisorId: string | null;
   assignedTechnicianId: string | null;
+  branchId: string;
 }): Promise<{ id: string }> {
   const user = await requireUser();
   if (jobCard.supervisorId === user.id || jobCard.assignedTechnicianId === user.id) {
     return user;
   }
-  if (await currentUserIsMasterAdmin()) {
+  if (await actsForAnyRole(jobCard.branchId)) {
     return user;
   }
   return refuse('workshop.estimate.edit', 'requireEstimateContributor', 
@@ -2048,10 +2068,10 @@ async function requireEstimateContributor(jobCard: {
  * being set. */
 async function requirePricingAuthority(
   type: EstimateLineItemType,
-  jobCard: { supervisorId: string | null; assignedTechnicianId: string | null },
+  jobCard: { supervisorId: string | null; assignedTechnicianId: string | null; branchId: string },
   userId: string,
 ): Promise<void> {
-  if (await currentUserIsMasterAdmin()) return;
+  if (await actsForAnyRole(jobCard.branchId)) return;
   if (userId === jobCard.supervisorId) return;
   const technicianPriceableTypes: EstimateLineItemType[] = ['EXTERNAL_PART', 'EXTERNAL_JOB'];
   if (userId === jobCard.assignedTechnicianId && technicianPriceableTypes.includes(type)) return;
@@ -2109,7 +2129,7 @@ export async function addEstimateLineItem(jobCardId: string, input: EstimateLine
 
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
-    select: { supervisorId: true, assignedTechnicianId: true, jobNumber: true, approvalStatus: true },
+    select: { branchId: true, supervisorId: true, assignedTechnicianId: true, jobNumber: true, approvalStatus: true },
   });
   if (!jobCard) {
     throw new WorkshopActionError('Job Card not found.');
@@ -2222,7 +2242,7 @@ export async function updateEstimateLineItem(lineItemId: string, input: Estimate
         select: {
           jobCardId: true,
           status: true,
-          jobCard: { select: { supervisorId: true, assignedTechnicianId: true } },
+          jobCard: { select: { branchId: true, supervisorId: true, assignedTechnicianId: true } },
         },
       },
     },
@@ -2295,7 +2315,7 @@ export async function deleteEstimateLineItem(lineItemId: string): Promise<void> 
         select: {
           jobCardId: true,
           status: true,
-          jobCard: { select: { supervisorId: true } },
+          jobCard: { select: { branchId: true, supervisorId: true } },
         },
       },
     },
@@ -2313,7 +2333,7 @@ export async function deleteEstimateLineItem(lineItemId: string): Promise<void> 
   const user = await requireUser();
   const isOwnEntry = lineItem.enteredById === user.id;
   const isSupervisor = lineItem.estimate.jobCard.supervisorId === user.id;
-  const isMasterAdmin = await currentUserIsMasterAdmin();
+  const isMasterAdmin = await actsForAnyRole(lineItem.estimate.jobCard.branchId);
   if (!isOwnEntry && !isSupervisor && !isMasterAdmin) {
     return refuse('workshop.estimate.edit', 'deleteEstimateLineItem', 'Only whoever entered this line or the assigned supervisor can remove it.');
   }
@@ -2352,7 +2372,7 @@ export async function setEstimateLineDiscount(lineItemId: string, amount: number
   const why = reason.trim().slice(0, 300);
   const line = await prisma.estimateLineItem.findUnique({
     where: { id: lineItemId },
-    select: { type: true, description: true, amount: true, billTo: true, discountAmount: true, estimateId: true, estimate: { select: { jobCardId: true, status: true, jobCard: { select: { supervisorId: true, assignedTechnicianId: true } } } } },
+    select: { type: true, description: true, amount: true, billTo: true, discountAmount: true, estimateId: true, estimate: { select: { jobCardId: true, status: true, jobCard: { select: { branchId: true, supervisorId: true, assignedTechnicianId: true } } } } },
   });
   if (!line) throw new WorkshopActionError('Estimate line item not found.');
   if (!(DISCOUNT_EDITABLE as readonly string[]).includes(line.estimate.status)) throw new WorkshopActionError(discountLockedMessage(line.estimate.status));
@@ -2385,7 +2405,7 @@ export async function setEstimateDiscount(jobCardId: string, amount: number, rea
   const why = reason.trim().slice(0, 300);
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
-    select: { supervisorId: true, assignedTechnicianId: true, estimate: { select: { id: true, status: true, discountAmount: true, discountReason: true, lineItems: ESTIMATE_TOTALS_SELECT.lineItems } }, ...JOB_CARD_BILLING_SELECT },
+    select: { branchId: true, supervisorId: true, assignedTechnicianId: true, estimate: { select: { id: true, status: true, discountAmount: true, discountReason: true, lineItems: ESTIMATE_TOTALS_SELECT.lineItems } }, ...JOB_CARD_BILLING_SELECT },
   });
   if (!jobCard?.estimate) throw new WorkshopActionError('This Job Card has no estimate yet.');
   const estimate = jobCard.estimate;
@@ -2438,7 +2458,7 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
     select: {
-      supervisorId: true, assignedTechnicianId: true, approvalStatus: true, mileageAtCheckIn: true, status: true,
+      branchId: true, supervisorId: true, assignedTechnicianId: true, approvalStatus: true, mileageAtCheckIn: true, status: true,
       estimate: { select: { id: true, status: true, discountAmount: true, discountReason: true, vatExempt: true, lineItems: { select: { id: true, type: true, description: true, quantity: true, unitPrice: true, amount: true, unitOfMeasure: true, discountAmount: true, billTo: true, enteredById: true } } } },
       ...JOB_CARD_BILLING_SELECT,
     },
@@ -2466,7 +2486,7 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
   for (const l of diff.added) if (l.unitPrice !== null) await requirePricingAuthority(l.type, jobCard, editor.id);
   for (const c of diff.changed) if (c.after.unitPrice !== null && (c.priceChanged || c.before.type !== c.after.type)) await requirePricingAuthority(c.after.type, jobCard, editor.id);
   // Removing a line: whoever entered it, the supervisor, or a person who may act for any role.
-  if (diff.removed.length > 0 && jobCard.supervisorId !== editor.id && !(await currentUserIsMasterAdmin())) {
+  if (diff.removed.length > 0 && jobCard.supervisorId !== editor.id && !(await actsForAnyRole(jobCard.branchId))) {
     const enteredBy = new Map(existing.map((l) => [l.id, l.enteredById]));
     if (diff.removed.some((l) => enteredBy.get(l.id) !== editor.id)) {
       return refuse('workshop.estimate.edit', 'saveEstimate', 'Only whoever entered a line or the assigned supervisor can remove it.');
@@ -2614,13 +2634,13 @@ async function sendEstimateNudge(params: {
 export async function notifySupervisorAboutEstimate(jobCardId: string, note?: string): Promise<void> {
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
-    select: { supervisorId: true, assignedTechnicianId: true },
+    select: { branchId: true, supervisorId: true, assignedTechnicianId: true },
   });
   if (!jobCard) {
     throw new WorkshopActionError('Job Card not found.');
   }
   const user = await requireUser();
-  const isMasterAdmin = await currentUserIsMasterAdmin();
+  const isMasterAdmin = await actsForAnyRole(jobCard.branchId);
   if (user.id !== jobCard.assignedTechnicianId && !isMasterAdmin) {
     return refuse('workshop.estimate.edit', 'notifySupervisorAboutEstimate', 'Only the assigned technician can notify the supervisor about this estimate.');
   }
@@ -2640,7 +2660,7 @@ export async function notifySupervisorAboutEstimate(jobCardId: string, note?: st
 export async function notifyTechnicianAboutEstimate(jobCardId: string, note?: string): Promise<void> {
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
-    select: { supervisorId: true, assignedTechnicianId: true },
+    select: { branchId: true, supervisorId: true, assignedTechnicianId: true },
   });
   if (!jobCard) {
     throw new WorkshopActionError('Job Card not found.');
@@ -2670,7 +2690,7 @@ export async function submitEstimateForValidation(jobCardId: string): Promise<vo
         select: {
           jobNumber: true,
           supervisorId: true,
-          assignedTechnicianId: true,
+          branchId: true, assignedTechnicianId: true,
           department: { select: { name: true } },
           customer: { select: { fullName: true } },
           supervisor: { select: { fullName: true, email: true } },
@@ -2942,7 +2962,7 @@ export async function approveEstimateAsManager(jobCardId: string, approveDiscoun
   await authorize('workshop.estimate.final_approve', { branchId: estimate.jobCard.branchId }, 'approveEstimateAsManager');
   // Segregation of duties: the Manager's approval must come from someone other
   // than the supervisor who approved it.
-  if (estimate.approvedById === user.id && !(await currentUserIsMasterAdmin())) {
+  if (estimate.approvedById === user.id && !(await actsForAnyRole(estimate.jobCard.branchId))) {
     throw new WorkshopActionError('You approved this estimate as its supervisor — another Manager gives the final approval.');
   }
   // The discount rule (Billing & tax): above the limit, the Manager approves it explicitly.
@@ -3076,6 +3096,7 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
       jobCard: {
         select: {
           createdById: true,
+          branchId: true,
           customerId: true,
           jobNumber: true,
           vehicle: { select: { make: true, model: true, plateNumber: true, chassisNumber: true } },
@@ -3093,7 +3114,7 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
     throw new WorkshopActionError('This estimate has not been approved by the manager yet.');
   }
   const user = await requireUser();
-  const isMasterAdmin = await currentUserIsMasterAdmin();
+  const isMasterAdmin = await actsForAnyRole(estimate.jobCard.branchId);
   if (user.id !== estimate.jobCard.createdById && !isMasterAdmin) {
     return refuse('workshop.customer.notify', 'notifyCustomerOfApprovedEstimate', 'Only whoever created this Job Card can notify the customer.');
   }
@@ -3611,12 +3632,13 @@ export async function recordPayment(
 async function requireJobCardCreatorOrSupervisor(jobCard: {
   createdById: string;
   supervisorId: string | null;
+  branchId: string;
 }): Promise<{ id: string }> {
   const user = await requireUser();
   if (user.id === jobCard.createdById || user.id === jobCard.supervisorId) {
     return user;
   }
-  if (await currentUserIsMasterAdmin()) {
+  if (await actsForAnyRole(jobCard.branchId)) {
     return user;
   }
   return refuse('workshop.close.request', 'requireJobCardCreatorOrSupervisor', 
@@ -3781,7 +3803,7 @@ export async function approveCancellationRequest(requestId: string, decisionNote
   }
   const user = await requireEligibleManager(request.jobCard.branchId, 'workshop.close.approve');
   // Segregation of duties: whoever asked for this cannot also approve it.
-  if (request.requestedById === user.id && !(await currentUserIsMasterAdmin())) {
+  if (request.requestedById === user.id && !(await actsForAnyRole(request.jobCard.branchId))) {
     throw new WorkshopActionError('You asked for this — another Manager decides it.');
   }
 
@@ -4116,7 +4138,7 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
   }
   const user = await requireEligibleManager(request.jobCard.branchId, 'workshop.close.approve');
   // Segregation of duties: whoever asked for this cannot also approve it.
-  if (request.requestedById === user.id && !(await currentUserIsMasterAdmin())) {
+  if (request.requestedById === user.id && !(await actsForAnyRole(request.jobCard.branchId))) {
     throw new WorkshopActionError('You asked for this — another Manager decides it.');
   }
   // Money is checked again at the decision: paid in full, or an organisation

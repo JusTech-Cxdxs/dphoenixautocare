@@ -1023,7 +1023,7 @@ export async function notifyTechnicianAboutServiceEstimate(vehicleServiceId: str
   await assertServiceNotEscalated({ vehicleServiceId });
   const service = await prisma.vehicleService.findUnique({
     where: { id: vehicleServiceId },
-    select: { supervisorId: true, assignedTechnicianId: true },
+    select: { branchId: true, supervisorId: true, assignedTechnicianId: true },
   });
   if (!service) {
     throw new ServiceEstimateActionError('Vehicle Service not found.');

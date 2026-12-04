@@ -54,6 +54,7 @@ export const PERMISSIONS = {
   'workshop.job_card.view': { module: 'Workshop', label: 'View Job Cards and Vehicle Services' },
   'workshop.job_card.create': { module: 'Workshop', label: 'Open Job Cards and Vehicle Services (front desk)' },
   'workshop.customer.manage': { module: 'Workshop', label: 'Register customers and vehicles (front desk)' },
+  'workshop.job.run_alone': { module: 'Workshop', label: 'Run a job alone: do any step of a Job Card that normally waits for a supervisor, a technician or a manager, or skip it with a short reason (recorded in the job’s history)' },
   'workshop.job.supervise': { module: 'Workshop', label: 'Accept or turn down supervising a job — as its assigned supervisor' },
   'workshop.estimate.approve': { module: 'Workshop', label: 'Approve estimates — as the assigned supervisor of the job' },
   'workshop.estimate.final_approve': { module: 'Workshop', label: 'Give final approval to estimates (Manager)' },
@@ -285,6 +286,30 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
   },
 };
 
+/**
+ * The one-person workshop (the D'Phoenix Autocare edition): two people run
+ * the business, the owner and one person at the front desk who is also the
+ * administrator. Both may do every step of a job themselves
+ * ('workshop.job.run_alone'); the money rules (payments, refunds, credit)
+ * and the audit trail are the same for them as for anyone.
+ */
+const EVERYTHING: Partial<Record<PermissionKey, Scope>> = Object.fromEntries((Object.keys(PERMISSIONS) as PermissionKey[])
+  // Never by default: working on a colleague's account with their password.
+  .filter((k) => k !== 'support.assist')
+  .map((k) => [k, 'ALL' as Scope]));
+/** Owner / MD: everything. */
+ROLE_GRANTS.owner = { ...EVERYTHING };
+/** Front Desk (Admin): everything except reviewing integrity alerts about staff, which is the owner's. */
+ROLE_GRANTS['front-desk-admin'] = Object.fromEntries(Object.entries(EVERYTHING).filter(([k]) => k !== 'integrity.review'));
+
+/** The roles this edition runs on; every other role is switched off until an organisation switches it on (Roles). */
+export const CORE_ROLES: readonly string[] = ['owner', 'front-desk-admin'];
+
+/** Whether an organisation uses a role: the edition's own roles always, any other once it is switched on. */
+export function roleInUse(slug: string, extraRoles: readonly string[] | null | undefined): boolean {
+  return CORE_ROLES.includes(slug) || Boolean(extraRoles?.includes(slug));
+}
+
 /** Steps only the platform team may take — never grantable to organisation roles. */
 export const PLATFORM_ONLY: string[] = [
   'Permanently remove items from the Recycle bin before their time runs out',
@@ -355,6 +380,7 @@ export const PAGE_PERMISSIONS: Record<string, PermissionKey> = {
 
 /** How each role is named to people. */
 export const ROLE_LABELS: Record<string, string> = {
+  owner: 'Owner / MD', 'front-desk-admin': 'Front Desk (Admin)',
   administrator: 'Organisation Administrator (headquarters)', 'branch-administrator': 'Branch Administrator', 'workshop-manager': 'Manager', 'workshop-supervisor': 'Workshop Supervisor', technician: 'Technician',
   'finance-officer': 'Finance Officer', 'store-manager': 'Store Manager', 'store-officer': 'Store Officer', 'warranty-hod': 'Warranty HOD',
   'warranty-officer': 'Warranty Officer', 'department-head': 'Department Head', 'chief-security-officer': 'Chief Security Officer',
@@ -365,7 +391,7 @@ export const ROLE_LABELS: Record<string, string> = {
 };
 
 /** The role a person is shown with (their most senior one), e.g. "Justice Enefola (Manager)". */
-const ROLE_SENIORITY = ['executive', 'administrator', 'it-administrator', 'branch-administrator', 'workshop-manager', 'customer-care-lead', 'chief-security-officer', 'store-manager', 'plant-manager', 'warranty-hod', 'department-head', 'quality-supervisor', 'production-supervisor', 'pdi-supervisor', 'finance-officer', 'workshop-supervisor', 'customer-care', 'store-officer', 'warranty-officer', 'qa-auditor', 'qc-inspector', 'pdi-inspector', 'kit-inspector', 'line-operator', 'receptionist', 'technician', 'security-officer', 'scheduling-admin', 'broadcaster', 'branch-assistant', 'calendar-user'];
+const ROLE_SENIORITY = ['owner', 'executive', 'administrator', 'front-desk-admin', 'it-administrator', 'branch-administrator', 'workshop-manager', 'customer-care-lead', 'chief-security-officer', 'store-manager', 'plant-manager', 'warranty-hod', 'department-head', 'quality-supervisor', 'production-supervisor', 'pdi-supervisor', 'finance-officer', 'workshop-supervisor', 'customer-care', 'store-officer', 'warranty-officer', 'qa-auditor', 'qc-inspector', 'pdi-inspector', 'kit-inspector', 'line-operator', 'receptionist', 'technician', 'security-officer', 'scheduling-admin', 'broadcaster', 'branch-assistant', 'calendar-user'];
 export function primaryRoleLabel(slugs: string[], isSuperAdmin = false): string | null {
   if (isSuperAdmin) return 'Master Administrator';
   const best = ROLE_SENIORITY.find((s) => slugs.includes(s)) ?? slugs[0];
@@ -393,6 +419,8 @@ export function nameWithRole(name: string, slugs: string[], opts: { isSuperAdmin
  * administrator understands a role before giving it to someone.
  */
 export const ROLE_DESCRIPTIONS: Record<string, string> = {
+  owner: 'The owner or managing director. Sees and can do everything: every job from check-in to collection, estimates, invoices and payments, the fleets, the figures, people and settings. Gives the final word on an estimate when "The MD approves estimates" is switched on.',
+  'front-desk-admin': 'The front desk, who also looks after the system. Runs a whole job alone: registers the customer and vehicle, opens the Job Card, writes and sends the estimate, records progress, completes and closes. A step that normally waits for someone else can be done or skipped with a short reason, which is kept in the job\'s history. Also adds people, changes settings and brings records in.',
   administrator: 'Sets up the organisation for every branch: people, roles, structure, settings and branding. Sees every module read-only, the audit trail and all analytics. Does not open jobs, approve money or record payments.',
   'branch-administrator': 'Looks after one branch: adds people and gives them roles, and keeps an eye on the branch (workshop, store, warranty, security and analytics) without doing the departments\' work.',
   receptionist: 'The front desk. Registers customers and vehicles, opens Job Cards and Vehicle Services, tells customers when estimates are approved, asks for jobs to be closed, and receives visitors.',

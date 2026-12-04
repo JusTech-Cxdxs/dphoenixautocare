@@ -927,7 +927,8 @@ export default async function JobCardDetailPage({
             {useEstimateEditor ? (
               // Writing the estimate: the whole of it on one screen, saved in one step.
               <EstimateEditor
-                key={estimate?.status ?? 'new'}
+                // Rebuilt only when the estimate moves on (submitted, sent back); a first save keeps the screen as it is.
+                key={estimate?.status ?? 'DRAFT'}
                 jobCardId={jobCard.id}
                 lines={estimateLineItems.filter((li: (typeof estimateLineItems)[number]) => isEntryType(li.type)).map((li: (typeof estimateLineItems)[number]) => ({
                   id: li.id, type: li.type as EntryType, description: li.description, quantity: li.quantity,
