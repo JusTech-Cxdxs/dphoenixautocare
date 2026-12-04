@@ -35,7 +35,7 @@ export async function emailColleagues(o: {
     const organisationId = branch?.businessUnit.organisationId ?? o.organisationId ?? null;
     if (!organisationId) return 0;
     const [people, head] = await Promise.all([
-      prisma.user.findMany({ where: { id: { in: ids }, organisationId, isActive: true }, select: { fullName: true, email: true }, take: 25 }),
+      prisma.user.findMany({ where: { id: { in: ids }, organisationId, isActive: true, hasLogin: true }, select: { fullName: true, email: true }, take: 25 }),
       letterheadFor(organisationId, o.branchId),
     ]);
     const url = `${portalBaseUrl()}${o.path}`;

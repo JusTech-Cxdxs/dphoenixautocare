@@ -2,7 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import { friendlyError } from '@/lib/errors';
-import { assignRole, removeRole, createStaffMember, setStaffActive, resendWelcomeEmail, assignMissingEmployeeIds, deleteStaffToBin, setCompanyEmail } from './users-admin';
+import { assignRole, removeRole, createStaffMember, setStaffActive, resendWelcomeEmail, assignMissingEmployeeIds, deleteStaffToBin, setCompanyEmail, giveStaffLogin, setStaffDepartment, setAccessGrants } from './users-admin';
 
 function back(formData: FormData, error: string, status = 'saved') {
   const q = String(formData.get('q') ?? '');
@@ -30,7 +30,7 @@ export async function createStaffMemberFormAction(formData: FormData): Promise<v
   let sent = true;
   let employeeId = '';
   try {
-    const r = await createStaffMember({ fullName: v('fullName'), email: v('email'), companyEmail: v('companyEmail') || undefined, phone: v('phone') || undefined, branchId: v('branchId'), departmentId: v('departmentId') || undefined, roleId: v('roleId') || undefined });
+    const r = await createStaffMember({ fullName: v('fullName'), email: v('email') || undefined, companyEmail: v('companyEmail') || undefined, phone: v('phone') || undefined, branchId: v('branchId') || undefined, departmentId: v('departmentId') || undefined, roleId: v('roleId') || undefined, giveLogin: formData.get('giveLogin') !== 'off' && Boolean(v('email')) });
     sent = r.emailSent;
     employeeId = r.employeeId;
   } catch (err) {
@@ -69,17 +69,19 @@ export type AddStaffState = { error: string | null; values: Record<string, strin
 /** The Add-staff form keeps what was typed when something is wrong (useActionState). */
 export async function addStaffMemberAction(_prev: AddStaffState, formData: FormData): Promise<AddStaffState> {
   const v = (k: string) => String(formData.get(k) ?? '').trim();
-  const values = { fullName: v('fullName'), email: v('email'), companyEmail: v('companyEmail'), phone: v('phone'), branchId: v('branchId'), departmentId: v('departmentId'), roleId: v('roleId') };
+  const giveLogin = formData.get('giveLogin') === 'on';
+  const values = { fullName: v('fullName'), email: v('email'), companyEmail: v('companyEmail'), phone: v('phone'), branchId: v('branchId'), departmentId: v('departmentId'), roleId: v('roleId'), giveLogin: giveLogin ? 'on' : '' };
   let sent = true;
   let employeeId = '';
   try {
-    const r = await createStaffMember({ fullName: values.fullName, email: values.email, companyEmail: values.companyEmail || undefined, phone: values.phone || undefined, branchId: v('branchId'), departmentId: v('departmentId') || undefined, roleId: v('roleId') || undefined });
+    const r = await createStaffMember({ fullName: values.fullName, email: values.email || undefined, companyEmail: values.companyEmail || undefined, phone: values.phone || undefined, branchId: v('branchId') || undefined, departmentId: v('departmentId') || undefined, roleId: v('roleId') || undefined, giveLogin });
     sent = r.emailSent;
     employeeId = r.employeeId;
   } catch (err) {
     return { error: friendlyError(err, 'Could not add the person.', 'users-admin-form-handlers'), values };
   }
-  redirect(`/users?q=${encodeURIComponent(values.email.toLowerCase())}&status=${sent ? 'added' : 'added_no_email'}&id=${encodeURIComponent(employeeId)}`);
+  const status = !giveLogin ? 'added_record' : sent ? 'added' : 'added_no_email';
+  redirect(`/users?q=${encodeURIComponent(giveLogin ? values.email.toLowerCase() : values.fullName)}&status=${status}&id=${encodeURIComponent(employeeId)}`);
 }
 
 export async function deleteStaffFormAction(formData: FormData): Promise<void> {
@@ -96,4 +98,23 @@ export async function setCompanyEmailFormAction(formData: FormData): Promise<voi
   let error = '';
   try { await setCompanyEmail(String(formData.get('userId') ?? ''), String(formData.get('companyEmail') ?? '')); } catch (err) { error = friendlyError(err, 'Could not save the company email.', 'users-admin-form-handlers'); }
   back(formData, error, 'company_email_saved');
+}
+
+export async function giveStaffLoginFormAction(formData: FormData): Promise<void> {
+  let error = '';
+  let sent = false;
+  try { sent = (await giveStaffLogin(String(formData.get('userId') ?? ''), String(formData.get('email') ?? ''))).emailSent; } catch (err) { error = friendlyError(err, 'Could not give the login.', 'users-admin-form-handlers'); }
+  back(formData, error, sent ? 'login_given' : 'login_given_no_email');
+}
+
+export async function setStaffDepartmentFormAction(formData: FormData): Promise<void> {
+  let error = '';
+  try { await setStaffDepartment(String(formData.get('userId') ?? ''), String(formData.get('departmentId') ?? '') || null); } catch (err) { error = friendlyError(err, 'Could not change the department.', 'users-admin-form-handlers'); }
+  back(formData, error, 'department_saved');
+}
+
+export async function setAccessGrantsFormAction(formData: FormData): Promise<void> {
+  let error = '';
+  try { await setAccessGrants(String(formData.get('userId') ?? ''), formData.getAll('grant').map(String)); } catch (err) { error = friendlyError(err, 'Could not save the extra access.', 'users-admin-form-handlers'); }
+  back(formData, error, 'access_saved');
 }

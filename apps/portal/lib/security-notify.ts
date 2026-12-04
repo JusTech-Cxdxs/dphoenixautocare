@@ -25,7 +25,7 @@ export async function notifyGateOfRelease(kind: 'JOB_CARD' | 'VEHICLE_SERVICE', 
             .then((v) => v && { number: v.serviceNumber, handBack: v.status === 'CANCELLED', collector: v.collectedByName, vehicle: v.vehicle, customer: v.customer.fullName, branch: v.branch });
     if (!rec) return;
     // The gate of THIS record's organisation only.
-    const officers = await prisma.user.findMany({ where: { isActive: true, organisationId: rec.branch.businessUnit.organisationId, roles: { some: { role: { slug: { in: ['security-officer', 'chief-security-officer'] } } } } }, select: { fullName: true, email: true } });
+    const officers = await prisma.user.findMany({ where: { isActive: true, hasLogin: true, organisationId: rec.branch.businessUnit.organisationId, roles: { some: { role: { slug: { in: ['security-officer', 'chief-security-officer'] } } } } }, select: { fullName: true, email: true } });
     // Nobody at the gate yet: the master administrator is told (lib/master-fallback.ts).
     const gate = await orMasterAdmins(officers, rec.branch.businessUnit.organisationId);
     if (gate.length === 0) return;

@@ -141,6 +141,12 @@ async function main() {
     update: {},
     create: { branchId: workshopBranch.id, name: 'Workshop', slug: 'workshop' },
   });
+  // The front desk's own department (people at reception and the Administrator).
+  await prisma.department.upsert({
+    where: { branchId_slug: { branchId: workshopBranch.id, slug: 'front-office' } },
+    update: {},
+    create: { branchId: workshopBranch.id, name: 'Front Office', slug: 'front-office' },
+  });
   const [passengerWorkshop, commercialWorkshop] = await Promise.all([
     prisma.department.upsert({
       where: { branchId_slug: { branchId: workshopBranch.id, slug: 'workshop-passenger' } },

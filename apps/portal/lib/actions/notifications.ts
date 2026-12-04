@@ -447,7 +447,7 @@ export async function getBroadcastAnalytics() {
   const since = new Date(Date.now() - 365 * 86400000);
   const [rows, users, emails] = await Promise.all([
     prisma.broadcast.findMany({ where: { organisationId: m.organisationId ?? '', createdAt: { gte: since } }, orderBy: { createdAt: 'desc' }, select: { id: true, broadcastNumber: true, category: true, title: true, audience: true, audienceIds: true, startsAt: true, endsAt: true, isActive: true, stoppedAt: true, sendEmail: true, createdAt: true } }),
-    prisma.user.findMany({ where: { organisationId: m.organisationId ?? '', isActive: true }, select: { branchId: true, departmentId: true, roles: { select: { role: { select: { slug: true } } } } } }),
+    prisma.user.findMany({ where: { organisationId: m.organisationId ?? '', isActive: true, hasLogin: true }, select: { branchId: true, departmentId: true, roles: { select: { role: { select: { slug: true } } } } } }),
     // Delivery records of THIS organisation's broadcasts only (by broadcast id —
     // scheduled deliveries may carry no organisation of their own).
     prisma.broadcast.findMany({ where: { organisationId: m.organisationId ?? '', createdAt: { gte: since } }, select: { id: true } })

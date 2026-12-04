@@ -49,6 +49,8 @@ export class NoEmailAddressError extends Error {
  */
 export async function sendEmail(to: string | null | undefined, subject: string, html: string, attachments?: EmailAttachment[], options: SendEmailOptions = {}) {
   if (!to || !to.trim()) throw new NoEmailAddressError();
+  // A reserved placeholder (a staff record without a login, an erased account): never sent.
+  if (to.split(',').every((t) => /\.invalid$/i.test(t.trim()))) return;
   // The observer copy is for staff workflow mail only: never sign-in links or
   // account emails (observer: false), never mail to customers or outsiders.
   const watch = options.observer === false ? [] : await staffOnly(to).then((ok) => (ok ? observerCopies(to) : [])).catch(() => []);
