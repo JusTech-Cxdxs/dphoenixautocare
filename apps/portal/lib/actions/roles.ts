@@ -4,10 +4,12 @@ import { revalidatePath } from 'next/cache';
 import { prisma } from '@ejo/database';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { authorize, getPrincipal, inMyOrganisation } from '@/lib/authz/server';
-import { PERMISSIONS, ROLE_GRANTS, scopeFor, type PermissionKey } from '@/lib/authz/catalogue';
+import { CORE_ROLES, PERMISSIONS, ROLE_GRANTS, roleInUse, scopeFor, type PermissionKey } from '@/lib/authz/catalogue';
 import { permissionShown, roleShown } from '@/lib/edition';
 
-export type RoleForEditor = { id: string; name: string; slug: string; isPlatform: boolean; users: number; defaults: PermissionKey[]; added: PermissionKey[] };
+export type RoleForEditor = { id: string; name: string; slug: string; isPlatform: boolean; users: number; defaults: PermissionKey[]; added: PermissionKey[];
+  /** Switched on for this organisation (the edition's own two roles always are). */
+  inUse: boolean; core: boolean };
 
 /** Roles of the person's organisation, with default and added permissions —
  * as this edition shows them: with Store, Warranty and the plant off, their
@@ -15,7 +17,8 @@ export type RoleForEditor = { id: string; name: string; slug: string; isPlatform
  * stay in the database and their holders keep them). */
 export async function listRolesForEditor(): Promise<RoleForEditor[]> {
   await authorize('admin.roles.manage', undefined, 'roles.list');
-  const me = await prisma.user.findUnique({ where: { id: (await getPrincipal()).userId }, select: { organisationId: true } });
+  const me = await prisma.user.findUnique({ where: { id: (await getPrincipal()).userId }, select: { organisationId: true, organisation: { select: { extraRoles: true } } } });
+  const extra = me?.organisation?.extraRoles ?? [];
   const roles = await prisma.role.findMany({
     where: { ...(me?.organisationId ? { organisationId: me.organisationId } : {}), ...((await getPrincipal()).isSuperAdmin ? {} : { isSuperAdmin: false }) },
     orderBy: { name: 'asc' },
@@ -23,6 +26,8 @@ export async function listRolesForEditor(): Promise<RoleForEditor[]> {
   });
   return roles.filter((r: (typeof roles)[number]) => roleShown(r.slug)).map((r: (typeof roles)[number]) => ({
     id: r.id, name: r.name, slug: r.slug, isPlatform: r.isSuperAdmin, users: r._count.users,
+    // The platform team sees every organisation's roles, so nothing is hidden from them.
+    inUse: r.isSuperAdmin || !me?.organisationId || roleInUse(r.slug, extra), core: CORE_ROLES.includes(r.slug),
     defaults: (Object.keys(ROLE_GRANTS[r.slug] ?? {}) as PermissionKey[]).filter((k) => permissionShown(k)),
     added: r.permissions.map((p: { permission: { key: string } }) => p.permission.key).filter((k: string): k is PermissionKey => k in PERMISSIONS && permissionShown(k)),
   }));
@@ -93,4 +98,32 @@ export async function listRoleHolders(roleId: string): Promise<RoleHolder[]> {
     select: { user: { select: { id: true, fullName: true, isActive: true, branch: { select: { name: true } } } } },
   });
   return rows.map((r: (typeof rows)[number]) => ({ id: r.user.id, fullName: r.user.fullName, isActive: r.user.isActive, branch: r.user.branch?.name ?? null }));
+}
+
+/**
+ * Switch a role on or off for the organisation. This edition runs on two
+ * roles (Owner / MD and Front Desk (Admin)); every other role is switched off
+ * and hidden until it is switched on here. Nothing is deleted: the role and
+ * what it allows stay as they are. A role people still hold cannot be
+ * switched off (move them to another role first).
+ */
+export async function setRoleInUse(roleId: string, on: boolean): Promise<void> {
+  await authorize('admin.roles.manage', undefined, on ? 'roles.switch_on' : 'roles.switch_off');
+  const p = await getPrincipal();
+  const role = await prisma.role.findUnique({ where: { id: String(roleId ?? '') }, select: { id: true, name: true, slug: true, isSuperAdmin: true, organisationId: true } });
+  if (!role || role.isSuperAdmin || !role.organisationId || !(await inMyOrganisation(role.organisationId))) throw new Error('That role no longer exists — refresh the page.');
+  if (CORE_ROLES.includes(role.slug)) throw new Error('This role is always on: the workshop runs on it.');
+  if (!on) {
+    const holders = await prisma.userRole.count({ where: { roleId: role.id, user: { isActive: true, binnedAt: null } } });
+    if (holders) throw new Error(`${holders} ${holders === 1 ? 'person still has' : 'people still have'} this role. Give them another role first, then switch it off.`);
+  }
+  const org = await prisma.organisation.findUnique({ where: { id: role.organisationId }, select: { extraRoles: true } });
+  if (!org) throw new Error('That role no longer exists — refresh the page.');
+  const has = org.extraRoles.includes(role.slug);
+  if (has === on) return;
+  const next = on ? [...org.extraRoles, role.slug] : org.extraRoles.filter((s: string) => s !== role.slug);
+  await prisma.organisation.update({ where: { id: role.organisationId }, data: { extraRoles: next } });
+  await writeAuditLog({ userId: p.userId, action: on ? 'role.switched_on' : 'role.switched_off', entityType: 'Role', entityId: role.id, organisationId: role.organisationId, metadata: { role: role.name } });
+  revalidatePath('/roles');
+  revalidatePath('/users');
 }

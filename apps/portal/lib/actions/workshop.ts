@@ -8,6 +8,7 @@ import { logFailure } from '@/lib/log';
 import { emailColleaguesLater } from '@/lib/workflow-notify';
 
 import { allows, authorize, authorizeOnJobCard, getPrincipal, authorizeOnService, canSeeRecord, inMyOrganisation, myOrganisationId, orgWhere, reachWhere, refuse, seeJobCard, seeVehicle, seePart, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
+import { givesFinalEstimateWord } from '@/lib/authz/catalogue';
 import { cleanEmail, cleanName, cleanPhone, cleanPrimaryAddress, normaliseTags } from '@/lib/crm';
 import { sendCustomerAccessEmail } from '@/lib/customer-access';
 import { withdrawOpenSourcing } from '@/lib/sourcing-lifecycle';
@@ -44,7 +45,7 @@ import { exceedsBalance, NUMBER_CLASH_TRIES, numberClashPause, retryOnNumberClas
 import { APPROVAL_DEADLINE_WORKING_DAYS, APPROVAL_REMINDER_WORKING_DAYS, CANCELLED_COLLECTION_GRACE_WORKING_DAYS, READY_FOR_COLLECTION_GRACE_WORKING_DAYS } from '@/lib/workshop-constants';
 import { workingDaysBetween, addWorkingDays } from '@/lib/utils/working-days';
 import { pluralize } from '@/lib/utils/pluralize';
-import { getSelectableJobCardStatuses, isReworkTransition as isReworkMove } from '@/lib/job-card-status-rules';
+import { getSelectableJobCardStatuses, isReworkTransition as isReworkMove, skipReasonProblem, skipsAStep } from '@/lib/job-card-status-rules';
 import { anchorEscalatedServiceFromJobCard, serviceJobCardCycle } from '@/lib/vehicle-service-cycle';
 import { custodyReminderState, notDueYetMessage, type CustodyReminderKind } from '@/lib/custody-reminders';
 import { estimatePdfFor } from '@/lib/document-pdfs';
@@ -1251,11 +1252,9 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
   if (priorStatus !== status && priorStatus !== JobCardStatus.CANCELLED) {
     const isMasterAdmin = await actsForAnyRole(jobCard.branchId);
     if (isMasterAdmin && !(await currentUserIsMasterAdmin())) {
-      const usual = getSelectableJobCardStatuses(priorStatus, { isMasterAdmin: false, isSupervisor: true, isAssignedTechnician: true, isEligibleManager: true });
-      skippedStep = !usual.includes(status) && !isReworkMove(priorStatus, status);
-      if (skippedStep && (skipReason?.trim().length ?? 0) < 3) {
-        throw new WorkshopActionError('This skips a step. Give a short reason: it is kept in the job\'s history.');
-      }
+      skippedStep = skipsAStep(priorStatus, status);
+      const problem = skipReasonProblem(priorStatus, status, skipReason);
+      if (problem) throw new WorkshopActionError(problem);
     }
     if (!isMasterAdmin) {
       const managers = await listEligibleManagersForBranch(jobCard.branchId);
@@ -2627,9 +2626,8 @@ export async function approveEstimateAlone(jobCardId: string): Promise<{ waiting
   if (unpriced.length > 0) throw new WorkshopActionError(`Every line needs a price before the estimate is approved. No price yet: ${unpriced.slice(0, 3).map((l) => l.description).join('; ')}${unpriced.length > 3 ? '…' : ''}.`);
   const settings = estimate.jobCard.branch.businessUnit.organisation;
   const p = await getPrincipal();
-  const isOwner = p.isSuperAdmin || p.roleSlugs.includes('owner');
 
-  if (settings.estimateNeedsMdApproval && !isOwner) {
+  if (!givesFinalEstimateWord(p, settings.estimateNeedsMdApproval)) {
     // The usual steps, up to the Manager's: the MD gives the final word.
     if (estimate.status === 'DRAFT') await submitEstimateForValidation(jobCardId);
     if (estimate.status !== 'APPROVED') await approveEstimate(jobCardId);
@@ -3080,6 +3078,10 @@ export async function approveEstimateAsManager(jobCardId: string, approveDiscoun
   }
   // The discount rule (Billing & tax): above the limit, the Manager approves it explicitly.
   const settings = estimate.jobCard.branch.businessUnit.organisation;
+  // "The MD approves every estimate": the final word is then the Owner / MD's, never the Front Desk's own.
+  if (!givesFinalEstimateWord(await getPrincipal(), settings.estimateNeedsMdApproval)) {
+    throw new WorkshopActionError('The MD approves every estimate (Organisation → How the workshop runs). This one is waiting for the MD.');
+  }
   const totals = jobCardTotals(estimate, settings);
   const discountToApprove = !estimate.discountApprovedAt && discountNeedsManager(totals, settings.discountApprovalPercent);
   if (discountToApprove && !approveDiscount) {

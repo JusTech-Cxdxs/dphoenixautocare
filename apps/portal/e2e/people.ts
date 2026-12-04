@@ -48,6 +48,15 @@ export const EDITION_ROLES: Record<string, string> = {
   'line-operator': 'Line Operator', 'qc-inspector': 'QC Inspector', 'qa-auditor': 'QA Auditor',
 };
 
+/**
+ * The two-person workshop (solo-workshop.spec): the Owner / MD and the Front
+ * Desk (Admin). Seeded switched off, so the other specs' counts of who is told
+ * and who may approve stay as they were; the spec switches them on for its
+ * own run and off again after.
+ */
+export const SOLO_OWNER: Person = { email: 'md@e2e.test', name: 'Musa Md', role: 'owner' };
+export const SOLO_DESK: Person = { email: 'desk@e2e.test', name: 'Dupe Desk', role: 'front-desk-admin' };
+
 /** One account per role (the FIRST person with a role is the one `who(role)` returns). */
 export const PEOPLE: readonly Person[] = [
   { email: 'admin@e2e.test', name: 'Hannah Admin', role: 'administrator' },

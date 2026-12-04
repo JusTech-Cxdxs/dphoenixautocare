@@ -310,6 +310,17 @@ export function roleInUse(slug: string, extraRoles: readonly string[] | null | u
   return CORE_ROLES.includes(slug) || Boolean(extraRoles?.includes(slug));
 }
 
+/**
+ * "The MD approves every estimate" (Organisation → How the workshop runs).
+ * Off: whoever may approve gives the final word. On: only the Owner / MD
+ * does (or a Manager, where that role has been switched on), never the
+ * Front Desk on its own estimate.
+ */
+export function givesFinalEstimateWord(p: { isSuperAdmin: boolean; roleSlugs: readonly string[] }, needsMd: boolean | null | undefined): boolean {
+  if (!needsMd) return true;
+  return p.isSuperAdmin || p.roleSlugs.includes('owner') || p.roleSlugs.includes('workshop-manager');
+}
+
 /** Steps only the platform team may take — never grantable to organisation roles. */
 export const PLATFORM_ONLY: string[] = [
   'Permanently remove items from the Recycle bin before their time runs out',
@@ -324,7 +335,18 @@ export const PLATFORM_ONLY: string[] = [
  * in an organisation, which sees nothing of substance anyway). */
 export type Principal = { userId: string; isSuperAdmin: boolean; roleSlugs: string[]; branchId: string | null; departmentId: string | null; organisationId?: string | null; orgBranchIds?: string[]; extraGrants?: Partial<Record<PermissionKey, Scope>>;
   /** The branch lens: an organisation-wide viewer looking at ONE branch for now (lists and analytics). Narrows, never widens; never used to decide a permission. */
-  lensBranchId?: string | null };
+  lensBranchId?: string | null;
+  /** Permissions an organisation's own setting holds back from this person ("Front Desk sees money totals" switched off). Narrows, never widens. */
+  withheld?: readonly PermissionKey[] };
+
+/** What "Front Desk sees money totals" covers: the business figures (sales, profit, cash, spend). Estimates, invoices and payments are the Front Desk's daily work and stay. */
+export const MONEY_TOTAL_KEYS: readonly PermissionKey[] = ['analytics.business.view'];
+
+/** The permissions held back from a person by their organisation's settings. */
+export function withheldFor(roleSlugs: readonly string[], settings: { frontDeskSeesMoney?: boolean | null } | null | undefined): readonly PermissionKey[] | undefined {
+  if (!settings || settings.frontDeskSeesMoney !== false) return undefined;
+  return roleSlugs.includes('front-desk-admin') && !roleSlugs.includes('owner') ? MONEY_TOTAL_KEYS : undefined;
+}
 
 /** The permissions whose organisation-wide holders get the branch lens (headquarters roles). */
 export const LENS_KEYS: PermissionKey[] = ['analytics.business.view', 'workshop.view', 'crm.view', 'store.view', 'warranty.view', 'security.view', 'admin.users.manage', 'audit.view'];
@@ -342,6 +364,7 @@ export type Decision = { allowed: boolean; scope: Scope | null; reason: string }
 /** The widest scope this person holds for a permission (null = none). */
 export function scopeFor(p: Principal, key: PermissionKey): Scope | null {
   if (p.isSuperAdmin) return 'ALL';
+  if (p.withheld?.includes(key)) return null;
   let best: Scope | null = BASELINE[key] ?? null;
   const consider = (s?: Scope) => { if (s && (!best || RANK[s] > RANK[best])) best = s; };
   for (const slug of p.roleSlugs) consider(ROLE_GRANTS[slug]?.[key]);

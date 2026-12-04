@@ -170,6 +170,18 @@ async function main() {
     });
   }
 
+  // The two roles this edition runs on (apps/portal/lib/authz/catalogue.ts CORE_ROLES).
+  for (const r of [
+    { slug: 'owner', name: 'Owner / MD', description: 'The owner or managing director: sees and can do everything in the organisation, and gives the final word where a step waits for the MD.' },
+    { slug: 'front-desk-admin', name: 'Front Desk (Admin)', description: "Runs the workshop's paperwork alone: customers and vehicles, job cards, estimates, invoices and payments, and the set-up. Can do or skip any step of a job with a short reason." },
+  ]) {
+    await prisma.role.upsert({
+      where: { organisationId_slug: { organisationId: organisation.id, slug: r.slug } },
+      update: {},
+      create: { organisationId: organisation.id, name: r.name, slug: r.slug, description: r.description, isSystem: true },
+    });
+  }
+
   // --- Master Administrator (bootstrap account) -----------------------------
   // isSuperAdmin bypasses permission checks entirely: every current and future
   // permission without RolePermission rows.

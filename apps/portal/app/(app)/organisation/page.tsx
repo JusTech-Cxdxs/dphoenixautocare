@@ -1,7 +1,7 @@
-import { guardPage } from '@/lib/authz/server';
+import { getPrincipal, guardPage } from '@/lib/authz/server';
 import { prisma } from '@ejo/database';
 import { getOrganisation } from '@/lib/actions/organisation';
-import { updateBillingSettingsFormAction, updateOrganisationFormAction } from '@/lib/actions/organisation-form-handlers';
+import { updateBillingSettingsFormAction, updateOrganisationFormAction, updateWorkshopRulesFormAction } from '@/lib/actions/organisation-form-handlers';
 import { SubmitButton } from '@/components/SubmitButton';
 import { FormPendingOverlay } from '@/components/FormPendingOverlay';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
@@ -22,6 +22,8 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
   const organisation = await getOrganisation();
   const isEditing = edit === 'true';
   const isEditingBilling = editBilling === 'true';
+  const principal = await getPrincipal();
+  const mayChangeRules = principal.isSuperAdmin || principal.roleSlugs.includes('owner');
 
   return (
     <div className="p-4 sm:p-8">
@@ -48,6 +50,11 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
       {status === 'billing-updated' ? (
         <div className="mb-6 max-w-3xl">
           <FormFeedbackBanner kind="success" message="Billing and tax settings updated." />
+        </div>
+      ) : null}
+      {status === 'rules-updated' ? (
+        <div className="mb-6 max-w-3xl">
+          <FormFeedbackBanner kind="success" message="Saved. The new rules apply from now on." />
         </div>
       ) : null}
 
@@ -198,6 +205,7 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
       )}
 
       {organisation ? <BillingAndTax organisation={organisation} isEditing={isEditingBilling} /> : null}
+      {organisation ? <HowTheWorkshopRuns organisation={organisation} mayChange={mayChangeRules} /> : null}
       {organisation ? <WhereCustomersPay organisationId={organisation.id} /> : null}
     </div>
   );
@@ -328,6 +336,53 @@ async function WhereCustomersPay({ organisationId }: { organisationId: string })
           );
         })}
       </ul>
+    </section>
+  );
+}
+
+/**
+ * How the workshop runs, for a business where one Front Desk person does the
+ * whole job: whether an estimate waits for the MD, and whether the Front
+ * Desk sees the money totals. The Owner / MD changes these; everyone else
+ * with this page reads them.
+ */
+function HowTheWorkshopRuns({ organisation, mayChange }: { organisation: { id: string; estimateNeedsMdApproval: boolean; frontDeskSeesMoney: boolean }; mayChange: boolean }) {
+  const rows = [
+    {
+      name: 'estimateNeedsMdApproval', on: organisation.estimateNeedsMdApproval, label: 'The MD approves every estimate',
+      off: 'Off: the Front Desk writes the estimate, approves it and sends it to the customer.',
+      onText: 'On: the Front Desk writes the estimate and sends it to the MD; it goes to the customer after the MD approves it.',
+    },
+    {
+      name: 'frontDeskSeesMoney', on: organisation.frontDeskSeesMoney, label: 'Front Desk sees money totals',
+      off: 'Off: the Front Desk still writes estimates, invoices and receipts, but not the business totals (sales, profit, cash, what each fleet has spent).',
+      onText: 'On: the Front Desk sees the business totals: sales, profit, cash and what each fleet has spent.',
+    },
+  ];
+  return (
+    <section id="how-the-workshop-runs" className="mt-8 max-w-3xl scroll-mt-24" aria-labelledby="how-the-workshop-runs-title">
+      <h2 id="how-the-workshop-runs-title" className="text-base font-semibold text-[var(--ejo-text)]">How the workshop runs</h2>
+      <p className="mb-3 mt-1 text-sm text-[var(--ejo-text-muted)]">
+        One Front Desk person can run a whole job alone, from check-in to closing. These two switches decide what waits for the MD.
+      </p>
+      <form action={updateWorkshopRulesFormAction} className="space-y-4 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
+        <FormPendingOverlay />
+        <input type="hidden" name="organisationId" value={organisation.id} />
+        {rows.map((r) => (
+          <div key={r.name}>
+            <label className="flex items-center gap-2 text-sm font-medium text-[var(--ejo-text)]">
+              <input type="checkbox" name={r.name} defaultChecked={r.on} disabled={!mayChange} className="h-4 w-4" />
+              {r.label}
+            </label>
+            <p className="mt-1 pl-6 text-xs text-[var(--ejo-text-muted)]">{r.on ? r.onText : r.off}</p>
+          </div>
+        ))}
+        {mayChange ? (
+          <SubmitButton label="Save" pendingLabel="Saving…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white hover:opacity-90" />
+        ) : (
+          <p className="text-xs text-[var(--ejo-text-muted)]">Only the Owner / MD can change these.</p>
+        )}
+      </form>
     </section>
   );
 }

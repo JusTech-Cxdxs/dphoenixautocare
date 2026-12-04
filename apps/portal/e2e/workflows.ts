@@ -62,8 +62,14 @@ export async function openJobCard(page: Page, opts: { plate: string; customer?: 
     await page.goto('/workshop/job-cards');
     // On a narrow screen the form sits behind a button above the list.
     const reveal = page.getByRole('button', { name: 'Open a new Job Card' });
-    if (await reveal.isVisible().catch(() => false)) await reveal.click();
     const form = jcForm(page, 'Open Job Card');
+    if (await reveal.isVisible().catch(() => false)) {
+      // The button answers once the page is ready: tap again until the form shows.
+      await expect(async () => {
+        if (!(await form.isVisible()) && (await reveal.isVisible())) await reveal.click();
+        await expect(form).toBeVisible({ timeout: 2000 });
+      }).toPass({ timeout: 30_000 });
+    }
     // "What is this visit for?" — Repair is chosen by default.
     if (opts.service) await form.getByRole('radio', { name: 'Service' }).check();
     await form.getByPlaceholder('Search by name, email, or phone…').fill(opts.customer ?? CUSTOMER.name);

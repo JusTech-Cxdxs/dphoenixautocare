@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { prisma } from '@ejo/database';
 import { requireUser } from '@/lib/actions/workshop';
 import { writeAuditLog } from '@/lib/workshop-core';
-import { decide as catalogueDecide, hasBranchLens, scopeFor, type Decision, type PermissionKey, type Principal, type RecordContext, PERMISSIONS } from './catalogue';
+import { decide as catalogueDecide, hasBranchLens, scopeFor, withheldFor, type Decision, type PermissionKey, type Principal, type RecordContext, PERMISSIONS } from './catalogue';
 import { isOffPermission } from '@/lib/edition';
 import { signedInContext, type ActiveAssist } from '@/lib/assist/server';
 import { AREA_VIEW, moduleInView } from './navigation';
@@ -49,7 +49,7 @@ const soleOrganisationId = unstable_cache(
 const principalFor = cache(async (userId: string): Promise<Principal> => {
   const u = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, branchId: true, departmentId: true, organisationId: true, roles: { select: { role: { select: { slug: true, isSuperAdmin: true, permissions: { select: { permission: { select: { key: true } } } } } } } } },
+    select: { id: true, branchId: true, departmentId: true, organisationId: true, organisation: { select: { frontDeskSeesMoney: true } }, roles: { select: { role: { select: { slug: true, isSuperAdmin: true, permissions: { select: { permission: { select: { key: true } } } } } } } } },
   });
   const isSuperAdmin = (u?.roles ?? []).some((r: { role: { isSuperAdmin: boolean } }) => r.role.isSuperAdmin);
   // The tenant fence: every branch of this person's organisation.
@@ -72,6 +72,8 @@ const principalFor = cache(async (userId: string): Promise<Principal> => {
     branchId: u?.branchId ?? null,
     departmentId: u?.departmentId ?? null,
     extraGrants: extra,
+    // "Front Desk sees money totals" switched off (Organisation → How the workshop runs).
+    withheld: isSuperAdmin ? undefined : withheldFor(roles.map((r: { role: { slug: string } }) => r.role.slug), u?.organisation),
   };
 });
 

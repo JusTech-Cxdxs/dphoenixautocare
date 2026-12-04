@@ -379,7 +379,14 @@ model User {
   whatsappOptInAt   DateTime?
   whatsappOptInById String?
 
+  // The address the company gives this person (frontdesk@company.com), shown
+  // with their name. Sign-in stays with `email`.
+  companyEmail  String?
   isActive      Boolean     @default(true)
+  // In the Recycle bin (deleted by the platform administrator): switched off
+  // and left out of the Users page until restored. The row stays, so the
+  // person's name stays on the work they did.
+  binnedAt      DateTime?
   lastLoginAt   DateTime?
   // Brought in from another system (P7): where from (SAP HR, LEGACY), the
   // personnel number there (kept and searchable), the import, and when the

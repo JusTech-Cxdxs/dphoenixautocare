@@ -3,7 +3,7 @@
 import { prisma } from '@ejo/database';
 import { requireUser } from './workshop';
 import { writeAuditLog } from '@/lib/workshop-core';
-import { authorize, getPrincipal } from '@/lib/authz/server';
+import { authorize, getPrincipal, inMyOrganisation } from '@/lib/authz/server';
 
 // Not exported: a 'use server' file may only export async functions and
 // types (exporting a class breaks the build). Callers catch it as Error.
@@ -128,4 +128,26 @@ export async function updateBillingSettings(organisationId: string, input: Updat
       to: { vatEnabled: input.vatEnabled, vatRate, vatNumber, discountApprovalPercent: threshold, depositRequired, depositPercent },
     },
   });
+}
+
+export type WorkshopRulesInput = { estimateNeedsMdApproval: boolean; frontDeskSeesMoney: boolean };
+
+/**
+ * How the workshop runs, for a two-person business: whether an estimate
+ * waits for the MD before it goes to the customer, and whether the Front
+ * Desk sees the business's money totals. Changed by the Owner / MD only
+ * (and the platform team): the Front Desk never lifts a check on itself.
+ */
+export async function updateWorkshopRules(organisationId: string, input: WorkshopRulesInput): Promise<void> {
+  const user = await requireUser();
+  await authorize('admin.organisation.manage', undefined, 'organisation.workshop_rules', 'You do not have permission to change how the workshop runs.');
+  const principal = await getPrincipal();
+  if (!(await inMyOrganisation(organisationId))) throw new OrganisationActionError('Organisation not found.');
+  if (!principal.isSuperAdmin && !principal.roleSlugs.includes('owner')) throw new OrganisationActionError('Only the Owner / MD can change these two settings.');
+  const before = await prisma.organisation.findUnique({ where: { id: organisationId }, select: { estimateNeedsMdApproval: true, frontDeskSeesMoney: true } });
+  if (!before) throw new OrganisationActionError('Organisation not found.');
+  const to = { estimateNeedsMdApproval: input.estimateNeedsMdApproval === true, frontDeskSeesMoney: input.frontDeskSeesMoney === true };
+  if (before.estimateNeedsMdApproval === to.estimateNeedsMdApproval && before.frontDeskSeesMoney === to.frontDeskSeesMoney) return;
+  await prisma.organisation.update({ where: { id: organisationId }, data: to });
+  await writeAuditLog({ userId: user.id, action: 'organisation.workshop_rules_updated', entityType: 'Organisation', entityId: organisationId, metadata: { from: before, to } });
 }

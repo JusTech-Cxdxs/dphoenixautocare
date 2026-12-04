@@ -69,7 +69,8 @@ export function demoPasswords(env: DemoPeopleEnv): { staff: string | null; custo
   return { staff, customer, problems };
 }
 
-const roleName = (slug: string) => (ROLE_LABELS[slug] ?? slug).replace(/\s*\(.*\)\s*$/, '');
+/** The role's name as its row carries it: the label without its bracketed note, except the Front Desk (Admin), whose bracket is part of its name. */
+const roleName = (slug: string) => (slug === 'front-desk-admin' ? ROLE_LABELS[slug]! : (ROLE_LABELS[slug] ?? slug).replace(/\s*\(.*\)\s*$/, ''));
 
 /** Every role the demo people hold exists for the organisation (missing ones are added as system roles; existing ones are never changed). */
 async function ensureRoles(prisma: PrismaClient, organisationId: string): Promise<Map<string, string>> {
@@ -243,6 +244,12 @@ export async function loadDemoPeople(prisma: PrismaClient, organisationId: strin
   if (passwords.staff) {
     const [hash, branches, roles] = await Promise.all([hashPassword(passwords.staff), demoBranches(prisma, organisationId), ensureRoles(prisma, organisationId)]);
     for (const s of DEMO_STAFF) ids.set(s.email, await placeStaff(prisma, organisationId, s, branches, roles, hash, reset, r));
+    // The edition runs on two roles; the other roles the demo people hold are switched on for the demo, so each can be shown.
+    const core = ['owner', 'front-desk-admin'];
+    const held = [...new Set(DEMO_STAFF.flatMap((s) => [s.role, ...(s.alsoRoles ?? [])]))].filter((slug) => !core.includes(slug));
+    const now = (await prisma.organisation.findUnique({ where: { id: organisationId }, select: { extraRoles: true } }))?.extraRoles ?? [];
+    const missing = held.filter((slug) => !now.includes(slug));
+    if (missing.length) await prisma.organisation.update({ where: { id: organisationId }, data: { extraRoles: [...now, ...missing] } });
     await placeProfiles(prisma, ids);
   }
   const customerHash = passwords.customer ? await hashPassword(passwords.customer) : null;

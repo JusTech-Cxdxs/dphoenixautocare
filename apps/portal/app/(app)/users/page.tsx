@@ -1,6 +1,6 @@
 import { guardPage } from '@/lib/authz/server';
 import { listUsersForAdmin, staffPlacementOptions } from '@/lib/actions/users-admin';
-import { assignRoleFormAction, removeRoleFormAction, setStaffActiveFormAction, resendWelcomeFormAction, assignMissingEmployeeIdsFormAction, deleteStaffFormAction } from '@/lib/actions/users-admin-form-handlers';
+import { assignRoleFormAction, removeRoleFormAction, setStaffActiveFormAction, resendWelcomeFormAction, assignMissingEmployeeIdsFormAction, deleteStaffFormAction, setCompanyEmailFormAction } from '@/lib/actions/users-admin-form-handlers';
 import { LiveSearchInput } from '@/components/LiveSearchInput';
 import { SubmitButton } from '@/components/SubmitButton';
 import { FilterSelect } from '@/components/FilterSelect';
@@ -57,7 +57,8 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
     : status === 'saved' ? { kind: 'success', title: 'Saved', text: 'The person has been emailed their updated access.' }
     : status === 'added' ? { kind: 'success', title: `Staff member added${id ? ` — employee ID ${id}` : ''}`, text: 'Their welcome email is on its way: employee ID, role, branch, what they can do, the rules, and a link to set their own password (valid 72 hours).' }
     : status === 'added_no_email' ? { kind: 'warning', title: `Staff member added${id ? ` — employee ID ${id}` : ''}, but the welcome email was not sent`, text: 'The mail server refused it — see Settings → Email delivery for the reason. Use “Send the welcome email again” on their card once mail is working.' }
-    : status === 'deleted' ? { kind: 'success', title: 'Account deleted', text: 'It is gone for good, and its email can be used for a new staff member. The deletion is on the audit log.' }
+    : status === 'deleted' ? { kind: 'success', title: 'Staff member deleted', text: 'The account is switched off and in the Recycle bin; it can be restored from there. Their name stays on the work they did.' }
+    : status === 'company_email_saved' ? { kind: 'success', title: 'Company email saved' }
     : status === 'welcome_sent' ? { kind: 'success', title: 'Welcome email sent again', text: 'With a new set-password link — any earlier link no longer works.' }
     : status === 'welcome_failed' ? { kind: 'warning', title: 'The welcome email could not be sent', text: 'The mail server refused it — see Settings → Email delivery for the reason.' }
     : idsGiven !== null ? { kind: 'success', title: idsGiven === 0 ? 'Everyone already has an employee ID' : `${idsGiven} employee ${idsGiven === 1 ? 'ID' : 'IDs'} issued` }
@@ -140,6 +141,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-[var(--ejo-text)]">{u.fullName}{u.id === me ? <span className="ml-1 text-[11px] font-normal text-[var(--ejo-text-muted)]">(you)</span> : null}</p>
                   <p className="truncate text-xs text-[var(--ejo-text-muted)]">{u.email}</p>
+                  {u.companyEmail ? <p className="truncate text-xs text-[var(--ejo-text-muted)]" title="Company email">Company email: {u.companyEmail}</p> : null}
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                     {u.employeeId ? <span className={`${chip} bg-[var(--ejo-bg)] font-mono text-[var(--ejo-text)]`} title="Employee ID">{u.employeeId}</span> : <span className={`${chip} bg-[var(--ejo-warning)]/15 text-[var(--ejo-warning)]`}>No employee ID</span>}
                     <span className={`${chip} ${u.isActive ? 'bg-[var(--ejo-success)]/15 text-[var(--ejo-success)]' : 'bg-[var(--ejo-text-muted)]/10 text-[var(--ejo-text-muted)]'}`}>{u.isActive ? 'Active' : 'Switched off'}</span>
@@ -177,6 +179,11 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 <details className="mt-auto pt-3">
                   <summary className="cursor-pointer text-[11px] font-medium text-[var(--ejo-text-muted)] hover:text-[var(--ejo-text)]">More actions…</summary>
                   <div className="mt-2 space-y-2">
+                    <form action={setCompanyEmailFormAction} className="flex flex-wrap items-center gap-1.5">
+                      <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="q" value={q ?? ''} />
+                      <input name="companyEmail" type="email" maxLength={200} autoComplete="off" defaultValue={u.companyEmail ?? ''} aria-label={`Company email for ${u.fullName}`} placeholder="Company email (e.g. frontdesk@company.com)" className="min-w-0 flex-1 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-2 py-1 text-xs" />
+                      <SubmitButton label="Save email" pendingLabel="…" className={ghost} />
+                    </form>
                     {u.isActive ? (
                       <form action={resendWelcomeFormAction}>
                         <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="q" value={q ?? ''} />
@@ -188,13 +195,13 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                       <input name="reason" required={u.isActive} minLength={u.isActive ? 3 : 0} maxLength={200} aria-label={u.isActive ? 'Reason for switching off' : 'Note'} placeholder={u.isActive ? 'Reason (e.g. left the company)' : 'Note (optional)'} className="min-w-0 flex-1 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-2 py-1 text-xs text-[var(--ejo-text)]" />
                       <SubmitButton label={u.isActive ? 'Switch off and sign out' : 'Switch on'} pendingLabel="…" className={`rounded-[var(--ejo-radius-md)] border px-2 py-1 text-xs font-medium ${u.isActive ? 'border-[var(--ejo-error)]/40 text-[var(--ejo-error)]' : 'border-[var(--ejo-success)]/40 text-[var(--ejo-success)]'}`} />
                     </form>
-                    {isPlatformTeam && !u.isActive && !u.roles.some((r) => r.isPlatform) ? (
+                    {isPlatformTeam && !u.roles.some((r) => r.isPlatform) ? (
                       <form action={deleteStaffFormAction} className="mt-1 space-y-1.5 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-error)]/30 p-2">
                         <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="q" value={q ?? ''} />
-                        <p className="text-[11px] text-[var(--ejo-text-muted)]">Delete for good (a test account, or one made by mistake) so the email can be used again. Only when they have no work on record. Type their email to confirm.</p>
+                        <p className="text-[11px] text-[var(--ejo-text-muted)]">Delete this staff member (platform administrator only). The account is switched off and goes to the Recycle bin, where it can be restored. Their name stays on the work they did.</p>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <input name="confirmEmail" type="email" required autoComplete="off" aria-label={`Type ${u.email} to confirm deleting ${u.fullName}`} placeholder={u.email} className="min-w-0 flex-1 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-2 py-1 text-xs" />
-                          <SubmitButton label="Delete permanently" pendingLabel="Deleting…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-error)] px-2 py-1 text-xs font-semibold text-white" />
+                          <input name="reason" required minLength={3} maxLength={300} autoComplete="off" aria-label={`Reason for deleting ${u.fullName}`} placeholder="Reason" className="min-w-0 flex-1 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-2 py-1 text-xs" />
+                          <SubmitButton label="Delete" ariaLabel={`Delete ${u.fullName}`} pendingLabel="Deleting…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-error)] px-2 py-1 text-xs font-semibold text-white" />
                         </div>
                       </form>
                     ) : null}

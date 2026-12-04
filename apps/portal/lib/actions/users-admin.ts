@@ -9,7 +9,8 @@ import { prisma } from '@ejo/database';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { deleteAccountAndPersonal, workOnRecord } from '@/lib/staff-delete';
 import { authorize, getPrincipal, inMyOrganisation } from '@/lib/authz/server';
-import { scopeFor } from '@/lib/authz/catalogue';
+import { roleInUse, scopeFor } from '@/lib/authz/catalogue';
+import { moveStaffToBin } from '@/lib/recycle-bin/server';
 import { roleShown } from '@/lib/edition';
 import { hashPassword } from 'better-auth/crypto';
 import { randomBytes } from 'node:crypto';
@@ -19,7 +20,7 @@ import { logFailure } from '@/lib/log';
 import { renderWorkflowNoticeEmail } from '@/lib/email-templates/workflow-notice';
 import { portalConfig } from '@/lib/site-config';
 
-export type AdminUserRow = { id: string; fullName: string; email: string; employeeId: string | null; isActive: boolean; branch: string | null; department: string | null; roles: { id: string; name: string; isPlatform: boolean }[] };
+export type AdminUserRow = { id: string; fullName: string; email: string; companyEmail: string | null; employeeId: string | null; isActive: boolean; branch: string | null; department: string | null; roles: { id: string; name: string; isPlatform: boolean }[] };
 export type AssignableRole = { id: string; name: string; isPlatform: boolean; slug: string };
 
 async function actorOrg() {
@@ -33,6 +34,14 @@ async function actorOrg() {
   return { p, organisationId: me?.organisationId ?? null, branchOnly };
 }
 
+/** The roles an organisation has switched on besides the edition's own two (Roles → Other roles). */
+async function extraRolesOf(organisationId: string | null): Promise<string[] | null> {
+  if (!organisationId) return null;
+  return (await prisma.organisation.findUnique({ where: { id: organisationId }, select: { extraRoles: true } }))?.extraRoles ?? [];
+}
+/** Offered in a role picker: switched on for the organisation (the platform team, who belong to none, see every role). */
+const offered = (slug: string, extra: string[] | null) => extra === null || roleInUse(slug, extra);
+
 /** Roles only headquarters (or the platform team) may hand out — no one can make themselves or a colleague an administrator from a branch. */
 const ADMIN_ROLE_SLUGS = ['administrator', 'branch-administrator'];
 
@@ -45,7 +54,9 @@ export async function listUsersForAdmin(q?: string, filters: UserFilters = {}): 
   const { p, organisationId, branchOnly } = await actorOrg();
   const term = q?.trim().slice(0, 80);
   // Everyone this administrator manages (the platform team is invisible to organisations).
-  const scope = { ...(organisationId ? { organisationId } : {}), ...(branchOnly ? { branchId: branchOnly } : {}), ...(p.isSuperAdmin ? {} : { NOT: { roles: { some: { role: { isSuperAdmin: true } } } } }) };
+  // Accounts in the Recycle bin are left out (restore them there).
+  const scope = { binnedAt: null, ...(organisationId ? { organisationId } : {}), ...(branchOnly ? { branchId: branchOnly } : {}), ...(p.isSuperAdmin ? {} : { NOT: { roles: { some: { role: { isSuperAdmin: true } } } } }) };
+  const extra = await extraRolesOf(organisationId);
   const status = filters.status === 'active' ? { isActive: true } : filters.status === 'off' ? { isActive: false } : {};
   // A branch asked for, or the branch lens (headquarters looking at one branch).
   const wanted = filters.branchId || p.lensBranchId || '';
@@ -57,7 +68,7 @@ export async function listUsersForAdmin(q?: string, filters: UserFilters = {}): 
       where: { ...scope, ...status, ...branch, ...role, ...(term ? { OR: [{ fullName: { contains: term, mode: 'insensitive' } }, { email: { contains: term, mode: 'insensitive' } }, { employeeId: { contains: term, mode: 'insensitive' } }] } : {}) },
       orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
       take: filters.all ? 20_000 : 300,
-      select: { id: true, fullName: true, email: true, employeeId: true, isActive: true, branch: { select: { name: true } }, department: { select: { name: true } }, roles: { select: { role: { select: { id: true, name: true, isSuperAdmin: true } } } } },
+      select: { id: true, fullName: true, email: true, companyEmail: true, employeeId: true, isActive: true, branch: { select: { name: true } }, department: { select: { name: true } }, roles: { select: { role: { select: { id: true, name: true, isSuperAdmin: true } } } } },
     }),
     prisma.role.findMany({ where: { ...(organisationId ? { organisationId } : {}), ...(branchOnly ? { slug: { notIn: ADMIN_ROLE_SLUGS } } : {}) }, orderBy: { name: 'asc' }, select: { id: true, name: true, slug: true, isSuperAdmin: true } }),
     prisma.user.groupBy({ by: ['isActive'], where: scope, _count: { _all: true } }),
@@ -69,10 +80,10 @@ export async function listUsersForAdmin(q?: string, filters: UserFilters = {}): 
     me: p.userId,
     isPlatformTeam: p.isSuperAdmin,
     counts: { total: active + off, active, off, withoutId },
-    users: users.map((u: (typeof users)[number]) => ({ id: u.id, fullName: u.fullName, email: u.email, employeeId: u.employeeId, isActive: u.isActive, branch: u.branch?.name ?? null, department: u.department?.name ?? null, roles: u.roles.map((r: { role: { id: string; name: string; isSuperAdmin: boolean } }) => ({ id: r.role.id, name: r.role.name, isPlatform: r.role.isSuperAdmin })) })),
+    users: users.map((u: (typeof users)[number]) => ({ id: u.id, fullName: u.fullName, email: u.email, companyEmail: u.companyEmail, employeeId: u.employeeId, isActive: u.isActive, branch: u.branch?.name ?? null, department: u.department?.name ?? null, roles: u.roles.map((r: { role: { id: string; name: string; isSuperAdmin: boolean } }) => ({ id: r.role.id, name: r.role.name, isPlatform: r.role.isSuperAdmin })) })),
     // Organisation administrators never see the platform role as an option.
     // …and, with Store, Warranty or the plant off, never a role that only does that work (holders keep theirs).
-    roles: roles.filter((r: { isSuperAdmin: boolean; slug: string }) => (p.isSuperAdmin || !r.isSuperAdmin) && roleShown(r.slug)).map((r: { id: string; name: string; slug: string; isSuperAdmin: boolean }) => ({ id: r.id, name: r.name, slug: r.slug, isPlatform: r.isSuperAdmin })),
+    roles: roles.filter((r: { isSuperAdmin: boolean; slug: string }) => (p.isSuperAdmin || !r.isSuperAdmin) && roleShown(r.slug) && (r.isSuperAdmin || offered(r.slug, extra))).map((r: { id: string; name: string; slug: string; isSuperAdmin: boolean }) => ({ id: r.id, name: r.name, slug: r.slug, isPlatform: r.isSuperAdmin })),
   };
 }
 
@@ -90,6 +101,8 @@ async function checkPair(userId: string, roleId: string) {
   if (userId === p.userId) throw new Error('You cannot change your own roles — ask another administrator.');
   // Only an Organisation Administrator gives or takes the Administrator role (an IT administrator, for example, cannot).
   if (role.slug === 'administrator' && !p.isSuperAdmin && !p.roleSlugs.includes('administrator')) throw new Error('Only an Organisation Administrator can give or remove the Administrator role.');
+  // Only the Owner / MD (or the platform team) makes someone else an Owner / MD, or takes that role away.
+  if (role.slug === 'owner' && !p.isSuperAdmin && !p.roleSlugs.includes('owner')) throw new Error('Only the Owner / MD can give or remove the Owner / MD role.');
   const targetIsPlatform = user.roles.some((r: { role: { isSuperAdmin: boolean } }) => r.role.isSuperAdmin);
   if (targetIsPlatform && !p.isSuperAdmin) throw new Error('That person no longer exists — refresh the page.');
   // The platform OWNER (PLATFORM_OWNER_EMAIL) can only be changed by the owner — not even by other platform-team members.
@@ -105,6 +118,7 @@ async function checkPair(userId: string, roleId: string) {
 export async function assignRole(userId: string, roleId: string): Promise<void> {
   await authorize('admin.users.manage', undefined, 'users.assignRole');
   const { p, user, role } = await checkPair(userId, roleId);
+  if (!role.isSuperAdmin && !offered(role.slug, await extraRolesOf(role.organisationId))) throw new Error(`${role.name} is switched off. Switch it on first (Roles → Other roles).`);
   const exists = await prisma.userRole.findUnique({ where: { userId_roleId: { userId, roleId } }, select: { id: true } });
   if (exists) return;
   try {
@@ -167,7 +181,8 @@ export async function rolesForNewStaff(): Promise<AssignableRole[]> {
   const { organisationId, branchOnly } = await actorOrg();
   const roles = await prisma.role.findMany({ where: { organisationId: organisationId ?? '__none__', isSuperAdmin: false, ...(branchOnly ? { slug: { notIn: ADMIN_ROLE_SLUGS } } : {}) }, orderBy: { name: 'asc' }, select: { id: true, name: true, slug: true } });
   // With Store, Warranty or the plant off, the roles that only do that work are not offered.
-  return roles.filter((r: { slug: string }) => roleShown(r.slug)).map((r: { id: string; name: string; slug: string }) => ({ id: r.id, name: r.name, slug: r.slug, isPlatform: false }));
+  const extra = await extraRolesOf(organisationId);
+  return roles.filter((r: { slug: string }) => roleShown(r.slug) && offered(r.slug, extra)).map((r: { id: string; name: string; slug: string }) => ({ id: r.id, name: r.name, slug: r.slug, isPlatform: false }));
 }
 
 export async function staffPlacementOptions(): Promise<StaffPlacement> {
@@ -179,7 +194,16 @@ export async function staffPlacementOptions(): Promise<StaffPlacement> {
   return { branches, departments, branchLocked: branchOnly };
 }
 
-export type NewStaffInput = { fullName: string; email: string; phone?: string; branchId: string; departmentId?: string; roleId?: string };
+export type NewStaffInput = { fullName: string; email: string; companyEmail?: string; phone?: string; branchId: string; departmentId?: string; roleId?: string };
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** A company email as typed: blank is none; otherwise a valid address, lower case. */
+function cleanCompanyEmail(raw: string | undefined | null): string | null {
+  const v = (raw ?? '').trim().toLowerCase();
+  if (!v) return null;
+  if (v.length > 200 || !EMAIL.test(v)) throw new Error('Enter a valid company email address, or leave it blank.');
+  return v;
+}
 
 /**
  * An administrator adds a staff member. The employee ID is issued by the
@@ -198,6 +222,7 @@ export async function createStaffMember(input: NewStaffInput): Promise<{ id: str
   const email = input.email.trim().toLowerCase();
   if (fullName.length < 2) throw new Error('Enter the person\'s full name.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid email address.');
+  const companyEmail = cleanCompanyEmail(input.companyEmail);
   // The branch must be in this organisation (a Branch Administrator: their own).
   const branch = await prisma.branch.findUnique({ where: { id: input.branchId }, select: { id: true, businessUnit: { select: { organisationId: true } } } });
   const branchOrg = branch?.businessUnit.organisationId ?? null;
@@ -213,6 +238,8 @@ export async function createStaffMember(input: NewStaffInput): Promise<{ id: str
     if (!r || r.isSuperAdmin || r.organisationId !== branchOrg) throw new Error('Choose a role of this organisation.');
     if (branchOnly && ADMIN_ROLE_SLUGS.includes(r.slug)) throw new Error('Administrator roles are given by headquarters.');
     if (r.slug === 'administrator' && !p.isSuperAdmin && !p.roleSlugs.includes('administrator')) throw new Error('Only an Organisation Administrator can give the Administrator role.');
+    if (r.slug === 'owner' && !p.isSuperAdmin && !p.roleSlugs.includes('owner')) throw new Error('Only the Owner / MD can give the Owner / MD role.');
+    if (!offered(r.slug, await extraRolesOf(branchOrg))) throw new Error(`${r.name} is switched off. Switch it on first (Roles → Other roles).`);
     role = r;
   }
   if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) throw new Error('Someone already has that email address.');
@@ -226,7 +253,7 @@ export async function createStaffMember(input: NewStaffInput): Promise<{ id: str
     const employeeId = await nextEmployeeId(branch.id);
     return prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
-        data: { fullName, email, employeeId, phone, organisationId: branchOrg, branchId: branch.id, departmentId: input.departmentId || null, isActive: true, accountType: 'EMPLOYEE' },
+        data: { fullName, email, companyEmail, employeeId, phone, organisationId: branchOrg, branchId: branch.id, departmentId: input.departmentId || null, isActive: true, accountType: 'EMPLOYEE' },
         select: { id: true, employeeId: true },
       });
       await tx.account.create({ data: { userId: user.id, accountId: user.id, providerId: 'credential', password: unusable } });
@@ -302,7 +329,7 @@ export async function setStaffActive(userId: string, active: boolean, reason: st
   const { p, organisationId, branchOnly } = await actorOrg();
   const why = reason.trim();
   if (!active && why.length < 3) throw new Error('Give the reason for switching this account off.');
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, fullName: true, email: true, isActive: true, organisationId: true, branchId: true, roles: { select: { role: { select: { id: true, slug: true, isSuperAdmin: true } } } } } });
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, fullName: true, email: true, isActive: true, binnedAt: true, organisationId: true, branchId: true, roles: { select: { role: { select: { id: true, slug: true, isSuperAdmin: true } } } } } });
   if (!user) throw new Error('That person no longer exists — refresh the page.');
   const targetIsPlatform = user.roles.some((r: { role: { isSuperAdmin: boolean } }) => r.role.isSuperAdmin);
   if (!p.isSuperAdmin && (targetIsPlatform || user.organisationId !== organisationId)) throw new Error('That person no longer exists — refresh the page.');
@@ -311,6 +338,9 @@ export async function setStaffActive(userId: string, active: boolean, reason: st
   if (branchOnly && user.roles.some((r: { role: { slug: string } }) => ADMIN_ROLE_SLUGS.includes(r.role.slug))) throw new Error('Administrators are managed by headquarters.');
   // An Organisation Administrator is switched on and off only by another one (an IT administrator, for example, cannot).
   if (!p.isSuperAdmin && !p.roleSlugs.includes('administrator') && user.roles.some((r: { role: { slug: string } }) => r.role.slug === 'administrator')) throw new Error('Only an Organisation Administrator can switch another Administrator on or off.');
+  // The Owner / MD is switched on and off only by another Owner / MD (or the platform team).
+  if (!p.isSuperAdmin && !p.roleSlugs.includes('owner') && user.roles.some((r: { role: { slug: string } }) => r.role.slug === 'owner')) throw new Error('Only the Owner / MD can switch an Owner / MD account on or off.');
+  if (user.binnedAt) throw new Error('This account is in the Recycle bin. Restore it there first.');
   if (userId === p.userId) throw new Error('You cannot switch off your own account.');
   const owner = process.env.PLATFORM_OWNER_EMAIL?.trim().toLowerCase();
   if (owner && user.email.toLowerCase() === owner) throw new Error("The platform owner's account cannot be switched off.");
@@ -357,6 +387,47 @@ async function tellReactivated(userId: string): Promise<void> {
   } catch (err) {
     logFailure('Could not tell a person their account is switched on again', userId, err);
   }
+}
+
+/**
+ * Delete a staff member: the platform administrator only, and it goes to the
+ * Recycle bin. The account is switched off, signed out everywhere and leaves
+ * the Users page; the person's name stays on the work they did. Restoring it
+ * from the Recycle bin puts it back, still switched off. Never yourself,
+ * never a master administrator, never the platform owner. (The Owner / MD
+ * and the Front Desk switch a person off instead: setStaffActive.)
+ */
+export async function deleteStaffToBin(userId: string, reason: string): Promise<{ name: string }> {
+  const { p, organisationId } = await actorOrg();
+  if (!p.isSuperAdmin) throw new Error('Only the platform administrator can delete a staff member. You can switch the account off instead.');
+  if (userId === p.userId) throw new Error('You cannot delete your own account.');
+  const why = reason.trim().slice(0, 300);
+  if (why.length < 3) throw new Error('Give the reason for deleting this staff member.');
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, fullName: true, email: true, binnedAt: true, organisationId: true, roles: { select: { role: { select: { isSuperAdmin: true, name: true } } } }, employeeId: true } });
+  // Only people of the master administrator's own organisation (a platform master administrator with none may delete any).
+  if (!user || !(await inMyOrganisation(user.organisationId)) || (organisationId && user.organisationId !== organisationId)) throw new Error('That person no longer exists — refresh the page.');
+  if (user.roles.some((r) => r.role.isSuperAdmin)) throw new Error('A master administrator cannot be deleted.');
+  const owner = process.env.PLATFORM_OWNER_EMAIL?.trim().toLowerCase();
+  if (owner && user.email.toLowerCase() === owner) throw new Error("The platform owner's account cannot be deleted.");
+  if (user.binnedAt) throw new Error('This account is already in the Recycle bin.');
+  const { itemId } = await moveStaffToBin(userId, why, p.userId);
+  await writeAuditLog({ userId: p.userId, action: 'user.moved_to_recycle_bin', entityType: 'User', entityId: userId, organisationId: user.organisationId, metadata: { name: user.fullName, email: user.email, employeeId: user.employeeId ?? null, reason: why, recycleBinItemId: itemId, roles: user.roles.map((r) => r.role.name) } });
+  revalidatePath('/users');
+  revalidatePath('/recycle-bin');
+  return { name: user.fullName };
+}
+
+/** Give a staff member a company email address (or clear it). Shown with their name; signing in stays with their sign-in email. */
+export async function setCompanyEmail(userId: string, companyEmail: string): Promise<void> {
+  await authorize('admin.users.manage', undefined, 'users.company_email');
+  // manageableStaff: the person is in this administrator's organisation (actorOrg) and, for a branch administrator, their branch.
+  const { p, user } = await manageableStaff(userId);
+  const next = cleanCompanyEmail(companyEmail);
+  const before = (await prisma.user.findUnique({ where: { id: user.id }, select: { companyEmail: true } }))?.companyEmail ?? null;
+  if (before === next) return;
+  await prisma.user.update({ where: { id: user.id }, data: { companyEmail: next } });
+  await writeAuditLog({ userId: p.userId, action: 'user.company_email_set', entityType: 'User', entityId: user.id, metadata: { person: user.fullName, from: before, to: next } });
+  revalidatePath('/users');
 }
 
 /**

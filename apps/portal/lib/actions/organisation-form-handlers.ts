@@ -4,7 +4,7 @@ import { friendlyError } from '@/lib/errors';
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { updateBillingSettings, updateOrganisation } from './organisation';
+import { updateBillingSettings, updateOrganisation, updateWorkshopRules } from './organisation';
 
 function str(formData: FormData, key: string): string {
   const value = formData.get(key);
@@ -58,4 +58,18 @@ export async function updateBillingSettingsFormAction(formData: FormData) {
   }
   revalidatePath('/organisation');
   redirect('/organisation?status=billing-updated');
+}
+
+export async function updateWorkshopRulesFormAction(formData: FormData) {
+  try {
+    await updateWorkshopRules(str(formData, 'organisationId'), {
+      estimateNeedsMdApproval: formData.get('estimateNeedsMdApproval') === 'on',
+      frontDeskSeesMoney: formData.get('frontDeskSeesMoney') === 'on',
+    });
+  } catch (err) {
+    const message = friendlyError(err, 'Could not save how the workshop runs.', 'organisation-form-handlers');
+    redirect(`/organisation?error=${encodeURIComponent(message)}#how-the-workshop-runs`);
+  }
+  revalidatePath('/organisation');
+  redirect('/organisation?status=rules-updated#how-the-workshop-runs');
 }
