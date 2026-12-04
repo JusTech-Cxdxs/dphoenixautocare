@@ -40,7 +40,7 @@ function Stat({ label, value, tone }: { label: string; value: number; tone?: str
   );
 }
 
-export default async function UsersPage({ searchParams }: { searchParams: Promise<{ q?: string; error?: string; status?: string; id?: string; show?: string; branch?: string; role?: string; add?: string }> }) {
+export default async function UsersPage({ searchParams }: { searchParams: Promise<{ q?: string; error?: string; status?: string; id?: string; show?: string; branch?: string; role?: string; department?: string; add?: string }> }) {
   await guardPage('admin.users.manage', '/users');
   const sp = await searchParams;
   // Adding a person has its own page (old links still work).
@@ -49,11 +49,11 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   // Only something shaped like an employee ID is ever shown back.
   const id = sp.id && /^[A-Z0-9-]{3,24}$/.test(sp.id) ? sp.id : undefined;
   const [{ users, roles, me, isPlatformTeam, isMd, counts }, placement] = await Promise.all([
-    listUsersForAdmin(q, { status: sp.show, branchId: sp.branch, roleId: sp.role }),
+    listUsersForAdmin(q, { status: sp.show, branchId: sp.branch, roleId: sp.role, departmentId: sp.department }),
     staffPlacementOptions(),
   ]);
   const idsGiven = status?.startsWith('ids_') ? Number(status.slice(4)) : null;
-  const filtered = Boolean(q || sp.show || sp.branch || sp.role);
+  const filtered = Boolean(q || sp.show || sp.branch || sp.role || sp.department);
 
   const notice: Notice | null = error ? { kind: 'error', title: 'That didn’t work', text: error }
     : status === 'saved' ? { kind: 'success', title: 'Saved', text: 'The person has been emailed their updated access.' }
@@ -114,6 +114,12 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
             </select>
           </div>
         )}
+        <div><label className={labelCls} htmlFor="department">Department</label>
+          <select id="department" name="department" defaultValue={sp.department ?? ''} className={field}>
+            <option value="">All departments</option>
+            {placement.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+        </div>
         <div><label className={labelCls} htmlFor="role">Role</label>
           <select id="role" name="role" defaultValue={sp.role ?? ''} className={field}>
             <option value="">All roles</option>

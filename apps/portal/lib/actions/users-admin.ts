@@ -47,7 +47,7 @@ const offered = (slug: string, extra: string[] | null) => extra === null || role
 const ADMIN_ROLE_SLUGS = ['administrator', 'branch-administrator'];
 
 /** Users of the person's organisation (search by name, email or employee ID). */
-export type UserFilters = { status?: string; branchId?: string; roleId?: string; /** Every matching person (an export), not the first 300. */ all?: boolean };
+export type UserFilters = { status?: string; branchId?: string; roleId?: string; departmentId?: string; /** Every matching person (an export), not the first 300. */ all?: boolean };
 export type UserCounts = { total: number; active: number; off: number; withoutId: number };
 
 export async function listUsersForAdmin(q?: string, filters: UserFilters = {}): Promise<{ users: AdminUserRow[]; roles: AssignableRole[]; isPlatformTeam: boolean; isMd: boolean; me: string; counts: UserCounts }> {
@@ -63,10 +63,11 @@ export async function listUsersForAdmin(q?: string, filters: UserFilters = {}): 
   const wanted = filters.branchId || p.lensBranchId || '';
   const branch = wanted && !branchOnly ? { branchId: wanted.slice(0, 40) } : {};
   const role = filters.roleId ? { roles: { some: { roleId: filters.roleId.slice(0, 40) } } } : {};
+  const dept = filters.departmentId ? { departmentId: filters.departmentId.slice(0, 40) } : {};
   const [users, roles, byActive, withoutId] = await Promise.all([
     prisma.user.findMany({
       // The platform team is invisible to organisations.
-      where: { ...scope, ...status, ...branch, ...role, ...(term ? { OR: [{ fullName: { contains: term, mode: 'insensitive' } }, { email: { contains: term, mode: 'insensitive' } }, { employeeId: { contains: term, mode: 'insensitive' } }] } : {}) },
+      where: { ...scope, ...status, ...branch, ...role, ...dept, ...(term ? { OR: [{ fullName: { contains: term, mode: 'insensitive' } }, { email: { contains: term, mode: 'insensitive' } }, { employeeId: { contains: term, mode: 'insensitive' } }] } : {}) },
       orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
       take: filters.all ? 20_000 : 300,
       select: { id: true, fullName: true, email: true, companyEmail: true, employeeId: true, phone: true, isActive: true, hasLogin: true, accessGrants: true, departmentId: true, branch: { select: { name: true } }, department: { select: { name: true } }, roles: { select: { role: { select: { id: true, name: true, isSuperAdmin: true } } } } },

@@ -1,3 +1,4 @@
+import { featureOn } from '@/lib/modules';
 import { prisma } from '@ejo/database';
 import { currentAssist, getPrincipal } from '@/lib/authz/server';
 import { listAssistSessionsForMe } from '@/lib/actions/assist';
@@ -42,7 +43,7 @@ export default async function ProfilePage() {
   const details: [string, string][] = [
     ['Employee ID', u.employeeId ?? 'Not yet issued — ask your administrator'],
     ['Organisation', u.organisation?.name ?? '—'],
-    ['Branch', u.branch?.name ?? 'Organisation-wide'],
+    ...(featureOn('multiBranch') ? [['Branch', u.branch?.name ?? 'Organisation-wide'] as [string, string]] : []),
     ['Department', u.department?.name ?? '—'],
     ['Email', u.email],
     ['Phone', u.phone ?? '—'],
