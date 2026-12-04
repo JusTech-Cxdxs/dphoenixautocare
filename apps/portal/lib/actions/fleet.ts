@@ -8,9 +8,9 @@ import { logFailure } from '@/lib/log';
 import { friendlyError } from '@/lib/errors';
 import { websiteBaseUrl } from '@/lib/portal-url';
 import { whatsAppShareUrlFor } from '@ejo/utils/whatsapp';
-import { listFleets, listFleetsWithData, openFleet, type FleetSummary } from '@/lib/fleet-access';
+import { listFleetNames, listFleets, listFleetsWithData, openFleet, type FleetSummary } from '@/lib/fleet-access';
 import { fleetReportPdf, fleetReportXlsx, reportOf } from '@/lib/fleet-report';
-import { fleetReminderMessage, jobShowIsMoney, jobsBehind, reminderLines, reportPeriod, sortVehicles, vehicleMatches, vehicleShows, vehiclesToRemind, type FleetJob, type FleetVehicleRow, type JobListLine, type JobShow, type VehicleShow, type VehicleSort } from '@/lib/fleet';
+import { fleetReminderMessage, jobShowIsMoney, jobsBehind, jobsTotal, reminderLines, reportPeriod, sortVehicles, vehicleMatches, vehicleShows, vehiclesToRemind, type FleetJob, type FleetVehicleRow, type JobListLine, type JobShow, type VehicleShow, type VehicleSort } from '@/lib/fleet';
 import { renderFleetReminderEmail, renderFleetReportEmail } from '@/lib/email-templates/fleet';
 import { requireUser } from './workshop';
 
@@ -91,40 +91,59 @@ export type FleetView = NonNullable<Awaited<ReturnType<typeof getFleet>>>;
 export type FleetVehicleListRow = FleetVehicleRow & { fleetId: string; fleetName: string };
 
 /**
+ * The fleets a list reads: every fleet, or the one company asked for (read
+ * as its own page reads it, so the list and that page's figures agree).
+ */
+async function fleetsFor(company: string | undefined) {
+  const fence = await orgWhere();
+  const reach = await reachWhere('crm.view', { lens: false });
+  if (!company) {
+    const fleets = await listFleetsWithData(fence, reach);
+    return { fleets, companies: fleets.map((f) => ({ id: f.id, name: f.name })).sort((a, b) => a.name.localeCompare(b.name)) };
+  }
+  const [one, companies] = await Promise.all([openFleet(company, fence, reach), listFleetNames(fence)]);
+  if (one && !companies.some((c) => c.id === one.id)) companies.push({ id: one.id, name: one.name });
+  return { fleets: one ? [one] : [], companies };
+}
+
+/**
  * The vehicles behind a figure on the Fleet pages, across every fleet or one
  * company's: searched by plate, make, model or company, sorted as asked.
+ * Picked with vehicleShows, the rule the figure is counted with.
  */
 export async function getFleetVehicles(opts: { show: VehicleShow; company?: string; q?: string; sort: VehicleSort }) {
   await requireUser();
   await authorize('crm.view', undefined, 'getFleetVehicles');
   const money = await seesMoney();
-  const fleets = await listFleets(await orgWhere(), await reachWhere('crm.view', { lens: false }));
-  const companies = fleets.map((f) => ({ id: f.id, name: f.name })).sort((a, b) => a.name.localeCompare(b.name));
+  const { fleets, companies } = await fleetsFor(opts.company);
   const rows: FleetVehicleListRow[] = fleets
-    .filter((f) => !opts.company || f.id === opts.company)
     .flatMap((f) => f.rows.map((r) => ({ ...r, totalSpent: money ? r.totalSpent : 0, fleetId: f.id, fleetName: f.name })))
     .filter((r) => vehicleShows(r, opts.show) && vehicleMatches(r, opts.q ?? ''));
-  return { money, companies, rows: sortVehicles(rows, opts.sort) };
+  return { money, companies, company: opts.company ? companies.find((c) => c.id === opts.company) ?? null : null, rows: sortVehicles(rows, opts.sort) };
 }
 
 export type FleetJobListRow = JobListLine & { fleetId: string; fleetName: string; plate: string };
 
-/** The jobs behind a figure ("Open jobs", "Spend this month", "Still owed"), with the amount each adds to it. Money lists need money totals in view. */
+/**
+ * The jobs behind a figure ("Open jobs", the spend figures, "Still owed"),
+ * with the amount each adds to it: jobsBehind, the rule the figure is worked
+ * out with. Money lists need money totals in view.
+ */
 export async function getFleetJobs(opts: { show: JobShow; company?: string }) {
   await requireUser();
   await authorize('crm.view', undefined, 'getFleetJobs');
   const money = await seesMoney();
-  const fleets = await listFleetsWithData(await orgWhere(), await reachWhere('crm.view', { lens: false }));
-  const companies = fleets.map((f) => ({ id: f.id, name: f.name })).sort((a, b) => a.name.localeCompare(b.name));
-  if (jobShowIsMoney(opts.show) && !money) return { money, companies, rows: [] as FleetJobListRow[], hidden: true };
+  const { fleets, companies } = await fleetsFor(opts.company);
+  const company = opts.company ? companies.find((c) => c.id === opts.company) ?? null : null;
+  if (jobShowIsMoney(opts.show) && !money) return { money, companies, company, rows: [] as FleetJobListRow[], total: 0, hidden: true };
+  const now = new Date();
   const rows: FleetJobListRow[] = fleets
-    .filter((f) => !opts.company || f.id === opts.company)
     .flatMap((f) => {
       const plate = new Map(f.rows.map((r) => [r.id, r.plate]));
-      return jobsBehind(f.data.jobs, f.data.past, opts.show).map((l) => ({ ...l, amount: money ? l.amount : 0, fleetId: f.id, fleetName: f.name, plate: (l.vehicleId && plate.get(l.vehicleId)) || '—' }));
+      return jobsBehind(f.data.jobs, f.data.past, opts.show, now).map((l) => ({ ...l, amount: money ? l.amount : 0, fleetId: f.id, fleetName: f.name, plate: (l.vehicleId && plate.get(l.vehicleId)) || '—' }));
     })
     .sort((a, b) => (opts.show === 'owed' ? +a.at - +b.at : +b.at - +a.at));
-  return { money, companies, rows, hidden: false };
+  return { money, companies, company, rows, total: jobsTotal(rows), hidden: false };
 }
 
 /**
