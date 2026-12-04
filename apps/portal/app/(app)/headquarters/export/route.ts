@@ -14,6 +14,7 @@ export const dynamic = 'force-dynamic';
  * audit trail; never cached.
  */
 export async function GET(req: Request): Promise<Response> {
+  if (!featureOn('multiBranch')) return new NextResponse('Not found.', { status: 404, headers: { 'Cache-Control': 'no-store' } });
   const url = new URL(req.url);
   const period = url.searchParams.get('period') ?? undefined;
   const history = url.searchParams.get('history') !== 'exclude';

@@ -78,9 +78,11 @@ export function navigationFor(p: Principal, view: BranchView = {}): NavItem[] {
       }
       continue;
     }
+    // One workshop (multiBranch off): no Branches page; Structure is just the departments.
+    if (m.key === 'branches' && !featureOn('multiBranch')) continue;
     if (EVERYONE.has(m.key)) { out.push({ key: m.key, name: m.name, href: m.href, status: m.status }); continue; }
     const needs = MODULE_NEEDS[m.key];
-    if ((!needs || needs.some(can)) && hosted(m.key, needs)) out.push({ key: m.key, name: m.name, href: m.href, status: m.status });
+    if ((!needs || needs.some(can)) && hosted(m.key, needs)) out.push({ key: m.key, name: m.key === 'structure' && !featureOn('multiBranch') ? 'Departments' : m.name, href: m.href, status: m.status });
     // Customers handed over by Enyo, right under Customers.
     if (m.key === 'crm' && can('support.tickets.manage')) out.push({ key: 'support-inbox', name: 'Support centre', href: '/crm/support', status: m.status });
   }

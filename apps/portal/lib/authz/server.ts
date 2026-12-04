@@ -6,6 +6,7 @@ import { requireUser } from '@/lib/actions/workshop';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { decide as catalogueDecide, grantScopes, roleInUse, hasBranchLens, scopeFor, withheldFor, type Decision, type PermissionKey, type Principal, type RecordContext, PERMISSIONS } from './catalogue';
 import { isOffPermission } from '@/lib/edition';
+import { featureOn } from '@/lib/modules';
 import { signedInContext, type ActiveAssist } from '@/lib/assist/server';
 import { AREA_VIEW, moduleInView } from './navigation';
 
@@ -99,7 +100,7 @@ export const getPrincipal = cache(async (): Promise<Principal> => {
   const p = await principalFor(user.id);
   // The branch lens (headquarters roles): one branch of their own organisation, for now.
   const lens = await readBranchLens();
-  if (!lens || !hasBranchLens(p)) return p;
+  if (!lens || !hasBranchLens(p) || !featureOn('multiBranch')) return p;
   // Not while working for a colleague (their view is theirs), and only an active branch of the person's own organisation.
   if (await signedInContext().then((c) => Boolean(c?.assist)).catch(() => true)) return p;
   if (!p.isSuperAdmin && !(p.orgBranchIds ?? []).includes(lens)) return p;
