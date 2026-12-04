@@ -76,13 +76,13 @@ export async function LeadershipOverview() {
         <SectionCard icon="garage" title="In the workshop now" description={`Median turnaround ${p.workshop.turnaroundHours !== null ? age(p.workshop.turnaroundHours) : '—'} from check-in to check-out (last 30 days, ${pluralize(p.workshop.checkedOut30d, 'vehicle')})`}>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             {[
-              { label: 'Job Cards in', value: p.workshop.jobCardsIn, href: '/workshop/custody' },
+              { label: 'Job Cards in', value: p.workshop.jobCardsIn, href: '/workshop/job-cards?state=in' },
               // No separate Vehicle Service in this edition: shown only while old ones are still in.
               ...(separateVehicleServiceOn() || p.workshop.servicesIn > 0 ? [{ label: 'Services in', value: p.workshop.servicesIn, href: '/workshop/vehicle-service-custody' }] : []),
-              { label: 'Ready to collect', value: p.workshop.ready, href: '/workshop/custody' },
+              { label: 'Ready to collect', value: p.workshop.ready, href: '/workshop/job-cards?state=ready' },
               // The parts requests list is the Store's: without it, the jobs themselves.
-              { label: 'Waiting for parts', value: p.workshop.awaitingParts, href: moduleIsOn('inventory') ? '/workshop/parts-requests' : '/workshop/custody' },
-              { label: 'Waiting for the customer', value: p.workshop.awaitingCustomer, href: '/workshop/custody' },
+              { label: 'Waiting for parts', value: p.workshop.awaitingParts, href: '/workshop/job-cards?state=parts' },
+              { label: 'Waiting for the customer', value: p.workshop.awaitingCustomer, href: '/workshop/job-cards?state=customer' },
             ].map((t) => (
               <LoadingLink key={t.label} href={t.href} className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] p-3 hover:border-[var(--ejo-primary)]/50">
                 <span className="block text-2xl font-semibold tabular-nums text-[var(--ejo-text)]">{t.value}</span>

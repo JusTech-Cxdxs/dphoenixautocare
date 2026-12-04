@@ -800,7 +800,7 @@ async function generateJobNumber(): Promise<string> {
   return `${prefix}${String(nextSequence).padStart(6, '0')}`;
 }
 
-export async function listJobCards(status?: JobCardStatus, search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL') {
+export async function listJobCards(status?: JobCardStatus, search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', statuses?: readonly JobCardStatus[]) {
   await requireUser();
   const q = search?.trim();
   const reach = await reachWhere('workshop.job_card.view');
@@ -808,7 +808,7 @@ export async function listJobCards(status?: JobCardStatus, search?: string, vehi
   return prisma.jobCard.findMany({
     where: {
       ...reach,
-      ...(status ? { status } : {}),
+      ...(status ? { status } : statuses ? { status: { in: [...statuses] } } : {}),
       ...(vehicleType ? { vehicle: { vehicleType } } : {}),
       ...(q
         ? {
@@ -823,7 +823,8 @@ export async function listJobCards(status?: JobCardStatus, search?: string, vehi
         : {}),
     },
     orderBy: { createdAt: 'desc' },
-    take: 100,
+    // A list behind a figure (statuses) shows every job it counts.
+    take: statuses ? 2000 : 100,
     include: {
       customer: { select: { fullName: true, phone: true } },
       vehicle: { select: { id: true, make: true, model: true, plateNumber: true, vehicleType: true } },

@@ -133,7 +133,7 @@ export default async function DashboardPage() {
 
   const canCrm = await allows('crm.view');
   const stats: { label: string; value: number; href: string; icon: IconName }[] = [
-    { label: 'Active Job Cards', value: counts.activeJobCards, href: '/workshop/custody', icon: 'clipboard' },
+    { label: 'Active Job Cards', value: counts.activeJobCards, href: '/workshop/job-cards?state=active', icon: 'clipboard' },
     { label: 'Job Cards in custody', value: counts.inWorkshop, href: '/workshop/custody', icon: 'garage' },
     // Only while old Vehicle Services are still in the workshop when the separate Vehicle Service is off.
     ...(separateVehicleServiceOn() || counts.servicesInWorkshop > 0 ? [{ label: 'Vehicle Services in custody', value: counts.servicesInWorkshop, href: '/workshop/vehicle-service-custody', icon: 'droplet' as IconName }] : []),
