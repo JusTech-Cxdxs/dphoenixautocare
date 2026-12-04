@@ -63,10 +63,10 @@ test(`the estimate is drafted by the technician and the supervisor${INVENTORY_EN
     if ((await editor.count()) > 0) {
       // The one-screen entry: on a Labour line the price field is closed to the technician.
       const row = editor.getByTestId('estimate-row').first();
-      await row.getByRole('radio', { name: 'Labour', exact: true }).click();
+      await row.locator('select[data-field="type"]').selectOption('LABOUR');
       await expect(row.getByLabel(/unit price$/)).toBeDisabled();
       await expect(row.getByPlaceholder('Priced by the supervisor')).toBeVisible();
-      await row.getByRole('radio', { name: 'Part', exact: true }).click();
+      await row.locator('select[data-field="type"]').selectOption('EXTERNAL_PART');
       await expect(row.getByLabel(/unit price$/)).toBeEnabled();
       return;
     }

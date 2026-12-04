@@ -44,12 +44,15 @@ test('a Job Card estimate: covered lines are shown but never charged; three figu
   assert.equal(p.minimumDepositAmount, '₦7,700.00');
   assert.deepEqual([p.servicesSubtotal, p.labourSubtotal, p.sundrySubtotal], ['₦7,500.00', '₦3,000.00', '₦500.00']);
   assert.deepEqual([p.discountAmount, p.vatLabel, p.vatAmount], [null, null, null], 'no discount, VAT off');
-  assert.deepEqual(p.lineItems[0], { description: 'Oil filter', quantity: 2, unitLabel: 'pieces', unitPrice: '₦2,500.00', amount: '₦5,000.00' });
+  assert.deepEqual(p.lineItems[0], { description: 'Oil filter', quantity: 2, unitLabel: 'pieces', unitPrice: '₦2,500.00', amount: '₦5,000.00', typeLabel: 'Part' });
+  assert.deepEqual(p.lineItems.map((l) => l.typeLabel), ['Part', 'External', 'Labour', 'Labour', 'Sundry']);
+  // Subtotals by kind, above the discount and VAT: what the customer pays for (the warranty labour is not).
+  assert.deepEqual(p.subtotalsByType, [{ label: 'Parts', amount: '₦5,000.00' }, { label: 'Labour', amount: '₦3,000.00' }, { label: 'External', amount: '₦2,500.00' }, { label: 'Sundries', amount: '₦500.00' }]);
   assert.equal(p.lineItems[3]!.amount, 'Covered by warranty WR-1 — not charged');
   assert.equal(p.paymentRemarkSuggestion, 'JC-2026-000001 Isuzu NQR ABC-123XY');
   assert.equal(p.vehicleDescription, 'Isuzu NQR');
   assert.equal(p.accountNumber, '0001112223');
-  assert.ok(!('type' in p.lineItems[0]!), 'the internal line types never reach the customer');
+  assert.ok(!('type' in p.lineItems[0]!), 'the internal line types never reach the customer (only the word: Part, Labour, External)');
   assert.equal(nairaForPdf(0), '₦0.00');
   // A discount and VAT: the same figures as the shared calculation (subtotal − discount, then 7.5%).
   const withBilling = jobEstimatePdfProps({ letterhead: head, bank, jobNumber: 'JC-2026-000001', customer, vehicle, lineItems: lines, billing: { discountAmount: 1000, vat: { vatEnabled: true, vatRate: '7.5' }, depositFraction: 0.7 } });

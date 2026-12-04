@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { friendlyError } from '@/lib/errors';
 import { binHref, isBinEntity, type BinEntity } from '@/lib/recycle-bin/rules';
 import { moveToRecycleBin, purgeExpiredRecycleBinItems, purgeRecycleBinItems, restoreFromRecycleBin } from './recycle-bin';
+import { deleteStaffPermanently } from './users-admin';
 
 /** <form action> wrappers for the Recycle bin. */
 
@@ -82,4 +83,18 @@ export async function purgeExpiredFormAction() {
   }
   revalidatePath('/recycle-bin');
   redirect(`/recycle-bin?state=purged&purged=${n}`);
+}
+
+/** The second step for a staff account in the bin: delete it permanently (the platform administrator, with the email typed). */
+export async function deleteStaffPermanentlyFormAction(formData: FormData) {
+  let name = '';
+  try {
+    name = (await deleteStaffPermanently(str(formData, 'userId'), str(formData, 'confirmEmail'), str(formData, 'reason'))).name;
+  } catch (err) {
+    const message = friendlyError(err, 'Could not delete this staff member permanently.', 'recycle-bin-form-handlers');
+    redirect(`/recycle-bin?type=User&error=${encodeURIComponent(message)}`);
+  }
+  revalidatePath('/users');
+  revalidatePath('/recycle-bin');
+  redirect(`/recycle-bin?state=purged&erased=${encodeURIComponent(name)}`);
 }

@@ -10,6 +10,7 @@
  * carries the EJO number, the old system's number where there is one,
  * and a link back to the record.
  */
+import { lineTypeWord } from '@/lib/estimate-line-types';
 import { lineQuantity } from '@ejo/utils/billing';
 import { AREA_BRANCH_TYPES } from '@/lib/branch-types';
 import { DEFECT_CAUSES, DEFECT_LOCATIONS, DEFECT_TYPES } from '@/lib/plant/line';
@@ -338,7 +339,6 @@ const jobCards: ExportKind = {
  * number, customer, plate), as the Job Cards list.
  */
 const ESTIMATE_STATUS: Record<string, string> = { DRAFT: 'Draft', SUBMITTED: 'Waiting for approval', APPROVED: 'Approved by the supervisor', MANAGER_APPROVED: 'Approved' };
-const LINE_TYPE: Record<string, string> = { LABOUR: 'Labour', STORE_PART: 'Part', EXTERNAL_PART: 'Part', EXTERNAL_JOB: 'Outside job', INTERNAL_JOB: 'Workshop job', SUNDRY: 'Sundry' };
 const estimates: ExportKind = {
   key: 'estimates', label: 'Estimates', view: ['workshop.job_card.view'], sensitive: false, page: '/workshop/job-cards',
   note: 'One row per estimate line, newest Job Card first. The subtotal, discount, VAT and total of an estimate are on its first line only.',
@@ -387,7 +387,7 @@ const estimates: ExportKind = {
             jobCardId: jc.id, jobNumber: jc.jobNumber, openedAt: jc.createdAt, status: ESTIMATE_STATUS[e.status] ?? words(e.status),
             answer: e.customerDeclinedAt ? 'Declined' : e.customerApprovedAt ? 'Approved' : '',
             customer: jc.customer?.customerCompany?.companyName ?? jc.customer?.fullName, plate: jc.vehicle?.plateNumber, vehicle: [jc.vehicle?.make, jc.vehicle?.model].filter(Boolean).join(' '), mileage: jc.mileageAtCheckIn,
-            line: i + 1, type: LINE_TYPE[li.type] ?? words(li.type), description: li.description, quantity: lineQuantity(li), unitPrice: n(li.unitPrice), amount: n(li.amount),
+            line: i + 1, type: lineTypeWord(li.type), description: li.description, quantity: lineQuantity(li), unitPrice: n(li.unitPrice), amount: n(li.amount),
             ...(i === 0 ? { subtotal: t.subtotal, discount: t.discountAmount, vatRate: t.vatRate, vat: t.vatAmount, total: t.total } : { subtotal: null, discount: null, vatRate: null, vat: null, total: null }),
           }));
         }),

@@ -341,8 +341,8 @@ function formatAuditDetail(entry: { action: string; metadata: unknown }): string
 
 const ESTIMATE_TYPE_LABEL: Record<string, string> = {
   STORE_PART: 'Store Part',
-  EXTERNAL_PART: 'External Part',
-  EXTERNAL_JOB: 'External Job',
+  EXTERNAL_PART: 'Part',
+  EXTERNAL_JOB: 'External',
   INTERNAL_JOB: 'Internal Job',
   LABOUR: 'Labour',
   SUNDRY: 'Sundry',

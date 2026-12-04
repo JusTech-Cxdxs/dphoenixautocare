@@ -1,6 +1,6 @@
 import { guardPage } from '@/lib/authz/server';
 import { listRecycleBin, type RecycleBinRow } from '@/lib/actions/recycle-bin';
-import { purgeExpiredFormAction, purgeSelectedFormAction, restoreFromRecycleBinFormAction } from '@/lib/actions/recycle-bin-form-handlers';
+import { deleteStaffPermanentlyFormAction, purgeExpiredFormAction, purgeSelectedFormAction, restoreFromRecycleBinFormAction } from '@/lib/actions/recycle-bin-form-handlers';
 import { BIN_ENTITIES, BIN_KIND, binHref, isBinEntity } from '@/lib/recycle-bin/rules';
 import { formatDateTime, formatDateTimeCompact } from '@/lib/utils/format-date';
 import { pluralize } from '@/lib/utils/pluralize';
@@ -11,7 +11,7 @@ import { EmptyState, Icon, PageHeader, StatTile, StatusChip, type IconName } fro
 
 export const metadata = { title: 'Recycle bin' };
 
-type SP = { q?: string; type?: string; state?: string; org?: string; cursor?: string; error?: string; restored?: string; entity?: string; rid?: string; was?: string; notes?: string; purged?: string };
+type SP = { q?: string; type?: string; state?: string; org?: string; cursor?: string; error?: string; restored?: string; entity?: string; rid?: string; was?: string; notes?: string; purged?: string; erased?: string };
 
 const STATES: [string, string][] = [['in_bin', 'In the bin'], ['expired', 'Time ran out'], ['restored', 'Restored'], ['purged', 'Removed for good'], ['all', 'Everything']];
 
@@ -19,7 +19,48 @@ function StateChip({ r }: { r: RecycleBinRow }) {
   if (r.state === 'RESTORED') return <StatusChip tone="success" label="Restored" />;
   if (r.state === 'PURGED') return <StatusChip tone="neutral" label="Removed for good" />;
   if (r.state === 'EXPIRED') return <StatusChip tone="warning" label="Time ran out" />;
+  // A staff account has no time limit: it waits until it is restored or deleted permanently.
+  if (r.entityType === 'User') return <StatusChip tone="brand" label="No time limit" />;
   return <StatusChip tone={r.daysLeft <= 3 ? 'warning' : 'brand'} label={r.daysLeft === 0 ? 'Last day' : `${pluralize(r.daysLeft, 'day')} left`} />;
+}
+
+const FIELD = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2.5 text-sm text-[var(--ejo-text)] focus:border-[var(--ejo-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--ejo-primary)]/30';
+
+/**
+ * The second step for a staff account in the bin (the platform administrator
+ * only): type the email to confirm, give the reason, delete permanently.
+ */
+function DeleteStaffPermanently({ r, email }: { r: RecycleBinRow; email: string }) {
+  return (
+    <details className="group w-full sm:w-72" data-testid="delete-staff-permanently">
+      <summary className="cursor-pointer list-none rounded-[var(--ejo-radius-md)] border border-[var(--ejo-error)]/60 px-4 py-2 text-center text-sm font-medium text-[var(--ejo-error)] hover:bg-[var(--ejo-error)]/10 [&::-webkit-details-marker]:hidden">
+        Delete permanently
+      </summary>
+      <form action={deleteStaffPermanentlyFormAction} className="relative mt-2 space-y-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-error)]/30 bg-[var(--ejo-error)]/5 p-3">
+        <FormPendingOverlay />
+        <input type="hidden" name="userId" value={r.entityId} />
+        <p className="text-xs text-[var(--ejo-text)]">
+          This cannot be undone. They can never sign in again, and their email, phone, company email and photo are erased. Their name stays on past job cards, estimates and history.
+        </p>
+        <div>
+          <label htmlFor={`erase-reason-${r.id}`} className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Reason</label>
+          <input id={`erase-reason-${r.id}`} name="reason" required minLength={3} maxLength={300} placeholder="e.g. Left the company in November" className={FIELD} />
+        </div>
+        <div>
+          <label htmlFor={`erase-email-${r.id}`} className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">
+            Type their email to confirm: <span className="font-semibold text-[var(--ejo-text)] [overflow-wrap:anywhere]">{email}</span>
+          </label>
+          <input id={`erase-email-${r.id}`} name="confirmEmail" type="email" required autoComplete="off" spellCheck={false} inputMode="email" className={FIELD} />
+        </div>
+        <ConfirmDeleteButton
+          confirmMessage={`Delete this staff member permanently? This cannot be undone.`}
+          label="Delete permanently"
+          pendingLabel="Deleting…"
+          className="w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-error)] px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110"
+        />
+      </form>
+    </details>
+  );
 }
 
 function Row({ r, isPlatform, selectable, index }: { r: RecycleBinRow; isPlatform: boolean; selectable: boolean; index: number }) {
@@ -43,7 +84,7 @@ function Row({ r, isPlatform, selectable, index }: { r: RecycleBinRow; isPlatfor
             <p className="mt-1 break-words text-sm text-[var(--ejo-text)]"><span className="text-[var(--ejo-text-muted)]">Reason: </span>{r.reason}</p>
             <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">
               Deleted by {r.deletedBy} · {formatDateTime(r.deletedAt)}
-              {open ? <> · can be restored until {formatDateTimeCompact(r.purgeAfter)}</> : null}
+              {open ? (r.entityType === 'User' ? <> · stays here until it is restored or deleted permanently</> : <> · can be restored until {formatDateTimeCompact(r.purgeAfter)}</>) : null}
             </p>
             {r.state === 'RESTORED' && r.restoredAt ? (
               <p className="mt-1 text-xs text-[var(--ejo-success)]">
@@ -68,7 +109,9 @@ function Row({ r, isPlatform, selectable, index }: { r: RecycleBinRow; isPlatfor
                 />
               </form>
             ) : null}
-            {isPlatform ? (
+            {isPlatform && r.entityType === 'User' ? (
+              r.staffEmail ? <DeleteStaffPermanently r={r} email={r.staffEmail} /> : null
+            ) : isPlatform ? (
               <form action={purgeSelectedFormAction}>
                 <input type="hidden" name="ids" value={r.id} />
                 <ConfirmDeleteButton
@@ -126,6 +169,7 @@ export default async function RecycleBinPage({ searchParams }: { searchParams: P
           {sp.notes ? <ul className="mt-1 list-disc pl-6 text-[var(--ejo-text)]">{sp.notes.split('\n').filter(Boolean).map((n) => <li key={n}>{n}</li>)}</ul> : null}
         </div>
       ) : null}
+      {sp.erased ? <div role="status" className="mb-4 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-success)]/30 bg-[var(--ejo-success)]/10 px-4 py-3 text-sm font-medium text-[var(--ejo-success)]">{sp.erased} has been deleted permanently. Their name stays on past work.</div> : null}
       {sp.purged ? <div role="status" className="mb-4 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-success)]/30 bg-[var(--ejo-success)]/10 px-4 py-3 text-sm font-medium text-[var(--ejo-success)]">{sp.purged === '0' ? 'Nothing needed removing.' : `${pluralize(Number(sp.purged) || 0, 'item')} removed for good.`}</div> : null}
 
       <div className={`mb-6 grid gap-3 ${data.isPlatform ? 'grid-cols-2 lg:grid-cols-3' : 'grid-cols-2'}`}>

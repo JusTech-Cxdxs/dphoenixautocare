@@ -179,6 +179,8 @@ export type RecycleBinRow = {
   organisation: string | null;
   /** Where the record lives again, once restored. */
   href: string | null;
+  /** A staff account still in the bin, for the platform administrator: the email to type to delete it permanently. */
+  staffEmail: string | null;
 };
 
 const STATES = ['in_bin', 'expired', 'restored', 'purged', 'all'] as const;
@@ -233,6 +235,9 @@ export async function listRecycleBin(filter: BinFilter = {}): Promise<{
     prisma.recycleBinItem.count({ where: { AND: [fenceWhere, { restoredAt: null, purgedAt: null, purgeAfter: { lte: now } }] } }),
   ]);
   const name = new Map(users.map((u) => [u.id, u.fullName]));
+  // Staff accounts still in the bin: the platform administrator types the email to delete one permanently.
+  const staffIds = p.isSuperAdmin ? page.filter((i) => i.entityType === 'User' && !i.restoredAt && !i.purgedAt).map((i) => i.entityId) : [];
+  const staffEmail = new Map((staffIds.length ? await prisma.user.findMany({ where: { id: { in: staffIds }, erasedAt: null }, select: { id: true, email: true } }) : []).map((u) => [u.id, u.email]));
   const orgName = new Map(orgs.map((o) => [o.id, o.name]));
   const rows: RecycleBinRow[] = page.filter((i) => isBinEntity(i.entityType)).map((i) => {
     const entity = i.entityType as BinEntity;
@@ -244,6 +249,7 @@ export async function listRecycleBin(filter: BinFilter = {}): Promise<{
       purgedAt: i.purgedAt, purgedBy: i.purgedById ? name.get(i.purgedById) ?? 'Platform team' : i.purgedAt ? 'Automatic clean-up' : null,
       organisation: p.isSuperAdmin ? orgName.get(i.organisationId) ?? null : null,
       href: st === 'RESTORED' ? binHref(entity, i.entityId) : null,
+      staffEmail: entity === 'User' ? staffEmail.get(i.entityId) ?? null : null,
     };
   });
   return { rows, nextCursor: items.length > take ? page[page.length - 1]!.id : null, isPlatform: p.isSuperAdmin, counts: { inBin, expired }, organisations: orgs, days: RETENTION_DAYS() };

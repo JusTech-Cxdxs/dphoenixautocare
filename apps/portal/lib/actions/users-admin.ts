@@ -7,7 +7,7 @@ import { nextEmployeeId, sendStaffAccessEmail } from '@/lib/staff-onboarding';
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@ejo/database';
 import { writeAuditLog } from '@/lib/workshop-core';
-import { deleteAccountAndPersonal, workOnRecord } from '@/lib/staff-delete';
+import { eraseStaffAccount } from '@/lib/staff-delete';
 import { authorize, getPrincipal, inMyOrganisation } from '@/lib/authz/server';
 import { roleInUse, scopeFor } from '@/lib/authz/catalogue';
 import { moveStaffToBin } from '@/lib/recycle-bin/server';
@@ -411,7 +411,7 @@ export async function deleteStaffToBin(userId: string, reason: string): Promise<
   if (owner && user.email.toLowerCase() === owner) throw new Error("The platform owner's account cannot be deleted.");
   if (user.binnedAt) throw new Error('This account is already in the Recycle bin.');
   const { itemId } = await moveStaffToBin(userId, why, p.userId);
-  await writeAuditLog({ userId: p.userId, action: 'user.moved_to_recycle_bin', entityType: 'User', entityId: userId, organisationId: user.organisationId, metadata: { name: user.fullName, email: user.email, employeeId: user.employeeId ?? null, reason: why, recycleBinItemId: itemId, roles: user.roles.map((r) => r.role.name) } });
+  await writeAuditLog({ userId: p.userId, action: 'user.moved_to_recycle_bin', entityType: 'User', entityId: userId, organisationId: user.organisationId, metadata: { name: user.fullName, employeeId: user.employeeId ?? null, reason: why, recycleBinItemId: itemId, roles: user.roles.map((r) => r.role.name) } });
   revalidatePath('/users');
   revalidatePath('/recycle-bin');
   return { name: user.fullName };
@@ -431,29 +431,34 @@ export async function setCompanyEmail(userId: string, companyEmail: string): Pro
 }
 
 /**
- * Delete a staff account for good — a test account, or one created by
- * mistake — so its email can be used again. Only a master administrator,
- * only an account already switched off, only when its email is typed to
- * confirm, and only when the person has no work on record (lib/staff-delete.ts):
- * anyone with history stays switched off, so records keep their names.
- * Never yourself, never a master administrator, never the platform owner.
+ * The second step after the Recycle bin: delete a staff member permanently.
+ * The platform administrator only, only for an account already in the
+ * Recycle bin, and only when its email is typed to confirm. Sign-in,
+ * sessions and personal details are erased (lib/staff-delete.ts); the name
+ * stays on past job cards, estimates, history and audit records. Who, when
+ * and why are recorded. Never yourself, never a master administrator, never
+ * the platform owner. (The Owner / MD and the Front Desk switch a person off
+ * instead: setStaffActive.)
  */
-export async function deleteStaffPermanently(userId: string, confirmEmail: string): Promise<{ email: string }> {
+export async function deleteStaffPermanently(userId: string, confirmEmail: string, reason: string): Promise<{ name: string }> {
   const { p, organisationId } = await actorOrg();
-  if (!p.isSuperAdmin) throw new Error('Only the master administrator can delete an account.');
+  if (!p.isSuperAdmin) throw new Error('Only the platform administrator can delete a staff member permanently. You can switch the account off instead.');
   if (userId === p.userId) throw new Error('You cannot delete your own account.');
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, fullName: true, email: true, isActive: true, organisationId: true, roles: { select: { role: { select: { isSuperAdmin: true, name: true } } } }, employeeId: true } });
-  // Only people of the master administrator's own organisation (a platform master administrator with none may delete any).
+  const why = reason.trim().slice(0, 300);
+  if (why.length < 3) throw new Error('Give the reason for deleting this staff member permanently.');
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, fullName: true, email: true, binnedAt: true, erasedAt: true, organisationId: true, roles: { select: { role: { select: { isSuperAdmin: true, name: true } } } }, employeeId: true } });
+  // Only people of the platform administrator's own organisation (a platform administrator with none may delete any).
   if (!user || !(await inMyOrganisation(user.organisationId)) || (organisationId && user.organisationId !== organisationId)) throw new Error('That person no longer exists — refresh the page.');
+  if (user.erasedAt) throw new Error('This staff member has already been deleted permanently.');
   if (user.roles.some((r) => r.role.isSuperAdmin)) throw new Error('A master administrator cannot be deleted.');
   const owner = process.env.PLATFORM_OWNER_EMAIL?.trim().toLowerCase();
   if (owner && user.email.toLowerCase() === owner) throw new Error("The platform owner's account cannot be deleted.");
-  if (user.isActive) throw new Error('Switch the account off first, then delete it.');
-  if (confirmEmail.trim().toLowerCase() !== user.email.toLowerCase()) throw new Error(`Type the account's email exactly (${user.email}) to confirm.`);
-  const work = await workOnRecord(userId);
-  if (work.length) throw new Error(`${user.fullName} has work on record (${work.slice(0, 4).join('; ')}${work.length > 4 ? '; …' : ''}), so the account stays switched off: deleting it would take their name off that history.`);
-  await deleteAccountAndPersonal(userId);
-  await writeAuditLog({ userId: p.userId, action: 'user.deleted', entityType: 'User', entityId: userId, metadata: { name: user.fullName, email: user.email, employeeId: user.employeeId ?? null, organisationId: user.organisationId, roles: user.roles.map((r) => r.role.name) } });
+  if (!user.binnedAt) throw new Error('Move the account to the Recycle bin first. It can be deleted permanently from there.');
+  if (confirmEmail.trim().toLowerCase() !== user.email.toLowerCase()) throw new Error(`Type the staff member's email exactly (${user.email}) to confirm.`);
+  const { binItemId } = await eraseStaffAccount(userId, { actorId: p.userId, reason: why });
+  // The record of the deletion keeps the name, never the erased details.
+  await writeAuditLog({ userId: p.userId, action: 'user.deleted_permanently', entityType: 'User', entityId: userId, organisationId: user.organisationId, metadata: { name: user.fullName, employeeId: user.employeeId ?? null, reason: why, recycleBinItemId: binItemId, roles: user.roles.map((r) => r.role.name) } });
   revalidatePath('/users');
-  return { email: user.email };
+  revalidatePath('/recycle-bin');
+  return { name: user.fullName };
 }

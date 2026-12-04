@@ -11,15 +11,15 @@ import { billingTotals, isLineQuantity, type BillingTotals } from '@ejo/utils/bi
 export const ENTRY_TYPES = ['EXTERNAL_PART', 'LABOUR', 'EXTERNAL_JOB', 'INTERNAL_JOB', 'SUNDRY'] as const;
 export type EntryType = (typeof ENTRY_TYPES)[number];
 
-/** In words. The two everyday choices first; the rest sit under "More". */
+/** In words. The three everyday choices first; the rest sit under "More". */
 export const ENTRY_TYPE_LABEL: Record<EntryType, string> = {
   EXTERNAL_PART: 'Part',
   LABOUR: 'Labour',
-  EXTERNAL_JOB: 'Outside job',
+  EXTERNAL_JOB: 'External',
   INTERNAL_JOB: 'Workshop job',
   SUNDRY: 'Sundry',
 };
-export const EVERYDAY_TYPES: readonly EntryType[] = ['EXTERNAL_PART', 'LABOUR'];
+export const EVERYDAY_TYPES: readonly EntryType[] = ['EXTERNAL_PART', 'LABOUR', 'EXTERNAL_JOB'];
 export const DEFAULT_TYPE: EntryType = 'EXTERNAL_PART';
 
 export const MAX_LINES = 60;
@@ -90,8 +90,8 @@ export function entryTotals(entry: Pick<EstimateEntry, 'lines' | 'discountAmount
 
 /** "labour" at the start or end of a pasted description marks a Labour line. */
 function typeFromWords(text: string): { type: EntryType; description: string } {
-  const m = /^\s*(labour|labor|part|parts)\s*[:\-–]\s*(.+)$/i.exec(text);
-  if (m) return { type: /^lab/i.test(m[1]!) ? 'LABOUR' : 'EXTERNAL_PART', description: m[2]!.trim() };
+  const m = /^\s*(labour|labor|part|parts|external)\s*[:\-–]\s*(.+)$/i.exec(text);
+  if (m) return { type: /^lab/i.test(m[1]!) ? 'LABOUR' : /^ext/i.test(m[1]!) ? 'EXTERNAL_JOB' : 'EXTERNAL_PART', description: m[2]!.trim() };
   return { type: /\b(labour|labor|workmanship)\b/i.test(text) ? 'LABOUR' : DEFAULT_TYPE, description: text.trim() };
 }
 
@@ -158,7 +158,7 @@ export function cleanEntry(raw: unknown): EstimateEntry {
     const n = lines.length + 1;
     if (!description) throw new EstimateEntryError(`Line ${n} has a price but no description. Say what it is, or clear the line.`);
     if (description.length > MAX_DESCRIPTION) throw new EstimateEntryError(`Line ${n}: keep the description under ${MAX_DESCRIPTION} characters.`);
-    if (!isEntryType(l.type)) throw new EstimateEntryError(`Line ${n}: choose Part or Labour.`);
+    if (!isEntryType(l.type)) throw new EstimateEntryError(`Line ${n}: choose Part, Labour or External.`);
     const quantity = typeof l.quantity === 'string' ? Number(l.quantity.trim()) : Number(l.quantity);
     if (!isLineQuantity(quantity)) throw new EstimateEntryError(`Line ${n} (${description}): enter a quantity of 0.01 or more, with up to 2 decimal places (for example 4.5).`);
     if (price !== null && (!Number.isFinite(price) || price < 0 || price > MAX_PRICE)) throw new EstimateEntryError(`Line ${n} (${description}): the unit price must be zero or more.`);

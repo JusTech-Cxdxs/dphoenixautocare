@@ -3,7 +3,7 @@
  * lines, a save is checked in plain words, the figures are the one billing
  * calculation, and a save changes only what was changed. Then the wiring,
  * read from the source: the save action keeps the workshop's rules and the
- * screen offers Part / Labour first with everything else under "More".
+ * screen offers Part, Labour and External first with everything else under "More".
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -74,7 +74,7 @@ test('a save is checked in plain words, and blank rows are dropped', () => {
   bad({ lines: [line({ quantity: 1.555 })] }, /up to 2 decimal places/);
   bad({ lines: [line({ quantity: 0 })] }, /0\.01 or more/);
   bad({ lines: [line({ unitPrice: -1 })] }, /zero or more/);
-  bad({ lines: [{ ...line(), type: 'STORE_PART' }] }, /Part or Labour/);
+  bad({ lines: [{ ...line(), type: 'STORE_PART' }] }, /Part, Labour or External/);
   bad({ lines: [line()], discountAmount: 500, discountReason: '' }, /reason for the discount/);
   bad({ lines: [line()], discountAmount: 90001, discountReason: 'Loyal' }, /more than the subtotal/);
   bad({ lines: [line()], mileage: 12.5 }, /whole number of kilometres/);
@@ -118,7 +118,7 @@ test('the save action keeps the workshop rules', () => {
   assert.match(a, /where: \{ id: estimate\.id, vatExempt: true \}, data: \{ vatRate: 0 \}/);
 });
 
-test('the screen: Part and Labour first, the rest under More, a sticky total on phones', () => {
+test('the screen: a Type dropdown with Part, Labour and External, the rest under More, a sticky total on phones', () => {
   const c = src('components/estimate/EstimateEditor.tsx');
   assert.match(c, /EVERYDAY_TYPES/);
   assert.match(c, />\s*More\s*</);
