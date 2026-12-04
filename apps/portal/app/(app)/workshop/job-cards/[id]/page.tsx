@@ -39,7 +39,7 @@ import { requestStoreMatchingFormAction } from '@/lib/actions/store-form-handler
 import { COMMON_ESTIMATE_LINE_DESCRIPTIONS } from '@/lib/workshop-constants';
 import { EstimateEditor } from '@/components/estimate/EstimateEditor';
 import { ENTRY_TYPES, isEntryType, type EntryType } from '@/lib/estimate-entry';
-import { approveEstimateAloneFormAction, closeJobAloneFormAction, assignTechnicianFormAction, approveJobCardFormAction, rejectJobCardFormAction, acceptTechnicianAssignmentFormAction, rejectTechnicianAssignmentFormAction, reassignSupervisorFormAction, updateEstimateLineItemFormAction, deleteEstimateLineItemFormAction, notifySupervisorAboutEstimateFormAction, notifyTechnicianAboutEstimateFormAction, submitEstimateForValidationFormAction, approveEstimateFormAction, approveEstimateAsManagerFormAction, setEstimateDiscountFormAction, setEstimateLineDiscountFormAction, returnEstimateForChangesFormAction, notifyCustomerOfApprovedEstimateFormAction, recordPaymentFormAction, requestJobCardCancellationFormAction, approveCancellationRequestFormAction, declineCancellationRequestFormAction, requestJobCardCloseFormAction, approveCloseRequestFormAction, declineCloseRequestFormAction, updateJobCardStatusFormAction } from '@/lib/actions/workshop-form-handlers';
+import { approveEstimateAloneFormAction, closeJobAloneFormAction, assignTechnicianFormAction, approveJobCardFormAction, rejectJobCardFormAction, acceptTechnicianAssignmentFormAction, rejectTechnicianAssignmentFormAction, reassignSupervisorFormAction, updateEstimateLineItemFormAction, deleteEstimateLineItemFormAction, notifySupervisorAboutEstimateFormAction, notifyTechnicianAboutEstimateFormAction, submitEstimateForValidationFormAction, approveEstimateFormAction, approveEstimateAsManagerFormAction, setEstimateDiscountFormAction, setEstimateLineDiscountFormAction, returnEstimateForChangesFormAction, recordPaymentFormAction, requestJobCardCancellationFormAction, approveCancellationRequestFormAction, declineCancellationRequestFormAction, requestJobCardCloseFormAction, approveCloseRequestFormAction, declineCloseRequestFormAction, updateJobCardStatusFormAction } from '@/lib/actions/workshop-form-handlers';
 import { formatDateOnly, formatDateTime } from '@/lib/utils/format-date';
 import { SubmitButton } from '@/components/SubmitButton';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
@@ -59,6 +59,7 @@ import { serviceJobCardCycle } from '@/lib/vehicle-service-cycle';
 import { ServiceJobCardBadge } from '@/components/ServiceJobCardBadge';
 import { WhatsAppLink } from '@/components/WhatsAppLink';
 import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
+import { SendEstimatePanel } from '@/components/SendEstimatePanel';
 import { whatsAppConfigured } from '@/lib/whatsapp/send';
 import { JOB_CARD_NOTICES, customerCanWhatsApp, customerWhatsAppUrl, jobCardNoticeMessage, readyForCollectionMessage, refundMessage, type JobCardNotice } from '@/lib/whatsapp-messages';
 import { workshopContactFor } from '@/lib/workshop-core';
@@ -1325,24 +1326,14 @@ export default async function JobCardDetailPage({
               </details>
             ) : null}
 
-            {estimate?.status === 'MANAGER_APPROVED' && !estimate.customerNotifiedAt && isCreator ? (
-              <form action={notifyCustomerOfApprovedEstimateFormAction} className="mt-4 border-t border-[var(--ejo-border)] pt-4">
-                <FormPendingOverlay />
-                <input type="hidden" name="jobCardId" value={jobCard.id} />
-                <p className="mb-2 text-xs text-[var(--ejo-text-muted)]">
-                  Approved by the manager. Check the estimate, then notify the customer.
-                </p>
-                <SubmitButton
-                  label="Notify customer"
-                  pendingLabel="Notifying…"
-                  className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-4 py-2 text-sm font-medium text-white hover:opacity-90"
-                />
-              </form>
-            ) : null}
-            {estimate?.status === 'MANAGER_APPROVED' && estimate.customerNotifiedAt ? (
-              <p className="mt-4 border-t border-[var(--ejo-border)] pt-4 text-xs text-[var(--ejo-text-muted)]">
-                Customer notified on {formatDateTime(estimate.customerNotifiedAt)}.
-              </p>
+            {estimate?.status === 'MANAGER_APPROVED' ? (
+              <SendEstimatePanel
+                jobCardId={jobCard.id}
+                notifiedOn={estimate.customerNotifiedAt ? formatDateTime(estimate.customerNotifiedAt) : null}
+                maySend={isCreator}
+                hasEmail={Boolean(jobCard.customer.email)}
+                intro={runsAlone ? 'The estimate is approved. Check it, then send it to the customer.' : 'Approved by the manager. Check the estimate, then send it to the customer.'}
+              />
             ) : null}
             {estimate?.status === 'MANAGER_APPROVED' && estimate.customerNotifiedAt ? (
               <div className="mt-3 space-y-3" data-testid="customer-approval">
@@ -1445,7 +1436,7 @@ export default async function JobCardDetailPage({
             />
           ) : null}
 
-          {payments.length > 0 || jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' || (credit?.onCredit && Boolean(invoice)) ? (
+          {payments.length > 0 || jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' || (credit?.onCredit && Boolean(invoice)) || (estimateTotal > 0 && estimate?.status === 'MANAGER_APPROVED' && ['IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status)) ? (
             <div className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Payments</h2>
@@ -1796,7 +1787,13 @@ export default async function JobCardDetailPage({
             ) : null}
             {jobCard.status === 'READY_FOR_COLLECTION' && !pendingCloseRequest ? (
               <p className="mt-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-xs text-[var(--ejo-text)]">
-                {isPaidInFull
+                {runsAlone
+                  ? isPaidInFull
+                    ? 'Next: close the job below, then check the vehicle out.'
+                    : credit?.onCredit
+                      ? `On credit: ${formatNaira(outstanding)} goes on the invoice${credit.paymentTermsDays ? ` (due in ${credit.paymentTermsDays} days)` : ''}. Close the job below.`
+                      : `Next: record the balance (${formatNaira(outstanding)}) under Payments, then close the job.`
+                  : isPaidInFull
                   ? 'Next: request the close below — a Manager approves it, then the vehicle can be checked out.'
                   : credit?.onCredit
                     ? `On credit: ${formatNaira(outstanding)} goes on the invoice${credit.paymentTermsDays ? ` (due in ${credit.paymentTermsDays} days)` : ''}. Request the close below.${credit.withinLimit ? '' : ' It takes the organisation over its credit limit, so only a Manager can close it.'}`

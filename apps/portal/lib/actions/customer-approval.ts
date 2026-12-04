@@ -13,9 +13,7 @@ import { billingOf, BILLING_SETTINGS_SELECT, depositDueOn, ESTIMATE_TOTALS_SELEC
 import { issueApprovalLink, revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
 import { approvalLinkUrl } from '@ejo/utils/approval-link';
 import { whatsAppShareUrlFor } from '@ejo/utils/whatsapp';
-import { customerWhatsAppUrl, estimateMessage } from '@/lib/whatsapp-messages';
-import { issueDocumentLink } from '@/lib/document-links';
-import { workshopContactFor } from '@/lib/workshop-core';
+import { estimateShareUrl } from '@/lib/whatsapp/estimate-share';
 import { renderCustomerEstimateApprovalLinkEmail } from '@/lib/email-templates/customer-estimate-approval-link';
 import { whatsAppToCustomer, customerWhatsAppRefusal } from '@/lib/whatsapp/send';
 import { whatsAppEstimate } from '@/lib/whatsapp/documents';
@@ -195,21 +193,7 @@ export async function sendEstimateApprovalLink(jobCardId: string): Promise<Appro
  * when the customer has no phone WhatsApp can take.
  */
 async function estimateWhatsApp(jc: WaitingJobCard, userId: string, a: { url: string; expiresAt: Date; total: number; deposit: number }): Promise<string | null> {
-  if (!whatsAppShareUrlFor([jc.customer.phone, jc.customer.altPhone], 'x')) return null;
-  const pdf = await issueDocumentLink({ organisationId: jc.branch.businessUnit.organisationId, kind: 'ESTIMATE', recordId: jc.id, createdById: userId });
-  return customerWhatsAppUrl(jc.customer, estimateMessage({
-    customerName: jc.customer.fullName,
-    organisation: String(jc.customer.customerType) === 'ORGANIZATION',
-    vehicle: jc.vehicle,
-    jobNumber: jc.jobNumber,
-    total: a.total,
-    deposit: a.deposit,
-    approvalUrl: a.url,
-    approvalExpiresOn: a.expiresAt,
-    pdfUrl: pdf.url,
-    portalUrl: customerLinks(websiteBaseUrl()).jobCard(jc.id),
-    workshop: await workshopContactFor(jc.branchId),
-  }));
+  return estimateShareUrl({ id: jc.id, branchId: jc.branchId, jobNumber: jc.jobNumber, organisationId: jc.branch.businessUnit.organisationId, customer: jc.customer, vehicle: jc.vehicle }, userId, a);
 }
 
 /**

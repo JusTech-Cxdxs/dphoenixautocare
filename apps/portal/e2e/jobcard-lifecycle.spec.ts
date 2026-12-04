@@ -150,7 +150,7 @@ test('approvals respect segregation of duties; the customer is notified by email
   // The customer sees one combined figure — never the internal line types.
   expect(mail.html).not.toContain('STORE_PART');
   // Notified exactly once — the button is gone.
-  await expect(page.getByRole('button', { name: 'Notify customer' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Send estimate', exact: true })).toHaveCount(0);
 });
 
 test('Finance records the 70% deposit — a double click records ONE payment — and work starts', async ({ page, request }) => {

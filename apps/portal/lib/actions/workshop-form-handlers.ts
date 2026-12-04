@@ -358,10 +358,29 @@ export async function notifyCustomerOfApprovedEstimateFormAction(formData: FormD
   try {
     await notifyCustomerOfApprovedEstimate(jobCardId);
   } catch (err) {
-    const message = friendlyError(err, 'Could not notify the customer.', 'workshop-form-handlers');
+    const message = friendlyError(err, 'Could not send the estimate.', 'workshop-form-handlers');
     redirect(`/workshop/job-cards/${jobCardId}?error=${encodeURIComponent(message)}`);
   }
   revalidatePath(`/workshop/job-cards/${jobCardId}`);
+}
+
+/** What the "Send estimate" step shows next: the email's outcome and the WhatsApp message to send. */
+export type SendEstimateState = { ok: true; at: number; emailed: boolean; whatsAppUrl: string | null } | { ok: false; message: string } | null;
+
+/**
+ * "Send estimate": one step. The estimate is emailed with its PDF attached,
+ * and the answer carries the WhatsApp message (the same approval link) for
+ * the colleague to send from their own phone (components/SendEstimatePanel).
+ */
+export async function sendEstimateAction(_prev: SendEstimateState, formData: FormData): Promise<SendEstimateState> {
+  const jobCardId = str(formData, 'jobCardId');
+  try {
+    const sent = await notifyCustomerOfApprovedEstimate(jobCardId);
+    revalidatePath(`/workshop/job-cards/${jobCardId}`);
+    return { ok: true, at: Date.now(), emailed: sent.emailed, whatsAppUrl: sent.whatsAppUrl };
+  } catch (err) {
+    return { ok: false, message: friendlyError(err, 'Could not send the estimate.', 'workshop-form-handlers') };
+  }
 }
 
 export async function recordPaymentFormAction(formData: FormData) {

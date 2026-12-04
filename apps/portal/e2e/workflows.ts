@@ -253,7 +253,7 @@ export async function managerApprovesEstimate(page: Page) {
 
 export async function notifyCustomer(page: Page) {
   await test.step('front desk notifies the customer', async () => {
-    await page.getByRole('button', { name: 'Notify customer' }).click();
+    await page.getByRole('button', { name: 'Send estimate', exact: true }).click();
     await expect(page.getByText(/^Customer notified on /)).toBeVisible();
     await expectStatus(page, 'Awaiting Customer Approval');
   });

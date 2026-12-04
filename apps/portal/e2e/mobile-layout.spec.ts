@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { CUSTOMER, SUPERMANAGER } from './people';
 import { as, open, expectHealthy, noSidewaysScroll } from './helpers';
 import { db, freshVehicle } from './db';
-import { addLine, assignTechnician, card, jcForm, managerApprovesEstimate, notifyCustomer, openJobCard, recordPayment, submitEstimate, supervisorApproves, supervisorApprovesEstimate, technicianAccepts } from './workflows';
+import { addLine, assignTechnician, card, expectEstimateTotal, jcForm, managerApprovesEstimate, notifyCustomer, openJobCard, recordPayment, submitEstimate, supervisorApproves, supervisorApprovesEstimate, technicianAccepts } from './workflows';
 import { EXTERNAL_PROCUREMENT_ENABLED, INVENTORY_ENABLED, WARRANTY_ENABLED } from './edition';
 
 /**
@@ -28,6 +28,33 @@ async function notClipped(locator: Locator, what: string) {
 
 /** Each estimate line: the visible cells never overlap and stay inside their line. */
 async function estimateLinesReadable(page: Page) {
+  // The one-screen entry: each line is a card of large fields.
+  const editor = page.getByTestId('estimate-editor');
+  if ((await editor.count()) > 0) {
+    const cards = editor.getByTestId('estimate-row');
+    const n = await cards.count();
+    expect(n, 'estimate lines on the page').toBeGreaterThan(0);
+    for (let r = 0; r < n; r++) {
+      const row = cards.nth(r);
+      const rowBox = (await row.boundingBox())!;
+      const fields: { name: string; box: Box }[] = [];
+      for (const el of await row.locator('input, select, button').all()) {
+        if (!(await el.isVisible())) continue;
+        const box = await el.boundingBox();
+        if (!box || box.width === 0 || box.height === 0) continue;
+        const name = (await el.getAttribute('aria-label')) ?? ((await el.textContent()) ?? '').trim().slice(0, 30);
+        expect(inside(box, rowBox), `line ${r + 1}: ${name} spills out of its card`).toBe(true);
+        expect(box.height, `line ${r + 1}: ${name} is too small to tap`).toBeGreaterThanOrEqual(38);
+        fields.push({ name, box });
+      }
+      for (let i = 0; i < fields.length; i++) {
+        for (let j = i + 1; j < fields.length; j++) {
+          expect(overlaps(fields[i]!.box, fields[j]!.box), `line ${r + 1}: ${fields[i]!.name} overlaps ${fields[j]!.name}`).toBe(false);
+        }
+      }
+    }
+    return;
+  }
   const rows = card(page, 'Estimate').locator('table tbody tr');
   const count = await rows.count();
   expect(count, 'estimate lines on the page').toBeGreaterThan(0);
@@ -102,14 +129,21 @@ test('estimate on a phone: lines are added on the phone and each line reads with
 
   await estimateLinesReadable(page);
   // 2 × 1,215,000 + 80,000 + 7,000
-  await expect(page.getByText('Total Estimate').locator('..')).toContainText('₦2,517,000.00');
-  await test.step('Edit and Remove are thumb-sized', async () => {
-    const line = card(page, 'Estimate').locator('table tbody tr').filter({ has: page.getByRole('link', { name: 'Edit', exact: true }) }).first();
-    for (const name of ['Edit', 'Remove']) {
-      const box = (await line.getByRole(name === 'Edit' ? 'link' : 'button', { name, exact: true }).boundingBox())!;
-      expect(box.height, `${name} button height`).toBeGreaterThanOrEqual(38);
-    }
-  });
+  await expectEstimateTotal(page, '₦2,517,000.00');
+  if ((await page.getByTestId('estimate-editor').count()) === 0) {
+    await test.step('Edit and Remove are thumb-sized', async () => {
+      const line = card(page, 'Estimate').locator('table tbody tr').filter({ has: page.getByRole('link', { name: 'Edit', exact: true }) }).first();
+      for (const name of ['Edit', 'Remove']) {
+        const box = (await line.getByRole(name === 'Edit' ? 'link' : 'button', { name, exact: true }).boundingBox())!;
+        expect(box.height, `${name} button height`).toBeGreaterThanOrEqual(38);
+      }
+    });
+  } else {
+    await test.step('the total bar stays on the screen', async () => {
+      const total = (await page.getByTestId('estimate-editor').getByTestId('estimate-total').first().boundingBox())!;
+      expect(total.x + total.width, 'the total is inside the screen').toBeLessThanOrEqual(361);
+    });
+  }
   await noSidewaysScroll(page, S.url);
 });
 

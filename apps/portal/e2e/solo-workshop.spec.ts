@@ -109,9 +109,51 @@ test('writes the estimate, approves it and tells the customer, all in one sittin
   expect(est.status).toBe('MANAGER_APPROVED');
   expect(est.managerApprovedBy?.email).toBe(SOLO_DESK.email);
   expect(await db().auditLog.count({ where: { entityId: S.id, action: 'estimate.approved_alone' } })).toBe(1);
-  await page.getByRole('button', { name: 'Notify customer' }).click();
+  // One step: the email goes with the PDF attached, and WhatsApp is offered at once.
+  await page.getByRole('button', { name: 'Send estimate', exact: true }).click();
+  await expect(page.getByTestId('estimate-sent')).toContainText('Emailed to the customer with the estimate PDF attached.');
   await expect(page.getByText(/^Customer notified on /)).toBeVisible();
   await expectStatus(page, 'Awaiting Customer Approval');
+  // This computer cannot share a file, so: the WhatsApp message with a link to the PDF, and the download.
+  await expect(page.getByTestId('send-estimate-share-pdf')).toHaveCount(0);
+  const href = (await page.getByTestId('send-estimate-open').getAttribute('href')) ?? '';
+  expect(href).toMatch(/^https:\/\/wa\.me\/\d+\?text=/);
+  const text = decodeURIComponent(href.split('?text=')[1] ?? '');
+  expect(text).toMatch(/https?:\/\/\S+\/d\/[A-Za-z0-9_-]{43}/);
+  expect(text).toContain('Approve or decline it here: ');
+  // The WhatsApp message did not replace the emailed approval link: one live link, the one both carry.
+  const est2 = await db().estimate.findUniqueOrThrow({ where: { jobCardId: S.id }, select: { id: true } });
+  expect(await db().estimateApprovalLink.count({ where: { estimateId: est2.id, revokedAt: null, usedAt: null } })).toBe(1);
+  const pdf = await page.request.get((await page.getByTestId('send-estimate-download').getAttribute('href'))!);
+  expect(pdf.status()).toBe(200);
+  expect(pdf.headers()['content-type']).toBe('application/pdf');
+  expect((await pdf.body()).subarray(0, 4).toString()).toBe('%PDF');
+});
+
+test('on a phone that can share files, "Share PDF on WhatsApp" hands over the real PDF and the message', async ({ page }) => {
+  // A stand-in for the phone's share sheet: it records what it was given.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __shared?: unknown };
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: (d: { files?: File[] }) => Boolean(d?.files?.length) });
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async (d: { files?: File[]; text?: string }) => { w.__shared = { files: (d.files ?? []).map((f) => ({ name: f.name, type: f.type, size: f.size })), text: d.text ?? '' }; } });
+  });
+  await as(page, SOLO_DESK);
+  await open(page, S.url);
+  await page.getByTestId('estimate-whatsapp').click();
+  const share = page.getByTestId('estimate-whatsapp-share-pdf');
+  await expect(share).toHaveText('Share PDF on WhatsApp');
+  await expect(share).toBeEnabled();
+  await share.click();
+  await expect(page.getByText('Choose WhatsApp, then the customer, and send.')).toBeVisible();
+  const shared = await page.evaluate(() => (window as unknown as { __shared: { files: { name: string; type: string; size: number }[]; text: string } }).__shared);
+  expect(shared.files).toHaveLength(1);
+  expect(shared.files[0]!.name).toMatch(/^Estimate-.+\.pdf$/);
+  expect(shared.files[0]!.type).toBe('application/pdf');
+  expect(shared.files[0]!.size).toBeGreaterThan(1000);
+  expect(shared.text).toContain('Approve or decline it here: ');
+  // The link and the download stay beside it.
+  await expect(page.getByTestId('estimate-whatsapp-open')).toBeVisible();
+  await expect(page.getByTestId('estimate-whatsapp-download')).toBeVisible();
 });
 
 test('skips the wait for the customer\'s answer: a reason is required, and is kept in the job\'s history', async ({ page }) => {

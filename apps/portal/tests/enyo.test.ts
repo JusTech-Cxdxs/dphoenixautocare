@@ -305,7 +305,7 @@ test('next step follows the record\'s state', () => {
   assert.match(nextStep({ ...base, approvalStatus: 'PENDING' }), /supervisor to approve the Job Card/);
   assert.match(nextStep({ ...base, hasTechnician: false }), /assigns a technician/);
   assert.match(nextStep({ ...base, estimateStatus: 'APPROVED' }), /Manager's final approval/);
-  assert.match(nextStep({ ...base, estimateStatus: 'MANAGER_APPROVED' }), /Notify customer/);
+  assert.match(nextStep({ ...base, estimateStatus: 'MANAGER_APPROVED' }), /Send estimate/);
   // With a deposit switched on (70%), the deposit is spelled out; with none (the default), approval alone.
   assert.match(nextStep({ ...base, estimateStatus: 'MANAGER_APPROVED', customerNotified: true, status: 'AWAITING_CUSTOMER_APPROVAL', paid: 20000 }), /approve the estimate[\s\S]*₦70,000 \(70% of ₦100,000\); ₦20,000 paid/);
   assert.match(nextStep({ ...base, estimateStatus: 'MANAGER_APPROVED', customerNotified: true, status: 'AWAITING_CUSTOMER_APPROVAL', paid: 20000, customerApproved: true }), /has approved\. Waiting for the deposit: ₦70,000/);

@@ -108,7 +108,8 @@ export const GUIDE: GuideEntry[] = [
     keywords: ['notify', 'customer', 'send estimate', 'tell customer', 'email customer', 'approval'],
     steps: [
       'Open the Job Card once the Manager has approved the estimate.',
-      'In the Estimate section, press "Notify customer". The customer is emailed the estimate with a secure link to approve or decline it.',
+      'In the Estimate section, press "Send estimate". The customer is emailed the estimate (the PDF attached) with a secure link to approve or decline it.',
+      'WhatsApp is offered in the same step: on a phone, "Share PDF on WhatsApp" sends the PDF itself; "Open WhatsApp" sends the message with a link to the PDF.',
       'The Job Card moves to Awaiting Customer Approval until the customer approves (by the link, in the customer portal, or by phone: "Customer approved by phone") and pays the deposit, when the organisation asks for one.',
       'To send the link again, or share it on WhatsApp, press "Send approval link".',
     ],
@@ -240,7 +241,7 @@ export const GUIDE: GuideEntry[] = [
     steps: [
       'Add the estimate lines on the Vehicle Service page and press "Submit for validation".',
       'The supervisor presses "Approve estimate", then the Manager presses "Approve as manager".',
-      'The front desk presses "Notify customer"; Finance records payments with "Record payment".',
+      'The front desk presses "Send estimate"; Finance records payments with "Record payment".',
       'Once paid, "Request close"; the Manager presses "Approve close".',
     ],
   },

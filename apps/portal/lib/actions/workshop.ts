@@ -49,6 +49,7 @@ import { getSelectableJobCardStatuses, isReworkTransition as isReworkMove, skipR
 import { anchorEscalatedServiceFromJobCard, serviceJobCardCycle } from '@/lib/vehicle-service-cycle';
 import { custodyReminderState, notDueYetMessage, type CustodyReminderKind } from '@/lib/custody-reminders';
 import { estimatePdfFor } from '@/lib/document-pdfs';
+import { estimateShareUrl } from '@/lib/whatsapp/estimate-share';
 import { jobEstimateTotals, nairaForPdf, vatLabel } from '@/lib/pdf/document-props';
 import { activeAssistFor, signedInSession, type ActiveAssist } from '@/lib/assist/server';
 import { sendEmail } from '@/lib/email';
@@ -3196,10 +3197,13 @@ export async function returnEstimateForChanges(jobCardId: string, reason: string
   });
 }
 
+/** What "Send estimate" did: whether the email went, and the WhatsApp message to send next (null: no usable mobile number). */
+export type EstimateSent = { emailed: boolean; whatsAppUrl: string | null };
+
 /** Sends the Manager-approved estimate to the customer. Only the Job Card's
  * creator or a Master Admin, and only after Manager approval. Not automatic:
  * approval means the numbers are right, not that the customer should be told yet. */
-export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promise<void> {
+export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promise<EstimateSent> {
   const estimate = await prisma.estimate.findUnique({
     where: { jobCardId },
     select: {
@@ -3215,8 +3219,8 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
           customerId: true,
           jobNumber: true,
           vehicle: { select: { make: true, model: true, plateNumber: true, chassisNumber: true } },
-          customer: { select: { fullName: true, email: true, address: true, customerType: true } },
-          branch: { select: { id: true, name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisation: { select: { name: true, ...BILLING_SETTINGS_SELECT } } } } } },
+          customer: { select: { fullName: true, email: true, phone: true, altPhone: true, address: true, customerType: true } },
+          branch: { select: { id: true, name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, ...BILLING_SETTINGS_SELECT } } } } } },
         },
       },
       lineItems: { orderBy: { createdAt: 'asc' }, select: { type: true, description: true, quantity: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true, coveringWarranty: { select: { warrantyNumber: true } } } },
@@ -3259,6 +3263,7 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
     entityId: jobCardId,
   });
 
+  const sent: EstimateSent = { emailed: false, whatsAppUrl: null };
   try {
     // The customer sees three figures: Parts & Services (all parts and work
     // types combined), Labour and Sundry, then any discount and VAT. Never
@@ -3268,9 +3273,18 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
     const t = jobEstimateTotals(estimate.lineItems, billing);
     const formatNaira = nairaForPdf;
     // The secure link to approve or decline online: the token is only in this email.
-    const approvalUrl = await issueApprovalLink(estimate.id, user.id)
-      .then((l) => approvalLinkUrl(websiteBaseUrl(), l.token))
+    const approval = await issueApprovalLink(estimate.id, user.id)
+      .then((l) => ({ url: approvalLinkUrl(websiteBaseUrl(), l.token), expiresAt: l.expiresAt }))
       .catch((err) => { logFailure('Failed to make the estimate approval link', jobCardId, err); return null; });
+    const approvalUrl = approval?.url ?? null;
+    // The same step offers WhatsApp: a message the colleague sends from
+    // their own phone, with this same approval link (a second link would
+    // stop the emailed one working) and the estimate PDF as a secure link.
+    sent.whatsAppUrl = await estimateShareUrl(
+      { id: jobCardId, branchId: estimate.jobCard.branchId, jobNumber: estimate.jobCard.jobNumber, organisationId: estimate.jobCard.branch.businessUnit.organisationId, customer: estimate.jobCard.customer, vehicle: estimate.jobCard.vehicle },
+      user.id,
+      { url: approvalUrl, expiresAt: approval?.expiresAt ?? null, total: t.total, deposit: t.minimumDeposit },
+    ).catch((err) => { logFailure('Failed to prepare the estimate WhatsApp message', jobCardId, err); return null; });
 
     const websiteUrl = websiteBaseUrl();
     const vehicleDescription = [estimate.jobCard.vehicle.make, estimate.jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle';
@@ -3332,9 +3346,11 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
         }
       })(),
     );
+    sent.emailed = true;
   } catch (err) {
     logFailure('Failed to send customer estimate-approved email', jobCardId, err);
   }
+  return sent;
 }
 
 

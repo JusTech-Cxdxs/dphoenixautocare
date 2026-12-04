@@ -161,8 +161,8 @@ estimates, invoices and receipts add up:
   **Deposit (%)** of the estimate first (preset to 70%). Organisations (company and fleet customers)
   never pay a deposit.
 
-**How customers approve an estimate.** When the front desk presses **Notify customer**, the customer
-is emailed the estimate with a secure **Approve or decline online** link (it works once, for 7 days).
+**How customers approve an estimate.** When the front desk presses **Send estimate**, the customer
+is emailed the estimate (the PDF attached) with a secure **Approve or decline online** link (it works once, for 7 days).
 They can also approve or decline on their Job Card in the customer portal, or tell you by phone: on
 the Job Card, **Customer approved by phone** records who you spoke with and your name. **Send approval
 link** emails a fresh link and offers **Share on WhatsApp**, which opens WhatsApp on your phone with
