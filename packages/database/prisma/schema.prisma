@@ -387,6 +387,12 @@ model User {
   // and left out of the Users page until restored. The row stays, so the
   // person's name stays on the work they did.
   binnedAt      DateTime?
+  // Deleted permanently by the platform administrator (from the Recycle bin):
+  // sign-in, sessions and personal details are gone and `email` holds a
+  // placeholder; the row stays only so the name remains on past work.
+  erasedAt      DateTime?
+  erasedById    String?
+  erasedReason  String?
   lastLoginAt   DateTime?
   // Brought in from another system (P7): where from (SAP HR, LEGACY), the
   // personnel number there (kept and searchable), the import, and when the

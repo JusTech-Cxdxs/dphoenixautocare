@@ -1,5 +1,6 @@
 'use client';
 
+import { subtotalRows, subtotalsByType } from '@/lib/estimate-line-types';
 import { parseQuantity } from '@ejo/utils/billing';
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
@@ -9,7 +10,7 @@ import { DEFAULT_TYPE, ENTRY_TYPES, ENTRY_TYPE_LABEL, EVERYDAY_TYPES, MAX_DESCRI
 
 /**
  * Writing an estimate: one list of lines (description, quantity, unit price,
- * line total), Part or Labour on each, and the figures always in view. A
+ * line total), Part, Labour or External on each, and the figures always in view. A
  * table on a tablet or computer; on a phone each line is a card with large
  * fields and the total stays at the bottom of the screen (the layout follows
  * the width of the estimate's own box, so it also fits a narrow column). Enter moves to the
@@ -127,7 +128,7 @@ export function EstimateEditor({
     return () => window.removeEventListener(ESTIMATE_PREFILL_EVENT, onPrefill);
   }, [canAdd, touch]);
 
-  const onEnter = (e: KeyboardEvent<HTMLInputElement>, row: Row) => {
+  const onEnter = (e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>, row: Row) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
     const at = rows.findIndex((r) => r.key === row.key);
@@ -195,6 +196,8 @@ export function EstimateEditor({
   };
 
   const types = more ? ENTRY_TYPES : EVERYDAY_TYPES;
+  // Parts, Labour and External, above the discount and VAT.
+  const byType = subtotalRows(subtotalsByType(rows.map((r) => ({ type: r.type, amount: lineTotal({ quantity: quantityOf(r) || 0, unitPrice: priceOf(r) }) ?? 0 }))));
 
   return (
     <div className="@container mt-3" data-testid="estimate-editor">
@@ -207,11 +210,11 @@ export function EstimateEditor({
           More
         </button>
       </div>
-      {more ? <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">More: other kinds of line (an outside job, a workshop job, sundries) and a unit such as litres or pcs. None of it is needed to save or send an estimate.</p> : null}
+      {more ? <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">More: other kinds of line (a workshop job, sundries) and a unit such as litres or pcs. None of it is needed to save or send an estimate.</p> : null}
 
       <div ref={list} className="mt-4" role="group" aria-label="Estimate lines">
         <div className={`hidden gap-2 border-b border-[var(--ejo-border)] pb-2 text-left text-xs font-medium text-[var(--ejo-text-muted)] @[38rem]:grid ${more ? '@[38rem]:grid-cols-[minmax(0,1fr)_8.5rem_3.5rem_4rem_6.5rem_6.75rem_2rem]' : '@[38rem]:grid-cols-[minmax(0,1fr)_8.5rem_3.5rem_6.5rem_6.75rem_2rem]'}`} aria-hidden="true">
-          <span>Description</span><span>Part or labour</span><span className="text-right">Quantity</span>{more ? <span>Unit</span> : null}<span className="text-right">Unit price</span><span className="text-right">Line total</span><span />
+          <span>Description</span><span>Type</span><span className="text-right">Quantity</span>{more ? <span>Unit</span> : null}<span className="text-right">Unit price</span><span className="text-right">Line total</span><span />
         </div>
         {rows.length === 0 ? <p className="py-3 text-sm text-[var(--ejo-text-muted)]">No estimate lines yet.</p> : null}
         {rows.map((r, i) => {
@@ -236,21 +239,15 @@ export function EstimateEditor({
                 {problem ? <p className="mt-1 text-xs text-[var(--ejo-error)]">{problem}</p> : null}
               </div>
               <div className="col-span-2 @[38rem]:col-span-1">
-                <span className={LABEL} id={`t-${r.key}`}>Part or labour</span>
-                {more ? (
-                  <select aria-label={`Line ${n} kind`} value={r.type} disabled={r.locked} onChange={(e) => change(r.key, { type: e.target.value as EntryType })} className={FIELD}>
-                    {types.map((t) => <option key={t} value={t}>{ENTRY_TYPE_LABEL[t]}</option>)}
-                  </select>
-                ) : (
-                  <div role="radiogroup" aria-label={`Line ${n}: part or labour`} className="grid grid-cols-2 gap-1 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] p-1">
-                    {EVERYDAY_TYPES.map((t) => (
-                      <button key={t} type="button" role="radio" aria-checked={r.type === t} disabled={r.locked} onClick={() => change(r.key, { type: t })}
-                        className={`min-h-10 whitespace-nowrap rounded-[calc(var(--ejo-radius-md)-3px)] px-1.5 text-sm font-medium @[38rem]:min-h-8 @[38rem]:text-xs ${r.type === t ? 'bg-[var(--ejo-primary)] text-white' : 'text-[var(--ejo-text-muted)] hover:bg-[var(--ejo-surface)]'}`}>
-                        {ENTRY_TYPE_LABEL[t]}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <label htmlFor={`t-${r.key}`} className={LABEL}>Type</label>
+                {/* One dropdown: Part, Labour or External (work done by another workshop). Arrow keys change it; Enter moves to the next line. */}
+                <select
+                  id={`t-${r.key}`} aria-label={`Line ${n} type`} data-field="type" value={r.type} disabled={r.locked}
+                  onChange={(e) => change(r.key, { type: e.target.value as EntryType })} onKeyDown={(e) => onEnter(e, r)}
+                  className={`${FIELD} cursor-pointer`}
+                >
+                  {(types.includes(r.type) ? types : [...types, r.type]).map((t) => <option key={t} value={t}>{ENTRY_TYPE_LABEL[t]}</option>)}
+                </select>
               </div>
               <div>
                 <label htmlFor={`q-${r.key}`} className={LABEL}>Quantity</label>
@@ -321,7 +318,10 @@ export function EstimateEditor({
           )}
         </div>
         <dl className="space-y-1 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] p-4 text-sm" data-testid="estimate-figures">
-          <div className="flex justify-between gap-3 text-[var(--ejo-text-muted)]"><dt>Subtotal</dt><dd className="tabular-nums text-[var(--ejo-text)]">{naira(figures.subtotal)}</dd></div>
+          {byType.map((g) => (
+            <div key={g.group} className="flex justify-between gap-3 text-[var(--ejo-text-muted)]" data-testid={`estimate-subtotal-${g.group}`}><dt>{g.label}</dt><dd className="tabular-nums text-[var(--ejo-text)]">{naira(g.amount)}</dd></div>
+          ))}
+          <div className="flex justify-between gap-3 border-t border-[var(--ejo-border)] pt-1 text-[var(--ejo-text-muted)]"><dt>Subtotal</dt><dd className="tabular-nums text-[var(--ejo-text)]">{naira(figures.subtotal)}</dd></div>
           {figures.discountAmount > 0 ? <div className="flex justify-between gap-3 text-[var(--ejo-success)]"><dt>Discount</dt><dd className="tabular-nums">−{naira(figures.discountAmount)}</dd></div> : null}
           {vat.enabled ? <div className="flex justify-between gap-3 text-[var(--ejo-text-muted)]"><dt>{withVat ? `VAT (${figures.vatRate}%)` : 'VAT (none on this estimate)'}</dt><dd className="tabular-nums text-[var(--ejo-text)]">{naira(figures.vatAmount)}</dd></div> : null}
           <div className="flex justify-between gap-3 border-t border-[var(--ejo-border)] pt-2 text-base font-bold text-[var(--ejo-text)]"><dt>Total</dt><dd className="tabular-nums" data-testid="estimate-total">{naira(figures.total)}</dd></div>

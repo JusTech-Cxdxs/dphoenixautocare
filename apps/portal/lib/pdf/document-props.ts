@@ -9,6 +9,7 @@
  * never the internal line types. On a Job Card, lines covered by warranty,
  * goodwill or the business are never charged, and show what covers them.
  */
+import { lineTypeWord, subtotalRows, subtotalsByType } from '../estimate-line-types';
 import { lineQuantity } from '@ejo/utils/billing';
 import { BILL_TO_LABEL, balanceDue, billingTotals, coveredLabel, depositOf, depositPercentOf, isCustomerLine, type BillTo, type VatSetting } from '../estimate-billing';
 import { pluralizeWord } from '../utils/pluralize';
@@ -89,7 +90,10 @@ export function jobEstimatePdfProps(p: { letterhead: Letterhead; bank: Bank; job
       // The line amount is quantity × unit price, so one unit is the amount over the quantity.
       unitPrice: isCustomerLine(li) && li.amount != null && lineQuantity(li) > 0 ? nairaForPdf(Math.round((Number(li.amount) / lineQuantity(li)) * 100) / 100) : '',
       amount: isCustomerLine(li) ? nairaForPdf(Number(li.amount ?? 0)) : coveredLabel(li.billTo, li.coveringWarranty?.warrantyNumber),
+      typeLabel: lineTypeWord(li.type),
     })),
+    // Parts, Labour and External (what the customer pays for), above the discount and VAT.
+    subtotalsByType: subtotalRows(subtotalsByType(p.lineItems.filter((li) => isCustomerLine(li)))).map((r) => ({ label: r.label, amount: nairaForPdf(r.amount) })),
     servicesSubtotal: t.services > 0 ? nairaForPdf(t.services) : null,
     labourSubtotal: t.labour > 0 ? nairaForPdf(t.labour) : null,
     sundrySubtotal: t.sundry > 0 ? nairaForPdf(t.sundry) : null,

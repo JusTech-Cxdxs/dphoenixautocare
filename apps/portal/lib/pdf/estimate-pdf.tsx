@@ -31,6 +31,8 @@ const styles = StyleSheet.create({
   tFoot: { flexDirection: 'row', borderTopWidth: 1.5, borderTopColor: '#0F172A', paddingTop: 6, marginTop: 2 },
   colSn: { width: '6%' },
   colDesc: { width: '44%', paddingRight: 6 },
+  colDescTyped: { width: '33%', paddingRight: 6 },
+  colType: { width: '11%', paddingRight: 4 },
   colQty: { width: '12%', textAlign: 'right' },
   colPrice: { width: '18%', textAlign: 'right' },
   colAmt: { width: '20%', textAlign: 'right' },
@@ -70,10 +72,12 @@ export function EstimatePdf(props: EstimatePdfProps) {
   const {
     organisation, branch, logoUrl, jobNumber, customerName, customerAddress,
     vehicleDescription, plateNumber, chassisNumber, lineItems,
-    servicesSubtotal, labourSubtotal, sundrySubtotal, discountAmount, vatLabel, vatAmount, totalAmount,
+    servicesSubtotal, labourSubtotal, sundrySubtotal, subtotalsByType, discountAmount, vatLabel, vatAmount, totalAmount,
     minimumDepositAmount, depositPercent, bankName, accountName, accountNumber, paymentRemarkSuggestion,
     referenceLabel = 'JOB CARD',
   } = props;
+  // Job Card estimates carry a type on each line; Vehicle Service estimates do not.
+  const typed = lineItems.some((li) => li.typeLabel);
 
   const nameWords = organisation.name.trim().split(/\s+/);
   const wordmarkTop = nameWords[0] ?? organisation.name;
@@ -161,7 +165,8 @@ export function EstimatePdf(props: EstimatePdfProps) {
         <View style={styles.table}>
           <View style={styles.tHeadRow}>
             <Text style={[styles.th, styles.colSn]}>S/N</Text>
-            <Text style={[styles.th, styles.colDesc]}>Description</Text>
+            <Text style={[styles.th, typed ? styles.colDescTyped : styles.colDesc]}>Description</Text>
+            {typed ? <Text style={[styles.th, styles.colType]}>Type</Text> : null}
             <Text style={[styles.th, styles.colQty]}>Quantity</Text>
             <Text style={[styles.th, styles.colPrice]}>Unit price</Text>
             <Text style={[styles.th, styles.colAmt]}>Line total</Text>
@@ -170,7 +175,8 @@ export function EstimatePdf(props: EstimatePdfProps) {
             // eslint-disable-next-line react/no-array-index-key
             <View style={styles.tRow} key={i}>
               <Text style={styles.colSn}>{i + 1}</Text>
-              <Text style={styles.colDesc}>{li.description}</Text>
+              <Text style={typed ? styles.colDescTyped : styles.colDesc}>{li.description}</Text>
+              {typed ? <Text style={styles.colType}>{li.typeLabel ?? ''}</Text> : null}
               <Text style={styles.colQty}>{li.quantity}{li.unitLabel ? ` ${li.unitLabel}` : ''}</Text>
               <Text style={styles.colPrice}>{li.unitPrice ?? ''}</Text>
               <Text style={styles.colAmt}>{li.amount}</Text>
@@ -179,19 +185,25 @@ export function EstimatePdf(props: EstimatePdfProps) {
         </View>
 
         <View style={styles.subtotalsBox}>
-          {servicesSubtotal ? (
+          {subtotalsByType?.length ? subtotalsByType.map((r) => (
+            <View style={styles.subtotalRow} key={r.label}>
+              <Text style={styles.subtotalLabel}>{r.label}</Text>
+              <Text style={styles.subtotalValue}>{r.amount}</Text>
+            </View>
+          )) : null}
+          {!subtotalsByType?.length && servicesSubtotal ? (
             <View style={styles.subtotalRow}>
               <Text style={styles.subtotalLabel}>Parts &amp; Services</Text>
               <Text style={styles.subtotalValue}>{servicesSubtotal}</Text>
             </View>
           ) : null}
-          {labourSubtotal ? (
+          {!subtotalsByType?.length && labourSubtotal ? (
             <View style={styles.subtotalRow}>
               <Text style={styles.subtotalLabel}>Labour</Text>
               <Text style={styles.subtotalValue}>{labourSubtotal}</Text>
             </View>
           ) : null}
-          {sundrySubtotal ? (
+          {!subtotalsByType?.length && sundrySubtotal ? (
             <View style={styles.subtotalRow}>
               <Text style={styles.subtotalLabel}>Sundry</Text>
               <Text style={styles.subtotalValue}>{sundrySubtotal}</Text>

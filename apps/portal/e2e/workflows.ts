@@ -179,10 +179,11 @@ export async function addLine(page: Page, line: Line) {
       }
       const row = rows.nth(n - 1);
       await row.locator('[data-field="description"]').fill(line.description);
-      const everyday = line.type === 'LABOUR' || line.type === 'EXTERNAL_PART';
-      if (!everyday && (await row.locator('select').count()) === 0) await editor.getByRole('button', { name: 'More', exact: true }).click();
-      if ((await row.locator('select').count()) > 0) await row.locator('select').selectOption(line.type);
-      else await row.getByRole('radio', { name: line.type === 'LABOUR' ? 'Labour' : 'Part', exact: true }).click();
+      // Part, Labour and External are always in the Type dropdown; the rest come with "More".
+      const everyday = line.type === 'LABOUR' || line.type === 'EXTERNAL_PART' || line.type === 'EXTERNAL_JOB';
+      const type = row.locator('select[data-field="type"]');
+      if (!everyday && (await type.locator(`option[value="${line.type}"]`).count()) === 0) await editor.getByRole('button', { name: 'More', exact: true }).click();
+      await type.selectOption(line.type);
       if (line.qty) await row.getByLabel(/quantity$/).fill(String(line.qty));
       if (line.price !== undefined) await row.getByLabel(/unit price$/).fill(String(line.price));
       await editor.getByRole('button', { name: 'Save estimate' }).click();

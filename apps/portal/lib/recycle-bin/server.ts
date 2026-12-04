@@ -390,6 +390,9 @@ export async function moveToBin(entity: BinEntity, id: string, reason: string, a
  * name stays on the work they did; restoring the entry puts the account back
  * on the Users page, still switched off. The caller has checked WHO may do this.
  */
+/** When a staff entry in the bin would run out of time: never (see moveStaffToBin). */
+export const STAFF_KEPT_UNTIL = new Date(Date.UTC(9999, 11, 31));
+
 export async function moveStaffToBin(id: string, reason: string, actorId: string, now: Date = new Date()): Promise<{ itemId: string; record: BinRecord; purgeAfter: Date }> {
   const gone = 'This staff account no longer exists — it may already be in the Recycle bin.';
   return prisma.$transaction(async (tx) => {
@@ -399,7 +402,10 @@ export async function moveStaffToBin(id: string, reason: string, actorId: string
     if (!record || !person) throw new StaleStateError(gone);
     if (person.binnedAt) throw new RecycleBinError('This account is already in the Recycle bin.');
     const snapshot = orderedSnapshot('User', await snapshotRows(tx, 'User', id));
-    const purgeAfter = purgeAfterFrom(now, RETENTION_DAYS());
+    // A staff account waits in the bin until it is restored or deleted
+    // permanently (deleteStaffPermanently, with its email typed): it never
+    // runs out of time, and no bulk or scheduled clean-up removes it.
+    const purgeAfter = STAFF_KEPT_UNTIL;
     const item = await tx.recycleBinItem.create({
       data: {
         organisationId: record.organisationId, branchId: record.branchId, entityType: 'User', entityId: id, reference: record.reference, label: record.label, reason,
@@ -912,7 +918,8 @@ function tombstone(it: { entityType: string; reference: string }): { label: stri
  * short tombstone (reference, who, when, why) stays for the audit trail. */
 export async function purgeItems(where: { ids?: string[]; expiredBy?: Date }, actorId: string | null, now: Date = new Date()): Promise<{ id: string; organisationId: string; entityType: string; entityId: string; reference: string; purgeAfter: Date }[]> {
   const items = await prisma.recycleBinItem.findMany({
-    where: { restoredAt: null, purgedAt: null, ...(where.ids ? { id: { in: where.ids } } : {}), ...(where.expiredBy ? { purgeAfter: { lte: where.expiredBy } } : {}) },
+    // Staff accounts are never removed here: only deleteStaffPermanently, with the email typed, removes one.
+    where: { restoredAt: null, purgedAt: null, entityType: { not: 'User' }, ...(where.ids ? { id: { in: where.ids } } : {}), ...(where.expiredBy ? { purgeAfter: { lte: where.expiredBy } } : {}) },
     select: { id: true, organisationId: true, entityType: true, entityId: true, reference: true, purgeAfter: true },
     take: 500,
   });

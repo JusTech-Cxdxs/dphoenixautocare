@@ -11,6 +11,8 @@ export type EstimatePdfLineItem = {
   /** The price of one, as text ("₦45,000.00"); empty on a line the customer is not charged for. */
   unitPrice?: string;
   amount: string;
+  /** The kind of line in one word (Part, Labour, External); shown in a Type column when given. */
+  typeLabel?: string;
 };
 
 export type EstimatePdfProps = {
@@ -41,6 +43,8 @@ export type EstimatePdfProps = {
   servicesSubtotal: string | null;
   labourSubtotal: string | null;
   sundrySubtotal: string | null;
+  /** Subtotals by kind (Parts, Labour, External), shown instead of the three above when given. */
+  subtotalsByType?: { label: string; amount: string }[] | null;
   /** Line and whole-estimate discounts together ("−₦1,000.00"); null when none. */
   discountAmount?: string | null;
   /** "VAT (7.5%)" and its amount; null when VAT is off. */

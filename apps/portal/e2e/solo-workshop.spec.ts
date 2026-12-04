@@ -68,7 +68,7 @@ async function writeEstimate(page: import('@playwright/test').Page, lines: { des
     await editor.getByLabel(`Line ${n} description`).fill(l.description);
     await editor.getByLabel(`Line ${n} quantity`).fill(String(l.quantity));
     await editor.getByLabel(`Line ${n} unit price`).fill(String(l.price));
-    if (l.labour) await editor.getByRole('radiogroup', { name: `Line ${n}: part or labour` }).getByRole('radio', { name: 'Labour' }).check();
+    if (l.labour) await editor.getByLabel(`Line ${n} type`).selectOption('Labour');
   }
   await editor.getByRole('button', { name: 'Save estimate' }).click();
   await expect(editor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
@@ -292,4 +292,57 @@ test('other roles are switched off until switched on; a role people hold cannot 
     await db().user.updateMany({ where: { id: { in: holders.map((h) => h.userId) } }, data: { isActive: true } });
     await db().organisation.update({ where: { id: org.id }, data: { extraRoles: org.extraRoles } });
   }
+});
+
+test('the Type dropdown: Part, Labour and External save and show again, with subtotals by type above the VAT', async ({ page }) => {
+  const { plate } = await freshVehicle('TYPE');
+  await as(page, SOLO_DESK);
+  const url = await openAlone(page, plate, 'Head gasket leaking');
+  const id = await jobCardIdFromUrl(url);
+  const editor = page.getByTestId('estimate-editor');
+  await expect(editor).toBeVisible();
+  // Part is the default, and the three kinds are the choices.
+  const first = editor.getByLabel('Line 1 type');
+  await expect(first).toHaveValue('EXTERNAL_PART');
+  await expect(first.locator('option')).toHaveText(['Part', 'Labour', 'External']);
+  const lines = [
+    { description: 'Head gasket set', quantity: 1, price: 52000, type: 'Part' },
+    { description: 'Remove and refit the cylinder head', quantity: 6, price: 7500, type: 'Labour' },
+    { description: 'Skim the cylinder head (machine shop)', quantity: 1, price: 18000, type: 'External' },
+  ];
+  for (const [i, l] of lines.entries()) {
+    const n = i + 1;
+    if (i > 0) await editor.getByRole('button', { name: '+ Add a line' }).click();
+    await editor.getByLabel(`Line ${n} description`).fill(l.description);
+    await editor.getByLabel(`Line ${n} quantity`).fill(String(l.quantity));
+    await editor.getByLabel(`Line ${n} unit price`).fill(String(l.price));
+    await editor.getByLabel(`Line ${n} type`).selectOption(l.type);
+  }
+  // Keyboard: Tab reaches the dropdown, arrow keys change it, Enter moves on to the next line.
+  await editor.getByLabel('Line 2 description').focus();
+  await page.keyboard.press('Tab');
+  await expect(editor.getByLabel('Line 2 type')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(editor.getByLabel('Line 2 type')).toHaveValue('EXTERNAL_JOB');
+  await page.keyboard.press('ArrowUp');
+  await expect(editor.getByLabel('Line 2 type')).toHaveValue('LABOUR');
+  await page.keyboard.press('Enter');
+  await expect(editor.getByLabel('Line 3 description')).toBeFocused();
+  // Subtotals by type: Parts 52,000; Labour 6 × 7,500 = 45,000; External 18,000.
+  await expect(editor.getByTestId('estimate-subtotal-parts')).toContainText('₦52,000.00');
+  await expect(editor.getByTestId('estimate-subtotal-labour')).toContainText('₦45,000.00');
+  await expect(editor.getByTestId('estimate-subtotal-external')).toContainText('₦18,000.00');
+  await editor.getByRole('button', { name: 'Save estimate' }).click();
+  await expect(editor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
+  const saved = await db().estimateLineItem.findMany({ where: { estimate: { jobCardId: id } }, select: { description: true, type: true } });
+  expect(Object.fromEntries(saved.map((l) => [l.description, l.type]))).toEqual({ 'Head gasket set': 'EXTERNAL_PART', 'Remove and refit the cylinder head': 'LABOUR', 'Skim the cylinder head (machine shop)': 'EXTERNAL_JOB' });
+  // Shown again after a reload, each with its own type.
+  await open(page, url);
+  for (const [i, v] of ['EXTERNAL_PART', 'LABOUR', 'EXTERNAL_JOB'].entries()) await expect(page.getByTestId('estimate-editor').getByLabel(`Line ${i + 1} type`)).toHaveValue(v);
+  await expect(page.getByTestId('estimate-subtotal-external')).toContainText('₦18,000.00');
+  // The PDF carries the Type column and the same subtotals.
+  const pdf = await page.request.get(`/api/documents/pdf?kind=ESTIMATE&id=${id}`);
+  expect(pdf.status()).toBe(200);
+  expect(pdf.headers()['content-type']).toBe('application/pdf');
+  expect((await pdf.body()).subarray(0, 4).toString()).toBe('%PDF');
 });
