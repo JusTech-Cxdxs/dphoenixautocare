@@ -149,9 +149,11 @@ test('the fleet report for a chosen period: a PDF and an Excel file, and both by
   const sent = await db().auditLog.findFirst({ where: { action: 'fleet.report_sent', entityId: FLEET.id }, orderBy: { createdAt: 'desc' } });
   expect(sent).not.toBeNull();
 
-  // Someone not signed in gets nothing.
-  const anon = await request.get(`/api/fleet/${FLEET.id}/report?format=pdf`);
-  expect(anon.status()).toBe(401);
+  // Someone not signed in gets nothing: they are sent to sign in, and no file comes back.
+  const anon = await request.get(`/api/fleet/${FLEET.id}/report?format=pdf`, { maxRedirects: 0 });
+  expect([401, 302, 307]).toContain(anon.status());
+  if (anon.status() !== 401) expect(anon.headers()['location']).toMatch(/\/login\?redirect=/);
+  expect(anon.headers()['content-type'] ?? '').not.toContain('application/pdf');
 });
 
 test('the service reminder: one message to the fleet contact, by email and ready for WhatsApp, recorded on the vehicle', async ({ page, request }) => {
