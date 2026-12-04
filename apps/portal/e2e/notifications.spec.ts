@@ -1,11 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
-import { who } from './people';
+import { NOTICE_DESK, who } from './people';
+import { db } from './db';
 import { as, open, eventually, bellText, countMail, latestMail, uniq, visitHealthy, waitOutcome } from './helpers';
 import { publishBroadcast } from './workflows';
 
 /**
  * Broadcasts reach exactly the people they are for: one to everyone, one
- * only to Workshop Managers (also emailed). People mark them read; the
+ * only to Workshop Managers (also emailed). Messages to staff are sent by the
+ * MD or the Administrator only. People mark them read; the
  * analytics count the reads. A broadcast meant for others is never shown.
  */
 test.describe.configure({ mode: 'serial' });
@@ -15,8 +17,15 @@ const S = { all: `Fire drill at 2 pm ${tag}`, role: `Managers: budget review ${t
 
 const publish = publishBroadcast;
 
-test('an administrator publishes one broadcast to everyone and one to Workshop Managers', async ({ page, request }) => {
-  await as(page, 'administrator');
+test.beforeAll(async () => {
+  await db().user.updateMany({ where: { email: NOTICE_DESK.email }, data: { isActive: true } });
+});
+test.afterAll(async () => {
+  await db().user.updateMany({ where: { email: NOTICE_DESK.email }, data: { isActive: false } });
+});
+
+test('the Administrator publishes one broadcast to everyone and one to Workshop Managers', async ({ page, request }) => {
+  await as(page, NOTICE_DESK);
   S.allUrl = await publish(page, { category: /Security alert/, title: S.all, message: 'Assemble at the car park.', audience: 'ALL', email: false });
   S.roleUrl = await publish(page, { category: /Important/, title: S.role, message: 'Bring the Q3 workshop figures.', audience: 'ROLE', role: 'Manager', email: true });
   const mail = await latestMail(request, who('workshop-manager').email, new RegExp(tag));
@@ -54,7 +63,7 @@ test('a Workshop Manager sees both and marks one read', async ({ page }) => {
 });
 
 test('the reads are counted; broadcast analytics open', async ({ page }) => {
-  await as(page, 'administrator');
+  await as(page, NOTICE_DESK);
   await page.goto(S.roleUrl);
   await expect(page.locator('main')).toContainText(/Read by\s*1 person/);
   await visitHealthy(page, '/notifications/broadcasts/analytics');
@@ -69,4 +78,27 @@ test('a broadcast meant for managers stays hidden from a technician everywhere',
   await expect(page.getByText(S.role)).toHaveCount(0);
   await page.goto(S.roleUrl);
   await expect(page.getByText('Bring the Q3 workshop figures.')).toHaveCount(0);
+});
+
+test('"Message all staff" by email: the Administrator has it; a broadcaster does not', async ({ page, request }) => {
+  const title = `Payroll on Friday ${tag}`;
+  await as(page, NOTICE_DESK);
+  await open(page, '/notifications/broadcasts');
+  await page.getByRole('link', { name: 'Message all staff' }).click();
+  await page.waitForURL(/for=staff/);
+  const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Publish broadcast' }) });
+  await form.locator('input[name="title"]').fill(title);
+  await form.locator('textarea[name="message"]').fill('Salaries are paid on Friday.');
+  await expect(form.locator('select[name="audience"]')).toHaveValue('ALL');
+  await expect(form.locator('select[name="sendEmail"]')).toHaveValue('yes');
+  await form.locator('select[name="when"]').selectOption('NOW');
+  await form.locator('select[name="duration"]').selectOption('h4');
+  await form.getByRole('button', { name: 'Publish broadcast' }).click();
+  await waitOutcome(page, /\/notifications\/broadcasts\/[^/?]+\?status=created/);
+  const mail = await latestMail(request, who('technician').email, new RegExp(tag));
+  expect(mail.html).toContain('Salaries are paid on Friday.');
+
+  await as(page, 'broadcaster');
+  await open(page, '/notifications/broadcasts');
+  await expect(page.getByRole('link', { name: 'Message all staff' })).toHaveCount(0);
 });
