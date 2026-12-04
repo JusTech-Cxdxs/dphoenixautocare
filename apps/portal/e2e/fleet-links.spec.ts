@@ -136,8 +136,11 @@ test('a vehicle’s own page: figures, service history, documents and “Open a 
   await as(page, 'receptionist');
   await page.goto(`/fleet/vehicles?show=all&company=${FLEET.id}&q=${encodeURIComponent(FLEET.due)}`);
   await expect(shown(page, 'fleet-list-count')).toHaveText('1 vehicle');
-  await shown(page, 'fleet-list-row').getByRole('link', { name: FLEET.due, exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/fleet/vehicles/${FLEET.dueId}$`));
+  // (The page refreshes itself now and then, which can cut a navigation short: tap again if so.)
+  await expect(async () => {
+    if (/\/fleet\/vehicles\?/.test(page.url())) await shown(page, 'fleet-list-row').getByRole('link', { name: FLEET.due, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/fleet/vehicles/${FLEET.dueId}$`), { timeout: 10_000 });
+  }).toPass({ timeout: 45_000 });
   await expect(page.getByRole('heading', { name: FLEET.due, level: 1 })).toBeVisible();
   await expect(page.getByTestId('fleet-vehicle-company')).toHaveAttribute('href', `/fleet/${FLEET.id}`);
   const figures = page.getByTestId('fleet-vehicle-figures');

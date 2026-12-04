@@ -328,7 +328,7 @@ export function EstimateEditor({
                     {h.title.trim() || 'Section'} subtotal{' '}
                     <span className="font-semibold tabular-nums text-[var(--ejo-text)]" data-testid="estimate-section-subtotal">{naira((sections.get(h.key)?.kobo ?? 0) / 100)}</span>
                   </p>
-                  <button type="button" aria-label={`Remove section ${sn} heading`} onClick={() => { setItems((is) => is.filter((x) => x.key !== h.key)); touch(); }}
+                  <button type="button" aria-label={`Remove the heading of section ${sn}`} onClick={() => { setItems((is) => is.filter((x) => x.key !== h.key)); touch(); }}
                     className="ml-auto flex min-h-10 items-center gap-1 rounded-[var(--ejo-radius-md)] px-2 text-sm text-[var(--ejo-text-muted)] hover:bg-[var(--ejo-error)]/10 hover:text-[var(--ejo-error)] @[38rem]:min-h-9">
                     <span aria-hidden="true">✕</span><span className="@[38rem]:sr-only">Remove heading</span>
                   </button>

@@ -111,7 +111,9 @@ test('support action items belong to the support team, not to managers', () => {
 test('only headquarters gets the overviews; a manager keeps the branch dashboard', () => {
   const lead = read('lib/actions/leadership.ts');
   assert.match(lead, /scopeFor\(p, k\) === 'ALL'/);
-  assert.match(lead, /leadership: orgWide\('analytics\.business\.view'\)/);
+  assert.match(lead, /leadership: business && orgWide\('analytics\.business\.view'\)/);
+  // The platform account: the IT overview, never the business one.
+  assert.doesNotMatch(lead, /p\.isSuperAdmin \|\| scopeFor\(p, k\)/);
   const dash = read('app/(app)/dashboard/page.tsx');
   assert.match(dash, /overviews\.leadership \?/);
   assert.match(dash, /overviews\.it \?/);

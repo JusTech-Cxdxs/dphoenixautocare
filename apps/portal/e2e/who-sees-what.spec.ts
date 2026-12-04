@@ -121,7 +121,8 @@ for (const acct of ACCOUNTS) {
     // (Checked in the browser: "Page not found" can stream after a loading screen, with status 200.)
     for (const off of OFF_URL_PREFIXES.filter((u) => u === '/branches' || u === '/headquarters')) {
       await gotoSettled(page, off);
-      const gone = (await page.getByRole('heading', { name: 'Page not found' }).count()) > 0 || /access-denied/.test(page.url());
+      const answer = page.getByRole('heading', { name: 'Page not found' }).or(page.getByRole('heading', { name: "You don't have access to this page" }));
+      const gone = await answer.first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
       if (!gone) problems.push(`${off}: opened, but several branches are switched off`);
     }
     expect(problems, problems.join('\n')).toEqual([]);

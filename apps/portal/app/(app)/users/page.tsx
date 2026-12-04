@@ -149,7 +149,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
       ) : (
         <ul className="mt-3 grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
           {users.map((u) => (
-            <li key={u.id} className={`flex flex-col rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-4 transition-shadow hover:shadow-md ${u.isActive ? '' : 'opacity-80'}`} aria-label={u.fullName}>
+            <li key={u.id} className={`flex flex-col rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-4 transition-shadow hover:shadow-md ${u.isActive ? '' : 'border-dashed'}`} aria-label={u.fullName}>
               <div className="flex items-start gap-3">
                 <Avatar name={u.fullName} size={48} active={u.isActive} />
                 <div className="min-w-0 flex-1">

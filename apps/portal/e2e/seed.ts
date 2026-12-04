@@ -189,6 +189,8 @@ async function main() {
   await prisma.department.upsert({ where: { branchId_slug: { branchId: otherBranch.id, slug: 'workshop' } }, update: {}, create: { branchId: otherBranch.id, name: 'Workshop', slug: 'workshop' } });
   await prisma.role.upsert({ where: { organisationId_slug: { organisationId: other.id, slug: 'administrator' } }, update: {}, create: { organisationId: other.id, name: 'Organisation Administrator', slug: 'administrator', isSystem: true } });
   await person(other.id, otherBranch.id, { ...OTHER_ORG_ADMIN, role: 'administrator' });
+  // Its administrator's role is switched on there (a role nobody switched on gives nothing: lib/authz/server.ts).
+  await prisma.organisation.update({ where: { id: other.id }, data: { extraRoles: ['administrator'] } });
   await prisma.customer.upsert({ where: { email: 'other-customer@e2e.test' }, update: {}, create: { organisationId: other.id, fullName: 'Other Customer', email: 'other-customer@e2e.test', phone: '08000000009', address: 'Garki, Abuja' } });
 
   // eslint-disable-next-line no-console

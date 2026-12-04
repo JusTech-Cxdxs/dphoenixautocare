@@ -308,7 +308,7 @@ test('quality check → completed → ready; balance paid; close approved; vehic
   await expect(checkout.locator('input[name="collectedByName"]')).toHaveValue(CUSTOMER.name);
   await checkout.getByRole('button', { name: 'Check out vehicle' }).click();
   await expect(statusPanel(page).locator('span').first()).toHaveText('Checked Out', { timeout: 30_000 });
-  await expect(page.getByText(`collected by ${CUSTOMER.name}`)).toBeVisible();
+  await expect(page.getByText(new RegExp(`Checked out on .* collected by ${CUSTOMER.name}`))).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Vehicle Collection Receipt' })).toBeVisible();
   // Nothing left to do on a checked-out Job Card.
   await expect(page.getByRole('button', { name: 'Request cancellation' })).toHaveCount(0);

@@ -38,7 +38,8 @@ export default async function StructurePage({ searchParams }: { searchParams: Pr
 
   // One workshop (multiBranch off): just its departments, each with who is in it.
   if (!featureOn('multiBranch')) {
-    const home = branches[0];
+    // The workshop's own branch: the one its people are in (with several on record, the busiest).
+    const home = [...branches].sort((a, b) => b.people - a.people || b.departments.length - a.departments.length)[0];
     return (
       <div className="w-full max-w-3xl p-4 sm:p-8">
         <PageTitle icon="sitemap">Departments</PageTitle>
@@ -58,7 +59,7 @@ export default async function StructurePage({ searchParams }: { searchParams: Pr
             <form action={createDepartmentFormAction} className="mt-4 flex gap-2">
               <input type="hidden" name="branchId" value={home.id} /><input type="hidden" name="returnTo" value="/structure" />
               <input name="name" required minLength={2} maxLength={80} placeholder="New department, e.g. Front Office" aria-label="New department" className={input} />
-              <SubmitButton label="Add" pendingLabel="Adding…" className={primary} />
+              <SubmitButton label="Add" pendingLabel="Adding…" className={`${primary} shrink-0 whitespace-nowrap`} />
             </form>
           </section>
         ) : <div className="mt-6 rounded-[var(--ejo-radius-lg)] border border-dashed border-[var(--ejo-border)]"><EmptyState compact icon="sitemap" title="The workshop is not set up yet." /></div>}
