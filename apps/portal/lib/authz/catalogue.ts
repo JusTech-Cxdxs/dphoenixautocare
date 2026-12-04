@@ -183,11 +183,13 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
     'dataexchange.export.run': B, 'dataexchange.export.sensitive': B,
   },
   // ── Finance ──────────────────────────────────────────────────────
-  // Money only: payments, refunds, outside-purchase review and cash.
+  // Money only: payments, refunds, outside-purchase review and cash. Business
+  // Analytics (revenue, profit, spend, cash) is the MD's, or whoever the MD
+  // grants it to (ACCESS_GRANTS.analytics): not part of Accounts' own work.
   'finance-officer': {
     ...VIEW_WORKSHOP, 'store.view': B,
     'workshop.payment.record': B, 'workshop.refund.record': B, 'procurement.epr.review': B, 'procurement.epr.disburse': B,
-    'analytics.business.view': B, 'analytics.inventory.view': B,
+    'analytics.inventory.view': B,
     'dataexchange.export.run': B, 'dataexchange.export.sensitive': B,
   },
   // ── Store ────────────────────────────────────────────────────────

@@ -239,7 +239,7 @@ test('"The MD approves every estimate": the Front Desk sends it to the MD and ca
   await setRules({ estimateNeedsMdApproval: false });
 });
 
-test('the Owner / MD sets how the workshop runs; the Front Desk reads it; with money totals off the Front Desk has no business analytics', async ({ page }) => {
+test('the Owner / MD sets how the workshop runs; the Front Desk cannot open the settings; with money totals off the Front Desk gets no money report', async ({ page }) => {
   await as(page, SOLO_OWNER);
   await page.goto('/organisation');
   const rules = page.locator('#how-the-workshop-runs');
@@ -251,11 +251,14 @@ test('the Owner / MD sets how the workshop runs; the Front Desk reads it; with m
   expect((await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { frontDeskSeesMoney: true } })).frontDeskSeesMoney).toBe(false);
 
   await as(page, SOLO_DESK);
+  // System settings and Business Analytics are the MD's (unless the MD grants them).
   await page.goto('/organisation');
-  await expect(page.locator('#how-the-workshop-runs').getByText('Only the Owner / MD can change these.')).toBeVisible();
-  await expect(page.locator('#how-the-workshop-runs').getByRole('button', { name: 'Save' })).toHaveCount(0);
+  await page.waitForURL(/\/access-denied/);
   await page.goto('/analytics');
   await page.waitForURL(/\/access-denied/);
+  // Money totals off: the fleet report (spend and amounts owed) is refused.
+  const fleet = await db().customer.findFirst({ where: { customerType: 'ORGANIZATION', vehicles: { some: {} } }, select: { id: true } });
+  if (fleet) expect((await page.request.get(`/api/fleet/${fleet.id}/report?format=pdf`)).status()).toBe(403);
   // The daily work is untouched: job cards still open.
   await page.goto('/workshop/job-cards');
   await expect(page.getByRole('heading', { name: 'Job Cards', level: 1 })).toBeVisible();
