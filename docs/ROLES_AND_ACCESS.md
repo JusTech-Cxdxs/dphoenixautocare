@@ -120,7 +120,8 @@ phone, employee ID), with or without a login; "Give this person a login" is
 separate and optional. Departments are simple (Workshop, Front Office…).
 Only people with a login and an email get notifications. Only the MD
 permanently deletes a staff member (typing their email or full name to
-confirm).
+confirm). Removing anything else from the Recycle bin for good (once its restore
+period is over, or before) is also the MD's.
 
 **The job flow.** Check in → Inspection (optional; skip with a reason) →
 Estimate → Send to customer → Work in progress → Ready for collection →
