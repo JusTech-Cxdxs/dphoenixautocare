@@ -269,6 +269,17 @@ export function linkIn(html: string, match: RegExp): string {
 
 /** The page itself never scrolls sideways (a wide table scrolls inside its own box). */
 export async function noSidewaysScroll(page: Page, url = page.url()) {
-  const { scroll, inner } = await page.evaluate(() => ({ scroll: document.scrollingElement!.scrollWidth, inner: window.innerWidth }));
+  // A page that moves on by itself just after opening (a redirect, a refresh)
+  // takes its measurement with it: measure again once it has settled.
+  const measure = () => page.evaluate(() => ({ scroll: document.scrollingElement!.scrollWidth, inner: window.innerWidth }));
+  let size: { scroll: number; inner: number } | undefined;
+  for (let tries = 0; !size; tries++) {
+    try { size = await measure(); } catch (e) {
+      if (tries >= 3 || !/Execution context was destroyed|navigat/i.test(String(e))) throw e;
+      await page.waitForLoadState('load').catch(() => undefined);
+      await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
+    }
+  }
+  const { scroll, inner } = size;
   expect(scroll, `${url}: page scrolls sideways (${scroll} > ${inner})`).toBeLessThanOrEqual(inner + 1);
 }

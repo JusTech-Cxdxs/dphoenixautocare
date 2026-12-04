@@ -49,18 +49,26 @@ test.beforeAll(async () => {
   });
 });
 
-/** Open a Fleet page and wait until it has settled: the page arrives in two steps. */
+/**
+ * Open a Fleet page and wait until it has settled. While the page streams in,
+ * a hidden copy of it can sit beside the shown one for a moment, so the test
+ * reads only what is on screen.
+ */
 async function openFleet(page: Page, path: string) {
   await page.goto(path);
-  await expect(page.getByTestId(path === '/fleet' ? 'fleet-list' : 'fleet-figures')).toHaveCount(1);
+  await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
+  await expect(shown(page, path === '/fleet' ? 'fleet-list' : 'fleet-figures')).toHaveCount(1);
 }
+
+/** The one copy of a part of the page that is on screen. */
+const shown = (page: Page, id: string) => page.getByTestId(id).filter({ visible: true });
 
 test('Fleet is on the menu; the list shows each client company with what needs attention', async ({ page }) => {
   await as(page, 'receptionist');
   await openFleet(page, '/fleet');
   await expect(page.getByRole('heading', { name: 'Fleet', level: 1 })).toBeVisible();
   await expect(page.locator('a[href="/fleet"]').first()).toBeAttached();
-  const card = page.getByTestId('fleet-card').filter({ hasText: FLEET.name });
+  const card = shown(page, 'fleet-card').filter({ hasText: FLEET.name });
   await expect(card).toBeVisible();
   await expect(card).toContainText('2 vehicles');
   await expect(card).toContainText('Contact: Transport Lead (Fleet Manager)');
@@ -73,13 +81,13 @@ test('one fleet: the figures, and each vehicle with mileage, last service, next 
   await as(page, 'receptionist');
   await openFleet(page, `/fleet/${FLEET.id}`);
   await expect(page.getByRole('heading', { name: FLEET.name, level: 1 })).toBeVisible();
-  const figures = page.getByTestId('fleet-figures');
+  const figures = shown(page, 'fleet-figures');
   await expect(figures).toContainText('Vehicles');
   await expect(figures).toContainText('Overdue for service');
   await expect(figures).toContainText('In the workshop now');
   await expect(figures).toContainText('Spend this year');
   // The overdue vehicle comes first, with its last service and what is due next.
-  const row = page.getByTestId('fleet-vehicle-table').locator('tbody tr').first();
+  const row = shown(page, 'fleet-vehicle-table').locator('tbody tr').first();
   await expect(row).toContainText(FLEET.due);
   await expect(row).toContainText('2019 Toyota Hilux');
   await expect(row).toContainText('96,400 km');
@@ -87,40 +95,40 @@ test('one fleet: the figures, and each vehicle with mileage, last service, next 
   await expect(row).toContainText('95,000 km');
   await expect(row).toContainText(/Overdue by \d+ days/);
   await expect(row).toContainText('₦120,000');
-  const second = page.getByTestId('fleet-vehicle-table').locator('tbody tr').nth(1);
+  const second = shown(page, 'fleet-vehicle-table').locator('tbody tr').nth(1);
   await expect(second).toContainText(FLEET.fresh);
   await expect(second).toContainText('None on record');
   // The job from the earlier system is in the history.
-  await expect(page.getByTestId('fleet-history')).toContainText(`HL-SVC-${stamp}`);
+  await expect(shown(page, 'fleet-history')).toContainText(`HL-SVC-${stamp}`);
 });
 
 test('on a phone the vehicles are cards and nothing scrolls sideways', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
   await as(page, 'receptionist');
   await openFleet(page, `/fleet/${FLEET.id}`);
-  const cards = page.getByTestId('fleet-vehicle-cards');
+  const cards = shown(page, 'fleet-vehicle-cards');
   await expect(cards).toBeVisible();
   await expect(cards).toContainText(FLEET.due);
-  await expect(page.getByTestId('fleet-vehicle-table')).toBeHidden();
+  await expect(shown(page, 'fleet-vehicle-table')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   await openFleet(page, '/fleet');
-  await expect(page.getByTestId('fleet-list')).toBeVisible();
+  await expect(shown(page, 'fleet-list')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('the fleet report for a chosen period: a PDF and an Excel file, and both by email to the fleet contact', async ({ page, request }) => {
   await as(page, 'receptionist');
   await openFleet(page, `/fleet/${FLEET.id}`);
-  const panel = page.getByTestId('fleet-report').first();
-  await page.getByLabel('Period').selectOption('last-12-months');
+  const panel = shown(page, 'fleet-report');
+  await panel.getByLabel('Period').selectOption('last-12-months');
 
-  const excel = await page.request.get((await page.getByTestId('fleet-report-excel').getAttribute('href'))!);
+  const excel = await page.request.get((await panel.getByTestId('fleet-report-excel').getAttribute('href'))!);
   expect(excel.status()).toBe(200);
   expect(excel.headers()['content-type']).toContain('spreadsheetml');
   expect(excel.headers()['content-disposition']).toMatch(/attachment; filename="Fleet-report-Harbour-Logistics-.*\.xlsx"/);
   expect((await excel.body()).subarray(0, 2).toString('latin1')).toBe('PK');
 
-  const pdfLink = page.getByTestId('fleet-report-download');
+  const pdfLink = panel.getByTestId('fleet-report-download');
   await expect(pdfLink).toHaveText('Download PDF');
   const pdf = await page.request.get((await pdfLink.getAttribute('href'))!);
   expect(pdf.status()).toBe(200);
@@ -128,13 +136,13 @@ test('the fleet report for a chosen period: a PDF and an Excel file, and both by
   expect((await pdf.body()).subarray(0, 4).toString('latin1')).toBe('%PDF');
 
   // Chosen dates: both are sent with the request.
-  await page.getByLabel('Period').selectOption('custom');
-  await expect(page.getByLabel('From')).toBeVisible();
-  await expect(page.getByTestId('fleet-report-excel')).toHaveAttribute('href', /preset=custom&from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}&format=xlsx/);
-  await page.getByLabel('Period').selectOption('last-12-months');
+  await panel.getByLabel('Period').selectOption('custom');
+  await expect(panel.getByLabel('From')).toBeVisible();
+  await expect(panel.getByTestId('fleet-report-excel')).toHaveAttribute('href', /preset=custom&from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}&format=xlsx/);
+  await panel.getByLabel('Period').selectOption('last-12-months');
 
   const since = Date.now();
-  await page.getByTestId('fleet-report-email').click();
+  await panel.getByTestId('fleet-report-email').click();
   await expect(panel.getByRole('status')).toContainText(`emailed to Transport Lead (${FLEET.contact.email}), as PDF and Excel`);
   const mail = await latestMail(request, FLEET.contact.email, /^Fleet report: Harbour Logistics/, { since });
   expect(mail.html).toContain('Transport Lead');
@@ -149,11 +157,11 @@ test('the fleet report for a chosen period: a PDF and an Excel file, and both by
 test('the service reminder: one message to the fleet contact, by email and ready for WhatsApp, recorded on the vehicle', async ({ page, request }) => {
   await as(page, 'receptionist');
   await openFleet(page, `/fleet/${FLEET.id}`);
-  const panel = page.getByTestId('fleet-reminder');
+  const panel = shown(page, 'fleet-reminder');
   const since = Date.now();
   await panel.getByRole('button', { name: 'Send service reminder (1 vehicle)' }).click();
   await expect(panel.getByRole('status')).toContainText('Reminder about 1 vehicle emailed to Transport Lead');
-  const wa = page.getByTestId('fleet-reminder-whatsapp');
+  const wa = panel.getByTestId('fleet-reminder-whatsapp');
   await expect(wa).toHaveAttribute('href', /^https:\/\/wa\.me\/2348030000456\?text=/);
   const text = decodeURIComponent((await wa.getAttribute('href'))!.split('?text=')[1]!);
   expect(text).toContain('Hello Transport Lead,');
