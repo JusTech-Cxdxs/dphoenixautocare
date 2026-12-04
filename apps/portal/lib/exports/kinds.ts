@@ -10,6 +10,7 @@
  * carries the EJO number, the old system's number where there is one,
  * and a link back to the record.
  */
+import { lineQuantity } from '@ejo/utils/billing';
 import { AREA_BRANCH_TYPES } from '@/lib/branch-types';
 import { DEFECT_CAUSES, DEFECT_LOCATIONS, DEFECT_TYPES } from '@/lib/plant/line';
 import { prisma, type Prisma } from '@ejo/database';
@@ -373,7 +374,7 @@ const estimates: ExportKind = {
         branch: JOB_CARD_BILLING_SELECT.branch,
         customer: { select: { fullName: true, customerCompany: { select: { companyName: true } } } },
         vehicle: { select: { plateNumber: true, make: true, model: true } },
-        estimate: { select: { status: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerDeclinedAt: true, lineItems: { orderBy: { createdAt: 'asc' }, select: { type: true, description: true, quantity: true, unitPrice: true, amount: true, billTo: true, discountAmount: true } } } },
+        estimate: { select: { status: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerDeclinedAt: true, lineItems: { orderBy: { createdAt: 'asc' }, select: { type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, billTo: true, discountAmount: true } } } },
       },
     }), from)) {
       yield {
@@ -386,7 +387,7 @@ const estimates: ExportKind = {
             jobCardId: jc.id, jobNumber: jc.jobNumber, openedAt: jc.createdAt, status: ESTIMATE_STATUS[e.status] ?? words(e.status),
             answer: e.customerDeclinedAt ? 'Declined' : e.customerApprovedAt ? 'Approved' : '',
             customer: jc.customer?.customerCompany?.companyName ?? jc.customer?.fullName, plate: jc.vehicle?.plateNumber, vehicle: [jc.vehicle?.make, jc.vehicle?.model].filter(Boolean).join(' '), mileage: jc.mileageAtCheckIn,
-            line: i + 1, type: LINE_TYPE[li.type] ?? words(li.type), description: li.description, quantity: li.quantity, unitPrice: n(li.unitPrice), amount: n(li.amount),
+            line: i + 1, type: LINE_TYPE[li.type] ?? words(li.type), description: li.description, quantity: lineQuantity(li), unitPrice: n(li.unitPrice), amount: n(li.amount),
             ...(i === 0 ? { subtotal: t.subtotal, discount: t.discountAmount, vatRate: t.vatRate, vat: t.vatAmount, total: t.total } : { subtotal: null, discount: null, vatRate: null, vat: null, total: null }),
           }));
         }),

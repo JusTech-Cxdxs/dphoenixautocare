@@ -5,7 +5,7 @@
  * imports, so the screen, the save action and the tests all use the same
  * code. The totals come from the one billing calculation in @ejo/utils.
  */
-import { billingTotals, type BillingTotals } from '@ejo/utils/billing';
+import { billingTotals, isLineQuantity, type BillingTotals } from '@ejo/utils/billing';
 
 /** The kinds a line can be here. Store Part lines belong to the Store's own matching step. */
 export const ENTRY_TYPES = ['EXTERNAL_PART', 'LABOUR', 'EXTERNAL_JOB', 'INTERNAL_JOB', 'SUNDRY'] as const;
@@ -25,7 +25,6 @@ export const DEFAULT_TYPE: EntryType = 'EXTERNAL_PART';
 export const MAX_LINES = 60;
 export const MAX_DESCRIPTION = 300;
 export const MAX_UNIT = 30;
-const MAX_QUANTITY = 9999;
 const MAX_PRICE = 9_999_999_999.99;
 
 export type EntryLine = {
@@ -33,6 +32,7 @@ export type EntryLine = {
   id?: string;
   type: EntryType;
   description: string;
+  /** 0.01 or more, to two decimal places (4.5 litres, 1.5 hours). */
   quantity: number;
   /** null = not priced yet. */
   unitPrice: number | null;
@@ -63,10 +63,11 @@ export function parseMoney(text: string): number | null {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
 }
 
-/** quantity × unit price, to the kobo; null while the line has no price. */
+/** quantity × unit price, to the kobo; null while the line has no price. Worked in hundredths, so 4.5 × 3,500 is exactly 15,750. */
 export function lineTotal(line: Pick<EntryLine, 'quantity' | 'unitPrice'>): number | null {
   if (line.unitPrice === null || !Number.isFinite(line.unitPrice) || !Number.isFinite(line.quantity)) return null;
-  return Math.round(line.quantity * line.unitPrice * 100) / 100;
+  const kobo = Math.round((Math.round(line.quantity * 100) * Math.round(line.unitPrice * 100)) / 100);
+  return kobo / 100;
 }
 
 /** A line with nothing typed in it (the spare row at the bottom is never saved). */
@@ -130,7 +131,7 @@ export function parsePastedLines(text: string): EntryLine[] {
     // A header row from a spreadsheet says what the columns are, not a line.
     if (/^(description|item|items|particulars|s\/?n|no\.?)$/i.test(description)) continue;
     if (!description) continue;
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) quantity = 1;
+    if (!isLineQuantity(quantity)) quantity = 1;
     const t = typeFromWords(description);
     out.push({ type: t.type, description: t.description.slice(0, MAX_DESCRIPTION), quantity, unitPrice });
     if (out.length >= MAX_LINES) break;
@@ -140,7 +141,8 @@ export function parsePastedLines(text: string): EntryLine[] {
 
 /**
  * What the save action accepts, checked the same way the screen checks it:
- * blank rows dropped, every line with a description, a whole quantity and a
+ * blank rows dropped, every line with a description, a quantity (0.01 or
+ * more, at most two decimal places) and a
  * price of zero or more (or none yet). Throws EstimateEntryError in plain
  * words, naming the line.
  */
@@ -157,8 +159,8 @@ export function cleanEntry(raw: unknown): EstimateEntry {
     if (!description) throw new EstimateEntryError(`Line ${n} has a price but no description. Say what it is, or clear the line.`);
     if (description.length > MAX_DESCRIPTION) throw new EstimateEntryError(`Line ${n}: keep the description under ${MAX_DESCRIPTION} characters.`);
     if (!isEntryType(l.type)) throw new EstimateEntryError(`Line ${n}: choose Part or Labour.`);
-    const quantity = Number(l.quantity);
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) throw new EstimateEntryError(`Line ${n} (${description}): the quantity must be a whole number, 1 or more.`);
+    const quantity = typeof l.quantity === 'string' ? Number(l.quantity.trim()) : Number(l.quantity);
+    if (!isLineQuantity(quantity)) throw new EstimateEntryError(`Line ${n} (${description}): enter a quantity of 0.01 or more, with up to 2 decimal places (for example 4.5).`);
     if (price !== null && (!Number.isFinite(price) || price < 0 || price > MAX_PRICE)) throw new EstimateEntryError(`Line ${n} (${description}): the unit price must be zero or more.`);
     const unit = typeof l.unitOfMeasure === 'string' ? l.unitOfMeasure.trim().slice(0, MAX_UNIT) : '';
     lines.push({

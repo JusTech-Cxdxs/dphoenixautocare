@@ -6,6 +6,7 @@
  * person may not see is reported as "not found", never as "exists".
  */
 import { prisma } from '@ejo/database';
+import { lineQuantity, quantityText } from '@ejo/utils/billing';
 import { allows, getPrincipal, orgWhere, reachWhere } from '@/lib/authz/server';
 import { globalSearch, type SearchGroup } from '@/lib/actions/search';
 import { getJobCard } from '@/lib/actions/workshop';
@@ -266,7 +267,7 @@ export const recordTools: StaffTool[] = [
             id: true, jobNumber: true, status: true, createdAt: true, mileageAtCheckIn: true, complaint: true, diagnosis: true,
             complaints: { orderBy: { sequenceNumber: 'asc' }, select: { description: true } },
             assignedTechnician: { select: { fullName: true } },
-            estimate: { select: { lineItems: { orderBy: { createdAt: 'asc' }, take: 25, select: { type: true, description: true, quantity: true } } } },
+            estimate: { select: { lineItems: { orderBy: { createdAt: 'asc' }, take: 25, select: { type: true, description: true, quantity: true, exactQuantity: true } } } },
           },
         }),
         prisma.vehicleService.findMany({
@@ -289,7 +290,7 @@ export const recordTools: StaffTool[] = [
           kind: 'Job Card', number: j.jobNumber, date: j.createdAt, href: `/workshop/job-cards/${j.id}`, status: STATUS_WORDS(j.status), mileage: j.mileageAtCheckIn,
           complaints: j.complaints.length ? j.complaints.map((c) => c.description) : j.complaint ? [j.complaint] : [],
           diagnosis: j.diagnosis ?? undefined, technician: j.assignedTechnician?.fullName ?? undefined,
-          work: (j.estimate?.lineItems ?? []).map((l) => `${STATUS_WORDS(l.type)}: ${l.description}${l.quantity > 1 ? ` × ${l.quantity}` : ''}`),
+          work: (j.estimate?.lineItems ?? []).map((l) => `${STATUS_WORDS(l.type)}: ${l.description}${lineQuantity(l) !== 1 ? ` × ${quantityText(lineQuantity(l))}` : ''}`),
         })),
         ...svs.map((v) => ({
           kind: 'Vehicle Service', number: v.serviceNumber, date: v.createdAt, href: `/workshop/vehicle-service/${v.id}`, status: STATUS_WORDS(v.status), mileage: v.odometerAtService,

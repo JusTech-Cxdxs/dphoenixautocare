@@ -181,3 +181,50 @@ export function workMayStart(o: { approved: boolean; deposit: number; paid: numb
   if (!o.approved) return false;
   return toKobo(o.deposit) <= 0 || paidInFull(o.paid, o.deposit);
 }
+
+/** The smallest and largest quantity on an estimate line, and its decimal places. */
+export const QUANTITY_MIN = 0.01;
+export const QUANTITY_MAX = 9_999.99;
+export const QUANTITY_DECIMALS = 2;
+
+/**
+ * An estimate line's quantity as entered: the exact figure (4.5) when the
+ * line has one, else the whole number older lines were saved with.
+ */
+export function lineQuantity(line: { quantity: unknown; exactQuantity?: unknown }): number {
+  const exact = line.exactQuantity;
+  if (exact !== null && exact !== undefined && exact !== '') {
+    const n = Number(exact);
+    if (Number.isFinite(n)) return n;
+  }
+  const whole = Number(line.quantity);
+  return Number.isFinite(whole) ? whole : 0;
+}
+
+/** The whole number of units a quantity needs (4.5 litres → 5), at least 1: what the Store counts. */
+export function wholeQuantity(quantity: number): number {
+  return Math.max(1, Math.ceil(Math.round(quantity * 100) / 100));
+}
+
+/**
+ * Reads a typed quantity: up to two decimal places, 0.01 or more ("4.5",
+ * "1,5" and "4.50" all read as 4.5). Null when it is not one.
+ */
+export function parseQuantity(text: string): number | null {
+  const t = text.trim().replace(/\s+/g, '').replace(/^(\d+),(\d{1,2})$/, '$1.$2');
+  if (!/^(\d+(\.\d{0,2})?|\.\d{1,2})$/.test(t)) return null;
+  const n = Math.round(Number(t) * 100) / 100;
+  return isLineQuantity(n) ? n : null;
+}
+
+/** True for a quantity an estimate line may have: 0.01 to 9,999.99, at most two decimal places. */
+export function isLineQuantity(n: unknown): n is number {
+  return typeof n === 'number' && Number.isFinite(n) && n >= QUANTITY_MIN && n <= QUANTITY_MAX && Math.abs(Math.round(n * 100) - n * 100) < 1e-6;
+}
+
+/** A quantity for people to read: 4.5, 1.25, 3 (never 4.50 or 3.00). */
+export function quantityText(quantity: unknown): string {
+  const n = Math.round(Number(quantity) * 100) / 100;
+  if (!Number.isFinite(n)) return '';
+  return n.toLocaleString('en-GB', { maximumFractionDigits: QUANTITY_DECIMALS });
+}

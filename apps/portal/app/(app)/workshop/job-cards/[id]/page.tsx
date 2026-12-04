@@ -1,4 +1,5 @@
 import { actorLabel } from '@/lib/assist/rules';
+import { lineQuantity } from '@ejo/utils/billing';
 import { canRequestRoadTestOn } from '@/lib/actions/security';
 import { jobCardVisible, guardAnyPage, can, allows, getPrincipal } from '@/lib/authz/server';
 import { organisationOfBranch, priceWarnings, shownDuration } from '@/lib/enyo/ml/models';
@@ -479,7 +480,7 @@ export default async function JobCardDetailPage({
   // The record's own organisation decides (its model and level), never the viewer's.
   const enyoOrg = await organisationOfBranch(jobCard.branchId).catch(() => null);
   const [priceFlags, readyEstimate, enyoName] = await Promise.all([
-    priceWarnings(enyoOrg, (estimate?.lineItems ?? []).map((li: { id: string; type: string; description: string; quantity: unknown; unitPrice: unknown }) => ({ id: li.id, type: li.type, description: li.description, quantity: Number(li.quantity) || 1, unitPrice: li.unitPrice == null ? null : Number(li.unitPrice) }))).catch(() => new Map()),
+    priceWarnings(enyoOrg, (estimate?.lineItems ?? []).map((li: { id: string; type: string; description: string; quantity: unknown; exactQuantity?: unknown; unitPrice: unknown }) => ({ id: li.id, type: li.type, description: li.description, quantity: lineQuantity(li) || 1, unitPrice: li.unitPrice == null ? null : Number(li.unitPrice) }))).catch(() => new Map()),
     jobCard.readyForCollectionAt ? Promise.resolve(null) : shownDuration({ kind: 'JOB_CARD', id: id }, enyoOrg).catch(() => null),
     getEnyoSettings(enyoOrg).then((x) => x.displayName),
   ]);
@@ -951,7 +952,7 @@ export default async function JobCardDetailPage({
                 key={estimate?.status ?? 'DRAFT'}
                 jobCardId={jobCard.id}
                 lines={estimateLineItems.filter((li: (typeof estimateLineItems)[number]) => isEntryType(li.type)).map((li: (typeof estimateLineItems)[number]) => ({
-                  id: li.id, type: li.type as EntryType, description: li.description, quantity: li.quantity,
+                  id: li.id, type: li.type as EntryType, description: li.description, quantity: lineQuantity(li),
                   unitPrice: li.unitPrice === null ? null : Number(li.unitPrice), unitOfMeasure: li.unitOfMeasure,
                   locked: !(viewerId === li.enteredById || isApprover),
                 }))}
@@ -990,7 +991,7 @@ export default async function JobCardDetailPage({
                         : null;
                     // "1 Set", "2 Sets".
                     const rawUnit = item.type === 'STORE_PART' ? storePartPreviewUnit : item.unitOfMeasure;
-                    const displayUnit = rawUnit ? pluralizeWord(item.quantity, rawUnit) : '—';
+                    const displayUnit = rawUnit ? pluralizeWord(lineQuantity(item), rawUnit) : '—';
                     // While Draft, a matched Store Part line shows the
                     // part's current selling price. After Draft, the
                     // stored figures are shown as recorded.
@@ -1023,7 +1024,7 @@ export default async function JobCardDetailPage({
                           ) : null}
                         </>
                       ),
-                      quantity: item.quantity,
+                      quantity: lineQuantity(item),
                       unit: displayUnit,
                       unitPrice: formatNaira(liveUnitPrice),
                       liveTag: item.type === 'STORE_PART' && Boolean(item.matchedPart) && estimate?.status === 'DRAFT',
@@ -1051,7 +1052,7 @@ export default async function JobCardDetailPage({
                           }
                           typeLabel={ESTIMATE_TYPE_LABEL[item.type] ?? item.type}
                           description={item.description}
-                          quantity={item.quantity}
+                          quantity={lineQuantity(item)}
                           unitOfMeasure={item.unitOfMeasure}
                           storePartUnit={storePartPreviewUnit}
                           isStorePart={item.type === 'STORE_PART'}

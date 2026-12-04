@@ -37,6 +37,7 @@ import { ensureInvoice, sendInvoiceEmail, setInvoiceDueDate } from '@/lib/invoic
 import { creditStanding } from '@/lib/credit';
 import { CLEARED_CUSTOMER_ANSWER, issueApprovalLink, revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
 import { approvalLinkUrl } from '@ejo/utils/approval-link';
+import { lineQuantity, wholeQuantity } from '@ejo/utils/billing';
 import { moduleIsOn } from '@/lib/modules';
 import { cleanEntry, diffLines, entryTotals, lineTotal, EstimateEntryError, ENTRY_TYPE_LABEL, type EntryType, type SavedLine } from '@/lib/estimate-entry';
 import { prisma, JobCardStatus, setAuditActor, setAuditActorResolver, type Prisma } from '@ejo/database';
@@ -2317,6 +2318,8 @@ export async function updateEstimateLineItem(lineItemId: string, input: Estimate
     data: {
       description,
       quantity: input.quantity,
+      // The whole quantity typed here is the line's quantity now.
+      exactQuantity: null,
       unitPrice: unitPrice ?? null,
       amount,
       // A line made cheaper keeps its discount no larger than itself.
@@ -2491,7 +2494,7 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
     where: { id: jobCardId },
     select: {
       branchId: true, supervisorId: true, assignedTechnicianId: true, approvalStatus: true, mileageAtCheckIn: true, status: true,
-      estimate: { select: { id: true, status: true, discountAmount: true, discountReason: true, vatExempt: true, lineItems: { select: { id: true, type: true, description: true, quantity: true, unitPrice: true, amount: true, unitOfMeasure: true, discountAmount: true, billTo: true, enteredById: true } } } },
+      estimate: { select: { id: true, status: true, discountAmount: true, discountReason: true, vatExempt: true, lineItems: { select: { id: true, type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, unitOfMeasure: true, discountAmount: true, billTo: true, enteredById: true } } } },
       ...JOB_CARD_BILLING_SELECT,
     },
   });
@@ -2508,7 +2511,7 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
   }
   const settings = billingOf(jobCard);
   const existing = jobCard.estimate?.lineItems ?? [];
-  const mine: SavedLine[] = existing.filter((l) => l.type !== 'STORE_PART').map((l) => ({ id: l.id, type: l.type, description: l.description, quantity: l.quantity, unitPrice: l.unitPrice === null ? null : Number(l.unitPrice), unitOfMeasure: l.unitOfMeasure }));
+  const mine: SavedLine[] = existing.filter((l) => l.type !== 'STORE_PART').map((l) => ({ id: l.id, type: l.type, description: l.description, quantity: lineQuantity(l), unitPrice: l.unitPrice === null ? null : Number(l.unitPrice), unitOfMeasure: l.unitOfMeasure }));
   const diff = diffLines(mine, entry.lines);
   if (diff.unknownIds.length > 0) throw new WorkshopActionError('This estimate was changed by someone else — refresh the page and enter your changes again.');
   if (diff.added.length > 0 && status !== 'DRAFT') {
@@ -2550,7 +2553,7 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
       await tx.estimateLineItem.update({
         where: { id: c.before.id },
         data: {
-          type: c.after.type, description: c.after.description, quantity: c.after.quantity, unitPrice: c.after.unitPrice, amount,
+          type: c.after.type, description: c.after.description, quantity: wholeQuantity(c.after.quantity), exactQuantity: c.after.quantity, unitPrice: c.after.unitPrice, amount,
           unitOfMeasure: c.after.unitOfMeasure ?? null,
           // A line discount never stays above the line.
           ...(lineDiscount !== null && (amount === null || lineDiscount > amount) ? { discountAmount: amount !== null && amount > 0 ? amount : null } : {}),
@@ -2559,7 +2562,7 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
     }
     for (const l of diff.added) {
       const made = await tx.estimateLineItem.create({
-        data: { estimateId: estimate.id, type: l.type, description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, amount: lineTotal(l), unitOfMeasure: l.unitOfMeasure ?? null, enteredById: editor.id },
+        data: { estimateId: estimate.id, type: l.type, description: l.description, quantity: wholeQuantity(l.quantity), exactQuantity: l.quantity, unitPrice: l.unitPrice, amount: lineTotal(l), unitOfMeasure: l.unitOfMeasure ?? null, enteredById: editor.id },
         select: { id: true },
       });
       newIds.set(l, made.id);
@@ -3223,7 +3226,7 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
           branch: { select: { id: true, name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, ...BILLING_SETTINGS_SELECT } } } } } },
         },
       },
-      lineItems: { orderBy: { createdAt: 'asc' }, select: { type: true, description: true, quantity: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true, coveringWarranty: { select: { warrantyNumber: true } } } },
+      lineItems: { orderBy: { createdAt: 'asc' }, select: { type: true, description: true, quantity: true, exactQuantity: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true, coveringWarranty: { select: { warrantyNumber: true } } } },
     },
   });
   if (!estimate) {
@@ -3292,7 +3295,7 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
       .filter(Boolean)
       .join(' ');
 
-    const rawLineItems = estimate.lineItems as { description: string; quantity: number; unitOfMeasure: string | null; amount: unknown; billTo?: string | null; coveringWarranty?: { warrantyNumber: string } | null }[];
+    const rawLineItems = estimate.lineItems as { description: string; quantity: number; exactQuantity?: unknown; unitOfMeasure: string | null; amount: unknown; billTo?: string | null; coveringWarranty?: { warrantyNumber: string } | null }[];
 
     // On WhatsApp too (when the customer agreed): the same figures, the same approval link, and the estimate PDF.
     await whatsAppToCustomer({
@@ -3310,7 +3313,7 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
         plateNumber: estimate.jobCard.vehicle.plateNumber,
         lineItems: rawLineItems.map((li) => ({
           description: li.description,
-          quantity: li.quantity,
+          quantity: lineQuantity(li),
           unitOfMeasure: li.unitOfMeasure,
           amount: isCustomerLine(li) ? formatNaira(Number(li.amount ?? 0)) : coveredLabel(li.billTo, li.coveringWarranty?.warrantyNumber),
         })),

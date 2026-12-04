@@ -1,4 +1,5 @@
 import { cache } from 'react';
+import { lineQuantity } from '@ejo/utils/billing';
 import { prisma, type Prisma } from '@ejo/database';
 import { serviceCycleFrom } from '@ejo/utils';
 import { depositFractionFor, vatSettingFor } from '@ejo/utils';
@@ -372,7 +373,7 @@ export const jobCardEstimateSelect = {
   customerApprovedVia: true,
   customerDeclinedAt: true,
   customerDeclineNote: true,
-  lineItems: { where: { billTo: 'CUSTOMER' as const }, orderBy: { createdAt: 'asc' as const }, select: { ...estimateLineFields, discountAmount: true } },
+  lineItems: { where: { billTo: 'CUSTOMER' as const }, orderBy: { createdAt: 'asc' as const }, select: { ...estimateLineFields, exactQuantity: true, discountAmount: true } },
 } satisfies Prisma.EstimateSelect;
 export const serviceEstimateSelect = {
   customerNotifiedAt: true,
@@ -381,12 +382,12 @@ export const serviceEstimateSelect = {
 
 export type CustomerEstimateLine = { id: string; type: string; description: string; quantity: number; unitPrice: number | null; amount: number | null; unit: string | null; discount: number };
 
-type RawLine = { id: string; type: unknown; description: string; quantity: unknown; unitPrice: unknown; amount: unknown; unitOfMeasure: string | null; discountAmount?: unknown };
+type RawLine = { id: string; type: unknown; description: string; quantity: unknown; exactQuantity?: unknown; unitPrice: unknown; amount: unknown; unitOfMeasure: string | null; discountAmount?: unknown };
 
 export function customerEstimateLines(est: { customerNotifiedAt: Date | null; lineItems: RawLine[] } | null | undefined): CustomerEstimateLine[] | null {
   if (!est?.customerNotifiedAt) return null;
   return est.lineItems.map((l) => ({
-    id: l.id, type: String(l.type), description: l.description, quantity: num(l.quantity),
+    id: l.id, type: String(l.type), description: l.description, quantity: lineQuantity(l),
     unitPrice: l.unitPrice === null || l.unitPrice === undefined ? null : num(l.unitPrice),
     amount: l.amount === null || l.amount === undefined ? null : num(l.amount),
     unit: l.unitOfMeasure,

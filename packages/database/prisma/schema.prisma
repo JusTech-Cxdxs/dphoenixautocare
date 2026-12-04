@@ -1123,7 +1123,15 @@ model EstimateLineItem {
   estimateId  String
   type        EstimateLineItemType
   description String
+  // The whole number of units, rounded up (4.5 litres → 5): what the Store's
+  // request slips and stock reservations count. The quantity as entered is
+  // `exactQuantity` when it has one.
   quantity    Int                  @default(1)
+  // The quantity as entered, to two decimal places (4.5 litres of oil, 1.5
+  // hours of labour); `amount` is this × unitPrice. Null on lines saved
+  // before decimals were allowed, whose whole `quantity` is exact. Read
+  // through lineQuantity() (@ejo/utils/billing).
+  exactQuantity Decimal?           @db.Decimal(10, 2)
   // Nullable while DRAFT. `amount` is computed server-side once quantity and
   // unitPrice are both known.
   unitPrice   Decimal?             @db.Decimal(12, 2)

@@ -1,5 +1,6 @@
 'use client';
 
+import { parseQuantity } from '@ejo/utils/billing';
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { saveEstimateAction } from '@/lib/actions/workshop-form-handlers';
@@ -35,7 +36,13 @@ const newKey = () => `n${(nextKey += 1)}`;
 const blankRow = (): Row => ({ key: newKey(), type: DEFAULT_TYPE, description: '', quantity: '1', price: '', unit: '', locked: false });
 const toRow = (l: EditorLine): Row => ({ key: l.id ?? newKey(), id: l.id, type: l.type, description: l.description, quantity: String(l.quantity), price: l.unitPrice === null ? '' : String(l.unitPrice), unit: l.unitOfMeasure ?? '', locked: Boolean(l.locked) });
 const priceOf = (r: Row): number | null => (r.price.trim() === '' ? null : parseMoney(r.price));
-const quantityOf = (r: Row): number => (/^\d+$/.test(r.quantity.trim()) ? Number(r.quantity.trim()) : NaN);
+// Up to two decimal places, 0.01 or more: 4.5 litres, 1.5 hours.
+const quantityOf = (r: Row): number => parseQuantity(r.quantity) ?? NaN;
+/** What the quantity box keeps as it is typed: figures and one decimal point, at most two places after it. */
+const typedQuantity = (text: string): string => {
+  const [whole = '', ...rest] = text.replace(/,/g, '.').replace(/[^\d.]/g, '').split('.');
+  return rest.length === 0 ? whole : `${whole}.${rest.join('').slice(0, 2)}`;
+};
 
 const FIELD = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 text-base text-[var(--ejo-text)] placeholder:text-[var(--ejo-text-muted)] focus:border-[var(--ejo-primary)] focus:outline-none disabled:opacity-60 min-h-12 @[38rem]:min-h-10 @[38rem]:px-2 @[38rem]:text-sm';
 const LABEL = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)] @[38rem]:sr-only';
@@ -105,7 +112,7 @@ export function EstimateEditor({
   useEffect(() => {
     if (!canAdd) return;
     const onPrefill = (e: Event) => {
-      const p = cleanPrefill((e as CustomEvent<unknown>).detail, { wholeQuantity: true });
+      const p = cleanPrefill((e as CustomEvent<unknown>).detail, { wholeQuantity: false });
       if (!p || !isEntryType(p.type)) return;
       const filled: Partial<Row> = { type: p.type, description: p.description ?? '', quantity: String(p.quantity ?? 1), price: p.unitPrice == null ? '' : String(p.unitPrice) };
       setRows((rs) => {
@@ -154,7 +161,7 @@ export function EstimateEditor({
   const problemOf = (r: Row): string | null => {
     if (!r.description.trim() && !r.price.trim()) return null;
     if (!r.description.trim()) return 'Say what this line is.';
-    if (!Number.isInteger(quantityOf(r)) || quantityOf(r) < 1) return 'The quantity is a whole number, 1 or more.';
+    if (Number.isNaN(quantityOf(r))) return 'Enter a quantity of 0.01 or more, with up to 2 decimal places (for example 4.5).';
     if (r.price.trim() !== '' && priceOf(r) === null) return 'Enter the price in figures, for example 45,000.';
     return null;
   };
@@ -247,7 +254,7 @@ export function EstimateEditor({
               </div>
               <div>
                 <label htmlFor={`q-${r.key}`} className={LABEL}>Quantity</label>
-                <input id={`q-${r.key}`} aria-label={`Line ${n} quantity`} inputMode="numeric" value={r.quantity} disabled={r.locked} onChange={(e) => change(r.key, { quantity: e.target.value.replace(/[^\d]/g, '') })} onKeyDown={(e) => onEnter(e, r)} onFocus={(e) => e.target.select()} className={`${FIELD} @[38rem]:text-right`} />
+                <input id={`q-${r.key}`} aria-label={`Line ${n} quantity`} inputMode="decimal" value={r.quantity} disabled={r.locked} onChange={(e) => change(r.key, { quantity: typedQuantity(e.target.value) })} onKeyDown={(e) => onEnter(e, r)} onFocus={(e) => e.target.select()} className={`${FIELD} @[38rem]:text-right`} />
               </div>
               {more ? (
                 <div className="order-last col-span-2 @[38rem]:order-none @[38rem]:col-span-1">

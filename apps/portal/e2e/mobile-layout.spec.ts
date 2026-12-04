@@ -126,10 +126,18 @@ test('estimate on a phone: lines are added on the phone and each line reads with
   await open(page, S.url);
   await addLine(page, { type: 'LABOUR', description: 'Labour', price: 80000 });
   await addLine(page, { type: 'SUNDRY', description: 'Sundry', price: 7000 });
+  // A quantity with decimals, typed on the phone's decimal keypad: 4.5 × ₦3,500 = ₦15,750.
+  await addLine(page, { type: 'EXTERNAL_PART', description: 'Engine oil 5W-30 (litres)', price: 3500, qty: 4.5 });
+  if ((await page.getByTestId('estimate-editor').count()) > 0) {
+    const oil = page.getByTestId('estimate-editor').getByTestId('estimate-row').last();
+    await expect(oil.locator('[data-field="description"]')).toHaveValue('Engine oil 5W-30 (litres)');
+    await expect(oil.getByLabel(/quantity$/)).toHaveAttribute('inputmode', 'decimal');
+    await expect(oil).toContainText('₦15,750.00');
+  }
 
   await estimateLinesReadable(page);
-  // 2 × 1,215,000 + 80,000 + 7,000
-  await expectEstimateTotal(page, '₦2,517,000.00');
+  // 2 × 1,215,000 + 80,000 + 7,000 + 4.5 × 3,500
+  await expectEstimateTotal(page, '₦2,532,750.00');
   if ((await page.getByTestId('estimate-editor').count()) === 0) {
     await test.step('Edit and Remove are thumb-sized', async () => {
       const line = card(page, 'Estimate').locator('table tbody tr').filter({ has: page.getByRole('link', { name: 'Edit', exact: true }) }).first();

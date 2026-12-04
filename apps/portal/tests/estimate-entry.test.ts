@@ -71,8 +71,8 @@ test('a save is checked in plain words, and blank rows are dropped', () => {
   assert.equal(ok.mileage, 88000);
   const bad = (raw: unknown, re: RegExp) => assert.throws(() => cleanEntry(raw), (e: unknown) => e instanceof EstimateEntryError && re.test(e.message));
   bad({ lines: [{ type: 'LABOUR', description: '', quantity: 1, unitPrice: 500 }] }, /price but no description/);
-  bad({ lines: [line({ quantity: 1.5 })] }, /whole number/);
-  bad({ lines: [line({ quantity: 0 })] }, /whole number/);
+  bad({ lines: [line({ quantity: 1.555 })] }, /up to 2 decimal places/);
+  bad({ lines: [line({ quantity: 0 })] }, /0\.01 or more/);
   bad({ lines: [line({ unitPrice: -1 })] }, /zero or more/);
   bad({ lines: [{ ...line(), type: 'STORE_PART' }] }, /Part or Labour/);
   bad({ lines: [line()], discountAmount: 500, discountReason: '' }, /reason for the discount/);

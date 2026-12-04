@@ -98,8 +98,18 @@ test('writes the estimate, approves it and tells the customer, all in one sittin
   await writeEstimate(page, [
     { description: 'Front brake pads (set)', quantity: 1, price: 45000 },
     { description: 'Fit pads and bleed the brakes', quantity: 1, price: 20000, labour: true },
+    { description: 'Brake fluid DOT4 (litres)', quantity: 4.5, price: 3500 },
   ]);
-  await expect(page.getByTestId('estimate-total')).toContainText('₦65,000.00');
+  // A quantity to two decimal places: 4.5 × ₦3,500 = ₦15,750, on the line and in the total.
+  const editor = page.getByTestId('estimate-editor');
+  await expect(editor.getByLabel('Line 3 quantity')).toHaveAttribute('inputmode', 'decimal');
+  await expect(editor.getByTestId('estimate-row').nth(2)).toContainText('₦15,750.00');
+  await expect(page.getByTestId('estimate-total')).toContainText('₦80,750.00');
+  const fluid = await db().estimateLineItem.findFirstOrThrow({ where: { estimate: { jobCardId: S.id }, description: 'Brake fluid DOT4 (litres)' }, select: { quantity: true, exactQuantity: true, amount: true } });
+  expect([Number(fluid.exactQuantity), fluid.quantity, Number(fluid.amount)]).toEqual([4.5, 5, 15750]);
+  // After saving, the screen shows the quantity as typed.
+  await page.reload();
+  await expect(page.getByTestId('estimate-editor').getByLabel('Line 3 quantity')).toHaveValue('4.5');
   // One button, not three: no supervisor step, no Manager step.
   await expect(page.getByRole('button', { name: 'Submit for validation' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Approve as Manager' })).toHaveCount(0);

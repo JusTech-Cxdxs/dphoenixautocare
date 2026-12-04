@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { lineQuantity, quantityText } from '@ejo/utils/billing';
 import { EstimateAnswerForm } from '@/components/EstimateAnswerForm';
 import { LINK_PROBLEM, viewApprovalLink } from '@/lib/estimate-approval-core';
 import { naira } from '@/lib/customer-portal/format';
@@ -53,7 +54,7 @@ export default async function EstimateApprovalPage({ params }: { params: Promise
             {f.lines.map((l, i) => (
               <tr key={l.id} className="border-b border-slate-100 align-top">
                 <td className="py-2 pr-2 text-slate-900">{l.description}{t.lines[i] && t.lines[i]!.discount > 0 ? <span className="block text-xs text-slate-500">Discount −{naira(t.lines[i]!.discount)}</span> : null}</td>
-                <td className="py-2 pr-2 text-right tabular-nums text-slate-700">{l.quantity}{l.unitOfMeasure ? ` ${l.unitOfMeasure}` : ''}</td>
+                <td className="py-2 pr-2 text-right tabular-nums text-slate-700">{quantityText(lineQuantity(l))}{l.unitOfMeasure ? ` ${l.unitOfMeasure}` : ''}</td>
                 <td className="py-2 text-right tabular-nums text-slate-900">{naira(Number(l.amount ?? 0))}</td>
               </tr>
             ))}
