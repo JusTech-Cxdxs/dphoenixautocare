@@ -3,7 +3,7 @@ import { CUSTOMER, SEED_PARTS, SUPERMANAGER, who } from './people';
 import { as, open, eventually, bellText, countMail, expectAuditEntry, expectNoUrlError, latestMail, readStock, urlError, waitOutcome } from './helpers';
 import { db, freshVehicle, idOfPart, journalDiagnosis, paymentsOn } from './db';
 import {
-  addLine, assignTechnician, expectStatus, jobNumber, jcForm, nextStep, notifyCustomer, openJobCard, recordPayment,
+  addLine, assignTechnician, expectEstimateTotal, expectStatus, jobNumber, jcForm, nextStep, notifyCustomer, openJobCard, recordPayment,
   requestStoreMatching, statusPanel, storeMatchesAll, submitEstimate, supervisorApproves, supervisorApprovesEstimate, technicianAccepts,
 } from './workflows';
 import { EXTERNAL_PROCUREMENT_ENABLED, EXTERNAL_PROCUREMENT_OFF, INVENTORY_ENABLED, INVENTORY_OFF, WARRANTY_ENABLED, WARRANTY_OFF } from './edition';
@@ -59,6 +59,17 @@ test(`the estimate is drafted by the technician and the supervisor${INVENTORY_EN
   await as(page, 'technician');
   await open(page, S.url);
   await test.step('a technician cannot price labour (the supervisor does)', async () => {
+    const editor = page.getByTestId('estimate-editor');
+    if ((await editor.count()) > 0) {
+      // The one-screen entry: on a Labour line the price field is closed to the technician.
+      const row = editor.getByTestId('estimate-row').first();
+      await row.getByRole('radio', { name: 'Labour', exact: true }).click();
+      await expect(row.getByLabel(/unit price$/)).toBeDisabled();
+      await expect(row.getByPlaceholder('Priced by the supervisor')).toBeVisible();
+      await row.getByRole('radio', { name: 'Part', exact: true }).click();
+      await expect(row.getByLabel(/unit price$/)).toBeEnabled();
+      return;
+    }
     const form = page.locator('form').filter({ has: page.locator('select[name="type"]') });
     await form.locator('select[name="type"]').selectOption('LABOUR');
     await expect(form.locator('input[name="unitPrice"]')).toHaveCount(0);
@@ -79,6 +90,21 @@ test(`the estimate is drafted by the technician and the supervisor${INVENTORY_EN
   await addLine(page, { type: 'LABOUR', description: 'Front brake overhaul', price: 20000 });
   await addLine(page, { type: 'SUNDRY', description: 'Brake cleaner and consumables', price: 1500 });
   await test.step('only one Sundry line is allowed', async () => {
+    const editor = page.getByTestId('estimate-editor');
+    if ((await editor.count()) > 0) {
+      // The one-screen entry refuses the save and keeps what was typed.
+      await editor.getByRole('button', { name: '+ Add a line' }).click();
+      const row = editor.getByTestId('estimate-row').last();
+      await row.locator('[data-field="description"]').fill('A second sundry line');
+      await row.locator('select').selectOption('SUNDRY');
+      await row.getByLabel(/unit price$/).fill('500');
+      await editor.getByRole('button', { name: 'Save estimate' }).click();
+      await expect(editor.getByRole('alert')).toContainText('one Sundry line');
+      await row.getByRole('button', { name: /^Remove line/ }).click();
+      await editor.getByRole('button', { name: 'Save estimate' }).click();
+      await expect(editor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
+      return;
+    }
     const form = page.locator('form').filter({ has: page.locator('select[name="type"]') });
     await expect(form.locator('select[name="type"] option[value="SUNDRY"]')).toHaveCount(0);
   });
@@ -91,7 +117,7 @@ test(`the estimate is drafted by the technician and the supervisor${INVENTORY_EN
     await expect(page.getByText(`Matched: ${SEED_PARTS.brakePads.name}`).first()).toBeVisible();
   }
   // 2 × 15,000 + 8,000 + 20,000 + 1,500 = 59,500
-  await expect(page.getByText('Total Estimate').locator('..')).toContainText('₦59,500.00');
+  await expectEstimateTotal(page, '₦59,500.00');
 });
 
 test('approvals respect segregation of duties; the customer is notified by email', async ({ page, request }) => {
@@ -124,7 +150,7 @@ test('approvals respect segregation of duties; the customer is notified by email
   // The customer sees one combined figure — never the internal line types.
   expect(mail.html).not.toContain('STORE_PART');
   // Notified exactly once — the button is gone.
-  await expect(page.getByRole('button', { name: 'Notify customer' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Send estimate', exact: true })).toHaveCount(0);
 });
 
 test('Finance records the 70% deposit — a double click records ONE payment — and work starts', async ({ page, request }) => {

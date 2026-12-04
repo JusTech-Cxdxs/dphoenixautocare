@@ -263,6 +263,9 @@ export type TrackedVehicle = {
   viaJobCard: { id: string; jobNumber: string } | null;
 };
 
+/** Which vehicles to track: a branch's, one vehicle, or a given list (a fleet's vehicles). */
+export type ServiceScope = { branchId?: string; vehicleId?: string; vehicleIds?: string[] };
+
 /**
  * Job cards from SAP before EJO whose work was a service (P4), as service
  * anchors for vehicles EJO has not serviced yet: the latest closed one per
@@ -270,11 +273,11 @@ export type TrackedVehicle = {
  * Vehicle Service row so the tracker treats both alike; the id is
  * "hist:<job id>" and the number says it came from SAP.
  */
-async function historyAnchors(scope: { branchId?: string; vehicleId?: string }, skip: Set<string>) {
+async function historyAnchors(scope: ServiceScope, skip: Set<string>) {
   const jobs = await prisma.historicalJob.findMany({
     where: {
       ...(scope.branchId ? { branchId: scope.branchId } : {}),
-      ...(scope.vehicleId ? { vehicleId: scope.vehicleId } : { vehicleId: { not: null } }),
+      ...(scope.vehicleId ? { vehicleId: scope.vehicleId } : scope.vehicleIds ? { vehicleId: { in: scope.vehicleIds } } : { vehicleId: { not: null } }),
       kind: 'SERVICE', status: 'CLOSED', voidedAt: null,
     },
     orderBy: [{ completedAt: 'desc' }, { openedAt: 'desc' }],
@@ -351,11 +354,12 @@ export async function serviceJobCardCycle(jobCardId: string) {
  * "jc:<job card id>" and "attended" is the Job Card's serviceAttendedAt.
  * Fenced like the service rows (branch, or one vehicle).
  */
-async function jobCardAnchors(scope: { branchId?: string; vehicleId?: string }) {
+async function jobCardAnchors(scope: ServiceScope) {
   const cards = await prisma.jobCard.findMany({
     where: {
       ...(scope.branchId ? { branchId: scope.branchId } : {}),
       ...(scope.vehicleId ? { vehicleId: scope.vehicleId } : {}),
+      ...(scope.vehicleIds ? { vehicleId: { in: scope.vehicleIds } } : {}),
       ...SERVICE_JOB_CARD_WHERE,
     },
     orderBy: { checkedOutAt: 'desc' },
@@ -404,12 +408,13 @@ export function laterAnchor(current: { primaryServiceDate: Date | null } | undef
  * Vehicle Service (the later one wins). Vehicles whose last service was a
  * job card in SAP before EJO are tracked from that job card (P4).
  */
-export async function loadServiceTracking(scope: { branchId?: string; vehicleId?: string } = {}): Promise<TrackedVehicle[]> {
+export async function loadServiceTracking(scope: ServiceScope = {}): Promise<TrackedVehicle[]> {
   await backfillServiceCycleAnchors();
   const services = await prisma.vehicleService.findMany({
     where: {
       ...(scope.branchId ? { branchId: scope.branchId } : {}),
       ...(scope.vehicleId ? { vehicleId: scope.vehicleId } : {}),
+      ...(scope.vehicleIds ? { vehicleId: { in: scope.vehicleIds } } : {}),
       OR: [{ nextServiceDueOdometer: { not: null } }, { nextServiceDueDate: { not: null } }],
     },
     orderBy: { primaryServiceDate: 'desc' },

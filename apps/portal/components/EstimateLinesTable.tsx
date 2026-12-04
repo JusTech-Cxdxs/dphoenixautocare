@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { quantityText } from '@ejo/utils/billing';
 import { LoadingLink } from '@/components/LoadingLink';
 import { SubmitButton } from '@/components/SubmitButton';
 import { FormPendingOverlay } from '@/components/FormPendingOverlay';
@@ -67,11 +68,11 @@ export function EstimateLinesTable({ lines, withActions }: { lines: EstimateLine
                   <span className="block break-words text-[13px] font-medium leading-snug">{line.description}</span>
                   {line.notes}
                   <span className="ejo-lines-summary mt-1 text-xs text-[var(--ejo-text-muted)]">
-                    {line.unitPrice === '—' ? 'Qty ' : ''}{line.quantity}{line.unit !== '—' ? ` ${line.unit}` : ''}{line.unitPrice !== '—' ? ` × ${line.unitPrice}` : ''}
+                    {line.unitPrice === '—' ? 'Qty ' : ''}{quantityText(line.quantity)}{line.unit !== '—' ? ` ${line.unit}` : ''}{line.unitPrice !== '—' ? ` × ${line.unitPrice}` : ''}
                     {line.liveTag ? <span className="ml-1 text-[9px] font-medium uppercase text-[var(--ejo-success)]">live</span> : null}
                   </span>
                 </td>
-                <td data-cell="qty" className="whitespace-nowrap py-2 pr-3 text-right text-[var(--ejo-text)]">{line.quantity}</td>
+                <td data-cell="qty" className="whitespace-nowrap py-2 pr-3 text-right text-[var(--ejo-text)]">{quantityText(line.quantity)}</td>
                 <td data-cell="unit" className="whitespace-nowrap py-2 pr-3 text-[var(--ejo-text-muted)]">{line.unit}</td>
                 <td data-cell="price" className="whitespace-nowrap py-2 pr-3 text-right text-[var(--ejo-text)]">
                   {line.unitPrice}

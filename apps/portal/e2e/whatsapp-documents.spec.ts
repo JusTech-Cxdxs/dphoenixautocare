@@ -36,6 +36,11 @@ test.describe('Documents on WhatsApp', () => {
     await page.getByTestId('invoice-whatsapp').click();
     const openLink = page.getByTestId('invoice-whatsapp-open');
     await expect(openLink).toBeVisible();
+    // Beside it: "Download PDF", the invoice itself for a signed-in colleague.
+    const file = await page.request.get((await page.getByTestId('invoice-whatsapp-download').getAttribute('href'))!);
+    expect(file.status()).toBe(200);
+    expect(file.headers()['content-type']).toBe('application/pdf');
+    expect((await file.body()).subarray(0, 4).toString()).toBe('%PDF');
     const href = (await openLink.getAttribute('href')) ?? '';
     expect(href).toMatch(/^https:\/\/wa\.me\/2348031234567\?text=/);
     const text = decodeURIComponent(href.split('?text=')[1] ?? '');

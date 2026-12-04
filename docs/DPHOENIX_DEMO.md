@@ -48,6 +48,29 @@ already holds its own customers or job cards, is refused. To switch the
 demo off: *Not a demo* on the console (its sign-ins are switched off on the
 spot), then take `DEMO_STAFF_PASSWORD` out of the environment.
 
+## The two-person walkthrough: the owner and the Front Desk
+
+The workshop runs on two roles, **Owner / MD** and **Front Desk (Admin)**.
+In the demo, `md@demo.dphoenix.example` and `frontdesk@demo.dphoenix.example` hold
+them (the other demo people are there to show a larger workshop, and are
+switched on for the demo only). This is the order for a presentation; a
+phone and a laptop side by side work well.
+
+| Step | Sign in as | Do this | What it shows |
+|---|---|---|---|
+| 1 | `frontdesk` | **Workshop → Job Cards → Open a new Job Card.** Pick a customer and vehicle, type the mileage and the complaint, press *Open Job Card*. | One person opens the job. Nothing waits for a supervisor; the mileage is recorded at check-in. |
+| 2 | `frontdesk` | On the Job Card, write the estimate: description, quantity, unit price. Tap *Part* or *Labour*. Press Enter for the next line, or paste several lines at once. | The simple estimate: one table, the subtotal, discount, VAT (on or off) and total always in view. On a phone each line is a card and the total stays at the bottom. |
+| 3 | `frontdesk` | *Save estimate*, approve it, then **Send estimate**. On a phone, *Share PDF on WhatsApp*; on a laptop, *Open WhatsApp* or *Download PDF*. | The email goes with the PDF attached, and WhatsApp is offered in the same step. No paid WhatsApp service. |
+| 4 | `frontdesk` | Move the job on. Where a step would wait for someone (the customer's answer, the quality check), choose to skip it and type a short reason. Record the payment, complete, close, check out. | The Front Desk runs the whole job alone; every skipped step and its reason is in the job's history. |
+| 5 | `md` | **Fleet.** Open a client company. | Each vehicle with its mileage, last service, next service due, open jobs and total spent; the fleet's vehicles due or overdue, in the workshop now, spend this month and this year, and what is still owed. |
+| 6 | `md` | On the fleet's page: **Fleet report**, choose the period, *Download PDF* or *Download Excel*, or *Email to* the fleet contact. Then **Send service reminder**. | The report the client company receives, and one reminder naming every vehicle due. |
+| 7 | `md` | **Organisation → How the workshop runs.** | The two switches: *The MD approves every estimate* (off) and *Front Desk sees money totals* (on). **Roles** shows the other roles, switched off until needed. |
+| 8 | `frontdesk` | **Data Exchange.** | *Moving from Zoho*: customers, vehicles, past invoices and past jobs in the order they load, each previewed before anything is saved; and the Excel exports of customers, vehicles, Job Cards and estimates. |
+
+Before a presentation, the platform team can press **IT control room → Demo
+organisation → Load / refresh the demo now**: the seven months are dated up
+to today again, so "this month" on the Fleet pages has money in it.
+
 ## The 15-minute tour for the directors
 
 Sign in as each person in turn (every address ends with
@@ -97,7 +120,7 @@ that is set and the staff password otherwise.
 | Sign in as | Role · employee no. | First view | Three clicks | Must not |
 |---|---|---|---|---|
 | `admin@demo.dphoenix.example` — Administrator | Organisation Administrator · DEMO-HQ-001 | The dashboard, the set-up tiles and the day’s audit activity. | 1. Users and roles (`/users`)<br>2. Billing & tax: VAT, the deposit, the discount limit (`/organisation`)<br>3. The audit trail (`/audit-logs`) | Sees everything read-only; opens no job and approves no money (no page to refuse). |
-| `md@demo.dphoenix.example` — Managing Director | Managing Director · DEMO-HQ-002 | The daily brief: job cards open, money in, fleet invoices overdue, vehicles due for service. | 1. Business analytics (`/analytics`)<br>2. Job Cards: every status today (`/workshop/job-cards`)<br>3. Customers and fleet accounts (`/crm`) | manage users (`/users`)<br>change settings (`/settings`) |
+| `md@demo.dphoenix.example` — Managing Director | Managing Director (also owner) · DEMO-HQ-002 | The daily brief: job cards open, money in, fleet invoices overdue, vehicles due for service. | 1. Fleet: each client company, its vehicles, what is due and what has been spent (`/fleet`)<br>2. Business analytics (`/analytics`)<br>3. Job Cards: every status today (`/workshop/job-cards`) | Sees everything read-only; opens no job and approves no money (no page to refuse). |
 | `it.admin@demo.dphoenix.example` — IT Administrator | IT Administrator · DEMO-HQ-003 | The IT control room: health, scheduled jobs, sign-in attempts. | 1. IT control room (`/it`)<br>2. Users (`/users`)<br>3. Data Exchange: the Zoho and Excel imports (`/data-exchange`) | open the job cards (`/workshop/job-cards`)<br>open business analytics (`/analytics`) |
 | `care.lead@demo.dphoenix.example` — Customer Care Lead | Customer Care Lead · DEMO-HQ-004 | The Support centre: open requests, complaints, due times. | 1. Support centre (`/crm/support`)<br>2. Support analytics (`/crm/support/analytics`)<br>3. Customers (`/crm`) | manage users (`/users`)<br>change the organisation’s structure (`/structure`) |
 | `broadcaster@demo.dphoenix.example` — Broadcaster | Communications Officer · DEMO-HQ-005 | Broadcasts: what is running, to whom, and who has read it. | 1. Broadcasts (`/notifications/broadcasts`)<br>2. New broadcast (`/notifications/broadcasts/new`)<br>3. Broadcast analytics (`/notifications/broadcasts/analytics`) | open the job cards (`/workshop/job-cards`)<br>manage users (`/users`) |
@@ -114,7 +137,7 @@ that is set and the staff password otherwise.
 | `tech.1@demo.dphoenix.example` — Technician 1 | Technician, Cars and SUVs · workshop-passenger · DEMO-VI-004 | Their own jobs only, with what to do next on each. | 1. My job cards (`/workshop/job-cards`)<br>2. Vehicles (`/workshop/vehicles`)<br>3. My profile (`/profile`) | manage users (`/users`)<br>read the audit trail (`/audit-logs`)<br>bring records in (Data Exchange) (`/data-exchange`) |
 | `tech.2@demo.dphoenix.example` — Technician 2 | Technician, Diagnostics · workshop-passenger · DEMO-VI-005 | A diagnostics job in rework after the road test; an estimate to write. | 1. My job cards (`/workshop/job-cards`)<br>2. Road tests (`/security/road-tests`)<br>3. My profile (`/profile`) | manage users (`/users`)<br>read the audit trail (`/audit-logs`)<br>bring records in (Data Exchange) (`/data-exchange`) |
 | `tech.3@demo.dphoenix.example` — Technician 3 | Technician, Fleet Maintenance · workshop-commercial · DEMO-VI-006 | Fleet maintenance: a service in progress, a repair waiting for parts. | 1. My job cards (`/workshop/job-cards`)<br>2. Exit passes (`/security/exit-passes`)<br>3. My profile (`/profile`) | manage users (`/users`)<br>read the audit trail (`/audit-logs`)<br>bring records in (Data Exchange) (`/data-exchange`) |
-| `frontdesk@demo.dphoenix.example` — Front Desk | Front Desk Officer · DEMO-VI-007 | Today’s check-ins, estimates to send, vehicles ready for collection, visitors expected. | 1. Customers (`/workshop/customers`)<br>2. The Service Tracker: remind by email or WhatsApp (`/workshop/service-tracker`)<br>3. My visitors (`/security/my-visitors`) | manage users (`/users`)<br>read the audit trail (`/audit-logs`)<br>change billing & tax and the organisation’s details (`/organisation`) |
+| `frontdesk@demo.dphoenix.example` — Front Desk | Front Desk Officer and Administrator (also front-desk-admin) · DEMO-VI-007 | Today’s check-ins, estimates to send, vehicles ready for collection, visitors expected. | 1. Job Cards: open one, write the estimate and send it (`/workshop/job-cards`)<br>2. Fleet: the report and the service reminder for a client company (`/fleet`)<br>3. Data Exchange: moving from Zoho, and the Excel exports (`/data-exchange`) | Sees everything read-only; opens no job and approves no money (no page to refuse). |
 | `finance@demo.dphoenix.example` — Finance Officer | Finance Officer · DEMO-VI-008 | Money: deposits and balances, invoices and receipts, the fleet accounts on credit. | 1. Job Cards and their invoices (`/workshop/job-cards`)<br>2. Refunds (`/workshop/refunds`)<br>3. Business figures (`/analytics`) | manage users (`/users`)<br>change settings (`/settings`) |
 | `cso@demo.dphoenix.example` — Chief Security Officer | Chief Security Officer · DEMO-VI-009 | The Security desk: overdue items first. | 1. Overdue (`/security/overdue`)<br>2. Incidents (`/security/incidents`)<br>3. On the premises (`/security/on-premises`) | manage users (`/users`)<br>see refunds (`/workshop/refunds`)<br>bring records in (Data Exchange) (`/data-exchange`) |
 | `gate@demo.dphoenix.example` — Security Officer — Gate | Security Officer, Main Gate · DEMO-VI-010 | The gate: who is expected, who is in, what is going out. | 1. The register (`/security/register`)<br>2. Visitors (`/security/visitors`)<br>3. Vehicles inside (`/security/vehicles-inside`) | manage users (`/users`)<br>see refunds (`/workshop/refunds`)<br>bring records in (Data Exchange) (`/data-exchange`) |

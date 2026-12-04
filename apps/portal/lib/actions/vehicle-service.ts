@@ -209,7 +209,7 @@ export async function approveVehicleService(serviceId: string, notes?: string): 
   const service = await prisma.vehicleService.findUnique({
     where: { id: serviceId },
     select: {
-      supervisorId: true,
+      branchId: true, supervisorId: true,
       approvalStatus: true,
       serviceNumber: true,
       createdById: true,
@@ -256,7 +256,7 @@ export async function rejectVehicleService(serviceId: string, reason: string, no
   const service = await prisma.vehicleService.findUnique({
     where: { id: serviceId },
     select: {
-      supervisorId: true,
+      branchId: true, supervisorId: true,
       approvalStatus: true,
       serviceNumber: true,
       createdById: true,

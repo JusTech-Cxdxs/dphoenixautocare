@@ -84,7 +84,7 @@ test('the workshop’s rules hold in every job card: stages in order with their 
     const customer = plan.customers.find((c) => c.key === j.customerKey)!;
     const org = customer.type === 'ORGANIZATION';
     if (est) {
-      for (const l of est.lines) { assert.equal(l.amount, l.quantity * l.unitPrice, `${j.key} line amount`); assert.ok(l.unitPrice > 0 && l.discount >= 0 && l.discount <= l.amount); assert.ok(['LABOUR', 'EXTERNAL_PART', 'EXTERNAL_JOB', 'SUNDRY'].includes(l.type), `${j.key}: no Store parts (${l.type})`); }
+      for (const l of est.lines) { assert.equal(l.amount, l.quantity * l.unitPrice, `${j.key} line amount`); assert.ok(l.unitPrice > 0 && l.discount >= 0 && l.discount <= l.amount); assert.ok(['LABOUR', 'EXTERNAL_PART'].includes(l.type), `${j.key}: every line is a Part or Labour, the simple way (${l.type})`); }
       assert.deepEqual(est.totals, estimateTotals(est), `${j.key} totals are the one rule`);
       if (est.status !== 'DRAFT') assert.ok(est.submittedAt && est.submittedAt >= est.createdAt);
       if (est.status === 'MANAGER_APPROVED') assert.equal(est.vatRate, DEMO_VAT_RATE, `${j.key}: VAT fixed`); else assert.equal(est.vatRate, null);
@@ -214,4 +214,25 @@ test('the loader removes exactly what it made, in an order the foreign keys allo
   assert.match(read('apps/portal/lib/plant/demo/load.ts'), /if \(!moduleIsOn\('plant'\)\) throw/);
   assert.match(read('apps/portal/lib/governance/data-inventory.ts'), /DemoRecord: \{ tenancy: 'ORGANISATION'/);
   assert.match(read('scripts/predeploy/0018-demo-records.sql'), /CREATE TABLE IF NOT EXISTS "demo_records"/);
+});
+
+test('fleets: several client companies with vehicles, service history, and money this month even early in a month', () => {
+  // The morning of the presentation: Saturday 5 December 2026, five days into the month.
+  const when = new Date('2026-12-05T08:00:00Z');
+  const p = planWorkshopDemo(when);
+  const monthStart = new Date('2026-12-01T00:00:00+01:00');
+  const fleets = p.customers.filter((c) => c.type === 'ORGANIZATION');
+  assert.ok(fleets.length >= 3, `${fleets.length} client companies`);
+  let paidThisMonth = 0;
+  for (const f of fleets) {
+    const vehicles = p.vehicles.filter((v) => v.customerKey === f.key);
+    assert.ok(vehicles.length >= 3, `${f.name}: ${vehicles.length} vehicles`);
+    const jobs = p.jobCards.filter((j) => j.customerKey === f.key);
+    assert.ok(jobs.filter((j) => j.service && j.checkedOutAt).length >= 3, `${f.name}: a service history`);
+    assert.ok(jobs.every((j) => j.mileage > 0), `${f.name}: mileage at every check-in`);
+    if (jobs.some((j) => j.payments.some((x) => x.at >= monthStart && x.at <= when))) paidThisMonth += 1;
+  }
+  assert.ok(paidThisMonth >= 3, `${paidThisMonth} fleets paid an invoice this month (the month-start payment run)`);
+  // Nothing is dated in the future, and a payment never comes before its invoice.
+  for (const j of p.jobCards) for (const pay of j.payments) assert.ok(pay.at <= when, `${j.key}: payment in the future`);
 });

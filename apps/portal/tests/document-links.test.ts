@@ -348,7 +348,8 @@ test('makeWhatsAppMessage: authorised like the matching email, never during assi
   assert.match(est, /assertAwaitingAnswer\(jc\);/);
   assert.ok(est.indexOf('whatsAppShareUrlFor(') < est.indexOf('issueApprovalLink('), 'the emailed approval link is not replaced without a usable phone');
   assert.match(est, /action: 'whatsapp\.prepared'[^\n]*kind: 'ESTIMATE'/);
-  assert.match(body(read('lib/actions/customer-approval.ts'), 'estimateWhatsApp'), /kind: 'ESTIMATE', recordId: jc\.id/);
+  assert.match(body(read('lib/actions/customer-approval.ts'), 'estimateWhatsApp'), /return estimateShareUrl\(\{ id: jc\.id, /);
+  assert.match(read('lib/whatsapp/estimate-share.ts'), /kind: 'ESTIMATE', recordId: jc\.id/);
   assert.match(body(read('lib/actions/customer-approval.ts'), 'sendEstimateApprovalLink'), /await estimateWhatsApp\(jc, user\.id, \{ url, expiresAt/, '"Share on WhatsApp" after the email carries the PDF too');
 });
 

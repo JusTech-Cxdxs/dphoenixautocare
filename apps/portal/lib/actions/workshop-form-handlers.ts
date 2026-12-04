@@ -34,6 +34,9 @@ import {
   approveEstimate,
   approveEstimateAsManager,
   setEstimateDiscount,
+  saveEstimate,
+  approveEstimateAlone,
+  closeJobAlone,
   setEstimateLineDiscount,
   returnEstimateForChanges,
   notifyCustomerOfApprovedEstimate,
@@ -149,6 +152,7 @@ export async function createJobCardFormAction(formData: FormData) {
       complaints: formData.getAll('complaints').map((v) => String(v)),
       supervisorId: str(formData, 'supervisorId'),
       mileageAtCheckIn: num(formData, 'mileageAtCheckIn'),
+      technicianName: str(formData, 'technicianName') || undefined,
       // "What is this visit for?" — a routine service starts the next-service count at checkout.
       isService: str(formData, 'visitType') === 'SERVICE',
     });
@@ -165,7 +169,7 @@ export async function updateJobCardStatusFormAction(formData: FormData) {
   const id = str(formData, 'jobCardId');
   try {
     const status = str(formData, 'status') as JobCardStatus;
-    await updateJobCardStatus(id, status, str(formData, 'collectedByName'), str(formData, 'reworkReason'));
+    await updateJobCardStatus(id, status, str(formData, 'collectedByName'), str(formData, 'reworkReason'), str(formData, 'skipReason'));
   } catch (err) {
     const message = friendlyError(err, 'Could not update status.', 'workshop-form-handlers');
     redirect(`/workshop/job-cards/${id}?error=${encodeURIComponent(message)}`);
@@ -354,10 +358,29 @@ export async function notifyCustomerOfApprovedEstimateFormAction(formData: FormD
   try {
     await notifyCustomerOfApprovedEstimate(jobCardId);
   } catch (err) {
-    const message = friendlyError(err, 'Could not notify the customer.', 'workshop-form-handlers');
+    const message = friendlyError(err, 'Could not send the estimate.', 'workshop-form-handlers');
     redirect(`/workshop/job-cards/${jobCardId}?error=${encodeURIComponent(message)}`);
   }
   revalidatePath(`/workshop/job-cards/${jobCardId}`);
+}
+
+/** What the "Send estimate" step shows next: the email's outcome and the WhatsApp message to send. */
+export type SendEstimateState = { ok: true; at: number; emailed: boolean; whatsAppUrl: string | null } | { ok: false; message: string } | null;
+
+/**
+ * "Send estimate": one step. The estimate is emailed with its PDF attached,
+ * and the answer carries the WhatsApp message (the same approval link) for
+ * the colleague to send from their own phone (components/SendEstimatePanel).
+ */
+export async function sendEstimateAction(_prev: SendEstimateState, formData: FormData): Promise<SendEstimateState> {
+  const jobCardId = str(formData, 'jobCardId');
+  try {
+    const sent = await notifyCustomerOfApprovedEstimate(jobCardId);
+    revalidatePath(`/workshop/job-cards/${jobCardId}`);
+    return { ok: true, at: Date.now(), emailed: sent.emailed, whatsAppUrl: sent.whatsAppUrl };
+  } catch (err) {
+    return { ok: false, message: friendlyError(err, 'Could not send the estimate.', 'workshop-form-handlers') };
+  }
 }
 
 export async function recordPaymentFormAction(formData: FormData) {
@@ -522,6 +545,49 @@ export async function setEstimateDiscountFormAction(formData: FormData) {
   }
   revalidatePath(`/workshop/job-cards/${jobCardId}`);
   redirect(`/workshop/job-cards/${jobCardId}?status=discount-saved`);
+}
+
+/**
+ * The estimate entry screen's Save: the whole estimate in one call. Answers
+ * with the outcome instead of redirecting, so the screen keeps what was
+ * typed when something is refused and says why in plain words.
+ */
+export async function saveEstimateAction(jobCardId: string, entry: unknown): Promise<{ ok: true; lines: number; total: number; ids: string[] } | { ok: false; error: string }> {
+  try {
+    const saved = await saveEstimate(String(jobCardId), entry);
+    revalidatePath(`/workshop/job-cards/${jobCardId}`);
+    return { ok: true, ...saved };
+  } catch (err) {
+    return { ok: false, error: friendlyError(err, 'Could not save the estimate.', 'workshop-form-handlers') };
+  }
+}
+
+/** The one-person workshop: approve the estimate in one step (or send it to the MD, when the setting asks). */
+export async function approveEstimateAloneFormAction(formData: FormData) {
+  const jobCardId = str(formData, 'jobCardId');
+  let waiting = false;
+  try {
+    waiting = (await approveEstimateAlone(jobCardId)).waitingForMd;
+  } catch (err) {
+    const message = friendlyError(err, 'Could not approve the estimate.', 'workshop-form-handlers');
+    redirect(`/workshop/job-cards/${jobCardId}?error=${encodeURIComponent(message)}`);
+  }
+  revalidatePath(`/workshop/job-cards/${jobCardId}`);
+  redirect(`/workshop/job-cards/${jobCardId}?status=${waiting ? 'estimate-with-md' : 'estimate-approved-alone'}`);
+}
+
+/** The one-person workshop: close a finished job in one step. */
+export async function closeJobAloneFormAction(formData: FormData) {
+  const jobCardId = str(formData, 'jobCardId');
+  try {
+    await closeJobAlone(jobCardId, formData.get('overCreditLimit') === 'on');
+  } catch (err) {
+    const message = friendlyError(err, 'Could not close the Job Card.', 'workshop-form-handlers');
+    redirect(`/workshop/job-cards/${jobCardId}?error=${encodeURIComponent(message)}`);
+  }
+  revalidatePath(`/workshop/job-cards/${jobCardId}`);
+  revalidatePath('/workshop/job-cards');
+  redirect(`/workshop/job-cards/${jobCardId}?status=closed`);
 }
 
 export async function setEstimateLineDiscountFormAction(formData: FormData) {

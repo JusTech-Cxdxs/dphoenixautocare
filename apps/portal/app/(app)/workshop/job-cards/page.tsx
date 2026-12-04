@@ -59,6 +59,8 @@ export default async function WorkshopJobCardsPage({
   const prefill = enyoPrefill ?? (forService ? await checkServiceVehiclePrefill(sp.vehicle) : null);
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
+  // The one-person workshop: whoever opens the Job Card runs it (no supervisor to choose).
+  const runsAlone = await allows('workshop.job.run_alone');
   const outcomeFilter = parseOutcomeFilter(rawOutcome);
   const vehicleType = type === 'PASSENGER' || type === 'COMMERCIAL' ? type : undefined;
   const jobCards = await listJobCards(undefined, q, vehicleType);
@@ -195,7 +197,7 @@ export default async function WorkshopJobCardsPage({
               </div>
               <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">A routine service starts the vehicle&rsquo;s next-service count when it is checked out. Enter the mileage so the next service can be worked out by distance too.</p>
             </fieldset>
-            <CustomerVehiclePicker initialCustomer={prefill?.customer} initialVehicleId={prefill?.vehicleId} />
+            <CustomerVehiclePicker initialCustomer={prefill?.customer} initialVehicleId={prefill?.vehicleId} runsAlone={runsAlone} />
             <div>
               <label htmlFor="job-card-mileage" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Mileage at check-in (km) <span className="font-normal">— needed for a service</span></label>
               <input id="job-card-mileage" name="mileageAtCheckIn" type="number" defaultValue={prefill?.mileage ?? undefined} className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]" />

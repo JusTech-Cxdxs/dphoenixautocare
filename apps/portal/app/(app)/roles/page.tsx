@@ -1,5 +1,7 @@
 import { guardPage } from '@/lib/authz/server';
 import { listRolesForEditor } from '@/lib/actions/roles';
+import { setRoleInUseFormAction } from '@/lib/actions/roles-form-handlers';
+import { SubmitButton } from '@/components/SubmitButton';
 import { APPROVAL_PERMISSIONS, ROLE_DESCRIPTIONS } from '@/lib/authz/catalogue';
 import { LoadingLink } from '@/components/LoadingLink';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
@@ -12,6 +14,7 @@ export const metadata = { title: 'Roles' };
 
 /** Where each role belongs, so the list reads like the organisation. */
 const GROUPS: { title: string; slugs: string[] }[] = [
+  { title: 'This workshop', slugs: ['owner', 'front-desk-admin'] },
   { title: 'Leadership and headquarters', slugs: ['executive', 'administrator', 'it-administrator', 'branch-administrator'] },
   { title: 'Workshop', slugs: ['workshop-manager', 'workshop-supervisor', 'technician', 'receptionist'] },
   // Named for what this edition has (lib/modules.ts); the Store and Warranty roles are listed only where their modules are on.
@@ -27,8 +30,12 @@ const GROUPS: { title: string; slugs: string[] }[] = [
  */
 export default async function RolesPage({ searchParams }: { searchParams: Promise<{ error?: string; status?: string }> }) {
   await guardPage('admin.roles.manage', '/roles');
-  const { error } = await searchParams;
-  const roles = await listRolesForEditor();
+  const { error, status } = await searchParams;
+  const all = await listRolesForEditor();
+  // The roles this organisation uses; the rest are switched off and listed at the foot of the page.
+  const roles = all.filter((r) => r.inUse);
+  const switchedOff = all.filter((r) => !r.inUse);
+  const extraOn = roles.filter((r) => !r.core && !r.isPlatform);
   const placed = new Set(GROUPS.flatMap((g) => g.slugs));
   const groups = [...GROUPS.map((g) => ({ title: g.title, roles: g.slugs.map((s) => roles.find((r) => r.slug === s)).filter((r): r is (typeof roles)[number] => Boolean(r)) })),
     { title: 'Set up by your organisation', roles: roles.filter((r) => !placed.has(r.slug) && !r.isPlatform) },
@@ -44,6 +51,8 @@ export default async function RolesPage({ searchParams }: { searchParams: Promis
         description="What each role is for, what it can do and what it can approve. Open a role to see everything it allows and who holds it, and to add permissions for your organisation. Every change is in the audit trail and emailed to the people who hold the role."
       />
       {error ? <FormFeedbackBanner kind="error" message={error} /> : null}
+      {status === 'role-on' ? <FormFeedbackBanner kind="success" message="Role switched on. You can now give it to people on the Users page." /> : null}
+      {status === 'role-off' ? <FormFeedbackBanner kind="success" message="Role switched off. It is hidden until you switch it on again; nothing was deleted." /> : null}
 
       <dl className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
@@ -93,6 +102,37 @@ export default async function RolesPage({ searchParams }: { searchParams: Promis
           </section>
         ))}
       </div>
+
+      {switchedOff.length || extraOn.length ? (
+        <section id="other-roles" className="mt-10 scroll-mt-24" aria-labelledby="other-roles-title">
+          <h2 id="other-roles-title" className="text-base font-semibold text-[var(--ejo-text)]">Other roles</h2>
+          <p className="mb-3 mt-1 max-w-3xl text-sm text-[var(--ejo-text-muted)]">
+            This workshop runs on two roles: Owner / MD and Front Desk (Admin). Every other role is switched off and hidden. Switch one on when you take on someone
+            who should do only part of the work (a technician, a cashier, a supervisor); switch it off again when nobody holds it. Nothing is ever deleted.
+          </p>
+          <ul className="divide-y divide-[var(--ejo-border)] rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]">
+            {[...extraOn, ...switchedOff].map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+                <div className="min-w-0 flex-1 basis-56">
+                  <p className="text-sm font-semibold text-[var(--ejo-text)]">{r.name}</p>
+                  <p className="line-clamp-2 text-xs text-[var(--ejo-text-muted)]">{ROLE_DESCRIPTIONS[r.slug] ?? 'A role set up by your organisation.'}</p>
+                </div>
+                <StatusChip tone={r.inUse ? 'success' : 'neutral'} label={r.inUse ? `On · ${pluralize(r.users, 'person', 'people')}` : 'Switched off'} />
+                <form action={setRoleInUseFormAction}>
+                  <input type="hidden" name="roleId" value={r.id} />
+                  <input type="hidden" name="on" value={r.inUse ? 'false' : 'true'} />
+                  <SubmitButton
+                    label={r.inUse ? 'Switch off' : 'Switch on'}
+                    ariaLabel={`${r.inUse ? 'Switch off' : 'Switch on'} ${r.name}`}
+                    pendingLabel="…"
+                    className="min-h-9 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 text-xs font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]"
+                  />
+                </form>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </div>
   );
 }

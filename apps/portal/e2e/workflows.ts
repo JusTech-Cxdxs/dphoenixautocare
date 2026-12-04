@@ -56,13 +56,39 @@ export async function pickSearchable(scope: Locator | Page, page: Page, text: st
 export const suggestion = (page: Page, option: RegExp | string): Locator =>
   page.locator('button[role="option"]').filter({ hasText: option }).first();
 
+/**
+ * The "Open Job Card" form on the Job Cards page. On a narrow screen it sits
+ * behind a button above the list, so this shows it first.
+ */
+export async function showOpenJobCardForm(page: Page): Promise<Locator> {
+  const reveal = page.getByRole('button', { name: 'Open a new Job Card' });
+  const form = jcForm(page, 'Open Job Card');
+  // Wait for the page to show one of the two before deciding which it is.
+  await expect(reveal.or(form).first()).toBeVisible();
+  if (await reveal.isVisible().catch(() => false)) {
+    // The button answers once the page is ready: tap again until the form shows.
+    await expect(async () => {
+      if (!(await form.isVisible()) && (await reveal.isVisible())) await reveal.click();
+      await expect(form).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 30_000 });
+  }
+  return form;
+}
+
 /** Front desk opens a Job Card for a vehicle; returns its path. */
 export async function openJobCard(page: Page, opts: { plate: string; customer?: string; supervisor?: Person; complaint?: string; mileage?: number; service?: boolean }): Promise<string> {
   return test.step(`front desk opens a ${opts.service ? 'service ' : ''}Job Card for ${opts.plate}`, async () => {
     await page.goto('/workshop/job-cards');
-    const form = jcForm(page, 'Open Job Card');
-    // "What is this visit for?" — Repair is chosen by default.
-    if (opts.service) await form.getByRole('radio', { name: 'Service' }).check();
+    const form = await showOpenJobCardForm(page);
+    // "What is this visit for?" — Repair is chosen by default. The choice
+    // answers once the page is ready: choose again until it holds.
+    if (opts.service) {
+      const service = form.getByRole('radio', { name: 'Service' });
+      await expect(async () => {
+        await service.click({ timeout: 2000 });
+        await expect(service).toBeChecked({ timeout: 1000 });
+      }).toPass({ timeout: 30_000 });
+    }
     await form.getByPlaceholder('Search by name, email, or phone…').fill(opts.customer ?? CUSTOMER.name);
     await page.getByRole('option', { name: new RegExp(opts.customer ?? CUSTOMER.name) }).first().click();
     const vehicle = form.locator('select[name="vehicleId"]');
@@ -130,9 +156,41 @@ type Line =
   | { type: 'STORE_PART'; partType: string; qty?: number }
   | { type: 'LABOUR' | 'SUNDRY' | 'INTERNAL_JOB' | 'EXTERNAL_PART' | 'EXTERNAL_JOB'; description: string; qty?: number; price?: number };
 
+/** The estimate's total: on the one-screen entry while it is being written, on the read-only card after. */
+export async function expectEstimateTotal(page: Page, amount: string) {
+  const editor = page.getByTestId('estimate-editor');
+  if ((await editor.count()) > 0) await expect(editor.getByTestId('estimate-total')).toContainText(amount);
+  else await expect(page.getByText('Total Estimate').locator('..')).toContainText(amount);
+}
+
 /** Add one estimate line as whoever is signed in (supervisor or technician). */
 export async function addLine(page: Page, line: Line) {
   await test.step(`add estimate line ${line.type}`, async () => {
+    // The one-screen estimate entry (the Store switched off): fill the next row and save the estimate.
+    const editor = page.getByTestId('estimate-editor');
+    if (line.type !== 'STORE_PART' && (await editor.count()) > 0) {
+      const rows = editor.getByTestId('estimate-row');
+      let n = await rows.count();
+      const spare = n > 0 && (await rows.nth(n - 1).locator('[data-field="description"]').inputValue()) === '';
+      if (!spare) {
+        await editor.getByRole('button', { name: '+ Add a line' }).click();
+        n += 1;
+        await expect(rows).toHaveCount(n);
+      }
+      const row = rows.nth(n - 1);
+      await row.locator('[data-field="description"]').fill(line.description);
+      const everyday = line.type === 'LABOUR' || line.type === 'EXTERNAL_PART';
+      if (!everyday && (await row.locator('select').count()) === 0) await editor.getByRole('button', { name: 'More', exact: true }).click();
+      if ((await row.locator('select').count()) > 0) await row.locator('select').selectOption(line.type);
+      else await row.getByRole('radio', { name: line.type === 'LABOUR' ? 'Labour' : 'Part', exact: true }).click();
+      if (line.qty) await row.getByLabel(/quantity$/).fill(String(line.qty));
+      if (line.price !== undefined) await row.getByLabel(/unit price$/).fill(String(line.price));
+      await editor.getByRole('button', { name: 'Save estimate' }).click();
+      await expect(editor.getByRole('button', { name: 'Saved', exact: true }), `saving the estimate: ${(await editor.getByRole('alert').allInnerTexts()).join(' ')}`).toBeVisible();
+      const id = /\/workshop\/job-cards\/([^/?#]+)/.exec(page.url())?.[1];
+      await expect.poll(() => db().estimateLineItem.count({ where: { estimate: { jobCardId: id }, description: line.description } }), { message: `"${line.description}" is saved` }).toBe(1);
+      return;
+    }
     const form = page.locator('form').filter({ has: page.locator('select[name="type"]') });
     const before = await estimateRows(page).count();
     await form.locator('select[name="type"]').selectOption(line.type);
@@ -212,7 +270,7 @@ export async function managerApprovesEstimate(page: Page) {
 
 export async function notifyCustomer(page: Page) {
   await test.step('front desk notifies the customer', async () => {
-    await page.getByRole('button', { name: 'Notify customer' }).click();
+    await page.getByRole('button', { name: 'Send estimate', exact: true }).click();
     await expect(page.getByText(/^Customer notified on /)).toBeVisible();
     await expectStatus(page, 'Awaiting Customer Approval');
   });

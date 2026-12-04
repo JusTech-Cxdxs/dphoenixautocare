@@ -9,6 +9,7 @@
  * never the internal line types. On a Job Card, lines covered by warranty,
  * goodwill or the business are never charged, and show what covers them.
  */
+import { lineQuantity } from '@ejo/utils/billing';
 import { BILL_TO_LABEL, balanceDue, billingTotals, coveredLabel, depositOf, depositPercentOf, isCustomerLine, type BillTo, type VatSetting } from '../estimate-billing';
 import { pluralizeWord } from '../utils/pluralize';
 import type { EstimatePdfProps, InspectionPdfProps, InvoicePdfProps, ReceiptPdfProps } from './document-types';
@@ -36,7 +37,7 @@ type Vehicle = { make: string | null; model: string | null; year?: number | null
 type Customer = { fullName: string; address: string | null };
 
 const JOB_SERVICES = new Set(['STORE_PART', 'EXTERNAL_PART', 'EXTERNAL_JOB', 'INTERNAL_JOB']);
-export type JobEstimateLine = { type: string; description: string; quantity: unknown; amount: unknown; unitOfMeasure: string | null; billTo?: string | null; discountAmount?: unknown; coveringWarranty?: { warrantyNumber: string } | null };
+export type JobEstimateLine = { type: string; description: string; quantity: unknown; exactQuantity?: unknown; amount: unknown; unitOfMeasure: string | null; billTo?: string | null; discountAmount?: unknown; coveringWarranty?: { warrantyNumber: string } | null };
 
 /**
  * The estimate-level money a Job Card total needs beside its lines: its
@@ -83,8 +84,10 @@ export function jobEstimatePdfProps(p: { letterhead: Letterhead; bank: Bank; job
     chassisNumber: p.vehicle.chassisNumber,
     lineItems: p.lineItems.map((li) => ({
       description: li.description,
-      quantity: Number(li.quantity),
-      unitLabel: li.unitOfMeasure ? pluralizeWord(Number(li.quantity), li.unitOfMeasure) : null,
+      quantity: lineQuantity(li),
+      unitLabel: li.unitOfMeasure ? pluralizeWord(lineQuantity(li), li.unitOfMeasure) : null,
+      // The line amount is quantity × unit price, so one unit is the amount over the quantity.
+      unitPrice: isCustomerLine(li) && li.amount != null && lineQuantity(li) > 0 ? nairaForPdf(Math.round((Number(li.amount) / lineQuantity(li)) * 100) / 100) : '',
       amount: isCustomerLine(li) ? nairaForPdf(Number(li.amount ?? 0)) : coveredLabel(li.billTo, li.coveringWarranty?.warrantyNumber),
     })),
     servicesSubtotal: t.services > 0 ? nairaForPdf(t.services) : null,
@@ -103,7 +106,7 @@ export function jobEstimatePdfProps(p: { letterhead: Letterhead; bank: Bank; job
   };
 }
 
-export type ServiceEstimateLine = { type: string; description: string; quantity: unknown; amount: unknown; unitOfMeasure: string | null };
+export type ServiceEstimateLine = { type: string; description: string; quantity: unknown; exactQuantity?: unknown; amount: unknown; unitOfMeasure: string | null };
 
 /** A Vehicle Service estimate's customer figures: Labour, Sundry, and everything else as Parts & Services. */
 export function serviceEstimateTotals(lines: { type: string; amount: unknown }[], depositFraction = 0) {
@@ -133,8 +136,9 @@ export function serviceEstimatePdfProps(p: { letterhead: Letterhead; bank: Bank;
     chassisNumber: p.vehicle.chassisNumber,
     lineItems: p.lineItems.map((li) => ({
       description: li.description,
-      quantity: Number(li.quantity),
-      unitLabel: li.unitOfMeasure ? pluralizeWord(Number(li.quantity), li.unitOfMeasure) : null,
+      quantity: lineQuantity(li),
+      unitLabel: li.unitOfMeasure ? pluralizeWord(lineQuantity(li), li.unitOfMeasure) : null,
+      unitPrice: li.amount != null && lineQuantity(li) > 0 ? nairaForPdf(Math.round((Number(li.amount) / lineQuantity(li)) * 100) / 100) : '',
       amount: nairaForPdf(Number(li.amount ?? 0)),
     })),
     servicesSubtotal: t.services > 0 ? nairaForPdf(t.services) : null,
@@ -174,12 +178,12 @@ export type InvoiceFigures = { subtotal: unknown; lineDiscounts: unknown; discou
 const money = (v: unknown) => Math.round(Number(v ?? 0) * 100) / 100;
 
 /** The lines as an invoice keeps them: what each cost, its discount, and what the customer pays for it. */
-export function invoiceLinesFrom(lineItems: { type: string; description: string; quantity: unknown; unitPrice: unknown; amount: unknown; unitOfMeasure: string | null; billTo?: string | null; discountAmount?: unknown }[]): InvoiceLine[] {
+export function invoiceLinesFrom(lineItems: { type: string; description: string; quantity: unknown; exactQuantity?: unknown; unitPrice: unknown; amount: unknown; unitOfMeasure: string | null; billTo?: string | null; discountAmount?: unknown }[]): InvoiceLine[] {
   const t = billingTotals({ lines: lineItems });
   return lineItems.map((li, i) => ({
     description: li.description,
     type: li.type,
-    quantity: Number(li.quantity),
+    quantity: lineQuantity(li),
     unitOfMeasure: li.unitOfMeasure,
     unitPrice: li.unitPrice === null || li.unitPrice === undefined ? null : money(li.unitPrice),
     lineDiscount: t.lines[i]!.discount,

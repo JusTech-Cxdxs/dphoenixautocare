@@ -123,6 +123,17 @@ model Organisation {
   // only while depositRequired is on.
   depositRequired Boolean @default(false)
   depositPercent  Int     @default(70)
+  // How the workshop runs (Organisation → How the workshop runs).
+  // The MD approves each estimate before it goes to the customer: off unless
+  // switched on (Front Desk then sends it to the MD instead of the customer).
+  estimateNeedsMdApproval Boolean @default(false)
+  // The Front Desk (Admin) role sees the business's money totals (Business
+  // Analytics, the figures on the dashboard). Amounts on a job stay visible.
+  frontDeskSeesMoney      Boolean @default(true)
+  // Roles switched on beyond the edition's own two (Owner / MD and Front
+  // Desk (Admin)): their slugs. A role not listed is hidden from the role
+  // pickers; people who already hold it keep it.
+  extraRoles              String[] @default([])
   // A demonstration organisation: the only kind that gets demo people with
   // sign-ins and demo records (apps/portal/lib/demo). Set by the platform
   // team or `npm run demo:reset`; a real organisation never has it.
@@ -368,7 +379,14 @@ model User {
   whatsappOptInAt   DateTime?
   whatsappOptInById String?
 
+  // The address the company gives this person (frontdesk@company.com), shown
+  // with their name. Sign-in stays with `email`.
+  companyEmail  String?
   isActive      Boolean     @default(true)
+  // In the Recycle bin (deleted by the platform administrator): switched off
+  // and left out of the Users page until restored. The row stays, so the
+  // person's name stays on the work they did.
+  binnedAt      DateTime?
   lastLoginAt   DateTime?
   // Brought in from another system (P7): where from (SAP HR, LEGACY), the
   // personnel number there (kept and searchable), the import, and when the
@@ -863,6 +881,9 @@ model JobCard {
   complaint   String?       // legacy single-field complaint, kept for Job Cards created before per-item complaints existed — new Job Cards use `complaints` below instead
   diagnosis   String?       // technician/service-advisor findings, filled in after inspection
   mileageAtCheckIn Int?
+  // Who did the work, as written on the paper job sheet, where the
+  // technicians do not sign in themselves (the one-person workshop).
+  technicianName   String?
 
   assignedTechnicianId String? // User.id — nullable until a technician is assigned
   // Separate from status/approvalStatus: being assigned is not the same as
@@ -1018,6 +1039,10 @@ model Estimate {
   // off or its rate changes. Null while the estimate is being written: the
   // organisation's current setting applies.
   vatRate              Decimal?  @db.Decimal(5, 2)
+  // "No VAT on this estimate": chosen while the estimate is written, for an
+  // organisation that charges VAT. vatRate is then held at 0 from that
+  // moment, so every total (both apps, the PDFs) agrees without reading this.
+  vatExempt            Boolean   @default(false)
   // The customer's own answer to the estimate once they have been told:
   // approved by the secure link (LINK), in the customer portal (PORTAL), by
   // phone (PHONE, taken down by customerApprovedByStaffId) or by paying the
@@ -1098,7 +1123,15 @@ model EstimateLineItem {
   estimateId  String
   type        EstimateLineItemType
   description String
+  // The whole number of units, rounded up (4.5 litres → 5): what the Store's
+  // request slips and stock reservations count. The quantity as entered is
+  // `exactQuantity` when it has one.
   quantity    Int                  @default(1)
+  // The quantity as entered, to two decimal places (4.5 litres of oil, 1.5
+  // hours of labour); `amount` is this × unitPrice. Null on lines saved
+  // before decimals were allowed, whose whole `quantity` is exact. Read
+  // through lineQuantity() (@ejo/utils/billing).
+  exactQuantity Decimal?           @db.Decimal(10, 2)
   // Nullable while DRAFT. `amount` is computed server-side once quantity and
   // unitPrice are both known.
   unitPrice   Decimal?             @db.Decimal(12, 2)

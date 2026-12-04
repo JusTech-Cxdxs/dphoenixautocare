@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { decide, type Principal } from '../lib/authz/catalogue';
+import { CORE_ROLES, decide, type Principal } from '../lib/authz/catalogue';
 import { AREAS, EVERYONE } from '../lib/authz/page-areas';
 import { DEMO_CUSTOMERS, DEMO_STAFF } from '../lib/demo/people';
 import { DIRECTOR_TOUR, TOUR, tourFor } from '../lib/demo/tour';
@@ -32,7 +32,9 @@ test('every demo sign-in has a tour stop with a first view, three clicks and at 
     assert.ok(t.firstView.length > 15, `${s.email} first view`);
     assert.equal(t.clicks.length, 3);
     for (const c of t.clicks) assert.match(c.href, /^\/[a-z]/, `${s.email}: ${c.href}`);
-    if (s.role !== 'administrator') assert.ok(t.mustNot.length >= 1, `${s.email} has a must-not`);
+    // The Administrator sees everything, and so do the two people this edition runs on (Owner / MD, Front Desk (Admin)).
+    const everything = s.role === 'administrator' || (s.alsoRoles ?? []).some((r) => CORE_ROLES.includes(r));
+    if (!everything) assert.ok(t.mustNot.length >= 1, `${s.email} has a must-not`);
   }
   assert.equal(Object.keys(TOUR).length, DEMO_STAFF.length, 'one stop per person, no strays');
 });

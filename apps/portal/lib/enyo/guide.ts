@@ -108,7 +108,8 @@ export const GUIDE: GuideEntry[] = [
     keywords: ['notify', 'customer', 'send estimate', 'tell customer', 'email customer', 'approval'],
     steps: [
       'Open the Job Card once the Manager has approved the estimate.',
-      'In the Estimate section, press "Notify customer". The customer is emailed the estimate with a secure link to approve or decline it.',
+      'In the Estimate section, press "Send estimate". The customer is emailed the estimate (the PDF attached) with a secure link to approve or decline it.',
+      'WhatsApp is offered in the same step: on a phone, "Share PDF on WhatsApp" sends the PDF itself; "Open WhatsApp" sends the message with a link to the PDF.',
       'The Job Card moves to Awaiting Customer Approval until the customer approves (by the link, in the customer portal, or by phone: "Customer approved by phone") and pays the deposit, when the organisation asks for one.',
       'To send the link again, or share it on WhatsApp, press "Send approval link".',
     ],
@@ -240,7 +241,7 @@ export const GUIDE: GuideEntry[] = [
     steps: [
       'Add the estimate lines on the Vehicle Service page and press "Submit for validation".',
       'The supervisor presses "Approve estimate", then the Manager presses "Approve as manager".',
-      'The front desk presses "Notify customer"; Finance records payments with "Record payment".',
+      'The front desk presses "Send estimate"; Finance records payments with "Record payment".',
       'Once paid, "Request close"; the Manager presses "Approve close".',
     ],
   },
@@ -270,6 +271,57 @@ export const GUIDE: GuideEntry[] = [
       'Go to Workshop → Vehicles and use "Register vehicle".',
       'Choose the owner, then enter the plate, chassis number (VIN), make, model, year, Passenger or Commercial, and mileage.',
       'Press "Register vehicle". No two vehicles may share a plate or VIN.',
+    ],
+  },
+  {
+    id: 'import-zoho', title: 'Bring records in from Zoho or Excel', page: '/data-exchange', needs: ['dataexchange.import.run', 'dataexchange.import.approve'], does: ['dataexchange.import.run'],
+    keywords: ['zoho', 'import', 'bring in', 'upload', 'excel', 'csv', 'spreadsheet', 'old system', 'move data', 'migrate', 'customers file', 'past invoices', 'data exchange'],
+    steps: [
+      'Go to Data Exchange. "Moving from Zoho" lists the files in the order they load: customers, then vehicles, then past invoices, then past jobs and services.',
+      'Export the list from Zoho as Excel or CSV (Customers or Invoices, then Export), press the step’s Import button and choose the file. Zoho’s column names are recognised; match any others by hand.',
+      'Press Check. The preview shows what will be added, what needs a look and what is left out, with the reason for each row. Nothing is saved yet.',
+      'Send it for approval, approve it and start loading. In a two-person workshop the person who prepared the file may approve it themselves; this is recorded.',
+      'A finished import can be undone from the same page while its records are still as the file left them.',
+    ],
+  },
+  {
+    id: 'export-excel', title: 'Export customers, vehicles, jobs or estimates to Excel', page: '/data-exchange', needs: ['dataexchange.import.run', 'dataexchange.import.approve'], does: ['dataexchange.export.run'],
+    keywords: ['export', 'excel', 'xlsx', 'csv', 'download list', 'customers list', 'vehicles list', 'job cards list', 'estimates', 'spreadsheet', 'backup'],
+    steps: [
+      'Go to Data Exchange. Under "Export", press Customers, Vehicles, Job Cards, Estimates or Invoices and choose Excel or CSV.',
+      'The Estimates file has one row per estimate line (description, quantity, unit price, line total). Each estimate’s subtotal, discount, VAT and total are on its first line.',
+      'Every list also has its own Export button, which follows the search and filters on that list.',
+      'Each export is recorded, and the files made are listed under "Exports made and scheduled".',
+    ],
+  },
+  {
+    id: 'fleet-view', title: 'See a client company’s fleet', page: '/fleet', needs: ['crm.view'],
+    keywords: ['fleet', 'fleets', 'company vehicles', 'client company', 'due for service', 'overdue', 'mileage', 'last service', 'next service', 'in the workshop', 'spend', 'fleet history'],
+    steps: [
+      'Go to Fleet. Each client company is a card showing how many vehicles are overdue, due soon or in the workshop now. The ones needing attention come first.',
+      'Open a company to see each vehicle: plate, make and model, mileage, last service, next service due (by date or by mileage, whichever comes first), open jobs and total spent.',
+      'The tiles at the top show the fleet’s figures: vehicles due or overdue, in the workshop now, spend this month and this year, and what is still owed. The job history is at the bottom.',
+      'A company appears under Fleet once it is registered under Customers as an organisation and has at least one vehicle.',
+    ],
+  },
+  {
+    id: 'fleet-report', title: 'Send a client company its fleet report', page: '/fleet', needs: ['crm.view'],
+    keywords: ['fleet report', 'report', 'pdf', 'excel', 'period', 'send report', 'client report', 'monthly report', 'statement'],
+    steps: [
+      'Go to Fleet and open the company.',
+      'Under "Fleet report", choose the period: this month, last month, this year, the last 12 months, or your own dates.',
+      'Press "Email to" the fleet contact to send the PDF and the Excel file together. Or press "Download PDF" or "Download Excel". On a phone, "Share PDF on WhatsApp" hands the PDF itself to WhatsApp.',
+      'The report shows money, so it is not available to the Front Desk while "Front Desk sees money totals" is switched off. The Owner / MD can always send it.',
+    ],
+  },
+  {
+    id: 'fleet-reminder', title: 'Remind a fleet contact that vehicles are due for service', page: '/fleet', needs: ['crm.view'], does: ['workshop.customer.notify'],
+    keywords: ['fleet reminder', 'service reminder', 'remind', 'due', 'overdue', 'fleet contact', 'fleet manager', 'whatsapp'],
+    steps: [
+      'Go to Fleet and open the company. "Service reminders" says how many vehicles are due or overdue and not already in the workshop.',
+      'Press "Send service reminder". One message goes to the fleet contact by email, naming each vehicle and when it is due.',
+      'Press "Open WhatsApp" to send the same words from your own phone as well.',
+      'The fleet contact is the company contact whose role says fleet, transport or logistics; otherwise the first contact, otherwise the company itself. Add or change contacts on the customer’s page.',
     ],
   },
   {

@@ -6,6 +6,8 @@ INSERT INTO "roles" ("id", "organisationId", "name", "slug", "description", "isS
 SELECT gen_random_uuid()::text, o."id", r.name, r.slug, r.description, true, false
 FROM "organisations" o
 CROSS JOIN (VALUES
+  ('Owner / MD', 'owner', 'The owner or managing director: sees and can do everything in the organisation, and gives the final word where a step waits for the MD.'),
+  ('Front Desk (Admin)', 'front-desk-admin', 'Runs the workshop''s paperwork alone: customers and vehicles, job cards, estimates, invoices and payments, and the set-up. Can do or skip any step of a job with a short reason.'),
   ('Organisation Administrator', 'administrator', 'Headquarters: runs the organisation''s set-up across every branch and oversees everything.'),
   ('Branch Administrator', 'branch-administrator', 'One branch: its people and their roles, and oversight of that branch.'),
   ('Receptionist', 'receptionist', 'Front desk: customers, vehicles, opening Job Cards and Vehicle Services, receiving visitors.'),

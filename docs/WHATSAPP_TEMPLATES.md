@@ -792,6 +792,7 @@ Thank you.
 
 | Email | Why |
 | --- | --- |
+| `portal:fleet` | The fleet service reminder and the fleet report go to a company’s fleet contact, who is not a portal customer with a WhatsApp choice on file. The colleague sends the same words from their own phone ("Open WhatsApp" on the fleet’s page), and the report is two attached files. |
 | `portal:customer-warranty-certificate` | Warranty is switched off in this edition, so this email is never sent. Give it a template before switching Warranty back on. |
 | `portal:customer-warranty-expiry` | Warranty is switched off in this edition, so this email is never sent. Give it a template before switching Warranty back on. |
 | `website:customer-password-reset` | Password and sign-in links stay email-only: a set-password or reset link is a key to the account, and a phone number can be shared, recycled or read by someone else, while the account belongs to the email address. (WhatsApp authentication templates are a separate Meta category for one-time codes, which the portal does not use.) |

@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { makeWelcomeWhatsAppMessage, makeWhatsAppMessage, sendWhatsAppNow, type WhatsAppPrepared, type WhatsAppSentNow } from '@/lib/actions/whatsapp';
+import { SharePdfActions } from './SharePdfActions';
 
 type Prepare =
   | { document: { kind: 'ESTIMATE' | 'INVOICE' | 'RECEIPT'; id: string } }
@@ -17,6 +18,10 @@ const green = 'inline-flex items-center rounded-[var(--ejo-radius-md)] bg-[var(-
  * the colleague taps; WhatsApp opens with the message written and they send
  * it themselves. Nothing is sent by the server. Shown only when the
  * customer's phone can take WhatsApp (the page decides).
+ *
+ * For a document, a phone also gets "Share PDF on WhatsApp" (the real PDF
+ * file through the phone's share sheet) and everyone gets "Download PDF"
+ * (components/SharePdfActions).
  *
  * With automatic sending set up (sendNow, from the page: Meta's WhatsApp
  * Business Platform configured), a document also offers "Send now on
@@ -49,7 +54,9 @@ export function WhatsAppSendButton({ prepare, label = 'Send on WhatsApp', testId
           ) : null}
         </span>
       ) : null}
-      {state?.ok ? (
+      {state?.ok && 'document' in prepare ? (
+        <SharePdfActions doc={prepare.document} whatsAppUrl={state.url} testId={testId} />
+      ) : state?.ok ? (
         <a href={state.url} target="_blank" rel="noopener noreferrer" data-testid={`${testId}-open`} className={green}>
           Open WhatsApp
         </a>

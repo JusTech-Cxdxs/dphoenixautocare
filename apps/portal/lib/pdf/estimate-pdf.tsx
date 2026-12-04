@@ -30,9 +30,10 @@ const styles = StyleSheet.create({
   tRow: { flexDirection: 'row', borderBottomWidth: 0.5, borderBottomColor: '#E2E8F0', paddingVertical: 5 },
   tFoot: { flexDirection: 'row', borderTopWidth: 1.5, borderTopColor: '#0F172A', paddingTop: 6, marginTop: 2 },
   colSn: { width: '6%' },
-  colDesc: { width: '54%' },
-  colQty: { width: '18%', textAlign: 'right' },
-  colAmt: { width: '22%', textAlign: 'right' },
+  colDesc: { width: '44%', paddingRight: 6 },
+  colQty: { width: '12%', textAlign: 'right' },
+  colPrice: { width: '18%', textAlign: 'right' },
+  colAmt: { width: '20%', textAlign: 'right' },
   th: { fontSize: 8, fontFamily: PDF_FONT, fontWeight: 'bold', color: '#475569' },
   subtotalsBox: { marginTop: 10, alignItems: 'flex-end' },
   subtotalRow: { flexDirection: 'row', justifyContent: 'space-between', width: 220, marginBottom: 2 },
@@ -162,7 +163,8 @@ export function EstimatePdf(props: EstimatePdfProps) {
             <Text style={[styles.th, styles.colSn]}>S/N</Text>
             <Text style={[styles.th, styles.colDesc]}>Description</Text>
             <Text style={[styles.th, styles.colQty]}>Quantity</Text>
-            <Text style={[styles.th, styles.colAmt]}>Amount</Text>
+            <Text style={[styles.th, styles.colPrice]}>Unit price</Text>
+            <Text style={[styles.th, styles.colAmt]}>Line total</Text>
           </View>
           {lineItems.map((li, i) => (
             // eslint-disable-next-line react/no-array-index-key
@@ -170,6 +172,7 @@ export function EstimatePdf(props: EstimatePdfProps) {
               <Text style={styles.colSn}>{i + 1}</Text>
               <Text style={styles.colDesc}>{li.description}</Text>
               <Text style={styles.colQty}>{li.quantity}{li.unitLabel ? ` ${li.unitLabel}` : ''}</Text>
+              <Text style={styles.colPrice}>{li.unitPrice ?? ''}</Text>
               <Text style={styles.colAmt}>{li.amount}</Text>
             </View>
           ))}

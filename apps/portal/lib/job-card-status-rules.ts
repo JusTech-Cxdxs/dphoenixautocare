@@ -103,3 +103,26 @@ export function getSelectableJobCardStatuses(
       return [];
   }
 }
+
+/**
+ * One person running the whole job (the Front Desk (Admin) or the Owner / MD
+ * in a two-person workshop) may move it to any step. A move the usual rules
+ * would not offer anyone on the job (past the customer's answer, past the
+ * quality check, straight to checked out) skips a step: it needs a short
+ * reason, which is kept in the job's history. The usual next step, and
+ * rework (which asks for its own reason), are not skips.
+ */
+export function skipsAStep(from: JobCardStatus, to: JobCardStatus): boolean {
+  if (from === to) return false;
+  const usual = getSelectableJobCardStatuses(from, { isMasterAdmin: false, isSupervisor: true, isAssignedTechnician: true, isEligibleManager: true });
+  return !usual.includes(to) && !isReworkTransition(from, to);
+}
+
+export const SKIP_REASON_MIN = 3;
+export const SKIP_REASON_NEEDED = "This skips a step. Give a short reason: it is kept in the job's history.";
+
+/** What is wrong with a skip as asked (null: nothing; go ahead). */
+export function skipReasonProblem(from: JobCardStatus, to: JobCardStatus, reason: string | null | undefined): string | null {
+  if (!skipsAStep(from, to)) return null;
+  return (reason?.trim().length ?? 0) < SKIP_REASON_MIN ? SKIP_REASON_NEEDED : null;
+}

@@ -345,6 +345,7 @@ export const EMAIL_COVERAGE: Record<string, EmailCoverage> = {
   'portal:customer-service-payment-received': { whatsapp: ['payment_received'] },
   // Customers — reminders, the portal, support, announcements
   'portal:service-reminder': { whatsapp: ['service_reminder'] },
+  'portal:fleet': { emailOnly: 'The fleet service reminder and the fleet report go to a company’s fleet contact, who is not a portal customer with a WhatsApp choice on file. The colleague sends the same words from their own phone ("Open WhatsApp" on the fleet’s page), and the report is two attached files.' },
   'portal:customer-welcome': { whatsapp: ['welcome'], note: 'The welcome goes on WhatsApp without the set-password link, which stays in the email (see password-reset). Sending the link again ("Send set-password link") is email-only for the same reason; staff can still share it by hand with "Send on WhatsApp".' },
   'portal:customer-support-reply': { whatsapp: ['support_reply'] },
   'portal:support-centre': { whatsapp: ['support_received', 'support_reply'], note: 'The acknowledgement and the replies go on WhatsApp. The follow-up nudge ("we are waiting for your reply") and the satisfaction question stay email-only: they ask for an answer by email.' },

@@ -17,7 +17,7 @@
  */
 import { PrismaClient } from '@prisma/client';
 import { hashPassword } from 'better-auth/crypto';
-import { E2E_PASSWORD, EDITION_ROLES, ORGANISATION_SLUG, PEOPLE, RESET, OTHER_ORG_ADMIN, OTHER_BRANCH_TECH, SECOND_BRANCH, PLANT_BRANCH, CUSTOMER, PORTAL_CUSTOMERS, SEED_PARTS, SEED_CATEGORY, SEED_WARRANTY, type Person } from './people';
+import { E2E_PASSWORD, EDITION_ROLES, ORGANISATION_SLUG, PEOPLE, RESET, SOLO_DESK, SOLO_OWNER, OTHER_ORG_ADMIN, OTHER_BRANCH_TECH, SECOND_BRANCH, PLANT_BRANCH, CUSTOMER, PORTAL_CUSTOMERS, SEED_PARTS, SEED_CATEGORY, SEED_WARRANTY, type Person } from './people';
 import { INVENTORY_ENABLED, PLANT_ENABLED, WARRANTY_ENABLED } from './edition';
 
 const prisma = new PrismaClient();
@@ -73,6 +73,15 @@ async function main() {
     plantId = plant.id;
   }
   for (const p of [...PEOPLE, RESET]) await person(org.id, p.branch === 'plant' && plantId ? plantId : branch.id, p);
+  // The two-person workshop's own people: there, but switched off until solo-workshop.spec uses them.
+  for (const p of [SOLO_OWNER, SOLO_DESK]) {
+    const made = await person(org.id, branch.id, p);
+    await prisma.user.update({ where: { id: made.id }, data: { isActive: false } });
+  }
+  // The edition hides every role but its own two until an organisation switches one on (Roles → Other roles);
+  // the suite works with every role, so all of them are on here.
+  const everyRole = await prisma.role.findMany({ where: { organisationId: org.id, isSuperAdmin: false, slug: { notIn: ['owner', 'front-desk-admin'] } }, select: { slug: true } });
+  await prisma.organisation.update({ where: { id: org.id }, data: { extraRoles: everyRole.map((r) => r.slug) } });
 
   const frontDesk = await prisma.user.findUniqueOrThrow({ where: { email: PEOPLE.find((p) => p.role === 'receptionist')!.email } });
   // Who "created" the Store and Warranty fixtures: the Store Manager when the Store is on, else the Workshop Manager.

@@ -47,7 +47,7 @@ export function nextStep(s: JobState): string {
   if (!s.estimateStatus || s.estimateStatus === 'DRAFT') return 'The technician and supervisor prepare the estimate and submit it.';
   if (s.estimateStatus === 'SUBMITTED') return 'Waiting for the supervisor to approve the estimate.';
   if (s.estimateStatus === 'APPROVED') return 'Waiting for the Manager\'s final approval of the estimate.';
-  if (s.estimateStatus === 'MANAGER_APPROVED' && !s.customerNotified) return 'The front desk sends the approved estimate to the customer ("Notify customer").';
+  if (s.estimateStatus === 'MANAGER_APPROVED' && !s.customerNotified) return 'The front desk sends the approved estimate to the customer ("Send estimate"): it is emailed with the PDF, and WhatsApp is offered in the same step.';
   const deposit = r2(s.total * s.depositFraction);
   if (s.status === 'AWAITING_CUSTOMER_APPROVAL') {
     const depositWords = `${naira(deposit)} (${Math.round(s.depositFraction * 100)}% of ${naira(s.total)}); ${naira(s.paid)} paid so far`;

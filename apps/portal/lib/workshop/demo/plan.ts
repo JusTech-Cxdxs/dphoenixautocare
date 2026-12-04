@@ -194,6 +194,9 @@ export function planWorkshopDemo(anchor: Date): WorkshopDemoPlan {
   const r = mulberry32(20261121);
   const now = anchor;
   const today = utcMidnight(now);
+  // The first moment of this month in Lagos (UTC+1).
+  const lagos = plus(now, 3_600_000);
+  const monthStart = new Date(Date.UTC(lagos.getUTCFullYear(), lagos.getUTCMonth(), 1) - 3_600_000);
   const from = plus(today, -212 * DAY);
 
   // ── Customers and their vehicles ───────────────────────────────────────
@@ -457,7 +460,11 @@ export function planWorkshopDemo(anchor: Date): WorkshopDemoPlan {
     if (onCredit && balance > 0) {
       // Older invoices have all been paid by now; a recent one may still be open.
       const pays = o.creditPaid ?? (jc.invoice.issuedAt < plus(now, -75 * DAY) || chance(r, 0.85));
-      const payAt = wm(plus(jc.invoice.issuedAt, int(r, 8, customer.credit!.days + 12) * DAY), int(r, 30, 400));
+      let payAt = wm(plus(jc.invoice.issuedAt, int(r, 8, customer.credit!.days + 12) * DAY), int(r, 30, 400));
+      // Fleets make their payment run at the start of the month: an invoice that would have been paid in the
+      // last days of last month is paid in the first working days of this one (so "spend this month" is never
+      // empty for a fleet early in a month). No new random number is drawn: the rest of the story is unchanged.
+      if (payAt < monthStart && payAt.getTime() >= monthStart.getTime() - 12 * DAY) payAt = wm(monthStart, 9 * 60 + ((payAt.getUTCDate() * 97 + payAt.getUTCHours() * 13) % 840));
       if (pays && payAt <= now) { jc.payments.push({ key: `${jc.key}-p${jc.payments.length + 1}`, amount: balance, method: 'BANK_TRANSFER', at: payAt, note: 'Invoice paid by bank transfer (credit account)', byKey: who(P.finance) }); log('payment.recorded', payAt, P.finance, { amount: balance }); }
     }
     return jc;

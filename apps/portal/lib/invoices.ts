@@ -65,7 +65,7 @@ export async function ensureInvoice(jobCardId: string, issuedById: string): Prom
           estimate: {
             select: {
               status: true, discountAmount: true, discountReason: true, vatRate: true,
-              lineItems: { orderBy: { createdAt: 'asc' }, select: { type: true, description: true, quantity: true, unitPrice: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true } },
+              lineItems: { orderBy: { createdAt: 'asc' }, select: { type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true } },
             },
           },
         },

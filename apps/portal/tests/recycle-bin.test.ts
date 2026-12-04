@@ -13,7 +13,7 @@ import {
   vehicleServiceEligibility, type JobCardFacts, type VehicleServiceFacts,
 } from '../lib/recycle-bin/rules';
 import { DATA_INVENTORY } from '../lib/governance/data-inventory';
-import { decide, ROLE_GRANTS, type Principal } from '../lib/authz/catalogue';
+import { CORE_ROLES, decide, ROLE_GRANTS, type Principal } from '../lib/authz/catalogue';
 
 const ROOT = join(__dirname, '..', '..');
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
@@ -94,6 +94,8 @@ test('the Recycle bin permission: administrators (and their branch), never the d
   assert.equal(decide(who(['administrator']), 'admin.recycle_bin.manage', { branchId: 'b-other-org' }).allowed, false, 'another organisation');
   for (const [slug, grants] of Object.entries(ROLE_GRANTS)) {
     if (slug === 'administrator' || slug === 'branch-administrator') continue;
+    // The two-person edition's own roles are the administrators there.
+    if (CORE_ROLES.includes(slug)) { assert.equal(grants['admin.recycle_bin.manage'], 'ALL', slug); continue; }
     assert.equal(grants['admin.recycle_bin.manage'], undefined, slug);
   }
 });

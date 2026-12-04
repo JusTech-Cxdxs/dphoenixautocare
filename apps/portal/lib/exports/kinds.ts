@@ -10,6 +10,7 @@
  * carries the EJO number, the old system's number where there is one,
  * and a link back to the record.
  */
+import { lineQuantity } from '@ejo/utils/billing';
 import { AREA_BRANCH_TYPES } from '@/lib/branch-types';
 import { DEFECT_CAUSES, DEFECT_LOCATIONS, DEFECT_TYPES } from '@/lib/plant/line';
 import { prisma, type Prisma } from '@ejo/database';
@@ -31,6 +32,7 @@ import { parseWarrantyFilter, warrantyMatchesFilter } from '@/lib/warranty-list'
 import { listWarrantyIdsWithReminderDue } from '@/lib/actions/warranty';
 import { parseSourceFilter, sourceWhere } from '@/lib/source-filter';
 import { importIdsFor } from '@/lib/source-filter-server';
+import { billingOf, JOB_CARD_BILLING_SELECT, jobCardTotals } from '@/lib/estimate-billing';
 import type { ExportColumn } from './format';
 
 export type Params = Record<string, string | undefined>;
@@ -324,6 +326,72 @@ const jobCards: ExportKind = {
       const out = await getJobCardOutcomes(b.map((r) => r.id));
       const rows = b.map((r) => ({ ...r, outcome: out[r.id] ? words(out[r.id]!.outcome) : null, _o: out[r.id] }));
       yield { next, rows: outcome ? rows.filter((r) => r._o && matchesOutcomeFilter(outcome, r._o.outcome, r._o.refund)) : rows };
+    }
+  },
+};
+
+/**
+ * Estimates, one row per line: what was quoted on each Job Card, as it was
+ * typed (description, quantity, unit price, line total). The estimate's own
+ * figures (subtotal, discount, VAT, total) sit on its first line only, so a
+ * column added up in Excel counts each estimate once. Filters: q (Job Card
+ * number, customer, plate), as the Job Cards list.
+ */
+const ESTIMATE_STATUS: Record<string, string> = { DRAFT: 'Draft', SUBMITTED: 'Waiting for approval', APPROVED: 'Approved by the supervisor', MANAGER_APPROVED: 'Approved' };
+const LINE_TYPE: Record<string, string> = { LABOUR: 'Labour', STORE_PART: 'Part', EXTERNAL_PART: 'Part', EXTERNAL_JOB: 'Outside job', INTERNAL_JOB: 'Workshop job', SUNDRY: 'Sundry' };
+const estimates: ExportKind = {
+  key: 'estimates', label: 'Estimates', view: ['workshop.job_card.view'], sensitive: false, page: '/workshop/job-cards',
+  note: 'One row per estimate line, newest Job Card first. The subtotal, discount, VAT and total of an estimate are on its first line only.',
+  columns: [
+    { header: 'Job Card', type: 'code', width: 16, get: (r) => r.jobNumber },
+    { header: 'Opened', type: 'day', width: 12, get: (r) => r.openedAt },
+    { header: 'Estimate status', type: 'text', width: 18, get: (r) => r.status },
+    { header: 'Customer answer', type: 'text', width: 14, get: (r) => r.answer },
+    { header: 'Customer', type: 'text', width: 24, get: (r) => r.customer },
+    { header: 'Plate', type: 'code', width: 12, get: (r) => r.plate },
+    { header: 'Vehicle', type: 'text', width: 16, get: (r) => r.vehicle },
+    { header: 'Mileage at check-in (km)', type: 'number', width: 12, get: (r) => r.mileage },
+    { header: 'Line', type: 'number', width: 6, get: (r) => r.line },
+    { header: 'Type', type: 'text', width: 12, get: (r) => r.type },
+    { header: 'Description', type: 'text', width: 40, get: (r) => r.description },
+    { header: 'Quantity', type: 'number', width: 9, get: (r) => r.quantity },
+    { header: 'Unit price', type: 'money', width: 13, get: (r) => r.unitPrice },
+    { header: 'Line total', type: 'money', width: 13, get: (r) => r.amount },
+    { header: 'Subtotal', type: 'money', width: 13, get: (r) => r.subtotal },
+    { header: 'Discount', type: 'money', width: 12, get: (r) => r.discount },
+    { header: 'VAT rate (%)', type: 'number', width: 8, get: (r) => r.vatRate },
+    { header: 'VAT', type: 'money', width: 12, get: (r) => r.vat },
+    { header: 'Total', type: 'money', width: 13, get: (r) => r.total },
+    { header: 'Link', type: 'link', width: 40, get: (r) => link(`/workshop/job-cards/${r.jobCardId}`) },
+  ],
+  async *rows(_ctx, p, from) {
+    const reach = await reachWhere('workshop.job_card.view');
+    const where: Prisma.JobCardWhereInput = { AND: [reach as Prisma.JobCardWhereInput, jobSearch(p.q?.trim()), { estimate: { lineItems: { some: {} } } }] };
+    for await (const { rows: b, next } of blocks((c) => prisma.jobCard.findMany({
+      where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], ...page(c),
+      select: {
+        id: true, jobNumber: true, createdAt: true, mileageAtCheckIn: true,
+        branch: JOB_CARD_BILLING_SELECT.branch,
+        customer: { select: { fullName: true, customerCompany: { select: { companyName: true } } } },
+        vehicle: { select: { plateNumber: true, make: true, model: true } },
+        estimate: { select: { status: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerDeclinedAt: true, lineItems: { orderBy: { createdAt: 'asc' }, select: { type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, billTo: true, discountAmount: true } } } },
+      },
+    }), from)) {
+      yield {
+        next,
+        rows: b.flatMap((jc) => {
+          const e = jc.estimate;
+          if (!e) return [];
+          const t = jobCardTotals(e, billingOf(jc));
+          return e.lineItems.map((li, i) => ({
+            jobCardId: jc.id, jobNumber: jc.jobNumber, openedAt: jc.createdAt, status: ESTIMATE_STATUS[e.status] ?? words(e.status),
+            answer: e.customerDeclinedAt ? 'Declined' : e.customerApprovedAt ? 'Approved' : '',
+            customer: jc.customer?.customerCompany?.companyName ?? jc.customer?.fullName, plate: jc.vehicle?.plateNumber, vehicle: [jc.vehicle?.make, jc.vehicle?.model].filter(Boolean).join(' '), mileage: jc.mileageAtCheckIn,
+            line: i + 1, type: LINE_TYPE[li.type] ?? words(li.type), description: li.description, quantity: lineQuantity(li), unitPrice: n(li.unitPrice), amount: n(li.amount),
+            ...(i === 0 ? { subtotal: t.subtotal, discount: t.discountAmount, vatRate: t.vatRate, vat: t.vatAmount, total: t.total } : { subtotal: null, discount: null, vatRate: null, vat: null, total: null }),
+          }));
+        }),
+      };
     }
   },
 };
@@ -919,7 +987,7 @@ const headquarters: ExportKind<import('@/lib/actions/headquarters').HqRow> = {
 };
 
 export const EXPORT_KINDS: Record<string, ExportKind> = Object.fromEntries(
-  [customers, vehicles, parts, stock, suppliers, goodsReceipts, jobCards, services, invoices, warranties, sapInvoices, sapJobs, imports, exportsHistory, users, audit, security, plantVehicles, plantPdis, plantKits, plantKitIssues, plantStations, plantDefects, plantQaAudits, headquarters].map((k) => [k.key, k]),
+  [customers, vehicles, parts, stock, suppliers, goodsReceipts, jobCards, estimates, services, invoices, warranties, sapInvoices, sapJobs, imports, exportsHistory, users, audit, security, plantVehicles, plantPdis, plantKits, plantKitIssues, plantStations, plantDefects, plantQaAudits, headquarters].map((k) => [k.key, k]),
 );
 
 /** May this person export this list (open it, export, and — for contact details or payments — export those)? */

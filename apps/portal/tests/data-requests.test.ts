@@ -13,7 +13,7 @@ import { unzipSync, strFromU8 } from 'fflate';
 import { checkVerifiedHow, dueOf, dueWords, RESPONSE_TARGET_DAYS, forCopy, leftOut, plain, requestNumber, KIND_LABEL, REQUEST_KINDS } from '../lib/privacy/requests';
 import { packZip, sectionCsv } from '../lib/privacy/pack';
 import { DATA_INVENTORY } from '../lib/governance/data-inventory';
-import { decide, ROLE_GRANTS } from '../lib/authz/catalogue';
+import { CORE_ROLES, decide, ROLE_GRANTS } from '../lib/authz/catalogue';
 
 const read = (p: string) => readFileSync(join(__dirname, '..', '..', p), 'utf8');
 
@@ -63,7 +63,9 @@ test('who handles them: the Administrator and the Customer Care Lead, across the
   const who = (r: string) => decide({ userId: 'u', isSuperAdmin: false, roleSlugs: [r], branchId: 'b', departmentId: null }, 'privacy.requests.manage').allowed;
   assert.equal(who('administrator'), true);
   assert.equal(who('customer-care-lead'), true);
-  for (const r of Object.keys(ROLE_GRANTS).filter((r) => !['administrator', 'customer-care-lead'].includes(r))) assert.equal(who(r), false, r);
+  for (const r of Object.keys(ROLE_GRANTS).filter((r) => !['administrator', 'customer-care-lead', ...CORE_ROLES].includes(r))) assert.equal(who(r), false, r);
+  // The two-person edition: the Owner / MD and the Front Desk (Admin) do every office job, this one included.
+  for (const r of CORE_ROLES) assert.equal(who(r), true, r);
 });
 
 test('wired in: a colleague confirms who is asking; each step set once and audited; the copy only after that, made at each download', () => {

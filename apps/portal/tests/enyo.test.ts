@@ -291,7 +291,7 @@ test('the Job Card pre-fill link is validated, clipped and never submits', () =>
 test('the Open Job Card page checks the pre-fill on the server and only fills the form', () => {
   const page = read('app/(app)/workshop/job-cards/page.tsx');
   assert.match(page, /checkJobCardPrefill\(parseJobCardPrefill\(sp\)\)/);
-  assert.match(page, /<CustomerVehiclePicker initialCustomer=\{prefill\?\.customer\} initialVehicleId=\{prefill\?\.vehicleId\} \/>/);
+  assert.match(page, /<CustomerVehiclePicker initialCustomer=\{prefill\?\.customer\} initialVehicleId=\{prefill\?\.vehicleId\} (runsAlone=\{runsAlone\} )?\/>/);
   const server = read('lib/enyo/prefill-server.ts');
   assert.match(server, /allows\('workshop\.job_card\.create'\)/);
   assert.match(server, /prisma\.customer\.findFirst\(\{ where: \{ id: p\.customerId, \.\.\.\(await orgWhere\(\)\) \}/);
@@ -305,7 +305,7 @@ test('next step follows the record\'s state', () => {
   assert.match(nextStep({ ...base, approvalStatus: 'PENDING' }), /supervisor to approve the Job Card/);
   assert.match(nextStep({ ...base, hasTechnician: false }), /assigns a technician/);
   assert.match(nextStep({ ...base, estimateStatus: 'APPROVED' }), /Manager's final approval/);
-  assert.match(nextStep({ ...base, estimateStatus: 'MANAGER_APPROVED' }), /Notify customer/);
+  assert.match(nextStep({ ...base, estimateStatus: 'MANAGER_APPROVED' }), /Send estimate/);
   // With a deposit switched on (70%), the deposit is spelled out; with none (the default), approval alone.
   assert.match(nextStep({ ...base, estimateStatus: 'MANAGER_APPROVED', customerNotified: true, status: 'AWAITING_CUSTOMER_APPROVAL', paid: 20000 }), /approve the estimate[\s\S]*₦70,000 \(70% of ₦100,000\); ₦20,000 paid/);
   assert.match(nextStep({ ...base, estimateStatus: 'MANAGER_APPROVED', customerNotified: true, status: 'AWAITING_CUSTOMER_APPROVAL', paid: 20000, customerApproved: true }), /has approved\. Waiting for the deposit: ₦70,000/);

@@ -65,6 +65,29 @@ already holds its own customers or job cards, is refused. To switch the
 demo off: *Not a demo* on the console (its sign-ins are switched off on the
 spot), then take \`DEMO_STAFF_PASSWORD\` out of the environment.
 
+## The two-person walkthrough: the owner and the Front Desk
+
+The workshop runs on two roles, **Owner / MD** and **Front Desk (Admin)**.
+In the demo, \`md@${DEMO_DOMAIN}\` and \`frontdesk@${DEMO_DOMAIN}\` hold
+them (the other demo people are there to show a larger workshop, and are
+switched on for the demo only). This is the order for a presentation; a
+phone and a laptop side by side work well.
+
+| Step | Sign in as | Do this | What it shows |
+|---|---|---|---|
+| 1 | \`frontdesk\` | **Workshop → Job Cards → Open a new Job Card.** Pick a customer and vehicle, type the mileage and the complaint, press *Open Job Card*. | One person opens the job. Nothing waits for a supervisor; the mileage is recorded at check-in. |
+| 2 | \`frontdesk\` | On the Job Card, write the estimate: description, quantity, unit price. Tap *Part* or *Labour*. Press Enter for the next line, or paste several lines at once. | The simple estimate: one table, the subtotal, discount, VAT (on or off) and total always in view. On a phone each line is a card and the total stays at the bottom. |
+| 3 | \`frontdesk\` | *Save estimate*, approve it, then **Send estimate**. On a phone, *Share PDF on WhatsApp*; on a laptop, *Open WhatsApp* or *Download PDF*. | The email goes with the PDF attached, and WhatsApp is offered in the same step. No paid WhatsApp service. |
+| 4 | \`frontdesk\` | Move the job on. Where a step would wait for someone (the customer's answer, the quality check), choose to skip it and type a short reason. Record the payment, complete, close, check out. | The Front Desk runs the whole job alone; every skipped step and its reason is in the job's history. |
+| 5 | \`md\` | **Fleet.** Open a client company. | Each vehicle with its mileage, last service, next service due, open jobs and total spent; the fleet's vehicles due or overdue, in the workshop now, spend this month and this year, and what is still owed. |
+| 6 | \`md\` | On the fleet's page: **Fleet report**, choose the period, *Download PDF* or *Download Excel*, or *Email to* the fleet contact. Then **Send service reminder**. | The report the client company receives, and one reminder naming every vehicle due. |
+| 7 | \`md\` | **Organisation → How the workshop runs.** | The two switches: *The MD approves every estimate* (off) and *Front Desk sees money totals* (on). **Roles** shows the other roles, switched off until needed. |
+| 8 | \`frontdesk\` | **Data Exchange.** | *Moving from Zoho*: customers, vehicles, past invoices and past jobs in the order they load, each previewed before anything is saved; and the Excel exports of customers, vehicles, Job Cards and estimates. |
+
+Before a presentation, the platform team can press **IT control room → Demo
+organisation → Load / refresh the demo now**: the seven months are dated up
+to today again, so "this month" on the Fleet pages has money in it.
+
 ## The 15-minute tour for the directors
 
 Sign in as each person in turn (every address ends with
