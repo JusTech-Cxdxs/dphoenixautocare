@@ -3,7 +3,7 @@ import { CUSTOMER, SEED_PARTS, SUPERMANAGER, who } from './people';
 import { as, open, eventually, bellText, countMail, expectAuditEntry, expectNoUrlError, latestMail, readStock, urlError, waitOutcome } from './helpers';
 import { db, freshVehicle, idOfPart, journalDiagnosis, paymentsOn } from './db';
 import {
-  addLine, assignTechnician, expectStatus, jobNumber, jcForm, nextStep, notifyCustomer, openJobCard, recordPayment,
+  addLine, assignTechnician, expectEstimateTotal, expectStatus, jobNumber, jcForm, nextStep, notifyCustomer, openJobCard, recordPayment,
   requestStoreMatching, statusPanel, storeMatchesAll, submitEstimate, supervisorApproves, supervisorApprovesEstimate, technicianAccepts,
 } from './workflows';
 import { EXTERNAL_PROCUREMENT_ENABLED, EXTERNAL_PROCUREMENT_OFF, INVENTORY_ENABLED, INVENTORY_OFF, WARRANTY_ENABLED, WARRANTY_OFF } from './edition';
@@ -117,7 +117,7 @@ test(`the estimate is drafted by the technician and the supervisor${INVENTORY_EN
     await expect(page.getByText(`Matched: ${SEED_PARTS.brakePads.name}`).first()).toBeVisible();
   }
   // 2 × 15,000 + 8,000 + 20,000 + 1,500 = 59,500
-  await expect(page.getByText('Total Estimate').locator('..')).toContainText('₦59,500.00');
+  await expectEstimateTotal(page, '₦59,500.00');
 });
 
 test('approvals respect segregation of duties; the customer is notified by email', async ({ page, request }) => {

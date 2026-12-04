@@ -13,11 +13,14 @@ export function JobCardStatusForm({
   currentStatus,
   selectableStatuses,
   statusLabels,
+  askSkipReason = false,
 }: {
   jobCardId: string;
   currentStatus: string;
   selectableStatuses: readonly string[];
   statusLabels: Record<string, string>;
+  /** A person running the job alone: a reason is asked for, and required by the server when the move skips a step. */
+  askSkipReason?: boolean;
 }) {
   // Start on the first selectable status when the current one isn't
   // selectable (e.g. Cancelled, where only Checked Out is offered), so the
@@ -70,6 +73,13 @@ export function JobCardStatusForm({
           <p className="mt-1 text-[11px] text-[var(--ejo-text-muted)]">
             The full name of the person collecting the vehicle. It is printed on the Vehicle Collection Receipt.
           </p>
+        </div>
+      ) : null}
+      {askSkipReason && !isReworkTransition ? (
+        <div>
+          <label htmlFor="job-card-status-form-skipReason" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Reason, if this skips a step</label>
+          <input id="job-card-status-form-skipReason" name="skipReason" maxLength={300} placeholder="e.g. Customer approved by phone before the estimate was sent"
+            className="min-h-10 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]" />
         </div>
       ) : null}
       <div className="flex gap-2">

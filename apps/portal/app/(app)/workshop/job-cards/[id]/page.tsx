@@ -1,6 +1,6 @@
 import { actorLabel } from '@/lib/assist/rules';
 import { canRequestRoadTestOn } from '@/lib/actions/security';
-import { jobCardVisible, guardAnyPage, can, allows } from '@/lib/authz/server';
+import { jobCardVisible, guardAnyPage, can, allows, getPrincipal } from '@/lib/authz/server';
 import { organisationOfBranch, priceWarnings, shownDuration } from '@/lib/enyo/ml/models';
 import { getEnyoSettings } from '@/lib/enyo/settings';
 import { ReadyEstimate, UnusualPrice } from '@/components/enyo/EnyoInsights';
@@ -28,7 +28,7 @@ import { listRefunds } from '@/lib/actions/refunds';
 import { RefundsPanel } from '@/components/RefundsPanel';
 import { PrintMenu } from '@/components/print/PrintMenu';
 import { notFound } from 'next/navigation';
-import { getJobCard, getJobCardAuditTrail, getJobCardEstimate, getJobCardPayments, getCancellationRequests, getCloseRequests, listTechnicianCandidates, listEligibleSupervisorsForJobCard, listEligibleManagersForBranch, listEligibleFinanceOfficersForBranch, currentUserIsMasterAdmin, currentUserId } from '@/lib/actions/workshop';
+import { actsForAnyRole, getJobCard, getJobCardAuditTrail, getJobCardEstimate, getJobCardPayments, getCancellationRequests, getCloseRequests, listTechnicianCandidates, listEligibleSupervisorsForJobCard, listEligibleManagersForBranch, listEligibleFinanceOfficersForBranch, currentUserIsMasterAdmin, currentUserId } from '@/lib/actions/workshop';
 import { getJobCardSourcingNeeds } from '@/lib/actions/sourcing';
 import { listPartCategories, listPartTypes } from '@/lib/actions/store';
 import { EstimateLineItemForm } from '@/components/EstimateLineItemForm';
@@ -39,7 +39,7 @@ import { requestStoreMatchingFormAction } from '@/lib/actions/store-form-handler
 import { COMMON_ESTIMATE_LINE_DESCRIPTIONS } from '@/lib/workshop-constants';
 import { EstimateEditor } from '@/components/estimate/EstimateEditor';
 import { ENTRY_TYPES, isEntryType, type EntryType } from '@/lib/estimate-entry';
-import { assignTechnicianFormAction, approveJobCardFormAction, rejectJobCardFormAction, acceptTechnicianAssignmentFormAction, rejectTechnicianAssignmentFormAction, reassignSupervisorFormAction, updateEstimateLineItemFormAction, deleteEstimateLineItemFormAction, notifySupervisorAboutEstimateFormAction, notifyTechnicianAboutEstimateFormAction, submitEstimateForValidationFormAction, approveEstimateFormAction, approveEstimateAsManagerFormAction, setEstimateDiscountFormAction, setEstimateLineDiscountFormAction, returnEstimateForChangesFormAction, notifyCustomerOfApprovedEstimateFormAction, recordPaymentFormAction, requestJobCardCancellationFormAction, approveCancellationRequestFormAction, declineCancellationRequestFormAction, requestJobCardCloseFormAction, approveCloseRequestFormAction, declineCloseRequestFormAction, updateJobCardStatusFormAction } from '@/lib/actions/workshop-form-handlers';
+import { approveEstimateAloneFormAction, closeJobAloneFormAction, assignTechnicianFormAction, approveJobCardFormAction, rejectJobCardFormAction, acceptTechnicianAssignmentFormAction, rejectTechnicianAssignmentFormAction, reassignSupervisorFormAction, updateEstimateLineItemFormAction, deleteEstimateLineItemFormAction, notifySupervisorAboutEstimateFormAction, notifyTechnicianAboutEstimateFormAction, submitEstimateForValidationFormAction, approveEstimateFormAction, approveEstimateAsManagerFormAction, setEstimateDiscountFormAction, setEstimateLineDiscountFormAction, returnEstimateForChangesFormAction, notifyCustomerOfApprovedEstimateFormAction, recordPaymentFormAction, requestJobCardCancellationFormAction, approveCancellationRequestFormAction, declineCancellationRequestFormAction, requestJobCardCloseFormAction, approveCloseRequestFormAction, declineCloseRequestFormAction, updateJobCardStatusFormAction } from '@/lib/actions/workshop-form-handlers';
 import { formatDateOnly, formatDateTime } from '@/lib/utils/format-date';
 import { SubmitButton } from '@/components/SubmitButton';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
@@ -109,6 +109,9 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
   'assignment.accepted': 'Technician accepted assignment',
   'assignment.rejected': 'Technician rejected assignment',
   'estimate.saved': 'Estimate saved',
+  'estimate.approved_alone': 'Estimate approved (one person runs this job)',
+  'job_card.run_alone': 'Run by one person: no supervisor or technician steps',
+  'job_card.step_skipped': 'A step was skipped',
   'estimate.line_item_added': 'Estimate line added',
   'estimate.line_item_updated': 'Estimate line updated',
   'estimate.line_item_removed': 'Estimate line removed',
@@ -214,6 +217,11 @@ function formatAuditDetail(entry: { action: string; metadata: unknown }): string
       return typeof meta.invoiceNumber === 'string' ? meta.invoiceNumber : null;
     case 'job_card.created_from_vehicle_service':
       return typeof meta.serviceNumber === 'string' ? `From Vehicle Service ${meta.serviceNumber}` : null;
+    case 'job_card.step_skipped':
+      return `${STATUS_LABEL[String(meta.from)] ?? String(meta.from)} → ${STATUS_LABEL[String(meta.to)] ?? String(meta.to)}${typeof meta.reason === 'string' ? ` — Reason: ${meta.reason}` : ''}`;
+    case 'job_card.run_alone':
+    case 'estimate.approved_alone':
+      return Array.isArray(meta.steps) ? `${(meta.steps as string[]).join(', ')}${typeof meta.total === 'number' ? ` · total ${formatNaira(meta.total)}` : ''}` : null;
     case 'estimate.saved': {
       // In words: what this save added, changed and removed, and the new total.
       const count = (v: unknown) => (Array.isArray(v) ? v.length : 0);
@@ -417,7 +425,7 @@ export default async function JobCardDetailPage({
   // Round 1: everything that needs only the id, in parallel (each database
   // round trip crosses regions). An id the viewer can't see is a 404.
   if (!(await jobCardVisible(id, 'page'))) notFound();
-  const [jobCard, technicians, isMasterAdmin, viewerId, auditTrail, eligibleSupervisors, estimate, payments, cancellationRequests, closeRequests, sourcingFound, refunds, warranties, roadTests, billing, binOffer] = await Promise.all([
+  const [jobCard, technicians, isPlatformAdmin, viewerId, auditTrail, eligibleSupervisors, estimate, payments, cancellationRequests, closeRequests, sourcingFound, refunds, warranties, roadTests, billing, binOffer] = await Promise.all([
     getJobCard(id),
     listTechnicianCandidates(),
     currentUserIsMasterAdmin(),
@@ -437,6 +445,11 @@ export default async function JobCardDetailPage({
   ]);
   const invoice = await getJobCardInvoice(id).catch(() => null);
   if (!jobCard) notFound();
+  // The one-person workshop: a person who runs jobs alone has every step of
+  // this job on their screen, as the platform's Master Administrator does.
+  const runsAlone = !isPlatformAdmin && (await actsForAnyRole(jobCard.branchId));
+  const isMasterAdmin = isPlatformAdmin || runsAlone;
+  const viewerIsOwner = isPlatformAdmin || (await getPrincipal()).roleSlugs.includes('owner');
   // Parts requests (PRS) need the Store; external procurement (EPR) needs its
   // approvals. Either switched off: nothing to raise, list or link to.
   const sourcingNeeds = {
@@ -617,6 +630,12 @@ export default async function JobCardDetailPage({
         <div className="mb-6 max-w-xl">
           <FormFeedbackBanner kind="success" message="Who pays for that line is updated. The customer's total, deposit and balance have been recalculated." />
         </div>
+      ) : null}
+      {status === 'estimate-approved-alone' ? (
+        <div className="mb-6"><FormFeedbackBanner kind="success" message="Estimate approved. Send it to the customer when you are ready." /></div>
+      ) : null}
+      {status === 'estimate-with-md' ? (
+        <div className="mb-6"><FormFeedbackBanner kind="success" message="The estimate is with the MD for approval. They have been told." /></div>
       ) : null}
       {status === 'discount-saved' ? (
         <div className="mb-6 max-w-xl">
@@ -821,7 +840,7 @@ export default async function JobCardDetailPage({
               <div>
                 <dt className="text-[var(--ejo-text-muted)]">Assigned technician</dt>
                 <dd className="mt-0.5 font-medium text-[var(--ejo-text)]">
-                  {jobCard.assignedTechnician?.fullName ?? 'Unassigned'}
+                  {jobCard.technicianName ?? jobCard.assignedTechnician?.fullName ?? 'Unassigned'}
                   {jobCard.technicianAcceptanceStatus ? (
                     <span
                       className={`ml-2 rounded-full px-2 py-0.5 text-[10px] font-medium ${
@@ -1220,7 +1239,28 @@ export default async function JobCardDetailPage({
               </form>
             ) : null}
 
-            {estimate?.status === 'DRAFT' && isEstimateContributor && estimate.lineItems.length > 0 && !hasUnmatchedStoreParts ? (
+            {runsAlone && estimate && estimate.status !== 'MANAGER_APPROVED' && estimate.lineItems.length > 0 ? (
+              estimate.status === 'APPROVED' && billingSettings?.estimateNeedsMdApproval && !viewerIsOwner ? (
+                <p className="mt-4 border-t border-[var(--ejo-border)] pt-4 text-sm text-[var(--ejo-text-muted)]" data-testid="estimate-with-md">This estimate is with the MD for approval. It can be sent to the customer once the MD approves it.</p>
+              ) : (
+                <form action={approveEstimateAloneFormAction} className="mt-4 border-t border-[var(--ejo-border)] pt-4">
+                  <FormPendingOverlay />
+                  <input type="hidden" name="jobCardId" value={jobCard.id} />
+                  <p className="mb-2 text-xs text-[var(--ejo-text-muted)]">
+                    {billingSettings?.estimateNeedsMdApproval && !viewerIsOwner
+                      ? 'Save the estimate first. Every line needs a price. The MD approves it before it goes to the customer.'
+                      : 'Save the estimate first. Every line needs a price. Approving fixes the figures; then send it to the customer.'}
+                  </p>
+                  <SubmitButton
+                    label={billingSettings?.estimateNeedsMdApproval && !viewerIsOwner ? 'Send to the MD for approval' : 'Approve estimate'}
+                    pendingLabel="Saving…"
+                    className="min-h-11 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-5 text-sm font-semibold text-white hover:opacity-90"
+                  />
+                </form>
+              )
+            ) : null}
+
+            {!runsAlone && estimate?.status === 'DRAFT' && isEstimateContributor && estimate.lineItems.length > 0 && !hasUnmatchedStoreParts ? (
               <form action={submitEstimateForValidationFormAction} className="mt-4 border-t border-[var(--ejo-border)] pt-4">
                 <FormPendingOverlay />
                 <input type="hidden" name="jobCardId" value={jobCard.id} />
@@ -1235,7 +1275,7 @@ export default async function JobCardDetailPage({
               </form>
             ) : null}
 
-            {estimate?.status === 'SUBMITTED' && isApprover ? (
+            {!runsAlone && estimate?.status === 'SUBMITTED' && isApprover ? (
               <form action={approveEstimateFormAction} className="mt-4 border-t border-[var(--ejo-border)] pt-4">
                 <FormPendingOverlay />
                 <input type="hidden" name="jobCardId" value={jobCard.id} />
@@ -1247,7 +1287,7 @@ export default async function JobCardDetailPage({
               </form>
             ) : null}
 
-            {estimate?.status === 'APPROVED' && isEligibleManager ? (
+            {!runsAlone && estimate?.status === 'APPROVED' && isEligibleManager ? (
               <form action={approveEstimateAsManagerFormAction} className="mt-4 border-t border-[var(--ejo-border)] pt-4">
                 <FormPendingOverlay />
                 <input type="hidden" name="jobCardId" value={jobCard.id} />
@@ -1870,21 +1910,23 @@ export default async function JobCardDetailPage({
             {isMasterAdmin && !isCheckedOut ? (
               editStatus === 'true' ? (
                 <div className="mt-4 border-t border-[var(--ejo-border)] pt-3">
-                  <p className="text-[11px] font-medium text-[var(--ejo-warning)]">Master Admin override — bypasses the normal rules; use only to correct mistakes.</p>
-                  <JobCardStatusForm jobCardId={jobCard.id} currentStatus={jobCard.status} selectableStatuses={selectableStatuses} statusLabels={STATUS_LABEL} />
+                  {runsAlone
+                    ? <p className="text-xs text-[var(--ejo-text-muted)]">Move this job to any step. Skipping a step (the customer&apos;s answer, the quality check) needs a short reason, which is kept in the job&apos;s history.</p>
+                    : <p className="text-[11px] font-medium text-[var(--ejo-warning)]">Master Admin override — bypasses the normal rules; use only to correct mistakes.</p>}
+                  <JobCardStatusForm jobCardId={jobCard.id} currentStatus={jobCard.status} selectableStatuses={selectableStatuses} statusLabels={STATUS_LABEL} askSkipReason={runsAlone} />
                 </div>
               ) : (
                 <LoadingLink
                   href={`/workshop/job-cards/${jobCard.id}?editStatus=true#status-panel`}
                   className="mt-4 inline-block text-[11px] text-[var(--ejo-text-muted)] hover:text-[var(--ejo-primary)] hover:underline"
                 >
-                  Override status (Master Admin)
+                  {runsAlone ? 'Move to another step, or skip one' : 'Override status (Master Admin)'}
                 </LoadingLink>
               )
             ) : null}
           </div>
 
-          {!isCancelled && !isCheckedOut && (isMasterAdmin || jobCard.supervisorId === viewerId) ? (
+          {!isCancelled && !isCheckedOut && (isMasterAdmin || jobCard.supervisorId === viewerId) && (!runsAlone || technicians.some((t: { id: string }) => t.id !== viewerId)) ? (
             <div className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5">
               <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Assign technician</h2>
               <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">
@@ -2068,6 +2110,22 @@ export default async function JobCardDetailPage({
                   />
                 </form>
               </div>
+            </div>
+          ) : !pendingCloseRequest && runsAlone && jobCard.status === 'READY_FOR_COLLECTION' ? (
+            <div className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-primary)]/30 bg-[var(--ejo-primary)]/5 p-5">
+              <h2 className="text-sm font-semibold text-[var(--ejo-primary)]">Close this job</h2>
+              <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">
+                The work is finished and paid for (or a company is on credit, with its invoice). Then check the vehicle out when it is collected.
+              </p>
+              <form action={closeJobAloneFormAction} className="mt-3">
+                <FormPendingOverlay />
+                <input type="hidden" name="jobCardId" value={jobCard.id} />
+                <SubmitButton
+                  label="Close this job"
+                  pendingLabel="Closing…"
+                  className="min-h-11 w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 text-sm font-semibold text-white hover:opacity-90"
+                />
+              </form>
             </div>
           ) : !pendingCloseRequest && canRequestClose && jobCard.status === 'READY_FOR_COLLECTION' ? (
             <div className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-primary)]/30 bg-[var(--ejo-primary)]/5 p-5">

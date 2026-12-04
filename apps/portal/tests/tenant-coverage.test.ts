@@ -45,6 +45,8 @@ const READ_FENCES = [
   'branchOwnedByMyOrganisation', 'myOrganisationBranches', 'reachWhere', 'canSeeRecord', 'seeOrNull', 'authorizeOn', 'orgWhere',
   'orgOwned', 'inMyOrganisation', 'actingOrgWhere', 'visibleOrNull', 'branchWithinReach', 'firstReach', 'historyVisible',
   'getAppointment(', 'requireJobCardApprover', 'managerApprovers', 'me()', 'requireStoreStaff',
+  // The person tied to the Job Card, or someone who runs jobs alone AT THE JOB'S BRANCH (allows('workshop.job.run_alone', { branchId })).
+  'actsForAnyRole(',
   // Organisation structure (lib/actions/structure.ts): fenced to the person's organisation + authorize with the branch.
   'branchInMyOrg(', 'departmentInMyOrg(', 'orgFence(o)',
   // Postings for SAP (lib/actions/sap-postings.ts): the file fenced to the person's organisation, with the rights at its branch.
@@ -97,7 +99,7 @@ test('every read action that takes an id checks the record it reads', () => {
   for (const f of actions()) {
     if (WRITE.test(f.body) || !READ.test(f.body) || !TAKES_ID.test(f.sig)) continue;
     if (`${f.file}:${f.name}` in READ_EXCEPTIONS) continue;
-    if (!READ_FENCES.some((k) => f.body.includes(k))) missing.push(`${f.file}: ${f.name}`);
+    if (!READ_FENCES.some((k) => f.body.includes(k)) && !AUTHORIZE_WITH_RECORD.test(f.body)) missing.push(`${f.file}: ${f.name}`);
   }
   assert.deepEqual(missing, [], `Reads by id with no record check:\n${missing.join('\n')}`);
 });

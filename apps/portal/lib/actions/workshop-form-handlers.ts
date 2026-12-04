@@ -35,6 +35,8 @@ import {
   approveEstimateAsManager,
   setEstimateDiscount,
   saveEstimate,
+  approveEstimateAlone,
+  closeJobAlone,
   setEstimateLineDiscount,
   returnEstimateForChanges,
   notifyCustomerOfApprovedEstimate,
@@ -150,6 +152,7 @@ export async function createJobCardFormAction(formData: FormData) {
       complaints: formData.getAll('complaints').map((v) => String(v)),
       supervisorId: str(formData, 'supervisorId'),
       mileageAtCheckIn: num(formData, 'mileageAtCheckIn'),
+      technicianName: str(formData, 'technicianName') || undefined,
       // "What is this visit for?" — a routine service starts the next-service count at checkout.
       isService: str(formData, 'visitType') === 'SERVICE',
     });
@@ -166,7 +169,7 @@ export async function updateJobCardStatusFormAction(formData: FormData) {
   const id = str(formData, 'jobCardId');
   try {
     const status = str(formData, 'status') as JobCardStatus;
-    await updateJobCardStatus(id, status, str(formData, 'collectedByName'), str(formData, 'reworkReason'));
+    await updateJobCardStatus(id, status, str(formData, 'collectedByName'), str(formData, 'reworkReason'), str(formData, 'skipReason'));
   } catch (err) {
     const message = friendlyError(err, 'Could not update status.', 'workshop-form-handlers');
     redirect(`/workshop/job-cards/${id}?error=${encodeURIComponent(message)}`);
@@ -538,6 +541,34 @@ export async function saveEstimateAction(jobCardId: string, entry: unknown): Pro
   } catch (err) {
     return { ok: false, error: friendlyError(err, 'Could not save the estimate.', 'workshop-form-handlers') };
   }
+}
+
+/** The one-person workshop: approve the estimate in one step (or send it to the MD, when the setting asks). */
+export async function approveEstimateAloneFormAction(formData: FormData) {
+  const jobCardId = str(formData, 'jobCardId');
+  let waiting = false;
+  try {
+    waiting = (await approveEstimateAlone(jobCardId)).waitingForMd;
+  } catch (err) {
+    const message = friendlyError(err, 'Could not approve the estimate.', 'workshop-form-handlers');
+    redirect(`/workshop/job-cards/${jobCardId}?error=${encodeURIComponent(message)}`);
+  }
+  revalidatePath(`/workshop/job-cards/${jobCardId}`);
+  redirect(`/workshop/job-cards/${jobCardId}?status=${waiting ? 'estimate-with-md' : 'estimate-approved-alone'}`);
+}
+
+/** The one-person workshop: close a finished job in one step. */
+export async function closeJobAloneFormAction(formData: FormData) {
+  const jobCardId = str(formData, 'jobCardId');
+  try {
+    await closeJobAlone(jobCardId, formData.get('overCreditLimit') === 'on');
+  } catch (err) {
+    const message = friendlyError(err, 'Could not close the Job Card.', 'workshop-form-handlers');
+    redirect(`/workshop/job-cards/${jobCardId}?error=${encodeURIComponent(message)}`);
+  }
+  revalidatePath(`/workshop/job-cards/${jobCardId}`);
+  revalidatePath('/workshop/job-cards');
+  redirect(`/workshop/job-cards/${jobCardId}?status=closed`);
 }
 
 export async function setEstimateLineDiscountFormAction(formData: FormData) {

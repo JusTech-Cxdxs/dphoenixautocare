@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { SUPERMANAGER, who } from './people';
 import { as, open, expectNoUrlError, latestMail, waitOutcome } from './helpers';
 import { freshVehicle } from './db';
-import { addLine, assignTechnician, card, jcForm, jobNumber, openJobCard, submitEstimate, supervisorApprovesEstimate } from './workflows';
+import { addLine, assignTechnician, card, expectEstimateTotal, jcForm, jobNumber, openJobCard, submitEstimate, supervisorApprovesEstimate } from './workflows';
 
 /**
  * The "no" paths of a Job Card: a supervisor turns it down (with a reason)
@@ -105,13 +105,21 @@ test('the Manager sends the estimate back for changes; the supervisor fixes and 
   await as(page, SUPERMANAGER);
   await open(page, S.url);
   // The supervisor can correct a submitted estimate.
-  await card(page, 'Estimate').getByRole('link', { name: 'Edit' }).first().click();
-  const edit = page.locator('form').filter({ has: page.locator('input[name="lineItemId"]') });
-  await edit.locator('input[name="description"]').fill('Wheel alignment and tyre rotation');
-  await edit.locator('input[name="unitPrice"]').fill('15000');
-  await edit.getByRole('button', { name: 'Save' }).click();
-  await expect(card(page, 'Estimate').getByRole('cell', { name: 'Wheel alignment and tyre rotation' })).toBeVisible();
-  await expect(page.getByText('Total Estimate').locator('..')).toContainText('₦15,000.00');
+  const editor = page.getByTestId('estimate-editor');
+  if (await editor.isVisible().catch(() => false)) {
+    await editor.getByLabel('Line 1 description').fill('Wheel alignment and tyre rotation');
+    await editor.getByLabel('Line 1 unit price').fill('15000');
+    await editor.getByRole('button', { name: 'Save estimate' }).click();
+    await expect(editor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
+  } else {
+    await card(page, 'Estimate').getByRole('link', { name: 'Edit' }).first().click();
+    const edit = page.locator('form').filter({ has: page.locator('input[name="lineItemId"]') });
+    await edit.locator('input[name="description"]').fill('Wheel alignment and tyre rotation');
+    await edit.locator('input[name="unitPrice"]').fill('15000');
+    await edit.getByRole('button', { name: 'Save' }).click();
+    await expect(card(page, 'Estimate').getByRole('cell', { name: 'Wheel alignment and tyre rotation' })).toBeVisible();
+  }
+  await expectEstimateTotal(page, '₦15,000.00');
   await supervisorApprovesEstimate(page);
 
   await as(page, 'workshop-manager');

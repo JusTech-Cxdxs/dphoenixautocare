@@ -29,13 +29,13 @@ export function customerTotal(lines: { amount: unknown; billTo?: string | null; 
 }
 
 /** The organisation's billing switches, selected wherever a total is worked out. */
-export const BILLING_SETTINGS_SELECT = { vatEnabled: true, vatRate: true, vatNumber: true, discountApprovalPercent: true, depositRequired: true, depositPercent: true } as const;
+export const BILLING_SETTINGS_SELECT = { vatEnabled: true, vatRate: true, vatNumber: true, discountApprovalPercent: true, depositRequired: true, depositPercent: true, estimateNeedsMdApproval: true } as const;
 /** The same, reached from a Job Card (its branch's organisation). */
 export const JOB_CARD_BILLING_SELECT = { branch: { select: { businessUnit: { select: { organisation: { select: BILLING_SETTINGS_SELECT } } } } } } as const;
 /** The estimate fields every total needs. */
 export const ESTIMATE_TOTALS_SELECT = { discountAmount: true, vatRate: true, lineItems: { select: { amount: true, billTo: true, discountAmount: true } } } as const;
 
-export type BillingSettings = VatSetting & DepositSetting & { vatNumber?: string | null; discountApprovalPercent?: number | null };
+export type BillingSettings = VatSetting & DepositSetting & { vatNumber?: string | null; discountApprovalPercent?: number | null; /** The MD gives the final word on each estimate (How the workshop runs). */ estimateNeedsMdApproval?: boolean };
 type EstimateForTotals = { discountAmount?: unknown; vatRate?: unknown; lineItems: readonly BillingLine[] } | null | undefined;
 
 /** The organisation's settings from a Job Card selected with JOB_CARD_BILLING_SELECT. */

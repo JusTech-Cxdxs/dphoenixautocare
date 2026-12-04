@@ -20,7 +20,10 @@ type AsyncState = 'idle' | 'loading' | 'success' | 'error';
 export function CustomerVehiclePicker({
   initialCustomer,
   initialVehicleId,
+  runsAlone = false,
 }: {
+  /** The person opening the Job Card runs it themselves (the one-person workshop): no supervisor to choose; the technician's name is typed instead. */
+  runsAlone?: boolean;
   /** Pre-filled customer (an Enyo draft, checked on the server against the person's organisation). */
   initialCustomer?: { id: string; label: string } | null;
   /** Pre-filled vehicle: chosen once that customer's vehicles have loaded, if it is one of them. */
@@ -140,7 +143,19 @@ export function CustomerVehiclePicker({
         </p>
       </div>
 
-      {selectedVehicle ? (
+      {selectedVehicle && runsAlone ? (
+        <div>
+          {!selectedVehicle.vehicleType ? (
+            <p className="mb-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/30 bg-[var(--ejo-warning)]/5 px-3 py-2 text-xs text-[var(--ejo-warning)]">
+              This vehicle has no Passenger/Commercial type on file — set it on the{' '}
+              <LoadingLink href="/workshop/vehicles" className="underline">Vehicles page</LoadingLink> before opening a Job Card for it.
+            </p>
+          ) : null}
+          <label htmlFor="job-card-technician-name" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Technician <span className="font-normal">— the name on the job sheet (optional)</span></label>
+          <input id="job-card-technician-name" name="technicianName" maxLength={120} placeholder="e.g. Sunday" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]" />
+          <p className="mt-1 text-[11px] text-[var(--ejo-text-muted)]">You run this job yourself: nothing waits for a supervisor.</p>
+        </div>
+      ) : selectedVehicle ? (
         <div>
           <label className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">
             Assign to supervisor <span className="text-[var(--ejo-error)]">*</span>

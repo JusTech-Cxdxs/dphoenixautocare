@@ -60,6 +60,9 @@ export const suggestion = (page: Page, option: RegExp | string): Locator =>
 export async function openJobCard(page: Page, opts: { plate: string; customer?: string; supervisor?: Person; complaint?: string; mileage?: number; service?: boolean }): Promise<string> {
   return test.step(`front desk opens a ${opts.service ? 'service ' : ''}Job Card for ${opts.plate}`, async () => {
     await page.goto('/workshop/job-cards');
+    // On a narrow screen the form sits behind a button above the list.
+    const reveal = page.getByRole('button', { name: 'Open a new Job Card' });
+    if (await reveal.isVisible().catch(() => false)) await reveal.click();
     const form = jcForm(page, 'Open Job Card');
     // "What is this visit for?" — Repair is chosen by default.
     if (opts.service) await form.getByRole('radio', { name: 'Service' }).check();
@@ -129,6 +132,13 @@ export async function technicianAccepts(page: Page, url: string, tech: Person = 
 type Line =
   | { type: 'STORE_PART'; partType: string; qty?: number }
   | { type: 'LABOUR' | 'SUNDRY' | 'INTERNAL_JOB' | 'EXTERNAL_PART' | 'EXTERNAL_JOB'; description: string; qty?: number; price?: number };
+
+/** The estimate's total: on the one-screen entry while it is being written, on the read-only card after. */
+export async function expectEstimateTotal(page: Page, amount: string) {
+  const editor = page.getByTestId('estimate-editor');
+  if ((await editor.count()) > 0) await expect(editor.getByTestId('estimate-total')).toContainText(amount);
+  else await expect(page.getByText('Total Estimate').locator('..')).toContainText(amount);
+}
 
 /** Add one estimate line as whoever is signed in (supervisor or technician). */
 export async function addLine(page: Page, line: Line) {

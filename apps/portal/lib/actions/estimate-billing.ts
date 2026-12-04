@@ -73,7 +73,7 @@ export async function getJobCardBilling(jobCardId: string) {
     lines: lines.map((l: (typeof lines)[number]) => ({ ...l, amount: l.amount === null ? null : Number(l.amount), discountAmount: l.discountAmount === null ? null : Number(l.discountAmount) })),
     split,
     totals,
-    settings: { vatEnabled: settings.vatEnabled, vatRate: Number(settings.vatRate), vatNumber: settings.vatNumber ?? null, discountApprovalPercent: settings.discountApprovalPercent ?? null },
+    settings: { vatEnabled: settings.vatEnabled, vatRate: Number(settings.vatRate), vatNumber: settings.vatNumber ?? null, discountApprovalPercent: settings.discountApprovalPercent ?? null, estimateNeedsMdApproval: Boolean(settings.estimateNeedsMdApproval) },
     netPaid: Math.round(paid * 100) / 100,
     overpaid: Math.max(0, Math.round((paid - totals.total) * 100) / 100),
     warranties: warranties.map((w: (typeof warranties)[number]) => ({ id: w.id, warrantyNumber: w.warrantyNumber, kind: w.kind, subject: w.subjectDescription, provider: w.provider.name })),

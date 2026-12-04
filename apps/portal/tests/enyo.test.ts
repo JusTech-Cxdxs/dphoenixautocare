@@ -291,7 +291,7 @@ test('the Job Card pre-fill link is validated, clipped and never submits', () =>
 test('the Open Job Card page checks the pre-fill on the server and only fills the form', () => {
   const page = read('app/(app)/workshop/job-cards/page.tsx');
   assert.match(page, /checkJobCardPrefill\(parseJobCardPrefill\(sp\)\)/);
-  assert.match(page, /<CustomerVehiclePicker initialCustomer=\{prefill\?\.customer\} initialVehicleId=\{prefill\?\.vehicleId\} \/>/);
+  assert.match(page, /<CustomerVehiclePicker initialCustomer=\{prefill\?\.customer\} initialVehicleId=\{prefill\?\.vehicleId\} (runsAlone=\{runsAlone\} )?\/>/);
   const server = read('lib/enyo/prefill-server.ts');
   assert.match(server, /allows\('workshop\.job_card\.create'\)/);
   assert.match(server, /prisma\.customer\.findFirst\(\{ where: \{ id: p\.customerId, \.\.\.\(await orgWhere\(\)\) \}/);

@@ -167,7 +167,7 @@ test('createJobCard takes "Service", stores it, audits it; an escalated Job Card
   const fn = w.slice(w.indexOf('export async function createJobCard('), w.indexOf('export async function updateJobCardStatus('));
   assert.match(fn, /const isService = input\.isService === true && !escalatedServiceId;/);
   assert.match(fn, /mileageAtCheckIn: input\.mileageAtCheckIn \?\? null,\s*isService,/);
-  assert.match(fn, /metadata: \{ jobNumber: created\.jobNumber, departmentId: department\.id, supervisorId: input\.supervisorId, isService \}/);
+  assert.match(fn, /metadata: \{ jobNumber: created\.jobNumber, departmentId: department\.id, supervisorId, isService[,} ]/);
   assert.match(read('lib/actions/workshop-form-handlers.ts'), /isService: str\(formData, 'visitType'\) === 'SERVICE'/);
   const page = read('app/(app)/workshop/job-cards/page.tsx');
   assert.match(page, /<legend[^>]*>What is this visit for\?<\/legend>/);

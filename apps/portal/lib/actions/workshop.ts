@@ -911,8 +911,11 @@ export type CreateJobCardInput = {
   customerId: string;
   vehicleId: string;
   complaints: string[];
+  /** Left out by a person who runs the job alone: they supervise it themselves. */
   supervisorId: string;
   mileageAtCheckIn?: number;
+  /** Who will do the work, as on the paper job sheet (a one-person workshop's technicians do not sign in). */
+  technicianName?: string;
   /** Set when this Job Card continues an escalated Vehicle Service; the
    * customer's acknowledgment email then explains the escalation. */
   escalatedFromServiceNumber?: string;
@@ -948,9 +951,7 @@ export async function createJobCard(input: CreateJobCardInput) {
   if (!input.customerId || !input.vehicleId || complaints.length === 0) {
     throw new WorkshopActionError('Customer, vehicle, and at least one complaint are required to open a Job Card.');
   }
-  if (!input.supervisorId) {
-    throw new WorkshopActionError('A supervisor must be assigned to open a Job Card.');
-  }
+  const technicianName = input.technicianName?.replace(/\s+/g, ' ').trim().slice(0, 120) || null;
   if (input.mileageAtCheckIn !== undefined && input.mileageAtCheckIn !== null && (!Number.isInteger(input.mileageAtCheckIn) || input.mileageAtCheckIn < 0 || input.mileageAtCheckIn > 5_000_000)) {
     throw new WorkshopActionError('Enter the mileage as a whole number of kilometres.');
   }
@@ -981,12 +982,21 @@ export async function createJobCard(input: CreateJobCardInput) {
     );
   }
   const department = await getWorkshopDepartmentForVehicleType(vehicle.vehicleType);
+  const branchId = await getWorkshopBranchId();
 
-  if (!(await isEligibleSupervisor(input.supervisorId, department.id))) {
+  // The one-person workshop: whoever opens the Job Card runs it. They are
+  // its supervisor and its technician from the start, so nothing waits for
+  // an approval or an acceptance nobody else is there to give. The job's
+  // history says so.
+  const alone = !escalatedServiceId && (!input.supervisorId || input.supervisorId === user.id) && (await actsForAnyRole(branchId));
+  const supervisorId = alone ? user.id : input.supervisorId;
+  if (!supervisorId) {
+    throw new WorkshopActionError('A supervisor must be assigned to open a Job Card.');
+  }
+  if (!alone && !(await isEligibleSupervisor(supervisorId, department.id))) {
     throw new WorkshopActionError('The selected supervisor is not eligible for this vehicle\'s Workshop department.');
   }
 
-  const branchId = await getWorkshopBranchId();
   // An escalated Job Card continues a Vehicle Service, whose row keeps the clock.
   const isService = input.isService === true && !escalatedServiceId;
 
@@ -1008,11 +1018,13 @@ export async function createJobCard(input: CreateJobCardInput) {
         departmentId: department.id,
         customerId: input.customerId,
         vehicleId: input.vehicleId,
-        supervisorId: input.supervisorId,
+        supervisorId,
         mileageAtCheckIn: input.mileageAtCheckIn ?? null,
         isService,
+        technicianName,
         createdById: user.id,
         status: JobCardStatus.CHECKED_IN,
+        ...(alone ? { approvalStatus: 'APPROVED' as const, approvedById: user.id, approvedAt: new Date(), assignedTechnicianId: user.id, technicianAcceptanceStatus: 'ACCEPTED' as const, technicianRespondedAt: new Date() } : {}),
         // Escalation: linked to its Vehicle Service in the same write.
         ...(escalatedServiceId ? { escalatedFromVehicleService: { connect: { id: escalatedServiceId } } } : {}),
         complaints: {
@@ -1060,9 +1072,9 @@ export async function createJobCard(input: CreateJobCardInput) {
     throw new WorkshopActionError('Could not generate a unique Job Card number after several attempts — please try again.');
   }
 
-  // Notify the assigned supervisor. Fail-soft: an email failure never undoes
-  // the creation.
-  try {
+  // Notify the assigned supervisor (nobody to tell when the person opening it runs it alone).
+  // Fail-soft: an email failure never undoes the creation.
+  if (!alone) try {
     const orgContext = await getWorkshopOrgContext(department.name);
     const portalUrl = portalBaseUrl();
     await whatsAppToStaff({
@@ -1125,8 +1137,17 @@ export async function createJobCard(input: CreateJobCardInput) {
     action: 'job_card.created',
     entityType: 'JobCard',
     entityId: created.id,
-    metadata: { jobNumber: created.jobNumber, departmentId: department.id, supervisorId: input.supervisorId, isService },
+    metadata: { jobNumber: created.jobNumber, departmentId: department.id, supervisorId, isService, ...(technicianName ? { technician: technicianName } : {}) },
   });
+  if (alone) {
+    await writeAuditLog({
+      userId: user.id,
+      action: 'job_card.run_alone',
+      entityType: 'JobCard',
+      entityId: created.id,
+      metadata: { steps: ['Supervisor approval', 'Technician assignment'], reason: 'One person runs this job: no supervisor or technician signs in' },
+    });
+  }
 
   // Enyo: what similar past jobs needed, stored after the creation has
   // committed (Shadow / Suggest mode). Never in the way: errors are only logged.
@@ -1135,7 +1156,7 @@ export async function createJobCard(input: CreateJobCardInput) {
   return created;
 }
 
-export async function updateJobCardStatus(id: string, status: JobCardStatus, collectedByName?: string, reworkReason?: string) {
+export async function updateJobCardStatus(id: string, status: JobCardStatus, collectedByName?: string, reworkReason?: string, skipReason?: string) {
   const user = await requireUser();
   const jobCard = await prisma.jobCard.findUnique({
     where: { id },
@@ -1223,8 +1244,19 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
   // Enforce the standard forward progression server-side. Master Admin
   // bypasses it. CHECKED_OUT and cancellation moves are covered by the guards
   // above; this only handles plain single-step moves.
+  // A person who runs the job alone may move it past a step that normally
+  // waits for someone else (the customer's answer, the quality check), with a
+  // short reason that is kept in the job's history.
+  let skippedStep = false;
   if (priorStatus !== status && priorStatus !== JobCardStatus.CANCELLED) {
     const isMasterAdmin = await actsForAnyRole(jobCard.branchId);
+    if (isMasterAdmin && !(await currentUserIsMasterAdmin())) {
+      const usual = getSelectableJobCardStatuses(priorStatus, { isMasterAdmin: false, isSupervisor: true, isAssignedTechnician: true, isEligibleManager: true });
+      skippedStep = !usual.includes(status) && !isReworkMove(priorStatus, status);
+      if (skippedStep && (skipReason?.trim().length ?? 0) < 3) {
+        throw new WorkshopActionError('This skips a step. Give a short reason: it is kept in the job\'s history.');
+      }
+    }
     if (!isMasterAdmin) {
       const managers = await listEligibleManagersForBranch(jobCard.branchId);
       const roleContext = {
@@ -1515,12 +1547,12 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
 
   await writeAuditLog({
     userId: user.id,
-    action: isReworkTransition ? 'job_card.rework_requested' : 'job_card.status_updated',
+    action: isReworkTransition ? 'job_card.rework_requested' : skippedStep ? 'job_card.step_skipped' : 'job_card.status_updated',
     entityType: 'JobCard',
     entityId: id,
     metadata: isReworkTransition
       ? { from: priorStatus, to: status, reason: reworkReason?.trim() }
-      : { from: priorStatus, to: status },
+      : skippedStep ? { from: priorStatus, to: status, reason: skipReason!.trim().slice(0, 300) } : { from: priorStatus, to: status },
   });
 
   return result;
@@ -2564,6 +2596,87 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
     },
   });
   return { lines: entry.lines.length, total: totals.total, ids: entry.lines.map((l) => l.id ?? newIds.get(l) ?? '') };
+}
+
+/**
+ * The one-person workshop: the person running the job finishes the
+ * estimate's checks in one step — what the technician submits, the
+ * supervisor validates and the manager finally approves. Every line must be
+ * priced; the VAT is fixed now; a discount is theirs to approve.
+ *
+ * With "The MD approves estimates" switched on (Organisation → How the
+ * workshop runs), anyone but the Owner / MD stops one step short: the
+ * estimate waits for the MD, who is told.
+ */
+export async function approveEstimateAlone(jobCardId: string): Promise<{ waitingForMd: boolean }> {
+  await refuseDuringAssist('approveEstimateAlone');
+  const estimate = await prisma.estimate.findUnique({
+    where: { jobCardId },
+    select: {
+      id: true, status: true, discountAmount: true, discountApprovedAt: true, vatExempt: true, vatRate: true,
+      lineItems: { select: { amount: true, billTo: true, discountAmount: true, unitPrice: true, description: true } },
+      jobCard: { select: { branchId: true, jobNumber: true, supervisorId: true, assignedTechnicianId: true, branch: { select: { businessUnit: { select: { organisation: { select: BILLING_SETTINGS_SELECT } } } } } } },
+    },
+  });
+  if (!estimate) throw new WorkshopActionError('This Job Card has no estimate yet. Add its lines and save first.');
+  const user = await requireUser();
+  await authorize('workshop.job.run_alone', { branchId: estimate.jobCard.branchId }, 'approveEstimateAlone');
+  if (estimate.status === 'MANAGER_APPROVED') throw new WorkshopActionError('This estimate is already approved.');
+  if (estimate.lineItems.length === 0) throw new WorkshopActionError('Add at least one line before approving the estimate.');
+  const unpriced = estimate.lineItems.filter((l) => l.unitPrice === null);
+  if (unpriced.length > 0) throw new WorkshopActionError(`Every line needs a price before the estimate is approved. No price yet: ${unpriced.slice(0, 3).map((l) => l.description).join('; ')}${unpriced.length > 3 ? '…' : ''}.`);
+  const settings = estimate.jobCard.branch.businessUnit.organisation;
+  const p = await getPrincipal();
+  const isOwner = p.isSuperAdmin || p.roleSlugs.includes('owner');
+
+  if (settings.estimateNeedsMdApproval && !isOwner) {
+    // The usual steps, up to the Manager's: the MD gives the final word.
+    if (estimate.status === 'DRAFT') await submitEstimateForValidation(jobCardId);
+    if (estimate.status !== 'APPROVED') await approveEstimate(jobCardId);
+    return { waitingForMd: true };
+  }
+
+  const totals = jobCardTotals(estimate, settings);
+  const now = new Date();
+  const discountNow = !estimate.discountApprovedAt && discountNeedsManager(totals, settings.discountApprovalPercent);
+  claimed(await prisma.estimate.updateMany({
+    // Only from the state this person saw, with the discount they saw.
+    where: { id: estimate.id, status: estimate.status, discountAmount: estimate.discountAmount },
+    data: {
+      status: 'MANAGER_APPROVED',
+      ...(estimate.status === 'DRAFT' ? { submittedAt: now } : {}),
+      ...(estimate.status !== 'APPROVED' ? { approvedAt: now, approvedById: user.id } : {}),
+      managerApprovedAt: now, managerApprovedById: user.id,
+      vatRate: estimate.vatExempt ? 0 : settings.vatEnabled ? Number(settings.vatRate) : 0,
+      ...(discountNow ? { discountApprovedById: user.id, discountApprovedAt: now } : {}),
+    },
+  }), 'This estimate was just changed by someone else — refresh the page.');
+  await writeAuditLog({
+    userId: user.id,
+    action: 'estimate.approved_alone',
+    entityType: 'JobCard',
+    entityId: jobCardId,
+    metadata: { steps: ['Submitted', 'Checked', 'Final approval'], reason: 'One person runs this job', total: totals.total, ...(discountNow ? { discountApproved: totals.discountAmount } : {}) },
+  });
+  return { waitingForMd: false };
+}
+
+/**
+ * The one-person workshop: closes a Job Card that is Ready for Collection in
+ * one step — the request and its approval, which two people would give. The
+ * money rules are the same: paid in full, or an organisation on credit with
+ * its invoice (over its credit limit only with overCreditLimit).
+ */
+export async function closeJobAlone(jobCardId: string, overCreditLimit = false): Promise<void> {
+  await refuseDuringAssist('closeJobAlone');
+  const jobCard = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true } });
+  if (!jobCard) throw new WorkshopActionError('Job Card not found.');
+  await authorize('workshop.job.run_alone', { branchId: jobCard.branchId }, 'closeJobAlone');
+  const pending = await prisma.closeRequest.findFirst({ where: { jobCardId, status: 'PENDING' }, select: { id: true } });
+  if (!pending) await requestJobCardClose(jobCardId, { alone: true });
+  const request = pending ?? (await prisma.closeRequest.findFirst({ where: { jobCardId, status: 'PENDING' }, orderBy: { requestedAt: 'desc' }, select: { id: true } }));
+  if (!request) throw new WorkshopActionError('The close could not be started — refresh the page.');
+  await approveCloseRequest(request.id, 'Closed by the person running the job (one-person workshop).', overCreditLimit);
 }
 
 /** An informal "please take a look" email while the estimate is being
@@ -4002,7 +4115,7 @@ export async function getCloseRequests(jobCardId: string) {
 
 /** Logs a close request and notifies the branch's Managers. Status is
  * unchanged until a Manager approves. */
-export async function requestJobCardClose(jobCardId: string): Promise<void> {
+export async function requestJobCardClose(jobCardId: string, opts?: { alone?: boolean }): Promise<void> {
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
     select: {
@@ -4065,6 +4178,8 @@ export async function requestJobCardClose(jobCardId: string): Promise<void> {
     entityId: jobCardId,
   });
 
+  // One person asking and deciding in the same step (closeJobAlone): nobody is waiting to be told.
+  if (opts?.alone && (await actsForAnyRole(jobCard.branchId))) return;
   try {
     // Independent lookups for the email, run in parallel.
     const [requester, orgContext] = await Promise.all([prisma.user.findUnique({ where: { id: user.id }, select: { fullName: true } }), getWorkshopOrgContext(jobCard.department?.name)]);
