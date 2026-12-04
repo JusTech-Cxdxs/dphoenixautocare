@@ -133,6 +133,31 @@ type Line =
 /** Add one estimate line as whoever is signed in (supervisor or technician). */
 export async function addLine(page: Page, line: Line) {
   await test.step(`add estimate line ${line.type}`, async () => {
+    // The one-screen estimate entry (the Store switched off): fill the next row and save the estimate.
+    const editor = page.getByTestId('estimate-editor');
+    if (line.type !== 'STORE_PART' && (await editor.count()) > 0) {
+      const rows = editor.getByTestId('estimate-row');
+      let n = await rows.count();
+      const spare = n > 0 && (await rows.nth(n - 1).locator('[data-field="description"]').inputValue()) === '';
+      if (!spare) {
+        await editor.getByRole('button', { name: '+ Add a line' }).click();
+        n += 1;
+        await expect(rows).toHaveCount(n);
+      }
+      const row = rows.nth(n - 1);
+      await row.locator('[data-field="description"]').fill(line.description);
+      const everyday = line.type === 'LABOUR' || line.type === 'EXTERNAL_PART';
+      if (!everyday && (await row.locator('select').count()) === 0) await editor.getByRole('button', { name: 'More', exact: true }).click();
+      if ((await row.locator('select').count()) > 0) await row.locator('select').selectOption(line.type);
+      else await row.getByRole('radio', { name: line.type === 'LABOUR' ? 'Labour' : 'Part', exact: true }).click();
+      if (line.qty) await row.getByLabel(/quantity$/).fill(String(line.qty));
+      if (line.price !== undefined) await row.getByLabel(/unit price$/).fill(String(line.price));
+      await editor.getByRole('button', { name: 'Save estimate' }).click();
+      await expect(editor.getByRole('button', { name: 'Saved', exact: true }), `saving the estimate: ${(await editor.getByRole('alert').allInnerTexts()).join(' ')}`).toBeVisible();
+      const id = /\/workshop\/job-cards\/([^/?#]+)/.exec(page.url())?.[1];
+      await expect.poll(() => db().estimateLineItem.count({ where: { estimate: { jobCardId: id }, description: line.description } }), { message: `"${line.description}" is saved` }).toBe(1);
+      return;
+    }
     const form = page.locator('form').filter({ has: page.locator('select[name="type"]') });
     const before = await estimateRows(page).count();
     await form.locator('select[name="type"]').selectOption(line.type);

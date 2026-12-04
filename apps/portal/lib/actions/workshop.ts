@@ -2427,7 +2427,7 @@ export async function setEstimateDiscount(jobCardId: string, amount: number, rea
  * worked out here from quantity × unit price, never taken from the screen.
  * Store Part lines are the Store's and are left as they are.
  */
-export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ lines: number; total: number }> {
+export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ lines: number; total: number; ids: string[] }> {
   let entry;
   try {
     entry = cleanEntry(raw);
@@ -2484,11 +2484,12 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
   const vatChanged = vatExempt !== (jobCard.estimate?.vatExempt ?? false);
   const mileageChanged = entry.mileage !== null && entry.mileage !== jobCard.mileageAtCheckIn;
   if (diff.added.length + diff.changed.length + diff.removed.length === 0 && !discountChanged && !vatChanged && !mileageChanged) {
-    return { lines: entry.lines.length, total: totals.total };
+    return { lines: entry.lines.length, total: totals.total, ids: entry.lines.map((l) => l.id ?? '') };
   }
 
   const estimate = jobCard.estimate ?? await prisma.estimate.upsert({ where: { jobCardId }, update: {}, create: { jobCardId, createdById: editor.id }, select: { id: true } });
   const savedDiscount = new Map(existing.map((l) => [l.id, l.discountAmount === null ? null : Number(l.discountAmount)]));
+  const newIds = new Map<object, string>();
   await withEstimateUnchanged(estimate.id, status, async (tx) => {
     for (const l of diff.removed) await tx.estimateLineItem.delete({ where: { id: l.id } });
     for (const c of diff.changed) {
@@ -2505,9 +2506,11 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
       });
     }
     for (const l of diff.added) {
-      await tx.estimateLineItem.create({
+      const made = await tx.estimateLineItem.create({
         data: { estimateId: estimate.id, type: l.type, description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, amount: lineTotal(l), unitOfMeasure: l.unitOfMeasure ?? null, enteredById: editor.id },
+        select: { id: true },
       });
+      newIds.set(l, made.id);
     }
     if (discountChanged || vatChanged) {
       await tx.estimate.update({
@@ -2540,7 +2543,7 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
       total: totals.total,
     },
   });
-  return { lines: entry.lines.length, total: totals.total };
+  return { lines: entry.lines.length, total: totals.total, ids: entry.lines.map((l) => l.id ?? newIds.get(l) ?? '') };
 }
 
 /** An informal "please take a look" email while the estimate is being

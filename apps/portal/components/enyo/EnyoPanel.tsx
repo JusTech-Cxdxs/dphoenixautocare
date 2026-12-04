@@ -51,7 +51,8 @@ const PANEL_CSS = `
 `;
 
 /** Keeps the page's last line clear of the launcher. */
-const LAUNCHER_ROOM = '@media screen{#main{padding-bottom:calc(5.25rem + env(safe-area-inset-bottom))}}';
+// --ejo-launcher-room lets a bar that sticks to the bottom of the page (the estimate's total) sit in that space.
+const LAUNCHER_ROOM = '@media screen{#main{--ejo-launcher-room:calc(5.25rem + env(safe-area-inset-bottom));padding-bottom:var(--ejo-launcher-room)}}';
 
 /** The avatar, with the mouth following the voice or the stream while speaking. */
 function LiveAvatar({ mood, size, mouth, hair, glasses }: { mood: EnyoMood; size: number; mouth: MouthDriver; hair: EnyoPrefs['hair']; glasses: boolean }) {

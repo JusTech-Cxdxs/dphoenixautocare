@@ -712,7 +712,8 @@ export default async function JobCardDetailPage({
         })()}
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+      {/* While the estimate is being written it gets the page's full width up to a wide screen, so its table has room. */}
+      <div className={useEstimateEditor ? 'grid gap-6 2xl:grid-cols-[minmax(0,1fr)_320px]' : 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]'}>
         <div className="space-y-6">
           {nextService ? (
             <div data-testid="job-card-next-service" className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-info)]/30 bg-[var(--ejo-info)]/5 p-6">
@@ -926,7 +927,7 @@ export default async function JobCardDetailPage({
             {useEstimateEditor ? (
               // Writing the estimate: the whole of it on one screen, saved in one step.
               <EstimateEditor
-                key={`${estimate?.status ?? 'new'}:${estimate?.discountAmount ?? ''}:${estimate?.vatExempt ?? ''}:${jobCard.mileageAtCheckIn ?? ''}:${estimateLineItems.map((li: (typeof estimateLineItems)[number]) => `${li.id}${li.updatedAt.getTime()}`).join(',')}`}
+                key={estimate?.status ?? 'new'}
                 jobCardId={jobCard.id}
                 lines={estimateLineItems.filter((li: (typeof estimateLineItems)[number]) => isEntryType(li.type)).map((li: (typeof estimateLineItems)[number]) => ({
                   id: li.id, type: li.type as EntryType, description: li.description, quantity: li.quantity,

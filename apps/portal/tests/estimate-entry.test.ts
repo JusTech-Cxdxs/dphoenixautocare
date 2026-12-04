@@ -124,11 +124,12 @@ test('the screen: Part and Labour first, the rest under More, a sticky total on 
   assert.match(c, />\s*More\s*</);
   assert.match(c, /onPaste=/);
   assert.match(c, /e\.key !== 'Enter'/);
-  assert.match(c, /sticky bottom-0/);
-  // One set of fields: cards on a phone, a table's columns from a tablet up.
-  assert.match(c, /hidden gap-2 .*md:grid/);
-  assert.match(c, /md:grid-cols-\[minmax\(0,1fr\)/);
-  assert.match(c, /min-h-12 md:min-h-10/);
+  assert.match(c, /sticky bottom-\[calc\(-1\*var\(--ejo-launcher-room,0px\)\)\]/);
+  // One set of fields: cards in a narrow box (a phone), a table's columns in a wide one.
+  assert.match(c, /@container/);
+  assert.match(c, /hidden gap-2 .*@\[38rem\]:grid/);
+  assert.match(c, /@\[38rem\]:grid-cols-\[minmax\(0,1fr\)/);
+  assert.match(c, /min-h-12 @\[38rem\]:min-h-10/);
   // Nothing from the Store is needed to write or save an estimate.
   assert.ok(!/partType|matchedPart|Store match/i.test(c), 'no part-type search or stock matching in the editor');
 });

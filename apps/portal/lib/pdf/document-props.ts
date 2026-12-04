@@ -85,6 +85,8 @@ export function jobEstimatePdfProps(p: { letterhead: Letterhead; bank: Bank; job
       description: li.description,
       quantity: Number(li.quantity),
       unitLabel: li.unitOfMeasure ? pluralizeWord(Number(li.quantity), li.unitOfMeasure) : null,
+      // The line amount is quantity × unit price, so one unit is the amount over the quantity.
+      unitPrice: isCustomerLine(li) && li.amount != null && Number(li.quantity) > 0 ? nairaForPdf(Math.round((Number(li.amount) / Number(li.quantity)) * 100) / 100) : '',
       amount: isCustomerLine(li) ? nairaForPdf(Number(li.amount ?? 0)) : coveredLabel(li.billTo, li.coveringWarranty?.warrantyNumber),
     })),
     servicesSubtotal: t.services > 0 ? nairaForPdf(t.services) : null,
@@ -135,6 +137,7 @@ export function serviceEstimatePdfProps(p: { letterhead: Letterhead; bank: Bank;
       description: li.description,
       quantity: Number(li.quantity),
       unitLabel: li.unitOfMeasure ? pluralizeWord(Number(li.quantity), li.unitOfMeasure) : null,
+      unitPrice: li.amount != null && Number(li.quantity) > 0 ? nairaForPdf(Math.round((Number(li.amount) / Number(li.quantity)) * 100) / 100) : '',
       amount: nairaForPdf(Number(li.amount ?? 0)),
     })),
     servicesSubtotal: t.services > 0 ? nairaForPdf(t.services) : null,

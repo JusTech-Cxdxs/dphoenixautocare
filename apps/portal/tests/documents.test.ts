@@ -44,7 +44,7 @@ test('a Job Card estimate: covered lines are shown but never charged; three figu
   assert.equal(p.minimumDepositAmount, '₦7,700.00');
   assert.deepEqual([p.servicesSubtotal, p.labourSubtotal, p.sundrySubtotal], ['₦7,500.00', '₦3,000.00', '₦500.00']);
   assert.deepEqual([p.discountAmount, p.vatLabel, p.vatAmount], [null, null, null], 'no discount, VAT off');
-  assert.deepEqual(p.lineItems[0], { description: 'Oil filter', quantity: 2, unitLabel: 'pieces', amount: '₦5,000.00' });
+  assert.deepEqual(p.lineItems[0], { description: 'Oil filter', quantity: 2, unitLabel: 'pieces', unitPrice: '₦2,500.00', amount: '₦5,000.00' });
   assert.equal(p.lineItems[3]!.amount, 'Covered by warranty WR-1 — not charged');
   assert.equal(p.paymentRemarkSuggestion, 'JC-2026-000001 Isuzu NQR ABC-123XY');
   assert.equal(p.vehicleDescription, 'Isuzu NQR');

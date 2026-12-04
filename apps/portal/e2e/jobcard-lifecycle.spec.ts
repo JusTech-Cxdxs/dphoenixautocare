@@ -59,6 +59,17 @@ test(`the estimate is drafted by the technician and the supervisor${INVENTORY_EN
   await as(page, 'technician');
   await open(page, S.url);
   await test.step('a technician cannot price labour (the supervisor does)', async () => {
+    const editor = page.getByTestId('estimate-editor');
+    if ((await editor.count()) > 0) {
+      // The one-screen entry: on a Labour line the price field is closed to the technician.
+      const row = editor.getByTestId('estimate-row').first();
+      await row.getByRole('radio', { name: 'Labour', exact: true }).click();
+      await expect(row.getByLabel(/unit price$/)).toBeDisabled();
+      await expect(row.getByPlaceholder('Priced by the supervisor')).toBeVisible();
+      await row.getByRole('radio', { name: 'Part', exact: true }).click();
+      await expect(row.getByLabel(/unit price$/)).toBeEnabled();
+      return;
+    }
     const form = page.locator('form').filter({ has: page.locator('select[name="type"]') });
     await form.locator('select[name="type"]').selectOption('LABOUR');
     await expect(form.locator('input[name="unitPrice"]')).toHaveCount(0);
@@ -79,6 +90,21 @@ test(`the estimate is drafted by the technician and the supervisor${INVENTORY_EN
   await addLine(page, { type: 'LABOUR', description: 'Front brake overhaul', price: 20000 });
   await addLine(page, { type: 'SUNDRY', description: 'Brake cleaner and consumables', price: 1500 });
   await test.step('only one Sundry line is allowed', async () => {
+    const editor = page.getByTestId('estimate-editor');
+    if ((await editor.count()) > 0) {
+      // The one-screen entry refuses the save and keeps what was typed.
+      await editor.getByRole('button', { name: '+ Add a line' }).click();
+      const row = editor.getByTestId('estimate-row').last();
+      await row.locator('[data-field="description"]').fill('A second sundry line');
+      await row.locator('select').selectOption('SUNDRY');
+      await row.getByLabel(/unit price$/).fill('500');
+      await editor.getByRole('button', { name: 'Save estimate' }).click();
+      await expect(editor.getByRole('alert')).toContainText('one Sundry line');
+      await row.getByRole('button', { name: /^Remove line/ }).click();
+      await editor.getByRole('button', { name: 'Save estimate' }).click();
+      await expect(editor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
+      return;
+    }
     const form = page.locator('form').filter({ has: page.locator('select[name="type"]') });
     await expect(form.locator('select[name="type"] option[value="SUNDRY"]')).toHaveCount(0);
   });

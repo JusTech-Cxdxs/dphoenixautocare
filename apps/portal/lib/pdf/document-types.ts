@@ -8,6 +8,8 @@ export type EstimatePdfLineItem = {
   description: string;
   quantity: number;
   unitLabel: string | null;
+  /** The price of one, as text ("₦45,000.00"); empty on a line the customer is not charged for. */
+  unitPrice?: string;
   amount: string;
 };
 

@@ -141,7 +141,7 @@ test('the VAT fixed at the Manager\'s approval is used whatever the settings say
 test('the rate is fixed in the approving update and cleared when the estimate is sent back', () => {
   const ws = read('lib/actions/workshop.ts');
   const manager = body(ws, 'approveEstimateAsManager');
-  assert.match(manager, /status: 'MANAGER_APPROVED', managerApprovedAt: approvedAt, managerApprovedById: user\.id,[\s\S]{0,200}vatRate: settings\.vatEnabled \? Number\(settings\.vatRate\) : 0,/);
+  assert.match(manager, /status: 'MANAGER_APPROVED', managerApprovedAt: approvedAt, managerApprovedById: user\.id,[\s\S]{0,300}vatRate: estimate\.vatExempt \? 0 : settings\.vatEnabled \? Number\(settings\.vatRate\) : 0,/);
   assert.match(body(ws, 'returnEstimateForChanges'), /data: \{ status: 'SUBMITTED', approvedAt: null, approvedById: null, vatRate: null, \.\.\.CLEARED_CUSTOMER_ANSWER \}/);
   // Nothing else moves an approved estimate back to be edited.
   assert.equal([...ws.matchAll(/status: '(APPROVED|MANAGER_APPROVED)' \},\s*(?:\/\/[^\n]*\n\s*)?data: \{ status: '(DRAFT|SUBMITTED)'/g)].length, 1);

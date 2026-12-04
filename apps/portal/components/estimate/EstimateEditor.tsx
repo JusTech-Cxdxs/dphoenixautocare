@@ -10,7 +10,8 @@ import { DEFAULT_TYPE, ENTRY_TYPES, ENTRY_TYPE_LABEL, EVERYDAY_TYPES, MAX_DESCRI
  * Writing an estimate: one list of lines (description, quantity, unit price,
  * line total), Part or Labour on each, and the figures always in view. A
  * table on a tablet or computer; on a phone each line is a card with large
- * fields and the total stays at the bottom of the screen. Enter moves to the
+ * fields and the total stays at the bottom of the screen (the layout follows
+ * the width of the estimate's own box, so it also fits a narrow column). Enter moves to the
  * next line, "Add a line" is one tap, and several lines can be pasted at once.
  * Nothing is saved until Save estimate, which sends the whole estimate in
  * one step (lib/actions/workshop.ts, saveEstimate) — the same rules as ever.
@@ -36,8 +37,8 @@ const toRow = (l: EditorLine): Row => ({ key: l.id ?? newKey(), id: l.id, type: 
 const priceOf = (r: Row): number | null => (r.price.trim() === '' ? null : parseMoney(r.price));
 const quantityOf = (r: Row): number => (/^\d+$/.test(r.quantity.trim()) ? Number(r.quantity.trim()) : NaN);
 
-const FIELD = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 text-base text-[var(--ejo-text)] placeholder:text-[var(--ejo-text-muted)] focus:border-[var(--ejo-primary)] focus:outline-none disabled:opacity-60 min-h-12 md:min-h-10 md:text-sm';
-const LABEL = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)] md:sr-only';
+const FIELD = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 text-base text-[var(--ejo-text)] placeholder:text-[var(--ejo-text-muted)] focus:border-[var(--ejo-primary)] focus:outline-none disabled:opacity-60 min-h-12 @[38rem]:min-h-10 @[38rem]:px-2 @[38rem]:text-sm';
+const LABEL = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)] @[38rem]:sr-only';
 
 export function EstimateEditor({
   jobCardId, lines, discountAmount, discountReason, vat, vatOn, mileage, canAdd, canPrice, discountNote, suggestions = [],
@@ -175,6 +176,11 @@ export function EstimateEditor({
     startSave(async () => {
       const result = await saveEstimateAction(jobCardId, entry);
       if (!result.ok) { setError(result.error); return; }
+      // The saved lines' ids, in order: the rows stay as typed, and the next save changes them rather than adding again.
+      setRows((rs) => {
+        let k = 0;
+        return rs.filter((r) => r.description.trim() || r.price.trim()).map((r) => ({ ...r, id: result.ids[k++] ?? r.id }));
+      });
       setDirty(false);
       setSaved(true);
       router.refresh();
@@ -184,7 +190,7 @@ export function EstimateEditor({
   const types = more ? ENTRY_TYPES : EVERYDAY_TYPES;
 
   return (
-    <div className="mt-3" data-testid="estimate-editor">
+    <div className="@container mt-3" data-testid="estimate-editor">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="w-full sm:w-56">
           <label htmlFor="estimate-mileage" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Mileage at check-in (km)</label>
@@ -197,7 +203,7 @@ export function EstimateEditor({
       {more ? <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">More: other kinds of line (an outside job, a workshop job, sundries) and a unit such as litres or pcs. None of it is needed to save or send an estimate.</p> : null}
 
       <div ref={list} className="mt-4" role="group" aria-label="Estimate lines">
-        <div className={`hidden gap-2 border-b border-[var(--ejo-border)] pb-2 text-left text-xs font-medium text-[var(--ejo-text-muted)] md:grid ${more ? 'md:grid-cols-[minmax(0,1fr)_9.5rem_4.5rem_5.5rem_8.5rem_8rem_2.5rem]' : 'md:grid-cols-[minmax(0,1fr)_9.5rem_4.5rem_8.5rem_8rem_2.5rem]'}`} aria-hidden="true">
+        <div className={`hidden gap-2 border-b border-[var(--ejo-border)] pb-2 text-left text-xs font-medium text-[var(--ejo-text-muted)] @[38rem]:grid ${more ? '@[38rem]:grid-cols-[minmax(0,1fr)_8.5rem_3.5rem_4rem_6.5rem_6.75rem_2rem]' : '@[38rem]:grid-cols-[minmax(0,1fr)_8.5rem_3.5rem_6.5rem_6.75rem_2rem]'}`} aria-hidden="true">
           <span>Description</span><span>Part or labour</span><span className="text-right">Quantity</span>{more ? <span>Unit</span> : null}<span className="text-right">Unit price</span><span className="text-right">Line total</span><span />
         </div>
         {rows.length === 0 ? <p className="py-3 text-sm text-[var(--ejo-text-muted)]">No estimate lines yet.</p> : null}
@@ -211,9 +217,9 @@ export function EstimateEditor({
               key={r.key}
               data-row={r.key}
               data-testid="estimate-row"
-              className={`mb-3 grid grid-cols-2 gap-3 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] p-3 md:mb-0 md:items-start md:gap-2 md:rounded-none md:border-0 md:border-b md:bg-transparent md:px-0 md:py-2 ${more ? 'md:grid-cols-[minmax(0,1fr)_9.5rem_4.5rem_5.5rem_8.5rem_8rem_2.5rem]' : 'md:grid-cols-[minmax(0,1fr)_9.5rem_4.5rem_8.5rem_8rem_2.5rem]'}`}
+              className={`mb-3 grid grid-cols-2 gap-3 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] p-3 @[38rem]:mb-0 @[38rem]:items-start @[38rem]:gap-2 @[38rem]:rounded-none @[38rem]:border-0 @[38rem]:border-b @[38rem]:bg-transparent @[38rem]:px-0 @[38rem]:py-2 ${more ? '@[38rem]:grid-cols-[minmax(0,1fr)_8.5rem_3.5rem_4rem_6.5rem_6.75rem_2rem]' : '@[38rem]:grid-cols-[minmax(0,1fr)_8.5rem_3.5rem_6.5rem_6.75rem_2rem]'}`}
             >
-              <div className="col-span-2 md:col-span-1">
+              <div className="col-span-2 @[38rem]:col-span-1">
                 <label htmlFor={`d-${r.key}`} className={LABEL}>Line {n} description</label>
                 <input
                   id={`d-${r.key}`} data-field="description" value={r.description} disabled={r.locked} maxLength={MAX_DESCRIPTION} list="estimate-line-suggestions" autoComplete="off"
@@ -222,7 +228,7 @@ export function EstimateEditor({
                 />
                 {problem ? <p className="mt-1 text-xs text-[var(--ejo-error)]">{problem}</p> : null}
               </div>
-              <div className="col-span-2 md:col-span-1">
+              <div className="col-span-2 @[38rem]:col-span-1">
                 <span className={LABEL} id={`t-${r.key}`}>Part or labour</span>
                 {more ? (
                   <select aria-label={`Line ${n} kind`} value={r.type} disabled={r.locked} onChange={(e) => change(r.key, { type: e.target.value as EntryType })} className={FIELD}>
@@ -232,7 +238,7 @@ export function EstimateEditor({
                   <div role="radiogroup" aria-label={`Line ${n}: part or labour`} className="grid grid-cols-2 gap-1 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] p-1">
                     {EVERYDAY_TYPES.map((t) => (
                       <button key={t} type="button" role="radio" aria-checked={r.type === t} disabled={r.locked} onClick={() => change(r.key, { type: t })}
-                        className={`min-h-10 rounded-[calc(var(--ejo-radius-md)-3px)] px-2 text-sm font-medium md:min-h-8 md:text-xs ${r.type === t ? 'bg-[var(--ejo-primary)] text-white' : 'text-[var(--ejo-text-muted)] hover:bg-[var(--ejo-surface)]'}`}>
+                        className={`min-h-10 whitespace-nowrap rounded-[calc(var(--ejo-radius-md)-3px)] px-1.5 text-sm font-medium @[38rem]:min-h-8 @[38rem]:text-xs ${r.type === t ? 'bg-[var(--ejo-primary)] text-white' : 'text-[var(--ejo-text-muted)] hover:bg-[var(--ejo-surface)]'}`}>
                         {ENTRY_TYPE_LABEL[t]}
                       </button>
                     ))}
@@ -241,27 +247,27 @@ export function EstimateEditor({
               </div>
               <div>
                 <label htmlFor={`q-${r.key}`} className={LABEL}>Quantity</label>
-                <input id={`q-${r.key}`} aria-label={`Line ${n} quantity`} inputMode="numeric" value={r.quantity} disabled={r.locked} onChange={(e) => change(r.key, { quantity: e.target.value.replace(/[^\d]/g, '') })} onKeyDown={(e) => onEnter(e, r)} onFocus={(e) => e.target.select()} className={`${FIELD} md:text-right`} />
+                <input id={`q-${r.key}`} aria-label={`Line ${n} quantity`} inputMode="numeric" value={r.quantity} disabled={r.locked} onChange={(e) => change(r.key, { quantity: e.target.value.replace(/[^\d]/g, '') })} onKeyDown={(e) => onEnter(e, r)} onFocus={(e) => e.target.select()} className={`${FIELD} @[38rem]:text-right`} />
               </div>
               {more ? (
-                <div className="order-last col-span-2 md:order-none md:col-span-1">
+                <div className="order-last col-span-2 @[38rem]:order-none @[38rem]:col-span-1">
                   <label htmlFor={`u-${r.key}`} className={LABEL}>Unit (optional)</label>
                   <input id={`u-${r.key}`} aria-label={`Line ${n} unit`} value={r.unit} disabled={r.locked} maxLength={30} placeholder="pcs" onChange={(e) => change(r.key, { unit: e.target.value })} onKeyDown={(e) => onEnter(e, r)} className={FIELD} />
                 </div>
               ) : null}
               <div>
                 <label htmlFor={`p-${r.key}`} className={LABEL}>Unit price (₦)</label>
-                <input id={`p-${r.key}`} aria-label={`Line ${n} unit price`} inputMode="decimal" value={r.price} disabled={!mayPrice} placeholder={mayPrice ? '0.00' : 'Priced by the supervisor'} onChange={(e) => change(r.key, { price: e.target.value })} onKeyDown={(e) => onEnter(e, r)} onFocus={(e) => e.target.select()} className={`${FIELD} md:text-right`} />
+                <input id={`p-${r.key}`} aria-label={`Line ${n} unit price`} inputMode="decimal" value={r.price} disabled={!mayPrice} placeholder={mayPrice ? '0.00' : 'Priced by the supervisor'} onChange={(e) => change(r.key, { price: e.target.value })} onKeyDown={(e) => onEnter(e, r)} onFocus={(e) => e.target.select()} className={`${FIELD} @[38rem]:text-right`} />
               </div>
-              <div className="col-span-2 flex items-center justify-between gap-3 md:col-span-1 md:block md:pt-2 md:text-right">
-                <span className="text-xs font-medium text-[var(--ejo-text-muted)] md:hidden">Line total</span>
-                <span className="text-base font-semibold tabular-nums text-[var(--ejo-text)] md:text-sm" data-testid="estimate-row-total">{total === null ? '—' : naira(total)}</span>
+              <div className="col-span-2 flex items-center justify-between gap-3 @[38rem]:col-span-1 @[38rem]:block @[38rem]:pt-2 @[38rem]:text-right">
+                <span className="text-xs font-medium text-[var(--ejo-text-muted)] @[38rem]:hidden">Line total</span>
+                <span className="text-base font-semibold tabular-nums text-[var(--ejo-text)] @[38rem]:text-sm" data-testid="estimate-row-total">{total === null ? '—' : naira(total)}</span>
               </div>
-              <div className="col-span-2 flex justify-end md:col-span-1">
+              <div className="col-span-2 flex justify-end @[38rem]:col-span-1">
                 {!r.locked && (canAdd || r.id) ? (
                   <button type="button" aria-label={`Remove line ${n}`} onClick={() => { setRows((rs) => rs.filter((x) => x.key !== r.key)); touch(); }}
-                    className="flex min-h-10 items-center gap-1 rounded-[var(--ejo-radius-md)] px-2 text-sm text-[var(--ejo-error)] hover:bg-[var(--ejo-error)]/10 md:min-h-9">
-                    <span aria-hidden="true">✕</span><span className="md:sr-only">Remove</span>
+                    className="flex min-h-10 items-center gap-1 rounded-[var(--ejo-radius-md)] px-2 text-sm text-[var(--ejo-error)] hover:bg-[var(--ejo-error)]/10 @[38rem]:min-h-9">
+                    <span aria-hidden="true">✕</span><span className="@[38rem]:sr-only">Remove</span>
                   </button>
                 ) : null}
               </div>
@@ -281,7 +287,7 @@ export function EstimateEditor({
         </div>
       ) : null}
 
-      <div className="mt-5 grid gap-4 md:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="mt-5 grid gap-4 @[38rem]:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="space-y-3">
           {showDiscount ? (
             <div className="grid gap-2 sm:grid-cols-[10rem_minmax(0,1fr)]">
@@ -317,15 +323,15 @@ export function EstimateEditor({
 
       {error ? <p role="alert" className="mt-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-error)]/40 bg-[var(--ejo-error)]/10 px-3 py-2 text-sm text-[var(--ejo-error)]">{error}</p> : null}
 
-      {/* On a phone the total and Save stay at the bottom of the screen; the right side is left free for the assistant's button. */}
-      <div className="sticky bottom-0 z-10 -mx-6 mt-4 flex items-center justify-between gap-3 border-t border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-6 py-3 pr-20 md:static md:mx-0 md:justify-end md:border-0 md:bg-transparent md:px-0 md:pr-0">
-        <div className="min-w-0 md:hidden">
-          <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--ejo-text-muted)]">Total · {filledCount} {filledCount === 1 ? 'line' : 'lines'}</p>
-          <p className="truncate text-lg font-bold tabular-nums text-[var(--ejo-text)]">{naira(figures.total)}</p>
+      {/* On a phone the total and Save stay at the bottom of the screen; the corner is left free for the assistant's button. */}
+      <div className="sticky bottom-[calc(-1*var(--ejo-launcher-room,0px))] z-10 -mx-6 mt-4 border-t border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-6 py-3 @[38rem]:static @[38rem]:mx-0 @[38rem]:flex @[38rem]:items-center @[38rem]:justify-end @[38rem]:gap-3 @[38rem]:border-0 @[38rem]:bg-transparent @[38rem]:px-0">
+        <div className="flex items-baseline justify-between gap-3 @[38rem]:hidden">
+          <span className="text-xs font-medium text-[var(--ejo-text-muted)]">Total · {filledCount} {filledCount === 1 ? 'line' : 'lines'}</span>
+          <span className="text-lg font-bold tabular-nums text-[var(--ejo-text)]">{naira(figures.total)}</span>
         </div>
-        <p className="hidden text-sm text-[var(--ejo-text-muted)] md:block" role="status">{pending ? 'Saving…' : saved && !dirty ? 'Saved.' : dirty ? 'Not saved yet.' : ''}</p>
-        <button type="button" onClick={save} disabled={pending || (!dirty && !saved && filledCount === 0)}
-          className="min-h-12 shrink-0 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-5 text-sm font-semibold text-white shadow-sm hover:opacity-90 disabled:opacity-50 md:min-h-10">
+        <p className="hidden text-sm text-[var(--ejo-text-muted)] @[38rem]:block" role="status">{pending ? 'Saving…' : saved && !dirty ? 'Saved.' : dirty ? 'Not saved yet.' : ''}</p>
+        <button type="button" onClick={save} disabled={pending || (!dirty && filledCount === 0)}
+          className="mt-2 min-h-12 w-[calc(100%-4.5rem)] rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-5 text-sm font-semibold text-white shadow-sm hover:opacity-90 disabled:opacity-50 @[38rem]:mt-0 @[38rem]:min-h-10 @[38rem]:w-auto">
           {pending ? 'Saving…' : saved && !dirty ? 'Saved' : 'Save estimate'}
         </button>
       </div>

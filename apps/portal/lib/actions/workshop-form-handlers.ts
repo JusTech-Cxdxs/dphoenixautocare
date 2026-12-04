@@ -530,7 +530,7 @@ export async function setEstimateDiscountFormAction(formData: FormData) {
  * with the outcome instead of redirecting, so the screen keeps what was
  * typed when something is refused and says why in plain words.
  */
-export async function saveEstimateAction(jobCardId: string, entry: unknown): Promise<{ ok: true; lines: number; total: number } | { ok: false; error: string }> {
+export async function saveEstimateAction(jobCardId: string, entry: unknown): Promise<{ ok: true; lines: number; total: number; ids: string[] } | { ok: false; error: string }> {
   try {
     const saved = await saveEstimate(String(jobCardId), entry);
     revalidatePath(`/workshop/job-cards/${jobCardId}`);
