@@ -57,7 +57,34 @@ export const AREAS: { url: string; needs: PermissionKey[] }[] = [
   { url: '/schedule', needs: ['schedule.view', 'schedule.manage'] },
   { url: '/schedule/rooms', needs: ['schedule.view', 'schedule.manage'] },
   { url: '/notifications/broadcasts/analytics', needs: ['notifications.broadcast.send'] },
+  { url: '/notifications/broadcasts', needs: ['notifications.broadcast.send'] },
+  { url: '/notifications/broadcasts/new', needs: ['notifications.broadcast.send'] },
+  { url: '/headquarters', needs: ['analytics.business.view'] },
+  { url: '/analytics/workflows', needs: ['analytics.business.view'] },
+  { url: '/enyo/learning', needs: ['enyo.manage', 'analytics.business.view'] },
+  { url: '/enyo/models', needs: ['enyo.manage', 'analytics.business.view'] },
+  { url: '/it', needs: ['audit.view'] },
+  { url: '/audit-logs/errors', needs: ['audit.view'] },
+  { url: '/integrity', needs: ['integrity.review'] },
+  { url: '/settings/whatsapp', needs: ['admin.settings.manage'] },
+  { url: '/users/new', needs: ['admin.users.manage'] },
+  { url: '/crm', needs: ['crm.view'] },
+  { url: '/fleet', needs: ['crm.view'] },
+  { url: '/fleet/vehicles', needs: ['crm.view'] },
+  { url: '/fleet/jobs', needs: ['crm.view'] },
+  { url: '/data-exchange/new', needs: ['dataexchange.import.run'] },
+  { url: '/data-exchange/exports', needs: ['dataexchange.export.run'] },
+  { url: '/workshop/vehicles', needs: ['workshop.view'] },
+  { url: '/workshop/service-tracker', needs: ['workshop.view'] },
+  { url: '/security/vehicles', needs: ['security.view'] },
+  { url: '/security/register', needs: ['security.view'] },
+];
+/** Pages whose guard is a pair (a layout's permission AND the page's own): both are needed. */
+export const BOTH: { url: string; needs: PermissionKey[] }[] = [
+  { url: '/settings/support', needs: ['admin.settings.manage', 'support.manage'] },
+  { url: '/settings/enyo', needs: ['admin.settings.manage', 'enyo.manage'] },
+  { url: '/crm/support', needs: ['crm.view', 'support.tickets.manage'] },
 ];
 /** Everyone signed in may open these (the roadmap only in editions that have one, lib/modules.ts). */
-export const EVERYONE = ['/dashboard', '/approvals', '/profile', '/notifications', '/security/exit-passes', ...(featureOn('roadmap') ? ['/roadmap'] : [])];
+export const EVERYONE = ['/dashboard', '/approvals', '/profile', '/notifications', '/security/exit-passes', '/reminders', '/support/help', ...(featureOn('roadmap') ? ['/roadmap'] : [])];
 

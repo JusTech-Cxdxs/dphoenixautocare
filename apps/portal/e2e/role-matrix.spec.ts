@@ -12,8 +12,9 @@ import { inEdition } from './edition';
  * "Access denied" when it does not. Typing the address never gets round it.
  */
 
-const principalFor = (roles: string[]): Principal => ({ userId: 'x', isSuperAdmin: false, roleSlugs: roles, branchId: 'b', departmentId: null });
-const mayOpen = (roles: string[], needs: PermissionKey[]) => needs.some((k) => decide(principalFor(roles), k).allowed);
+const principalFor = (roles: string[], platform = false): Principal => ({ userId: 'x', isSuperAdmin: platform, roleSlugs: roles, branchId: 'b', departmentId: null });
+// The platform account (Master Administrator) holds the IT control room and system settings only.
+const mayOpen = (roles: string[], needs: PermissionKey[], platform = false) => needs.some((k) => decide(principalFor(roles, platform), k).allowed);
 
 // The areas of this edition: a switched-off module's pages are not found (edition.ts), whoever asks.
 const AREAS = ALL_AREAS.filter((a) => inEdition(a.url));
@@ -60,7 +61,7 @@ for (const acct of ACCOUNTS) {
     await test.step('menu pages that are protected areas open (the catalogue grants them)', async () => {
       const problems: string[] = [];
       for (const area of AREAS.filter((a) => hrefs.includes(a.url))) {
-        const allowed = 'master' in acct || mayOpen(acct.roles, area.needs);
+        const allowed = mayOpen(acct.roles, area.needs, 'master' in acct);
         if (!allowed) problems.push(`${area.url}: in the menu but not permitted (${area.needs.join(' / ')})`);
         const res = await gotoSettled(page, area.url);
         if ((res?.status() ?? 0) >= 500) { problems.push(`${area.url}: HTTP ${res?.status()}`); continue; }
@@ -70,7 +71,7 @@ for (const acct of ACCOUNTS) {
       expect(problems, problems.join('\n')).toEqual([]);
     });
 
-    const forbidden = AREAS.filter((a) => !('master' in acct) && !mayOpen(acct.roles, a.needs));
+    const forbidden = AREAS.filter((a) => !mayOpen(acct.roles, a.needs, 'master' in acct));
     await test.step(`${forbidden.length} forbidden addresses typed in are refused`, async () => {
       // The page itself, once, in the browser: the friendly "Access denied".
       if (forbidden[0]) {

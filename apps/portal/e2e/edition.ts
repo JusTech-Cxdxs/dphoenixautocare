@@ -57,6 +57,10 @@ export const SEPARATE_VEHICLE_SERVICE_OFF = "New Vehicle Services are off in the
 export const DEMO_ENABLED = process.env.E2E_DEMO === '1';
 export const DEMO_OFF = 'The demo organisation (dphoenix-demo) is loaded only on request: run npm run demo:reset and set E2E_DEMO=1';
 
+/** Several branches, headquarters and the branch bar (featureOn('multiBranch')). Off: one workshop. */
+export const MULTI_BRANCH = process.env.E2E_MULTI_BRANCH === '1';
+export const MULTI_BRANCH_OFF = "Branches and headquarters are off: D'Phoenix Autocare is one workshop";
+
 /** The staff portal's addresses that belong to an area switched off above: not found in this edition (their layouts say so), never "Access denied". */
 export const OFF_URL_PREFIXES: string[] = [
   ...(INVENTORY_ENABLED ? [] : ['/inventory', '/workshop/parts-requests']),
@@ -69,6 +73,7 @@ export const OFF_URL_PREFIXES: string[] = [
   ...(ROADMAP_ENABLED ? [] : ['/roadmap']),
   ...(SPEAK_UP_ENABLED ? [] : ['/support/speak-up']),
   ...(SEPARATE_VEHICLE_SERVICE ? [] : ['/workshop/vehicle-service/book']),
+  ...(MULTI_BRANCH ? [] : ['/branches', '/headquarters']),
 ];
 /** Whether an address is in this edition (not under OFF_URL_PREFIXES). */
 export const inEdition = (url: string): boolean => !OFF_URL_PREFIXES.some((p) => url === p || url.startsWith(`${p}/`) || url.startsWith(`${p}?`));

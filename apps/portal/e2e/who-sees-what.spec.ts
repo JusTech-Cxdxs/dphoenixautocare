@@ -1,0 +1,138 @@
+import { test, expect, type Page } from '@playwright/test';
+import { decide, grantScopes, withheldFor, type PermissionKey, type Principal } from '../lib/authz/catalogue';
+import { AREAS as ALL_AREAS, BOTH as ALL_BOTH, EVERYONE } from '../lib/authz/page-areas';
+import { E2E_PASSWORD, MASTER, MATRIX_ADMIN, MATRIX_MD, who, type Person } from './people';
+import { gotoSettled, menuLinks, signIn, watchServerErrors } from './helpers';
+import { db } from './db';
+import { inEdition, OFF_URL_PREFIXES } from './edition';
+
+/**
+ * Who sees what, signed in as each person in turn, on EVERY page:
+ *
+ *   MD (owner)        everything, Business Analytics and Settings included
+ *   Administrator     the daily work; no Business Analytics, settings or IT
+ *                     control room unless the MD grants them
+ *   Supervisor, Technician, Accounts, Security: their own work only
+ *   Platform account  the IT control room and system settings only
+ *
+ * A blocked page typed into the address bar shows "You don't have access to
+ * this page", never the page. The rules each check comes from are the
+ * Authorization Catalogue's (lib/authz/catalogue.ts), and the business rules
+ * above are pinned by name so a change to the catalogue cannot quietly change
+ * them. The menu never offers a blocked page.
+ */
+test.describe.configure({ mode: 'serial' });
+
+const AREAS = ALL_AREAS.filter((a) => inEdition(a.url));
+const BOTH = ALL_BOTH.filter((a) => inEdition(a.url));
+const PAGES = [...new Set([...AREAS.map((a) => a.url), ...BOTH.map((a) => a.url), ...EVERYONE])];
+
+type Account = { label: string; email: string; password: string; roles: string[]; platform?: boolean; grants?: string[] };
+const person = (label: string, p: Person, grants?: string[]): Account => ({ label, email: p.email, password: E2E_PASSWORD, roles: [p.role], grants });
+
+const principal = (a: Account): Principal => ({
+  userId: 'x', isSuperAdmin: Boolean(a.platform), roleSlugs: a.roles, branchId: 'b', departmentId: null,
+  extraGrants: grantScopes(a.grants), withheld: a.platform ? undefined : withheldFor(a.roles, { frontDeskSeesMoney: true }, a.grants),
+});
+const may = (a: Account, url: string): boolean => {
+  if (EVERYONE.includes(url)) return true;
+  const both = BOTH.find((b) => b.url === url);
+  if (both) return both.needs.every((k) => decide(principal(a), k).allowed);
+  const area = AREAS.find((x) => x.url === url)!;
+  return area.needs.some((k: PermissionKey) => decide(principal(a), k).allowed);
+};
+
+const MD = person('MD', MATRIX_MD);
+const ADMIN = person('Administrator', MATRIX_ADMIN);
+const ADMIN_WITH_ANALYTICS = person('Administrator with Business Analytics granted', MATRIX_ADMIN, ['analytics']);
+const PLATFORM: Account = { label: 'Platform account', email: MASTER.email, password: MASTER.password, roles: [], platform: true };
+const ACCOUNTS: Account[] = [
+  MD, ADMIN, ADMIN_WITH_ANALYTICS,
+  person('Supervisor', who('workshop-supervisor')),
+  person('Technician', who('technician')),
+  person('Accounts', who('finance-officer')),
+  person('Security', who('security-officer')),
+  PLATFORM,
+];
+
+/** The business rules, by name: whatever the catalogue says, these hold. */
+const MUST: { who: Account; url: string; allowed: boolean }[] = [
+  ...['/analytics', '/settings', '/roles', '/users', '/it', '/audit-logs', '/workshop/job-cards', '/fleet', '/notifications/broadcasts', '/recycle-bin'].map((url) => ({ who: MD, url, allowed: true })),
+  ...['/workshop/job-cards', '/workshop/customers', '/workshop/vehicles', '/fleet', '/crm', '/users', '/notifications/broadcasts', '/data-exchange', '/recycle-bin'].map((url) => ({ who: ADMIN, url, allowed: true })),
+  ...['/analytics', '/settings', '/roles', '/organisation', '/it', '/audit-logs', '/enyo/models'].map((url) => ({ who: ADMIN, url, allowed: false })),
+  { who: ADMIN_WITH_ANALYTICS, url: '/analytics', allowed: true },
+  { who: ADMIN_WITH_ANALYTICS, url: '/settings', allowed: false },
+  ...['/it', '/settings', '/audit-logs'].map((url) => ({ who: PLATFORM, url, allowed: true })),
+  ...['/analytics', '/workshop/job-cards', '/users', '/fleet', '/crm', '/notifications/broadcasts', '/recycle-bin', '/data-exchange'].map((url) => ({ who: PLATFORM, url, allowed: false })),
+  ...['Supervisor', 'Technician', 'Accounts', 'Security'].flatMap((label) => ['/analytics', '/settings', '/users', '/it', '/notifications/broadcasts'].map((url) => ({ who: ACCOUNTS.find((a) => a.label === label)!, url, allowed: false }))),
+];
+
+test('the business rules agree with the catalogue', () => {
+  const wrong = MUST.filter((m) => inEdition(m.url) && may(m.who, m.url) !== m.allowed).map((m) => `${m.who.label} ${m.url}: expected ${m.allowed ? 'allowed' : 'blocked'}`);
+  expect(wrong, wrong.join('\n')).toEqual([]);
+});
+
+const accounts = [MATRIX_MD.email, MATRIX_ADMIN.email];
+test.beforeAll(async () => {
+  await db().user.updateMany({ where: { email: { in: accounts } }, data: { isActive: true, accessGrants: [] } });
+});
+test.afterAll(async () => {
+  await db().user.updateMany({ where: { email: { in: accounts } }, data: { isActive: false, accessGrants: [] } });
+});
+
+async function opened(page: Page, url: string): Promise<'allowed' | 'blocked' | 'not found' | string> {
+  const res = await page.request.get(url);
+  const body = await res.text();
+  if (res.status() >= 500) return `HTTP ${res.status()}`;
+  if (/\/login|\/signed-out/.test(new URL(res.url()).pathname)) return 'signed out';
+  if (/\/access-denied/.test(res.url()) || body.includes('/access-denied')) return 'blocked';
+  if (res.status() === 404) return 'not found';
+  return 'allowed';
+}
+
+for (const acct of ACCOUNTS) {
+  test(`who sees what: ${acct.label}`, async ({ page }) => {
+    test.setTimeout(300_000);
+    const serverErrors = watchServerErrors(page);
+    await db().user.updateMany({ where: { email: acct.email }, data: { accessGrants: acct.grants ?? [] } });
+    await page.context().clearCookies();
+    await signIn(page, acct.email, acct.password);
+
+    const problems: string[] = [];
+    for (const url of PAGES) {
+      const want = may(acct, url) ? 'allowed' : 'blocked';
+      const got = await opened(page, url);
+      if (got !== want) problems.push(`${url}: ${got}, expected ${want}`);
+    }
+    // One blocked page in the browser: the plain words, never the page.
+    const blocked = PAGES.find((u) => !may(acct, u));
+    if (blocked) {
+      await gotoSettled(page, blocked);
+      await expect(page.getByRole('heading', { name: "You don't have access to this page" })).toBeVisible();
+    }
+    // The menu offers no blocked page.
+    await gotoSettled(page, '/dashboard');
+    const hrefs = await menuLinks(page).evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).getAttribute('href') ?? ''));
+    for (const h of new Set(hrefs)) {
+      const path = h.split(/[?#]/)[0]!;
+      if (PAGES.includes(path) && !may(acct, path)) problems.push(`menu offers ${path}`);
+    }
+    // Switched-off parts of the app are not found, for everyone.
+    for (const off of OFF_URL_PREFIXES.filter((u) => u === '/branches' || u === '/headquarters')) {
+      const got = await opened(page, off);
+      if (got === 'allowed') problems.push(`${off}: opened, but several branches are switched off`);
+    }
+    expect(problems, problems.join('\n')).toEqual([]);
+    expect(serverErrors(), 'document responses ≥ 500').toEqual([]);
+    await db().user.updateMany({ where: { email: acct.email }, data: { accessGrants: [] } });
+  });
+}
+
+test('the API refuses what the page refuses: the platform account and the fleet report', async ({ page }) => {
+  await page.context().clearCookies();
+  await signIn(page, MASTER.email, MASTER.password);
+  const fleet = await db().customer.findFirst({ where: { customerType: 'ORGANIZATION' }, select: { id: true } });
+  test.skip(!fleet, 'no client company to ask for');
+  const res = await page.request.get(`/api/fleet/${fleet!.id}/report?format=pdf`);
+  expect(res.status(), 'the platform account gets no fleet report').toBeGreaterThanOrEqual(400);
+});

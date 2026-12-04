@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { SOLO_DESK, who } from './people';
+import { FLOW_DESK, who } from './people';
 import { as, open, waitOutcome } from './helpers';
 import { db, freshVehicle, jobCardIdFromUrl } from './db';
 import { openJobCard } from './workflows';
@@ -17,10 +17,10 @@ const J = { url: '', id: '' };
 const step = (page: Page, key: string) => page.locator(`[data-testid="job-flow-step"][data-step="${key}"]`);
 
 test.beforeAll(async () => {
-  await db().user.updateMany({ where: { email: SOLO_DESK.email }, data: { isActive: true } });
+  await db().user.updateMany({ where: { email: FLOW_DESK.email }, data: { isActive: true } });
 });
 test.afterAll(async () => {
-  await db().user.updateMany({ where: { email: SOLO_DESK.email }, data: { isActive: false } });
+  await db().user.updateMany({ where: { email: FLOW_DESK.email }, data: { isActive: false } });
 });
 
 test('the job card shows the seven steps, check-in done and the inspection next', async ({ page }) => {
@@ -28,7 +28,7 @@ test('the job card shows the seven steps, check-in done and the inspection next'
   await as(page, 'receptionist');
   J.url = await openJobCard(page, { plate, complaint: 'Brakes squeal when stopping' });
   J.id = await jobCardIdFromUrl(J.url);
-  await as(page, SOLO_DESK);
+  await as(page, FLOW_DESK);
   await open(page, J.url);
   await expect(page.getByTestId('job-flow-step')).toHaveCount(7);
   await expect(step(page, 'check-in')).toHaveAttribute('data-state', 'done');
@@ -36,7 +36,7 @@ test('the job card shows the seven steps, check-in done and the inspection next'
 });
 
 test('the inspection is skipped with a reason, kept in the history', async ({ page }) => {
-  await as(page, SOLO_DESK);
+  await as(page, FLOW_DESK);
   await open(page, J.url);
   const f = page.getByTestId('flow-inspection-skip');
   await f.getByLabel('Reason for skipping').fill('Customer described the fault clearly');
@@ -51,7 +51,7 @@ test('the inspection is skipped with a reason, kept in the history', async ({ pa
 test('supervisor and technician are picked from the staff list; their steps are recorded on their behalf', async ({ page }) => {
   const sup = who('workshop-supervisor');
   const tech = who('technician');
-  await as(page, SOLO_DESK);
+  await as(page, FLOW_DESK);
   await open(page, J.url);
   const people = page.getByTestId('flow-people');
   if (!(await people.isVisible())) await page.getByText('Supervisor and technician on this job').click();
@@ -81,7 +81,7 @@ test('supervisor and technician are picked from the staff list; their steps are 
 });
 
 test('work, ready, collected and closed: one tap each', async ({ page }) => {
-  await as(page, SOLO_DESK);
+  await as(page, FLOW_DESK);
   await open(page, J.url);
   const w = page.getByTestId('flow-start-work');
   if (!(await w.isVisible())) await step(page, 'work').getByText('Start the work now').click();
