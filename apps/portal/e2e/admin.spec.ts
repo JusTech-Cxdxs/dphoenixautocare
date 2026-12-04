@@ -117,7 +117,7 @@ test('Audit Logs: kinds, search and dates filter the trail', async ({ page }) =>
   await expect(page.getByText(/entr(y|ies) on this page/).first()).toBeVisible();
   await expect(page.locator('section li').first()).toBeVisible();
   await page.goto('/audit-logs?q=zz-nothing-matches-this-zz');
-  await expect(page.getByText('Nothing matches.')).toBeVisible();
+  await expect(page.locator('#main').getByText('Nothing matches.')).toBeVisible();
   // Only administrators see the full trail.
   await as(page, 'workshop-manager');
   await page.goto('/audit-logs');

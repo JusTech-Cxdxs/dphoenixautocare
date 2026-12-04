@@ -43,7 +43,12 @@ type Item = Row | Heading;
 
 const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 let nextKey = 0;
+// Rows added on the screen. The rows the page starts with get keys of their own (`firstKeys`): this counter
+// lives on the server across requests, so keys from it would differ between the server's HTML and the
+// browser, and a label could end up pointing at another line's box.
 const newKey = () => `n${(nextKey += 1)}`;
+/** The first rows' keys, the same on the server and in the browser: the saved line's id, or its place. */
+const firstKeys = (items: Item[]): Item[] => items.map((it, i) => (isLine(it) && it.id ? it : { ...it, key: `i${i}` }));
 const MAX_SECTIONS = 20;
 const blankRow = (): Row => ({ kind: 'line', key: newKey(), type: DEFAULT_TYPE, description: '', quantity: '1', price: '', unit: '', locked: false });
 const heading = (title = ''): Heading => ({ kind: 'section', key: newKey(), title });
@@ -93,7 +98,7 @@ export function EstimateEditor({
   suggestions?: string[];
 }) {
   const router = useRouter();
-  const [items, setItems] = useState<Item[]>(() => (lines.length ? toItems(lines) : canAdd ? [blankRow()] : []));
+  const [items, setItems] = useState<Item[]>(() => firstKeys(lines.length ? toItems(lines) : canAdd ? [blankRow()] : []));
   const [discount, setDiscount] = useState(discountAmount > 0 ? String(discountAmount) : '');
   const [reason, setReason] = useState(discountReason);
   const [withVat, setWithVat] = useState(vatOn);

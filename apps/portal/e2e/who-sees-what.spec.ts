@@ -118,9 +118,11 @@ for (const acct of ACCOUNTS) {
       if (PAGES.includes(path) && !may(acct, path)) problems.push(`menu offers ${path}`);
     }
     // Switched-off parts of the app are not found, for everyone.
+    // (Checked in the browser: "Page not found" can stream after a loading screen, with status 200.)
     for (const off of OFF_URL_PREFIXES.filter((u) => u === '/branches' || u === '/headquarters')) {
-      const got = await opened(page, off);
-      if (got === 'allowed') problems.push(`${off}: opened, but several branches are switched off`);
+      await gotoSettled(page, off);
+      const gone = (await page.getByRole('heading', { name: 'Page not found' }).count()) > 0 || /access-denied/.test(page.url());
+      if (!gone) problems.push(`${off}: opened, but several branches are switched off`);
     }
     expect(problems, problems.join('\n')).toEqual([]);
     expect(serverErrors(), 'document responses ≥ 500').toEqual([]);

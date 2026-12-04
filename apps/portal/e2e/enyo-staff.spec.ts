@@ -78,8 +78,13 @@ test.describe('Enyo staff assistant (API)', () => {
     expect(other.events[0]).toMatchObject({ type: 'error' });
   });
 
-  test('Finance asks for today\'s takings and gets the figures', async ({ page }) => {
+  test('Business Analytics is the MD\'s: leadership asks for today\'s takings and gets the figures; Accounts is refused', async ({ page }) => {
     await as(page, 'finance-officer');
+    const accounts = await ask(page, '[[tool:business_summary {"period":"today"}]]');
+    expect(tool(accounts.events, 'business_summary')).toMatchObject({ ok: false, refused: true });
+    expect(accounts.text).not.toContain('"takings"');
+
+    await as(page, 'executive');
     const r = await ask(page, '[[tool:business_summary {"period":"today"}]]');
     expect(r.res.status()).toBe(200);
     expect(tool(r.events, 'business_summary')).toMatchObject({ ok: true });

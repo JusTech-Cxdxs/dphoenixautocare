@@ -13,6 +13,7 @@ import { getMasterAnalytics } from '@/lib/actions/master-analytics';
 import { getTeamPerformance } from '@/lib/actions/team';
 import { getItTrends, getWebsiteTraffic } from '@/lib/actions/it-trends';
 import { secondsText } from '@/lib/it-trends-core';
+import { featureOn } from '@/lib/modules';
 import { getPrincipal } from '@/lib/authz/server';
 import { scopeFor } from '@/lib/authz/catalogue';
 import { KIND_LABEL, KIND_TODO, isErrorKind, normaliseRef } from '@/lib/error-events-core';
@@ -37,19 +38,22 @@ export const leadershipTools: StaffTool[] = [
     run: async (args) => {
       if (!(await allows('analytics.business.view'))) return refused(LEADERS);
       const want = text(args.branch, 80).toLowerCase();
+      // One workshop (multiBranch off): no Headquarters; the briefing is the workshop's own figures.
+      const several = featureOn('multiBranch');
       const [hq, pulse, a, team] = await Promise.all([
-        getHeadquarters('this_month'),
+        several ? getHeadquarters('this_month') : Promise.resolve(null),
         getLeadershipPulse().catch(() => null),
         getMasterAnalytics('this_month').catch(() => null),
         getTeamPerformance('this_month').catch(() => null),
       ]);
-      const rows = want ? hq.branches.filter((b) => b.name.toLowerCase().includes(want)) : hq.branches;
-      if (want && !rows.length) return nothing(`No branch called "${text(args.branch, 80)}" among the branches this person sees (${hq.branches.map((b) => b.name).join(', ') || 'none'}).`);
-      const single = rows.length === 1 && hq.branches.length > 1;
+      const all = hq?.branches ?? [];
+      const rows = want && hq ? all.filter((b) => b.name.toLowerCase().includes(want)) : all;
+      if (hq && want && !rows.length) return nothing(`No branch called "${text(args.branch, 80)}" among the branches this person sees (${all.map((b) => b.name).join(', ') || 'none'}).`);
+      const single = rows.length === 1 && all.length > 1;
       return ok({
-        scope: single ? `${rows[0]!.name} (one branch; money and team figures below are for ${hq.lensBranch ?? (hq.branches.length > 1 ? 'all branches seen' : rows[0]!.name)})` : hq.lensBranch ? `${hq.lensBranch} (chosen in the branch bar)` : hq.scope === 'branch' ? 'Own branch' : `Whole organisation, ${hq.branches.length} branches`,
-        period: hq.period.label,
-        asOf: when(hq.asOf),
+        scope: !hq ? 'The workshop' : single ? `${rows[0]!.name} (one branch; money and team figures below are for ${hq.lensBranch ?? (all.length > 1 ? 'all branches seen' : rows[0]!.name)})` : hq.lensBranch ? `${hq.lensBranch} (chosen in the branch bar)` : hq.scope === 'branch' ? 'Own branch' : `Whole organisation, ${all.length} branches`,
+        period: hq?.period.label ?? 'This month',
+        asOf: when(hq?.asOf ?? new Date()),
         branches: rows.map((b) => ({ name: b.name, health: b.health.label, why: b.health.reasons, staff: b.staff, jobsOpened: b.opened, jobsFinished: b.finished, collectedNaira: b.collected, inWorkshopNow: b.inWorkshop, readyToCollect: b.ready, decisionsWaiting: b.waiting, oldestDecisionHours: b.oldestWaitingHours, supportOpen: b.supportOpen, supportLate: b.supportLate, medianTurnaroundHours: b.turnaroundHours })),
         money: a ? {
           sales: a.current.sales, salesChangePercent: a.changes.sales, grossProfit: a.current.grossProfit, grossMarginPercent: a.current.grossMargin,
@@ -62,10 +66,10 @@ export const leadershipTools: StaffTool[] = [
         workshopNow: pulse ? { jobCardsIn: pulse.workshop.jobCardsIn, vehicleServicesIn: pulse.workshop.servicesIn, readyToCollect: pulse.workshop.ready, waitingForParts: pulse.workshop.awaitingParts, waitingForCustomer: pulse.workshop.awaitingCustomer, medianTurnaroundHours30d: pulse.workshop.turnaroundHours } : null,
         decisionsWaiting: pulse ? pulse.waiting.filter((w) => w.count > 0).map((w) => ({ what: w.label, count: w.count, oldestHours: w.oldestHours })) : [],
         team: team ? { peopleWhoHandledWork: team.totals.people, withinStandardPercent: team.totals.withinPct, needsAttention: team.people.filter((p) => p.rating === 'attention').slice(0, 5).map((p) => ({ name: p.name, roles: p.roles, withinStandardPercent: p.withinPct, rework: p.rework })), strong: team.people.filter((p) => p.rating === 'strong').slice(0, 5).map((p) => p.name) } : null,
-        customers: { newThisMonth: hq.totals.customersNew, supportOpen: hq.totals.supportOpen, supportLate: hq.totals.supportLate },
-        notices: hq.broadcasts?.slice(0, 3).map((b) => `${b.title} (${b.state})`) ?? [],
+        customers: hq ? { newThisMonth: hq.totals.customersNew, supportOpen: hq.totals.supportOpen, supportLate: hq.totals.supportLate } : null,
+        notices: hq?.broadcasts?.slice(0, 3).map((b) => `${b.title} (${b.state})`) ?? [],
         readAloudTip: 'When asked to brief aloud: start with the one-line verdict, then money, workshop, decisions waiting, team, customers; end with the two or three things to do first. Round money to the nearest thousand naira when speaking.',
-      }, [{ label: 'Headquarters', href: '/headquarters' }, { label: 'Team performance', href: '/headquarters/team' }, { label: 'Business analytics', href: '/analytics' }]);
+      }, several ? [{ label: 'Headquarters', href: '/headquarters' }, { label: 'Team performance', href: '/headquarters/team' }, { label: 'Business analytics', href: '/analytics' }] : [{ label: 'Business analytics', href: '/analytics' }]);
     },
   },
   {
