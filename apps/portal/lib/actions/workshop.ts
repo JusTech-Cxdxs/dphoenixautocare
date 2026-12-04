@@ -39,7 +39,8 @@ import { CLEARED_CUSTOMER_ANSWER, issueApprovalLink, revokeApprovalLinks, startW
 import { approvalLinkUrl } from '@ejo/utils/approval-link';
 import { lineQuantity, wholeQuantity } from '@ejo/utils/billing';
 import { moduleIsOn } from '@/lib/modules';
-import { cleanEntry, diffLines, entryTotals, lineTotal, EstimateEntryError, ENTRY_TYPE_LABEL, type EntryType, type SavedLine } from '@/lib/estimate-entry';
+import { cleanEntry, diffLines, entryTotals, lineTotal, placementChanges, EstimateEntryError, ENTRY_TYPE_LABEL, type EntryType, type SavedLine } from '@/lib/estimate-entry';
+import { estimateLineOrder, pastLineSuggestions, MAX_SUGGESTIONS, type LineSuggestion } from '@/lib/estimate-sections';
 import { prisma, JobCardStatus, setAuditActor, setAuditActorResolver, type Prisma } from '@ejo/database';
 import { claimed, lockExisting } from '@/lib/integrity';
 import { exceedsBalance, NUMBER_CLASH_TRIES, numberClashPause, retryOnNumberClash } from '@/lib/integrity-core';
@@ -848,7 +849,7 @@ async function getJobCardUnscoped(id: string) {
       branch: { select: { name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisation: { select: BILLING_SETTINGS_SELECT } } } } },
       complaints: { orderBy: { sequenceNumber: 'asc' } },
       // Estimate lines and payments, for the Vehicle Collection Receipt.
-      estimate: { include: { lineItems: { orderBy: { createdAt: 'asc' }, include: { coveringWarranty: { select: { id: true, warrantyNumber: true } } } } } },
+      estimate: { include: { lineItems: { orderBy: estimateLineOrder(), include: { coveringWarranty: { select: { id: true, warrantyNumber: true } } } } } },
       payments: { orderBy: { recordedAt: 'asc' }, include: { recordedBy: { select: { fullName: true } } } },
       refunds: { orderBy: { recordedAt: 'asc' }, include: { recordedBy: { select: { fullName: true } } } },
       escalatedFromVehicleService: { select: { id: true, serviceNumber: true, escalatedAt: true } },
@@ -2122,7 +2123,7 @@ export async function getJobCardEstimate(jobCardId: string) {
     where: { jobCardId },
     include: {
       lineItems: {
-        orderBy: { createdAt: 'asc' },
+        orderBy: estimateLineOrder(),
         include: {
           enteredBy: { select: { fullName: true } },
           partType: { select: { name: true, category: { select: { name: true } } } },
@@ -2470,6 +2471,31 @@ export async function setEstimateDiscount(jobCardId: string, amount: number, rea
 }
 
 /**
+ * The estimate screen's description suggestions: the lines written before
+ * at this organisation's workshops (the newest few thousand), one per
+ * description, the most used first, each with the type, unit and unit price
+ * it was last saved with. For the people who may work on this estimate (the
+ * same check as saveEstimate), and only ever their own organisation's lines.
+ */
+export async function estimateLineSuggestions(jobCardId: string): Promise<LineSuggestion[]> {
+  const jobCard = await prisma.jobCard.findUnique({
+    where: { id: jobCardId },
+    select: { branchId: true, supervisorId: true, assignedTechnicianId: true, branch: { select: { businessUnit: { select: { organisationId: true } } } } },
+  });
+  if (!jobCard) throw new WorkshopActionError('Job Card not found.');
+  await requireEstimateContributor(jobCard);
+  const organisationId = jobCard.branch.businessUnit.organisationId;
+  if (!(await inMyOrganisation(organisationId))) return [];
+  const rows = await prisma.estimateLineItem.findMany({
+    where: { type: { not: 'STORE_PART' }, estimate: { jobCard: { branch: { businessUnit: { organisationId } } } } },
+    orderBy: { createdAt: 'desc' },
+    take: 3000,
+    select: { description: true, type: true, unitOfMeasure: true, unitPrice: true },
+  });
+  return pastLineSuggestions(rows.map((r) => ({ ...r, unitPrice: r.unitPrice === null ? null : Number(r.unitPrice) })), MAX_SUGGESTIONS);
+}
+
+/**
  * Saves the whole estimate as it stands on the entry screen, in one step:
  * the lines (added, changed and removed), the discount with its reason, VAT
  * on or off for this estimate, and the vehicle's mileage at check-in. Only
@@ -2494,7 +2520,7 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
     where: { id: jobCardId },
     select: {
       branchId: true, supervisorId: true, assignedTechnicianId: true, approvalStatus: true, mileageAtCheckIn: true, status: true,
-      estimate: { select: { id: true, status: true, discountAmount: true, discountReason: true, vatExempt: true, lineItems: { select: { id: true, type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, unitOfMeasure: true, discountAmount: true, billTo: true, enteredById: true } } } },
+      estimate: { select: { id: true, status: true, discountAmount: true, discountReason: true, vatExempt: true, lineItems: { select: { id: true, type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, unitOfMeasure: true, discountAmount: true, billTo: true, enteredById: true, section: true, position: true } } } },
       ...JOB_CARD_BILLING_SELECT,
     },
   });
@@ -2513,6 +2539,10 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
   const existing = jobCard.estimate?.lineItems ?? [];
   const mine: SavedLine[] = existing.filter((l) => l.type !== 'STORE_PART').map((l) => ({ id: l.id, type: l.type, description: l.description, quantity: lineQuantity(l), unitPrice: l.unitPrice === null ? null : Number(l.unitPrice), unitOfMeasure: l.unitOfMeasure }));
   const diff = diffLines(mine, entry.lines);
+  // Each line's heading and place on the estimate, as shown on the screen (nothing to do with what is charged).
+  const placement = placementChanges(existing.filter((l) => l.type !== 'STORE_PART'), entry.lines);
+  const savedSection = new Map(existing.map((l) => [l.id, l.section ?? null]));
+  const regrouped = placement.filter((p) => savedSection.get(p.id) !== p.section).length;
   if (diff.unknownIds.length > 0) throw new WorkshopActionError('This estimate was changed by someone else — refresh the page and enter your changes again.');
   if (diff.added.length > 0 && status !== 'DRAFT') {
     throw new WorkshopActionError('This estimate has already been submitted and can no longer have lines added — edit an existing line instead.');
@@ -2538,7 +2568,8 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
   const vatExempt = settings.vatEnabled ? !entry.vatOn : (jobCard.estimate?.vatExempt ?? false);
   const vatChanged = vatExempt !== (jobCard.estimate?.vatExempt ?? false);
   const mileageChanged = entry.mileage !== null && entry.mileage !== jobCard.mileageAtCheckIn;
-  if (diff.added.length + diff.changed.length + diff.removed.length === 0 && !discountChanged && !vatChanged && !mileageChanged) {
+  const nothingElse = diff.added.length + diff.changed.length + diff.removed.length === 0 && !discountChanged && !vatChanged && !mileageChanged;
+  if (nothingElse && placement.length === 0) {
     return { lines: entry.lines.length, total: totals.total, ids: entry.lines.map((l) => l.id ?? '') };
   }
 
@@ -2547,6 +2578,7 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
   const newIds = new Map<object, string>();
   await withEstimateUnchanged(estimate.id, status, async (tx) => {
     for (const l of diff.removed) await tx.estimateLineItem.delete({ where: { id: l.id } });
+    const placed = new Map(placement.map((p) => [p.id, { section: p.section, position: p.position }]));
     for (const c of diff.changed) {
       const amount = lineTotal(c.after);
       const lineDiscount = savedDiscount.get(c.before.id) ?? null;
@@ -2555,14 +2587,18 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
         data: {
           type: c.after.type, description: c.after.description, quantity: wholeQuantity(c.after.quantity), exactQuantity: c.after.quantity, unitPrice: c.after.unitPrice, amount,
           unitOfMeasure: c.after.unitOfMeasure ?? null,
+          ...(placed.get(c.before.id) ?? {}),
           // A line discount never stays above the line.
           ...(lineDiscount !== null && (amount === null || lineDiscount > amount) ? { discountAmount: amount !== null && amount > 0 ? amount : null } : {}),
         },
       });
+      placed.delete(c.before.id);
     }
+    // Moved, or under another heading, and nothing else changed.
+    for (const [id, data] of placed) await tx.estimateLineItem.update({ where: { id }, data });
     for (const l of diff.added) {
       const made = await tx.estimateLineItem.create({
-        data: { estimateId: estimate.id, type: l.type, description: l.description, quantity: wholeQuantity(l.quantity), exactQuantity: l.quantity, unitPrice: l.unitPrice, amount: lineTotal(l), unitOfMeasure: l.unitOfMeasure ?? null, enteredById: editor.id },
+        data: { estimateId: estimate.id, type: l.type, description: l.description, quantity: wholeQuantity(l.quantity), exactQuantity: l.quantity, unitPrice: l.unitPrice, amount: lineTotal(l), unitOfMeasure: l.unitOfMeasure ?? null, section: l.section ?? null, position: entry.lines.indexOf(l), enteredById: editor.id },
         select: { id: true },
       });
       newIds.set(l, made.id);
@@ -2581,6 +2617,8 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
     if (mileageChanged) await tx.jobCard.update({ where: { id: jobCardId }, data: { mileageAtCheckIn: entry.mileage } });
   });
 
+  // Lines given their places for the first time (saved before places existed) are not worth a history entry on their own.
+  if (nothingElse && regrouped === 0) return { lines: entry.lines.length, total: totals.total, ids: entry.lines.map((l) => l.id ?? newIds.get(l) ?? '') };
   const brief = (l: { type: string; description: string; quantity: number; unitPrice: number | null }) => ({ type: ENTRY_TYPE_LABEL[l.type as EntryType] ?? l.type, description: l.description, quantity: l.quantity, unitPrice: l.unitPrice });
   await writeAuditLog({
     userId: editor.id,
@@ -2594,6 +2632,7 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
       ...(discountChanged ? { discount: { from: currentDiscount || null, to: entry.discountAmount || null, reason: entry.discountReason || undefined, needsManager: discountNeedsManager({ subtotal: totals.subtotal, discountAmount: entry.discountAmount }, settings.discountApprovalPercent) } } : {}),
       ...(vatChanged ? { vat: vatExempt ? 'No VAT on this estimate' : 'VAT charged' } : {}),
       ...(mileageChanged ? { mileage: { from: jobCard.mileageAtCheckIn, to: entry.mileage } } : {}),
+      ...(regrouped > 0 ? { sections: [...new Set(entry.lines.map((l) => l.section).filter((t): t is string => Boolean(t)))] } : {}),
       lines: entry.lines.length,
       total: totals.total,
     },
@@ -3226,7 +3265,7 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
           branch: { select: { id: true, name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, ...BILLING_SETTINGS_SELECT } } } } } },
         },
       },
-      lineItems: { orderBy: { createdAt: 'asc' }, select: { type: true, description: true, quantity: true, exactQuantity: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true, coveringWarranty: { select: { warrantyNumber: true } } } },
+      lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true, coveringWarranty: { select: { warrantyNumber: true } } } },
     },
   });
   if (!estimate) {

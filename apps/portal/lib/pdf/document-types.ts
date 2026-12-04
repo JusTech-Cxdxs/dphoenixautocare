@@ -43,6 +43,12 @@ export type EstimatePdfProps = {
   servicesSubtotal: string | null;
   labourSubtotal: string | null;
   sundrySubtotal: string | null;
+  /**
+   * The estimate's headings (Engine, Brakes…), in the order of lineItems:
+   * each takes the next `lineCount` lines and shows its subtotal (what the
+   * customer pays). Null or absent: no headings, the lines as one list.
+   */
+  sections?: { title: string | null; lineCount: number; subtotal: string }[] | null;
   /** Subtotals by kind (Parts, Labour, External), shown instead of the three above when given. */
   subtotalsByType?: { label: string; amount: string }[] | null;
   /** Line and whole-estimate discounts together ("−₦1,000.00"); null when none. */

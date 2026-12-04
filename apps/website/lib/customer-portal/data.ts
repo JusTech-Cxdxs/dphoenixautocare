@@ -373,7 +373,8 @@ export const jobCardEstimateSelect = {
   customerApprovedVia: true,
   customerDeclinedAt: true,
   customerDeclineNote: true,
-  lineItems: { where: { billTo: 'CUSTOMER' as const }, orderBy: { createdAt: 'asc' as const }, select: { ...estimateLineFields, exactQuantity: true, discountAmount: true } },
+  // In the order shown on the estimate (lines saved before that existed: the order they were added).
+  lineItems: { where: { billTo: 'CUSTOMER' as const }, orderBy: [{ position: { sort: 'asc' as const, nulls: 'last' as const } }, { createdAt: 'asc' as const }], select: { ...estimateLineFields, exactQuantity: true, discountAmount: true } },
 } satisfies Prisma.EstimateSelect;
 export const serviceEstimateSelect = {
   customerNotifiedAt: true,

@@ -398,6 +398,9 @@ body {
   .ejo-lines .ejo-lines-by { max-width: none; white-space: normal; }
   .ejo-lines td[data-cell="actions"]:empty { display: none; }
   .ejo-lines > table > tbody > tr:has(> td[data-cell="editor"]) { display: block; padding: 0; border: 0; background: none; }
+  /* A heading (Engine, Brakes…) and its subtotal: plain text between the line cards, not cards of their own. */
+  .ejo-lines > table > tbody > tr[data-section] { display: block; padding: 0 0.125rem; border: 0; border-radius: 0; background: none; }
+  .ejo-lines > table > tbody > tr[data-section="subtotal"] > td { text-align: right; }
   .ejo-lines .ejo-lines-summary { display: block; }
   .ejo-lines .ejo-lines-by::before { content: "Entered by "; }
   .ejo-lines .ejo-line-action { min-height: 2.5rem; min-width: 2.75rem; padding: 0 0.875rem; border: 1px solid var(--ejo-border); border-radius: 999px; justify-content: center; background: var(--ejo-surface); }

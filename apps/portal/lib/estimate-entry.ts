@@ -6,6 +6,7 @@
  * code. The totals come from the one billing calculation in @ejo/utils.
  */
 import { billingTotals, isLineQuantity, type BillingTotals } from '@ejo/utils/billing';
+import { cleanSection } from '@ejo/utils/estimate-sections';
 
 /** The kinds a line can be here. Store Part lines belong to the Store's own matching step. */
 export const ENTRY_TYPES = ['EXTERNAL_PART', 'LABOUR', 'EXTERNAL_JOB', 'INTERNAL_JOB', 'SUNDRY'] as const;
@@ -37,6 +38,8 @@ export type EntryLine = {
   /** null = not priced yet. */
   unitPrice: number | null;
   unitOfMeasure?: string | null;
+  /** The heading the line sits under (Engine, Brakes…); null or absent = none. */
+  section?: string | null;
 };
 
 export type EstimateEntry = {
@@ -170,6 +173,7 @@ export function cleanEntry(raw: unknown): EstimateEntry {
       quantity,
       unitPrice: price === null ? null : Math.round(price * 100) / 100,
       unitOfMeasure: unit || null,
+      section: cleanSection(l.section),
     });
     if (i >= MAX_LINES * 2) break;
   }
@@ -210,4 +214,25 @@ export function diffLines(saved: readonly SavedLine[], next: readonly EntryLine[
     }
   }
   return { added, changed, removed: saved.filter((l) => !kept.has(l.id)), unknownIds };
+}
+
+export type SavedPlacement = { id: string; section: string | null; position: number | null };
+
+/**
+ * The saved lines whose heading or place on the estimate changed: each
+ * line's place is where it is in the list sent (0, 1, 2…). Lines saved
+ * before places existed have none, so the first save gives them theirs.
+ * Kept apart from diffLines: moving a line or renaming its heading changes
+ * nothing about what is charged.
+ */
+export function placementChanges(saved: readonly SavedPlacement[], next: readonly EntryLine[]): { id: string; section: string | null; position: number }[] {
+  const byId = new Map(saved.map((l) => [l.id, l]));
+  const out: { id: string; section: string | null; position: number }[] = [];
+  for (const [position, l] of next.entries()) {
+    const before = l.id ? byId.get(l.id) : undefined;
+    if (!before) continue;
+    const section = l.section ?? null;
+    if (before.position !== position || (before.section ?? null) !== section) out.push({ id: before.id, section, position });
+  }
+  return out;
 }

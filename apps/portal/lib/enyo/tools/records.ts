@@ -19,6 +19,7 @@ import { listPartsFittedToVehicle } from '@/lib/actions/vehicle-history';
 import { BILL_TO_LABEL, billingOf, billingSplit, jobCardTotals, type BillTo } from '@/lib/estimate-billing';
 import { depositFractionFor } from '@/lib/estimate-billing';
 import { depositSettingsOfBranch } from '@/lib/customer-approval';
+import { estimateLineOrder } from '@/lib/estimate-sections';
 import { nextStep, paymentPosition } from '../next-step';
 import { day, money, nothing, ok, r2, refused, STATUS_WORDS, text } from '../tool-helpers';
 import type { StaffTool } from '../types';
@@ -267,7 +268,7 @@ export const recordTools: StaffTool[] = [
             id: true, jobNumber: true, status: true, createdAt: true, mileageAtCheckIn: true, complaint: true, diagnosis: true,
             complaints: { orderBy: { sequenceNumber: 'asc' }, select: { description: true } },
             assignedTechnician: { select: { fullName: true } },
-            estimate: { select: { lineItems: { orderBy: { createdAt: 'asc' }, take: 25, select: { type: true, description: true, quantity: true, exactQuantity: true } } } },
+            estimate: { select: { lineItems: { orderBy: estimateLineOrder(), take: 25, select: { type: true, description: true, quantity: true, exactQuantity: true } } } },
           },
         }),
         prisma.vehicleService.findMany({
