@@ -347,3 +347,93 @@ test('the Type dropdown: Part, Labour and External save and show again, with sub
   expect(pdf.headers()['content-type']).toBe('application/pdf');
   expect((await pdf.body()).subarray(0, 4).toString()).toBe('%PDF');
 });
+
+/**
+ * Sections on the estimate. Assumes, like the tests above, the Store switched
+ * off (the one-screen estimate) and the Front Desk running the job alone; the
+ * second estimate's suggestion assumes this organisation has fewer than 300
+ * descriptions used more often than this one among its newest 3,000 lines.
+ */
+test('sections: a heading with its lines and subtotal, a unit picked from the suggestions, kept after a reload; a line written before is offered on the next estimate', async ({ page }) => {
+  const { plate } = await freshVehicle('SEC');
+  await as(page, SOLO_DESK);
+  const url = await openAlone(page, plate, 'Brakes grinding');
+  const id = await jobCardIdFromUrl(url);
+  const editor = page.getByTestId('estimate-editor');
+  await expect(editor).toBeVisible();
+  // Descriptions of this run only, so nothing written by an earlier run fills them in.
+  const check = `Road test and diagnosis ${plate}`;
+  const pads = `Front brake pads ${plate}`;
+  const fit = `Fit the pads and bleed the brakes ${plate}`;
+
+  // A line before any heading stays outside the sections.
+  await editor.getByLabel('Line 1 description').fill(check);
+  await editor.getByLabel('Line 1 unit price').fill('5000');
+  // One tap: a heading, with a fresh line under it; the cursor goes to the heading.
+  await editor.getByRole('button', { name: '+ Add section' }).click();
+  const heading = editor.getByLabel('Section 1 heading');
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveAttribute('list', 'estimate-section-suggestions');
+  await expect(page.locator('#estimate-section-suggestions > option[value="Brakes"]')).toHaveCount(1);
+  await heading.fill('Brakes');
+  await expect(editor.getByTestId('estimate-row')).toHaveCount(2);
+  await editor.getByLabel('Line 2 description').fill(pads);
+  await editor.getByLabel('Line 2 quantity').fill('2');
+  // The unit is on the line itself (not behind More), with suggestions.
+  const unit = editor.getByLabel('Line 2 unit', { exact: true });
+  await expect(unit).toBeVisible();
+  await expect(unit).toHaveAttribute('list', 'estimate-unit-suggestions');
+  await expect(page.locator('#estimate-unit-suggestions > option[value="set"]')).toHaveCount(1);
+  await unit.fill('set');
+  await editor.getByLabel('Line 2 unit price').fill('22500');
+  await editor.getByRole('button', { name: '+ Add a line' }).click();
+  await editor.getByLabel('Line 3 description').fill(fit);
+  await editor.getByLabel('Line 3 type').selectOption('Labour');
+  await editor.getByLabel('Line 3 unit', { exact: true }).fill('job');
+  await editor.getByLabel('Line 3 unit price').fill('15000');
+  // The section's subtotal: 2 × 22,500 + 15,000 (the line above the heading is not in it).
+  const brakes = editor.getByTestId('estimate-section');
+  await expect(brakes).toHaveCount(1);
+  await expect(brakes.getByTestId('estimate-section-subtotal')).toHaveText('₦60,000.00');
+  // The subtotals by type are still there.
+  await expect(editor.getByTestId('estimate-subtotal-labour')).toContainText('₦15,000.00');
+  await editor.getByRole('button', { name: 'Save estimate' }).click();
+  await expect(editor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
+  const saved = await db().estimateLineItem.findMany({ where: { estimate: { jobCardId: id } }, orderBy: { position: 'asc' }, select: { description: true, section: true, position: true, unitOfMeasure: true } });
+  expect(saved.map((l) => [l.description, l.section, l.position, l.unitOfMeasure])).toEqual([[check, null, 0, null], [pads, 'Brakes', 1, 'set'], [fit, 'Brakes', 2, 'job']]);
+
+  // After a reload: the heading, its lines in order, the unit and the subtotal are as they were.
+  await page.reload();
+  const again = page.getByTestId('estimate-editor');
+  await expect(again.getByLabel('Section 1 heading')).toHaveValue('Brakes');
+  for (const [i, d] of [check, pads, fit].entries()) await expect(again.getByLabel(`Line ${i + 1} description`)).toHaveValue(d);
+  await expect(again.getByLabel('Line 2 unit', { exact: true })).toHaveValue('set');
+  await expect(again.getByTestId('estimate-section-subtotal')).toHaveText('₦60,000.00');
+
+  // Once approved, the Job Card's lines (and the PDF) show the heading with its subtotal.
+  await db().estimate.update({ where: { jobCardId: id }, data: { status: 'MANAGER_APPROVED' } });
+  await open(page, url);
+  await expect(page.getByTestId('estimate-section-heading')).toHaveText('Brakes');
+  await expect(page.getByTestId('estimate-section-subtotal-row')).toContainText('₦60,000.00');
+  const pdf = await page.request.get(`/api/documents/pdf?kind=ESTIMATE&id=${id}`);
+  expect(pdf.status()).toBe(200);
+  expect((await pdf.body()).subarray(0, 4).toString()).toBe('%PDF');
+
+  // A new estimate offers the lines written here, and choosing one brings its type, unit and price.
+  const next = await freshVehicle('SEC');
+  await openAlone(page, next.plate, 'Brake pads again');
+  const fresh = page.getByTestId('estimate-editor');
+  await expect(fresh).toBeVisible();
+  await expect(page.locator(`#estimate-line-suggestions > option[value="${pads}"]`)).toHaveCount(1);
+  await fresh.getByLabel('Line 1 description').fill(pads);
+  await expect(fresh.getByLabel('Line 1 type')).toHaveValue('EXTERNAL_PART');
+  await expect(fresh.getByLabel('Line 1 unit', { exact: true })).toHaveValue('set');
+  await expect(fresh.getByLabel('Line 1 unit price')).toHaveValue('22500');
+  // A labour line written before comes back as Labour.
+  await fresh.getByRole('button', { name: '+ Add a line' }).click();
+  await fresh.getByLabel('Line 2 description').fill(fit);
+  await expect(fresh.getByLabel('Line 2 type')).toHaveValue('LABOUR');
+  await expect(fresh.getByLabel('Line 2 unit price')).toHaveValue('15000');
+  // No heading on this one: it looks as estimates always have.
+  await expect(fresh.getByTestId('estimate-section')).toHaveCount(0);
+});

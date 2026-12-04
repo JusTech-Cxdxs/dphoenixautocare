@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { quantityText } from '@ejo/utils/billing';
 import { LoadingLink } from '@/components/LoadingLink';
 import { SubmitButton } from '@/components/SubmitButton';
@@ -36,8 +36,18 @@ const TYPE_CHIP = 'inline-flex max-w-full items-center whitespace-nowrap rounded
  * .ejo-lines container query in globals.css; wider, it is a normal table that
  * scrolls inside the card before it would ever squeeze columns together.
  */
-export function EstimateLinesTable({ lines, withActions }: { lines: EstimateLineView[]; withActions: boolean }) {
+export function EstimateLinesTable({ lines, withActions, sections }: {
+  lines: EstimateLineView[];
+  withActions: boolean;
+  /**
+   * The estimate's headings (Engine, Brakes…) in the order of `lines`: each
+   * takes the next `count` lines, with its subtotal shown under them. Null or
+   * absent: one list, as always.
+   */
+  sections?: { title: string | null; count: number; subtotal: string }[] | null;
+}) {
   const columns = withActions ? 8 : 7;
+  const row = (line: EstimateLineView) => <LineRow key={line.id} line={line} columns={columns} withActions={withActions} />;
   return (
     <div className="ejo-lines ejo-scroll-x mt-3" style={{ ['--ejo-table-min' as string]: '44rem' }}>
       <table className="w-full text-xs">
@@ -54,43 +64,67 @@ export function EstimateLinesTable({ lines, withActions }: { lines: EstimateLine
           </tr>
         </thead>
         <tbody>
-          {lines.map((line) =>
-            line.editor ? (
-              <tr key={line.id} className="border-b border-[var(--ejo-border)] last:border-0">
-                <td colSpan={columns} data-cell="editor" className="py-3">{line.editor}</td>
-              </tr>
-            ) : (
-              <tr key={line.id} className="border-b border-[var(--ejo-border)] align-top last:border-0">
-                <td data-cell="type" className="py-2 pr-3 text-[var(--ejo-text-muted)]">
-                  <span className={TYPE_CHIP}>{line.typeLabel}</span>
-                </td>
-                <td data-cell="desc" className="py-2 pr-3 text-[var(--ejo-text)]">
-                  <span className="block break-words text-[13px] font-medium leading-snug">{line.description}</span>
-                  {line.notes}
-                  <span className="ejo-lines-summary mt-1 text-xs text-[var(--ejo-text-muted)]">
-                    {line.unitPrice === '—' ? 'Qty ' : ''}{quantityText(line.quantity)}{line.unit !== '—' ? ` ${line.unit}` : ''}{line.unitPrice !== '—' ? ` × ${line.unitPrice}` : ''}
-                    {line.liveTag ? <span className="ml-1 text-[9px] font-medium uppercase text-[var(--ejo-success)]">live</span> : null}
-                  </span>
-                </td>
-                <td data-cell="qty" className="whitespace-nowrap py-2 pr-3 text-right text-[var(--ejo-text)]">{quantityText(line.quantity)}</td>
-                <td data-cell="unit" className="whitespace-nowrap py-2 pr-3 text-[var(--ejo-text-muted)]">{line.unit}</td>
-                <td data-cell="price" className="whitespace-nowrap py-2 pr-3 text-right text-[var(--ejo-text)]">
-                  {line.unitPrice}
-                  {line.liveTag ? <span className="ml-1 text-[9px] font-medium uppercase text-[var(--ejo-success)]">live</span> : null}
-                </td>
-                <td data-cell="amount" data-empty={line.amount === '—' ? '' : undefined} className="whitespace-nowrap py-2 pr-3 text-right text-[13px] font-semibold text-[var(--ejo-text)]">{line.amount}</td>
-                <td data-cell="by" className="py-2 pr-3 text-[11px] text-[var(--ejo-text-muted)]">
-                  <span className="ejo-lines-by block max-w-[8rem] break-words">{line.enteredBy}</span>
-                </td>
-                {withActions ? (
-                  <td data-cell="actions" className="py-2">{line.actions ? <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">{line.actions}</div> : null}</td>
-                ) : null}
-              </tr>
-            ),
-          )}
+          {sections?.length
+            ? sections.map((sec, i) => {
+                const from = sections.slice(0, i).reduce((n, x) => n + x.count, 0);
+                return (
+                  <Fragment key={`s${i}`}>
+                    {sec.title ? (
+                      <tr data-section="heading" data-testid="estimate-section-heading" className="border-b border-[var(--ejo-border)]">
+                        <td colSpan={columns} data-cell="section" className="pb-1 pt-4 text-sm font-semibold text-[var(--ejo-text)]">{sec.title}</td>
+                      </tr>
+                    ) : null}
+                    {lines.slice(from, from + sec.count).map(row)}
+                    {sec.title ? (
+                      <tr data-section="subtotal" data-testid="estimate-section-subtotal-row" className="border-b border-[var(--ejo-border)]">
+                        <td colSpan={columns} data-cell="section-total" className="py-2 text-right text-xs text-[var(--ejo-text-muted)]">
+                          {sec.title} subtotal <span className="ml-2 text-[13px] font-semibold text-[var(--ejo-text)]">{sec.subtotal}</span>
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })
+            : lines.map(row)}
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** One estimate line (or, while it is being edited, the edit form in its place). */
+function LineRow({ line, columns, withActions }: { line: EstimateLineView; columns: number; withActions: boolean }) {
+  return line.editor ? (
+    <tr key={line.id} className="border-b border-[var(--ejo-border)] last:border-0">
+      <td colSpan={columns} data-cell="editor" className="py-3">{line.editor}</td>
+    </tr>
+  ) : (
+    <tr key={line.id} className="border-b border-[var(--ejo-border)] align-top last:border-0">
+      <td data-cell="type" className="py-2 pr-3 text-[var(--ejo-text-muted)]">
+        <span className={TYPE_CHIP}>{line.typeLabel}</span>
+      </td>
+      <td data-cell="desc" className="py-2 pr-3 text-[var(--ejo-text)]">
+        <span className="block break-words text-[13px] font-medium leading-snug">{line.description}</span>
+        {line.notes}
+        <span className="ejo-lines-summary mt-1 text-xs text-[var(--ejo-text-muted)]">
+          {line.unitPrice === '—' ? 'Qty ' : ''}{quantityText(line.quantity)}{line.unit !== '—' ? ` ${line.unit}` : ''}{line.unitPrice !== '—' ? ` × ${line.unitPrice}` : ''}
+          {line.liveTag ? <span className="ml-1 text-[9px] font-medium uppercase text-[var(--ejo-success)]">live</span> : null}
+        </span>
+      </td>
+      <td data-cell="qty" className="whitespace-nowrap py-2 pr-3 text-right text-[var(--ejo-text)]">{quantityText(line.quantity)}</td>
+      <td data-cell="unit" className="whitespace-nowrap py-2 pr-3 text-[var(--ejo-text-muted)]">{line.unit}</td>
+      <td data-cell="price" className="whitespace-nowrap py-2 pr-3 text-right text-[var(--ejo-text)]">
+        {line.unitPrice}
+        {line.liveTag ? <span className="ml-1 text-[9px] font-medium uppercase text-[var(--ejo-success)]">live</span> : null}
+      </td>
+      <td data-cell="amount" data-empty={line.amount === '—' ? '' : undefined} className="whitespace-nowrap py-2 pr-3 text-right text-[13px] font-semibold text-[var(--ejo-text)]">{line.amount}</td>
+      <td data-cell="by" className="py-2 pr-3 text-[11px] text-[var(--ejo-text-muted)]">
+        <span className="ejo-lines-by block max-w-[8rem] break-words">{line.enteredBy}</span>
+      </td>
+      {withActions ? (
+        <td data-cell="actions" className="py-2">{line.actions ? <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">{line.actions}</div> : null}</td>
+      ) : null}
+    </tr>
   );
 }
 

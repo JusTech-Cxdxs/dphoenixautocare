@@ -35,6 +35,7 @@ import {
   approveEstimateAsManager,
   setEstimateDiscount,
   saveEstimate,
+  estimateLineSuggestions,
   approveEstimateAlone,
   closeJobAlone,
   setEstimateLineDiscount,
@@ -53,6 +54,7 @@ import {
   sendReadyForCollectionReminder,
   type EstimateLineItemType,
 } from './workshop';
+import type { LineSuggestion } from '@/lib/estimate-sections';
 
 function str(formData: FormData, key: string): string {
   const value = formData.get(key);
@@ -559,6 +561,19 @@ export async function saveEstimateAction(jobCardId: string, entry: unknown): Pro
     return { ok: true, ...saved };
   } catch (err) {
     return { ok: false, error: friendlyError(err, 'Could not save the estimate.', 'workshop-form-handlers') };
+  }
+}
+
+/**
+ * The estimate screen's description suggestions (lines written before at this
+ * organisation's workshops), loaded once when the screen opens. Suggestions
+ * only: when they cannot be loaded the screen works without them.
+ */
+export async function estimateLineSuggestionsAction(jobCardId: string): Promise<LineSuggestion[]> {
+  try {
+    return await estimateLineSuggestions(String(jobCardId));
+  } catch {
+    return [];
   }
 }
 

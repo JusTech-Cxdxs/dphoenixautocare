@@ -40,6 +40,7 @@ import { requestStoreMatchingFormAction } from '@/lib/actions/store-form-handler
 import { COMMON_ESTIMATE_LINE_DESCRIPTIONS } from '@/lib/workshop-constants';
 import { EstimateEditor } from '@/components/estimate/EstimateEditor';
 import { ENTRY_TYPES, isEntryType, type EntryType } from '@/lib/estimate-entry';
+import { groupBySection, hasSections } from '@/lib/estimate-sections';
 import { approveEstimateAloneFormAction, closeJobAloneFormAction, assignTechnicianFormAction, approveJobCardFormAction, rejectJobCardFormAction, acceptTechnicianAssignmentFormAction, rejectTechnicianAssignmentFormAction, reassignSupervisorFormAction, updateEstimateLineItemFormAction, deleteEstimateLineItemFormAction, notifySupervisorAboutEstimateFormAction, notifyTechnicianAboutEstimateFormAction, submitEstimateForValidationFormAction, approveEstimateFormAction, approveEstimateAsManagerFormAction, setEstimateDiscountFormAction, setEstimateLineDiscountFormAction, returnEstimateForChangesFormAction, recordPaymentFormAction, requestJobCardCancellationFormAction, approveCancellationRequestFormAction, declineCancellationRequestFormAction, requestJobCardCloseFormAction, approveCloseRequestFormAction, declineCloseRequestFormAction, updateJobCardStatusFormAction } from '@/lib/actions/workshop-form-handlers';
 import { formatDateOnly, formatDateTime } from '@/lib/utils/format-date';
 import { SubmitButton } from '@/components/SubmitButton';
@@ -251,6 +252,7 @@ function formatAuditDetail(entry: { action: string; metadata: unknown }): string
       const discount = meta.discount as { to?: unknown; reason?: unknown } | undefined;
       if (discount) parts.push(typeof discount.to === 'number' ? `discount ${formatNaira(discount.to)}${typeof discount.reason === 'string' ? ` (${discount.reason})` : ''}` : 'discount removed');
       if (typeof meta.vat === 'string') parts.push(meta.vat);
+      if (Array.isArray(meta.sections)) parts.push(meta.sections.length ? `sections: ${(meta.sections as unknown[]).filter((t) => typeof t === 'string').join(', ')}` : 'sections removed');
       const mileage = meta.mileage as { to?: unknown } | undefined;
       if (mileage && typeof mileage.to === 'number') parts.push(`mileage ${mileage.to.toLocaleString('en-NG')} km`);
       if (typeof meta.total === 'number') parts.push(`total ${formatNaira(meta.total)}`);
@@ -530,6 +532,10 @@ export default async function JobCardDetailPage({
     }
     return item.amount !== null ? Number(item.amount) : 0;
   }
+  // The estimate's headings (Engine, Brakes…), each with what the customer pays under it; none without headings.
+  const lineSections = hasSections(estimateLineItems)
+    ? groupBySection(estimateLineItems, { amountOf: (li: (typeof estimateLineItems)[number]) => (isCustomerLine(li) ? getLiveLineAmount(li) : 0) }).map((g) => ({ title: g.title, count: g.lines.length, subtotal: formatNaira(g.subtotal) }))
+    : null;
   // With the Store off nothing waits on Store matching (the server agrees).
   const hasUnmatchedStoreParts = STORE_ON && estimateLineItems.some((li: (typeof estimateLineItems)[number]) => li.type === 'STORE_PART' && !li.matchedPartId);
   // What the customer pays — covered lines (warranty / goodwill / internal)
@@ -988,7 +994,7 @@ export default async function JobCardDetailPage({
                 jobCardId={jobCard.id}
                 lines={estimateLineItems.filter((li: (typeof estimateLineItems)[number]) => isEntryType(li.type)).map((li: (typeof estimateLineItems)[number]) => ({
                   id: li.id, type: li.type as EntryType, description: li.description, quantity: lineQuantity(li),
-                  unitPrice: li.unitPrice === null ? null : Number(li.unitPrice), unitOfMeasure: li.unitOfMeasure,
+                  unitPrice: li.unitPrice === null ? null : Number(li.unitPrice), unitOfMeasure: li.unitOfMeasure, section: li.section,
                   locked: !(viewerId === li.enteredById || isApprover),
                 }))}
                 discountAmount={estimate?.discountAmount != null ? Number(estimate.discountAmount) : 0}
@@ -1014,6 +1020,7 @@ export default async function JobCardDetailPage({
                 {readyEstimate ? <ReadyEstimate prediction={readyEstimate} name={enyoName} /> : null}
                 <EstimateLinesTable
                   withActions={isEstimateContributor}
+                  sections={lineSections}
                   lines={estimate.lineItems.map((item: (typeof estimate.lineItems)[number]): EstimateLineView => {
                     const canModifyThis =
                       estimate.status !== 'MANAGER_APPROVED' && isEstimateContributor && (viewerId === item.enteredById || isApprover);

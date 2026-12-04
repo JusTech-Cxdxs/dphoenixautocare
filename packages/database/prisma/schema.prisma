@@ -1182,6 +1182,15 @@ model EstimateLineItem {
   // For STORE_PART, copied from the matched part's baseUnitOfMeasure; for
   // other lines, entered with the line.
   unitOfMeasure String?
+  // An optional heading the line sits under on the estimate (Engine, Brakes,
+  // Electrical…). Null = no heading; an estimate whose lines all have none
+  // reads exactly as before.
+  section       String?
+  // The line's place on the estimate, as the estimate screen shows it (0, 1,
+  // 2…). Null on lines saved before this existed and on lines added another
+  // way: read with position asc, nulls last, then createdAt asc, so those keep
+  // the order they were added in.
+  position      Int?
 
   estimate    Estimate @relation(fields: [estimateId], references: [id], onDelete: Cascade)
   enteredBy   User     @relation(fields: [enteredById], references: [id])

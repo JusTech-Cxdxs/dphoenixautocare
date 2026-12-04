@@ -3,6 +3,7 @@ import { prisma } from '@ejo/database';
 import { EstimatePdf } from '@/lib/pdf/estimate-pdf';
 import { ReceiptPdf } from '@/lib/pdf/receipt-pdf';
 import { jobEstimatePdfProps, letterhead, receiptPdfProps, serviceEstimatePdfProps } from '@/lib/pdf/document-props';
+import { estimateLineOrder } from '@/lib/estimate-sections';
 import { BILLING_SETTINGS_SELECT, ESTIMATE_TOTALS_SELECT, billingOf, depositFractionFor, jobCardTotals, vatSettingFor } from '@/lib/estimate-billing';
 import { INVOICE_DOCUMENT_SELECT, invoicePdfBuffer } from '@/lib/invoices';
 import { bankDetailsFor } from '@/lib/workshop-core';
@@ -43,7 +44,7 @@ const ESTIMATE_PDF_SELECT = {
   estimate: {
     select: {
       status: true, discountAmount: true, vatRate: true,
-      lineItems: { orderBy: { createdAt: 'asc' as const }, select: { type: true, description: true, quantity: true, exactQuantity: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true, coveringWarranty: { select: { warrantyNumber: true } } } },
+      lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true, section: true, coveringWarranty: { select: { warrantyNumber: true } } } },
     },
   },
 } as const;

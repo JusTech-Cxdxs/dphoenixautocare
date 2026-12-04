@@ -11,6 +11,7 @@ import { prisma } from '@ejo/database';
 import { EstimatePdf } from '../pdf/estimate-pdf';
 import { InspectionPdf } from '../pdf/inspection-pdf';
 import { inspectionPdfProps, jobEstimatePdfProps, letterhead, serviceEstimatePdfProps, type Bank, type Letterhead } from '../pdf/document-props';
+import { estimateLineOrder } from '../estimate-sections';
 import { bankDetailsFor } from '../workshop-core';
 import { formatDateTime } from '../utils/format-date';
 import { safeText } from './format';
@@ -56,7 +57,7 @@ async function drawPart(s: Scope, part: number, head: Letterhead, bank: Bank): P
   if (s.kind === 'JOB_ESTIMATE') {
     const rows = await prisma.estimate.findMany({
       where: { customerNotifiedAt: { gte: start, lt: end }, jobCard: inBranch(s) }, orderBy: [{ customerNotifiedAt: 'asc' }, { id: 'asc' }], ...page,
-      select: { customerNotifiedAt: true, discountAmount: true, vatRate: true, jobCard: { select: { jobNumber: true, customer, vehicle, ...JOB_CARD_BILLING_SELECT } }, lineItems: { orderBy: { createdAt: 'asc' }, select: { type: true, description: true, quantity: true, exactQuantity: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true, coveringWarranty: { select: { warrantyNumber: true } } } } },
+      select: { customerNotifiedAt: true, discountAmount: true, vatRate: true, jobCard: { select: { jobNumber: true, customer, vehicle, ...JOB_CARD_BILLING_SELECT } }, lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true, section: true, coveringWarranty: { select: { warrantyNumber: true } } } } },
     });
     for (const e of rows) {
       const pdf = await renderToBuffer(EstimatePdf(jobEstimatePdfProps({ letterhead: head, bank, jobNumber: e.jobCard.jobNumber, customer: e.jobCard.customer, vehicle: e.jobCard.vehicle, lineItems: e.lineItems, billing: { discountAmount: e.discountAmount, vat: vatSettingFor(e, billingOf(e.jobCard)), depositFraction: depositFractionFor(billingOf(e.jobCard), e.jobCard.customer.customerType) } })));

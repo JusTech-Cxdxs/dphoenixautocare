@@ -86,6 +86,7 @@ export default async function PrintJobCardEstimatePage({
         amount: l.amount !== null ? Number(l.amount) : null,
         enteredBy: l.enteredBy?.fullName ?? null,
         billTo: l.billTo,
+        section: l.section,
       }))}
       billing={{ lineDiscounts: totals.lineDiscounts, discountAmount: totals.discountAmount, discountReason: estimate.discountReason, vatRate: totals.vatRate, vatAmount: totals.vatAmount, total: totals.total }}
       typeOrder={TYPE_ORDER}

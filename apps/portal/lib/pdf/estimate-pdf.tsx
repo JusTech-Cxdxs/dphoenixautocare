@@ -37,6 +37,11 @@ const styles = StyleSheet.create({
   colPrice: { width: '18%', textAlign: 'right' },
   colAmt: { width: '20%', textAlign: 'right' },
   th: { fontSize: 8, fontFamily: PDF_FONT, fontWeight: 'bold', color: '#475569' },
+  sectionHead: { flexDirection: 'row', paddingTop: 9, paddingBottom: 4, borderBottomWidth: 0.5, borderBottomColor: '#CBD5E1' },
+  sectionTitle: { fontSize: 9.5, fontFamily: PDF_FONT, fontWeight: 'bold', color: '#0A1628' },
+  sectionTotal: { flexDirection: 'row', justifyContent: 'flex-end', paddingVertical: 4, borderBottomWidth: 0.5, borderBottomColor: '#E2E8F0' },
+  sectionTotalLabel: { fontSize: 8.5, color: '#475569', marginRight: 8 },
+  sectionTotalValue: { fontSize: 9, fontFamily: PDF_FONT, fontWeight: 'bold', width: '20%', textAlign: 'right' },
   subtotalsBox: { marginTop: 10, alignItems: 'flex-end' },
   subtotalRow: { flexDirection: 'row', justifyContent: 'space-between', width: 220, marginBottom: 2 },
   subtotalLabel: { fontSize: 9, color: '#475569' },
@@ -72,12 +77,23 @@ export function EstimatePdf(props: EstimatePdfProps) {
   const {
     organisation, branch, logoUrl, jobNumber, customerName, customerAddress,
     vehicleDescription, plateNumber, chassisNumber, lineItems,
-    servicesSubtotal, labourSubtotal, sundrySubtotal, subtotalsByType, discountAmount, vatLabel, vatAmount, totalAmount,
+    servicesSubtotal, labourSubtotal, sundrySubtotal, subtotalsByType, sections, discountAmount, vatLabel, vatAmount, totalAmount,
     minimumDepositAmount, depositPercent, bankName, accountName, accountNumber, paymentRemarkSuggestion,
     referenceLabel = 'JOB CARD',
   } = props;
   // Job Card estimates carry a type on each line; Vehicle Service estimates do not.
   const typed = lineItems.some((li) => li.typeLabel);
+  const lineRow = (li: EstimatePdfLineItem, i: number) => (
+    // eslint-disable-next-line react/no-array-index-key
+    <View style={styles.tRow} key={i}>
+      <Text style={styles.colSn}>{i + 1}</Text>
+      <Text style={typed ? styles.colDescTyped : styles.colDesc}>{li.description}</Text>
+      {typed ? <Text style={styles.colType}>{li.typeLabel ?? ''}</Text> : null}
+      <Text style={styles.colQty}>{li.quantity}{li.unitLabel ? ` ${li.unitLabel}` : ''}</Text>
+      <Text style={styles.colPrice}>{li.unitPrice ?? ''}</Text>
+      <Text style={styles.colAmt}>{li.amount}</Text>
+    </View>
+  );
 
   const nameWords = organisation.name.trim().split(/\s+/);
   const wordmarkTop = nameWords[0] ?? organisation.name;
@@ -171,17 +187,29 @@ export function EstimatePdf(props: EstimatePdfProps) {
             <Text style={[styles.th, styles.colPrice]}>Unit price</Text>
             <Text style={[styles.th, styles.colAmt]}>Line total</Text>
           </View>
-          {lineItems.map((li, i) => (
-            // eslint-disable-next-line react/no-array-index-key
-            <View style={styles.tRow} key={i}>
-              <Text style={styles.colSn}>{i + 1}</Text>
-              <Text style={typed ? styles.colDescTyped : styles.colDesc}>{li.description}</Text>
-              {typed ? <Text style={styles.colType}>{li.typeLabel ?? ''}</Text> : null}
-              <Text style={styles.colQty}>{li.quantity}{li.unitLabel ? ` ${li.unitLabel}` : ''}</Text>
-              <Text style={styles.colPrice}>{li.unitPrice ?? ''}</Text>
-              <Text style={styles.colAmt}>{li.amount}</Text>
-            </View>
-          ))}
+          {sections?.length ? (
+            // Under headings (Engine, Brakes…): each heading, its lines (numbered on through the estimate), and its subtotal.
+            sections.map((sec, s) => {
+              const from = sections.slice(0, s).reduce((n, x) => n + x.lineCount, 0);
+              return (
+                // eslint-disable-next-line react/no-array-index-key
+                <View key={`s${s}`}>
+                  {sec.title ? (
+                    <View style={styles.sectionHead} wrap={false}>
+                      <Text style={styles.sectionTitle}>{sec.title}</Text>
+                    </View>
+                  ) : null}
+                  {lineItems.slice(from, from + sec.lineCount).map((li, i) => lineRow(li, from + i))}
+                  {sec.title ? (
+                    <View style={styles.sectionTotal} wrap={false}>
+                      <Text style={styles.sectionTotalLabel}>{sec.title} subtotal</Text>
+                      <Text style={styles.sectionTotalValue}>{sec.subtotal}</Text>
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })
+          ) : lineItems.map((li, i) => lineRow(li, i))}
         </View>
 
         <View style={styles.subtotalsBox}>
