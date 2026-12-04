@@ -19,6 +19,8 @@ function StateChip({ r }: { r: RecycleBinRow }) {
   if (r.state === 'RESTORED') return <StatusChip tone="success" label="Restored" />;
   if (r.state === 'PURGED') return <StatusChip tone="neutral" label="Removed for good" />;
   if (r.state === 'EXPIRED') return <StatusChip tone="warning" label="Time ran out" />;
+  // A staff account has no time limit: it waits until it is restored or deleted permanently.
+  if (r.entityType === 'User') return <StatusChip tone="brand" label="No time limit" />;
   return <StatusChip tone={r.daysLeft <= 3 ? 'warning' : 'brand'} label={r.daysLeft === 0 ? 'Last day' : `${pluralize(r.daysLeft, 'day')} left`} />;
 }
 
@@ -46,7 +48,7 @@ function DeleteStaffPermanently({ r, email }: { r: RecycleBinRow; email: string 
         </div>
         <div>
           <label htmlFor={`erase-email-${r.id}`} className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">
-            Type their email to confirm: <span className="break-all font-semibold text-[var(--ejo-text)]">{email}</span>
+            Type their email to confirm: <span className="font-semibold text-[var(--ejo-text)] [overflow-wrap:anywhere]">{email}</span>
           </label>
           <input id={`erase-email-${r.id}`} name="confirmEmail" type="email" required autoComplete="off" spellCheck={false} inputMode="email" className={FIELD} />
         </div>

@@ -107,4 +107,6 @@ test('the Recycle bin screen asks for the email in plain words', () => {
   assert.match(page, /name="confirmEmail"/);
   assert.match(page, /name="reason"/);
   assert.match(page, /has been deleted permanently\. Their name stays on past work\./);
+  // No countdown on a staff account (it has no time limit).
+  assert.match(page, /if \(r\.entityType === 'User'\) return <StatusChip tone="brand" label="No time limit" \/>;/);
 });
