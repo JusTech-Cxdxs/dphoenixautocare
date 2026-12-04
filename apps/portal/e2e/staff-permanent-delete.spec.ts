@@ -68,12 +68,13 @@ test('the platform administrator moves them to the Recycle bin, then deletes the
   await page.goto('about:blank');
   await page.context().clearCookies();
   await signIn(page, MASTER.email, MASTER.password);
+  // Confirm boxes ("This cannot be undone") are accepted.
+  page.on('dialog', (d) => d.accept().catch(() => {}));
 
   // Step 1: the Recycle bin (restorable).
   await open(page, `/users?q=${encodeURIComponent(P.email)}`);
   await page.getByText('More actions…').first().click();
   await page.getByLabel(`Reason for deleting ${P.name}`).fill('Left the company');
-  page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: `Delete ${P.name}` }).click();
   await expect.poll(async () => (await db().user.findUniqueOrThrow({ where: { id: P.id } })).binnedAt).not.toBeNull();
 
@@ -84,16 +85,14 @@ test('the platform administrator moves them to the Recycle bin, then deletes the
   await row.getByText('Delete permanently', { exact: true }).first().click();
   await row.getByLabel('Reason').fill('Left the company in November');
   await row.getByLabel(/Type their email to confirm/).fill(`someone-else-${tag.toLowerCase()}@e2e.test`);
-  page.once('dialog', (d) => d.accept());
   await row.getByRole('button', { name: 'Delete permanently' }).click();
-  await expect(page.getByRole('alert')).toContainText("Type the staff member's email exactly");
+  await expect(page.getByRole('alert').filter({ hasText: "Type the staff member's email exactly" })).toBeVisible();
   expect((await db().user.findUniqueOrThrow({ where: { id: P.id } })).erasedAt).toBeNull();
 
   row = binRow(page);
   await row.getByText('Delete permanently', { exact: true }).first().click();
   await row.getByLabel('Reason').fill('Left the company in November');
   await row.getByLabel(/Type their email to confirm/).fill(P.email.toUpperCase());
-  page.once('dialog', (d) => d.accept());
   await row.getByRole('button', { name: 'Delete permanently' }).click();
   await waitOutcome(page, /\/recycle-bin\?state=purged&erased=/);
   await expect(page.getByRole('status').filter({ hasText: `${P.name} has been deleted permanently. Their name stays on past work.` })).toBeVisible();
