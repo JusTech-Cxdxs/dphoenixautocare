@@ -56,7 +56,7 @@ test('supervisor and technician are picked from the staff list; their steps are 
   const people = page.getByTestId('flow-people');
   if (!(await people.isVisible())) await page.getByText('Supervisor and technician on this job').click();
   const pick = async (lbl: string, name: string) => {
-    const box = people.getByLabel(lbl);
+    const box = people.getByLabel(lbl, { exact: true });
     const value = await box.locator('option', { hasText: name }).first().getAttribute('value');
     await box.selectOption(value ?? '');
   };
