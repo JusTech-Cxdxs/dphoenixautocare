@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { MULTI_BRANCH, inEdition } from './edition';
 import { E2E_PASSWORD, OTHER_BRANCH_TECH, SWITCHABLE, who } from './people';
 import { db, freshVehicle, journalDiagnosis } from './db';
 import { openJobCard, suggestion } from './workflows';
@@ -93,9 +94,11 @@ test('switching an account off signs the person out at once; switching on lets t
 
 test('every administration page opens cleanly', async ({ page }) => {
   await as(page, 'administrator');
-  for (const url of ['/users', '/roles', '/permissions', '/structure', '/branches', '/organisation', '/settings', '/analytics', '/audit-logs', '/profile']) {
+  for (const url of ['/users', '/roles', '/permissions', '/structure', '/branches', '/organisation', '/settings', '/analytics', '/audit-logs', '/profile'].filter(inEdition)) {
     await visitHealthy(page, url);
   }
+  // Several branches switched off: one workshop, no Branches page.
+  if (!MULTI_BRANCH) return;
   await page.goto('/branches');
   await page.locator('main a[href^="/branches/"]').first().click();
   await page.waitForURL(/\/branches\/[^/]+/);

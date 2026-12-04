@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { MULTI_BRANCH, MULTI_BRANCH_OFF, inEdition } from './edition';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { as, open, visitHealthy } from './helpers';
@@ -56,7 +57,7 @@ test('administrator pages: no sideways scroll; dropdowns open above everything',
     ['/settings/support/teams?edit=new', 'support-teams-new'],
     ['/headquarters', 'headquarters'],
   ];
-  for (const [url, name] of pages) {
+  for (const [url, name] of pages.filter(([u]) => inEdition(u.split('?')[0]!))) {
     await visitHealthy(page, url);
     await noSidewaysScroll(page, url);
     await shot(page, name);
@@ -82,13 +83,16 @@ test('adding a person has its own page; the department list follows the branch',
   await expect(form.getByRole('heading', { name: 'Who they are' })).toBeVisible();
   await expect(form.getByRole('heading', { name: 'Where they work' })).toBeVisible();
   await expect(form.getByRole('heading', { name: 'What they may do' })).toBeVisible();
-  await expect(form.getByRole('textbox', { name: 'Department' })).toHaveAttribute('placeholder', 'Choose the branch first');
+  if (MULTI_BRANCH) await expect(form.getByRole('textbox', { name: 'Department' })).toHaveAttribute('placeholder', 'Choose the branch first');
+  // One workshop: no branch to choose; every staff record belongs to it.
+  else await expect(form.getByRole('textbox', { name: 'Branch' })).toHaveCount(0);
   await form.getByRole('textbox', { name: 'First role' }).fill('Technician');
   await page.getByRole('option', { name: 'Technician' }).first().click();
   await expect(form).toContainText('Does the work on the jobs assigned to them');
 });
 
 test('an executive gets Headquarters, can export it and send a notice; a technician cannot', async ({ page }) => {
+  test.skip(!MULTI_BRANCH, MULTI_BRANCH_OFF);
   await as(page, 'executive');
   await visitHealthy(page, '/headquarters');
   await expect(page.getByTestId('headquarters').getByRole('heading', { name: 'Headquarters', level: 1 })).toBeVisible();
@@ -113,7 +117,7 @@ test.describe('on a phone', () => {
   test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
   test('Users, Add a staff member, Roles and Headquarters fit the screen', async ({ page }) => {
     await as(page, 'administrator');
-    for (const [url, name] of [['/users', 'm-users'], ['/users/new', 'm-users-new'], ['/roles', 'm-roles'], ['/headquarters', 'm-headquarters']] as const) {
+    for (const [url, name] of ([['/users', 'm-users'], ['/users/new', 'm-users-new'], ['/roles', 'm-roles'], ['/headquarters', 'm-headquarters']] as const).filter(([u]) => inEdition(u))) {
       await visitHealthy(page, url);
       await noSidewaysScroll(page, url);
       await shot(page, name);

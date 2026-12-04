@@ -3,7 +3,7 @@ import { portalConfig } from '@/lib/site-config';
 import { Wordmark } from './Wordmark';
 import { ThemeToggle } from './ThemeToggle';
 import { PoweredByEjo } from './PoweredByEjo';
-import { moduleIsOn } from '@/lib/modules';
+import { featureOn, moduleIsOn } from '@/lib/modules';
 
 interface AuthShellProps {
   eyebrow?: string;
@@ -24,7 +24,7 @@ const MODULES: { title: string; text: string; icon: ReactNode }[] = [
   { title: 'Scheduling & reminders', text: 'Bookings and the diary; service-due reminders for every vehicle.', icon: ic(<><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></>) },
   { title: 'Customer portal', text: 'Individuals and company fleets follow their vehicles and jobs.', icon: ic(<><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" /></>) },
   { title: 'Security & gate', text: 'Visitors, exit passes, deliveries, incidents.', icon: ic(<><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>) },
-  { title: 'Headquarters & analytics', text: 'Every branch side by side; money, work and teams.', icon: ic(<><path d="M3 3v18h18" /><path d="M7 15l4-4 3 3 5-6" /></>) },
+  { title: featureOn('multiBranch') ? 'Headquarters & analytics' : 'Business analytics', text: featureOn('multiBranch') ? 'Every branch side by side; money, work and teams.' : 'Money, work and teams, at a glance.', icon: ic(<><path d="M3 3v18h18" /><path d="M7 15l4-4 3 3 5-6" /></>) },
   { title: 'IT & audit', text: 'People and roles, error log, audit trail, system health.', icon: ic(<><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></>) },
   { title: 'Enyo, the assistant', text: 'Briefings by voice, answers from your own records.', icon: ic(<><path d="M12 3l1.9 4.6L18.5 9l-4.6 1.9L12 15.5l-1.9-4.6L5.5 9l4.6-1.4z" /><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" /></>) },
 ];
@@ -55,7 +55,7 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
 
         <div className="ejo-rise relative max-w-xl" style={{ animationDelay: '80ms' }}>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--ejo-accent)]">Enterprise operations platform</p>
-          <h2 className="mt-3 text-[1.9rem] font-bold leading-tight xl:text-[2.2rem]">One platform for every branch, every department, every role.</h2>
+          <h2 className="mt-3 text-[1.9rem] font-bold leading-tight xl:text-[2.2rem]">{featureOn('multiBranch') ? 'One platform for every branch, every department, every role.' : 'One workshop, every job, every role.'}</h2>
           <ul className="mt-7 grid grid-cols-2 gap-x-5 gap-y-4">
             {MODULES.map((h) => (
               <li key={h.title} className="flex gap-3">

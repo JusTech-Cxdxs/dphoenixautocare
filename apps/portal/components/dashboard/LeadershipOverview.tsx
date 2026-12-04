@@ -6,7 +6,7 @@ import { AskEnyoButton } from '@/components/enyo/AskEnyoButton';
 import { Icon, SectionCard, StatTile, StatusChip } from '@/components/ui';
 import { formatDateTime } from '@/lib/utils/format-date';
 import { pluralize } from '@/lib/utils/pluralize';
-import { moduleIsOn } from '@/lib/modules';
+import { featureOn, moduleIsOn } from '@/lib/modules';
 import { separateVehicleServiceOn } from '@/lib/service-entry';
 
 const naira = (n: number | null | undefined) => (n === null || n === undefined ? '—' : `₦${Math.round(n).toLocaleString('en-NG')}`);
@@ -34,7 +34,7 @@ export async function LeadershipOverview() {
         </div>
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <AskEnyoButton send speak icon="speaker" label="Brief me" question={`Give me a short spoken briefing on ${p.scope === 'branch' && p.branches.length === 1 ? p.branches[0]!.name : 'the business'} today (use branch_briefing): the verdict, money, the workshop, decisions waiting and what I should do first.`} />
-          {p.scope === 'organisation' ? <LoadingLink href="/headquarters" className="font-medium text-[var(--ejo-primary)] hover:underline">Headquarters: every branch →</LoadingLink> : null}
+          {p.scope === 'organisation' && featureOn('multiBranch') ? <LoadingLink href="/headquarters" className="font-medium text-[var(--ejo-primary)] hover:underline">Headquarters: every branch →</LoadingLink> : null}
           <LoadingLink href="/analytics" className="font-medium text-[var(--ejo-primary)] hover:underline">Full business analytics →</LoadingLink>
         </div>
       </div>
