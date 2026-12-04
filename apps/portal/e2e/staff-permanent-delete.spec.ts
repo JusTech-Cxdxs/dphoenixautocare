@@ -55,8 +55,9 @@ test('the Owner / MD and the Front Desk can switch someone off, but never delete
     await as(page, boss);
     await open(page, `/users?q=${encodeURIComponent(P.email)}`);
     await expect(page.getByText(P.name).first()).toBeVisible();
+    await page.getByText('More actions…').first().click();
+    await expect(page.getByRole('button', { name: 'Switch off and sign out' }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: `Delete ${P.name}` })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Switch off and sign out' }).first()).toBeAttached();
     await open(page, '/recycle-bin?type=User');
     await expect(page.getByTestId('delete-staff-permanently')).toHaveCount(0);
   }

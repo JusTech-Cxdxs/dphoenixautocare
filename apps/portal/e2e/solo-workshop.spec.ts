@@ -340,7 +340,8 @@ test('the Type dropdown: Part, Labour and External save and show again, with sub
   await open(page, url);
   for (const [i, v] of ['EXTERNAL_PART', 'LABOUR', 'EXTERNAL_JOB'].entries()) await expect(page.getByTestId('estimate-editor').getByLabel(`Line ${i + 1} type`)).toHaveValue(v);
   await expect(page.getByTestId('estimate-subtotal-external')).toContainText('₦18,000.00');
-  // The PDF carries the Type column and the same subtotals.
+  // The PDF (made once the estimate is approved) carries the Type column and the same subtotals.
+  await db().estimate.update({ where: { jobCardId: id }, data: { status: 'MANAGER_APPROVED' } });
   const pdf = await page.request.get(`/api/documents/pdf?kind=ESTIMATE&id=${id}`);
   expect(pdf.status()).toBe(200);
   expect(pdf.headers()['content-type']).toBe('application/pdf');
