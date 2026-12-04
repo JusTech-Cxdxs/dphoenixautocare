@@ -190,7 +190,7 @@ export type BinFilter = { q?: string; type?: string; state?: string; org?: strin
 /** The bin for this person: their organisation (branch administrators: their
  * branch, plus customers and vehicles); the platform team: every organisation. */
 export async function listRecycleBin(filter: BinFilter = {}): Promise<{
-  rows: RecycleBinRow[]; nextCursor: string | null; isPlatform: boolean; counts: { inBin: number; expired: number }; organisations: { id: string; name: string }[]; days: number;
+  rows: RecycleBinRow[]; nextCursor: string | null; isPlatform: boolean; isMd: boolean; counts: { inBin: number; expired: number }; organisations: { id: string; name: string }[]; days: number;
 }> {
   await requireUser();
   await authorize('admin.recycle_bin.manage', undefined, 'listRecycleBin');
@@ -235,9 +235,9 @@ export async function listRecycleBin(filter: BinFilter = {}): Promise<{
     prisma.recycleBinItem.count({ where: { AND: [fenceWhere, { restoredAt: null, purgedAt: null, purgeAfter: { lte: now } }] } }),
   ]);
   const name = new Map(users.map((u) => [u.id, u.fullName]));
-  // Staff accounts still in the bin: the platform administrator types the email to delete one permanently.
-  const staffIds = p.isSuperAdmin ? page.filter((i) => i.entityType === 'User' && !i.restoredAt && !i.purgedAt).map((i) => i.entityId) : [];
-  const staffEmail = new Map((staffIds.length ? await prisma.user.findMany({ where: { id: { in: staffIds }, erasedAt: null }, select: { id: true, email: true } }) : []).map((u) => [u.id, u.email]));
+  // Staff accounts still in the bin: the MD types the email (or name) to delete one permanently.
+  const staffIds = p.roleSlugs.includes('owner') ? page.filter((i) => i.entityType === 'User' && !i.restoredAt && !i.purgedAt).map((i) => i.entityId) : [];
+  const staffEmail = new Map((staffIds.length ? await prisma.user.findMany({ where: { id: { in: staffIds }, erasedAt: null }, select: { id: true, email: true, fullName: true, hasLogin: true } }) : []).map((u) => [u.id, u.hasLogin ? u.email : u.fullName]));
   const orgName = new Map(orgs.map((o) => [o.id, o.name]));
   const rows: RecycleBinRow[] = page.filter((i) => isBinEntity(i.entityType)).map((i) => {
     const entity = i.entityType as BinEntity;
@@ -252,5 +252,5 @@ export async function listRecycleBin(filter: BinFilter = {}): Promise<{
       staffEmail: entity === 'User' ? staffEmail.get(i.entityId) ?? null : null,
     };
   });
-  return { rows, nextCursor: items.length > take ? page[page.length - 1]!.id : null, isPlatform: p.isSuperAdmin, counts: { inBin, expired }, organisations: orgs, days: RETENTION_DAYS() };
+  return { rows, nextCursor: items.length > take ? page[page.length - 1]!.id : null, isPlatform: p.isSuperAdmin, isMd: p.roleSlugs.includes('owner'), counts: { inBin, expired }, organisations: orgs, days: RETENTION_DAYS() };
 }

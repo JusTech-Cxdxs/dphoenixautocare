@@ -49,7 +49,7 @@ const ADMIN_ROLE_SLUGS = ['administrator', 'branch-administrator'];
 export type UserFilters = { status?: string; branchId?: string; roleId?: string; /** Every matching person (an export), not the first 300. */ all?: boolean };
 export type UserCounts = { total: number; active: number; off: number; withoutId: number };
 
-export async function listUsersForAdmin(q?: string, filters: UserFilters = {}): Promise<{ users: AdminUserRow[]; roles: AssignableRole[]; isPlatformTeam: boolean; me: string; counts: UserCounts }> {
+export async function listUsersForAdmin(q?: string, filters: UserFilters = {}): Promise<{ users: AdminUserRow[]; roles: AssignableRole[]; isPlatformTeam: boolean; isMd: boolean; me: string; counts: UserCounts }> {
   await authorize('admin.users.manage', undefined, 'users.list');
   const { p, organisationId, branchOnly } = await actorOrg();
   const term = q?.trim().slice(0, 80);
@@ -79,6 +79,7 @@ export async function listUsersForAdmin(q?: string, filters: UserFilters = {}): 
   return {
     me: p.userId,
     isPlatformTeam: p.isSuperAdmin,
+    isMd: p.roleSlugs.includes('owner'),
     counts: { total: active + off, active, off, withoutId },
     users: users.map((u: (typeof users)[number]) => ({ id: u.id, fullName: u.fullName, email: u.email, companyEmail: u.companyEmail, employeeId: u.employeeId, isActive: u.isActive, branch: u.branch?.name ?? null, department: u.department?.name ?? null, roles: u.roles.map((r: { role: { id: string; name: string; isSuperAdmin: boolean } }) => ({ id: r.role.id, name: r.role.name, isPlatform: r.role.isSuperAdmin })) })),
     // Organisation administrators never see the platform role as an option.
@@ -390,7 +391,7 @@ async function tellReactivated(userId: string): Promise<void> {
 }
 
 /**
- * Delete a staff member: the platform administrator only, and it goes to the
+ * Delete a staff member: the MD only, and it goes to the
  * Recycle bin. The account is switched off, signed out everywhere and leaves
  * the Users page; the person's name stays on the work they did. Restoring it
  * from the Recycle bin puts it back, still switched off. Never yourself,
@@ -399,12 +400,12 @@ async function tellReactivated(userId: string): Promise<void> {
  */
 export async function deleteStaffToBin(userId: string, reason: string): Promise<{ name: string }> {
   const { p, organisationId } = await actorOrg();
-  if (!p.isSuperAdmin) throw new Error('Only the platform administrator can delete a staff member. You can switch the account off instead.');
+  if (!p.roleSlugs.includes('owner')) throw new Error('Only the MD can delete a staff member. You can switch the account off instead.');
   if (userId === p.userId) throw new Error('You cannot delete your own account.');
   const why = reason.trim().slice(0, 300);
   if (why.length < 3) throw new Error('Give the reason for deleting this staff member.');
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, fullName: true, email: true, binnedAt: true, organisationId: true, roles: { select: { role: { select: { isSuperAdmin: true, name: true } } } }, employeeId: true } });
-  // Only people of the master administrator's own organisation (a platform master administrator with none may delete any).
+  // Only people of the MD's own organisation.
   if (!user || !(await inMyOrganisation(user.organisationId)) || (organisationId && user.organisationId !== organisationId)) throw new Error('That person no longer exists — refresh the page.');
   if (user.roles.some((r) => r.role.isSuperAdmin)) throw new Error('A master administrator cannot be deleted.');
   const owner = process.env.PLATFORM_OWNER_EMAIL?.trim().toLowerCase();
@@ -432,8 +433,8 @@ export async function setCompanyEmail(userId: string, companyEmail: string): Pro
 
 /**
  * The second step after the Recycle bin: delete a staff member permanently.
- * The platform administrator only, only for an account already in the
- * Recycle bin, and only when its email is typed to confirm. Sign-in,
+ * The MD only, only for an account already in the
+ * Recycle bin, and only when its email (or, without a login, the name) is typed to confirm. Sign-in,
  * sessions and personal details are erased (lib/staff-delete.ts); the name
  * stays on past job cards, estimates, history and audit records. Who, when
  * and why are recorded. Never yourself, never a master administrator, never
@@ -442,19 +443,21 @@ export async function setCompanyEmail(userId: string, companyEmail: string): Pro
  */
 export async function deleteStaffPermanently(userId: string, confirmEmail: string, reason: string): Promise<{ name: string }> {
   const { p, organisationId } = await actorOrg();
-  if (!p.isSuperAdmin) throw new Error('Only the platform administrator can delete a staff member permanently. You can switch the account off instead.');
+  if (!p.roleSlugs.includes('owner')) throw new Error('Only the MD can delete a staff member permanently. You can switch the account off instead.');
   if (userId === p.userId) throw new Error('You cannot delete your own account.');
   const why = reason.trim().slice(0, 300);
   if (why.length < 3) throw new Error('Give the reason for deleting this staff member permanently.');
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, fullName: true, email: true, binnedAt: true, erasedAt: true, organisationId: true, roles: { select: { role: { select: { isSuperAdmin: true, name: true } } } }, employeeId: true } });
-  // Only people of the platform administrator's own organisation (a platform administrator with none may delete any).
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, fullName: true, email: true, hasLogin: true, binnedAt: true, erasedAt: true, organisationId: true, roles: { select: { role: { select: { isSuperAdmin: true, name: true } } } }, employeeId: true } });
+  // Only people of the MD's own organisation.
   if (!user || !(await inMyOrganisation(user.organisationId)) || (organisationId && user.organisationId !== organisationId)) throw new Error('That person no longer exists — refresh the page.');
   if (user.erasedAt) throw new Error('This staff member has already been deleted permanently.');
   if (user.roles.some((r) => r.role.isSuperAdmin)) throw new Error('A master administrator cannot be deleted.');
   const owner = process.env.PLATFORM_OWNER_EMAIL?.trim().toLowerCase();
   if (owner && user.email.toLowerCase() === owner) throw new Error("The platform owner's account cannot be deleted.");
   if (!user.binnedAt) throw new Error('Move the account to the Recycle bin first. It can be deleted permanently from there.');
-  if (confirmEmail.trim().toLowerCase() !== user.email.toLowerCase()) throw new Error(`Type the staff member's email exactly (${user.email}) to confirm.`);
+  // Confirmed by typing the email (a person without a login has none: their name instead).
+  const typed = confirmEmail.trim().toLowerCase();
+  if (typed !== user.email.toLowerCase() && typed !== user.fullName.trim().toLowerCase()) throw new Error(`Type the staff member's email or full name exactly (${user.hasLogin ? user.email : user.fullName}) to confirm.`);
   const { binItemId } = await eraseStaffAccount(userId, { actorId: p.userId, reason: why });
   // The record of the deletion keeps the name, never the erased details.
   await writeAuditLog({ userId: p.userId, action: 'user.deleted_permanently', entityType: 'User', entityId: userId, organisationId: user.organisationId, metadata: { name: user.fullName, employeeId: user.employeeId ?? null, reason: why, recycleBinItemId: binItemId, roles: user.roles.map((r) => r.role.name) } });

@@ -46,7 +46,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const { q, error, status } = sp;
   // Only something shaped like an employee ID is ever shown back.
   const id = sp.id && /^[A-Z0-9-]{3,24}$/.test(sp.id) ? sp.id : undefined;
-  const [{ users, roles, me, isPlatformTeam, counts }, placement] = await Promise.all([
+  const [{ users, roles, me, isPlatformTeam, isMd, counts }, placement] = await Promise.all([
     listUsersForAdmin(q, { status: sp.show, branchId: sp.branch, roleId: sp.role }),
     staffPlacementOptions(),
   ]);
@@ -195,10 +195,10 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                       <input name="reason" required={u.isActive} minLength={u.isActive ? 3 : 0} maxLength={200} aria-label={u.isActive ? 'Reason for switching off' : 'Note'} placeholder={u.isActive ? 'Reason (e.g. left the company)' : 'Note (optional)'} className="min-w-0 flex-1 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-2 py-1 text-xs text-[var(--ejo-text)]" />
                       <SubmitButton label={u.isActive ? 'Switch off and sign out' : 'Switch on'} pendingLabel="…" className={`rounded-[var(--ejo-radius-md)] border px-2 py-1 text-xs font-medium ${u.isActive ? 'border-[var(--ejo-error)]/40 text-[var(--ejo-error)]' : 'border-[var(--ejo-success)]/40 text-[var(--ejo-success)]'}`} />
                     </form>
-                    {isPlatformTeam && !u.roles.some((r) => r.isPlatform) ? (
+                    {isMd && u.id !== me && !u.roles.some((r) => r.isPlatform) ? (
                       <form action={deleteStaffFormAction} className="mt-1 space-y-1.5 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-error)]/30 p-2">
                         <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="q" value={q ?? ''} />
-                        <p className="text-[11px] text-[var(--ejo-text-muted)]">Delete this staff member (platform administrator only). The account is switched off and goes to the Recycle bin, where it can be restored. Their name stays on the work they did.</p>
+                        <p className="text-[11px] text-[var(--ejo-text-muted)]">Delete this staff member (the MD only). The account is switched off and goes to the Recycle bin, where it can be restored. Their name stays on the work they did.</p>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <input name="reason" required minLength={3} maxLength={300} autoComplete="off" aria-label={`Reason for deleting ${u.fullName}`} placeholder="Reason" className="min-w-0 flex-1 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-2 py-1 text-xs" />
                           <SubmitButton label="Delete" ariaLabel={`Delete ${u.fullName}`} pendingLabel="Deleting…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-error)] px-2 py-1 text-xs font-semibold text-white" />

@@ -351,7 +351,7 @@ export async function getDashboardTrend(): Promise<DashboardTrendPoint[]> {
   // Same reach as the lists (a branch-scoped person sees their branch).
   // Amounts only for people allowed to see business figures; they are never
   // sent to anyone else's browser.
-  const [reach, money] = await Promise.all([reachWhere('workshop.job_card.view'), allows('analytics.business.view')]);
+  const [reach, money] = await Promise.all([reachWhere('workshop.job_card.view'), allows('analytics.business.view').then(async (a) => a || allows('money.totals.view'))]);
   const viaJob = reach.branchId ? { OR: [{ jobCard: reach }, { vehicleService: reach }] } : {};
   const none = Promise.resolve([] as { recordedAt: Date; amount: unknown }[]);
   const [jobCards, services, payments, refunds] = await Promise.all([

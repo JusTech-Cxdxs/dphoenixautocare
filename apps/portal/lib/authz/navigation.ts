@@ -61,12 +61,14 @@ export function navigationFor(p: Principal, view: BranchView = {}): NavItem[] {
     if (m.key === 'dashboard') {
       out.push({ key: m.key, name: m.name, href: m.href, status: m.status });
       // Leadership with the whole organisation in view: every branch side by side.
-      if (p.isSuperAdmin || scopeFor(p, 'analytics.business.view') === 'ALL') out.push({ key: 'headquarters', name: 'Headquarters', href: '/headquarters', status: m.status });
+      if (featureOn('multiBranch') && scopeFor(p, 'analytics.business.view') === 'ALL') out.push({ key: 'headquarters', name: 'Headquarters', href: '/headquarters', status: m.status });
       // People who decide things get one list of everything waiting for them.
-      if (p.isSuperAdmin || APPROVAL_PERMISSIONS.some((k) => !isOffPermission(k) && can(k))) out.push({ key: 'approvals', name: 'Approvals', href: '/approvals', status: m.status });
+      if (APPROVAL_PERMISSIONS.some((k) => !isOffPermission(k) && can(k))) out.push({ key: 'approvals', name: 'Approvals', href: '/approvals', status: m.status });
       continue;
     }
     if (m.key === 'security') {
+      // The platform support account is not staff: no exit passes or visitors.
+      if (p.isSuperAdmin) continue;
       if (can('security.view')) out.push({ key: m.key, name: m.name, href: m.href, status: m.status });
       else {
         // Not on the Security desk: their own exit passes and visitors, and (Store, where this edition has one) the deliveries they receive.
@@ -83,12 +85,14 @@ export function navigationFor(p: Principal, view: BranchView = {}): NavItem[] {
     if (m.key === 'crm' && can('support.tickets.manage')) out.push({ key: 'support-inbox', name: 'Support centre', href: '/crm/support', status: m.status });
   }
   // Everyone's own: reminders, and their work mailbox (the layout hides Mail during an assisted session).
-  out.push({ key: 'reminders', name: 'Reminders', href: '/reminders', status: 'LIVE' });
-  out.push({ key: 'mail', name: 'Mail', href: '/mail', status: 'LIVE' });
+  if (!p.isSuperAdmin) {
+    out.push({ key: 'reminders', name: 'Reminders', href: '/reminders', status: 'LIVE' });
+    out.push({ key: 'mail', name: 'Mail', href: '/mail', status: 'LIVE' });
+  }
   // Everyone in an organisation can ask for help (the platform team answers, it does not ask).
   if (!p.isSuperAdmin) out.push({ key: 'get-help', name: 'Get help', href: '/support/help', status: 'LIVE' });
   // IT: the control room, for those who read the audit trail across the organisation.
-  if (p.isSuperAdmin || scopeFor(p, 'audit.view') === 'ALL') out.push({ key: 'it', name: 'IT control room', href: '/it', status: 'LIVE' });
+  if (scopeFor(p, 'audit.view') === 'ALL') out.push({ key: 'it', name: 'IT control room', href: '/it', status: 'LIVE' });
   // News & media: the communications team publishes to the public website (editions with news, lib/modules.ts).
   if (featureOn('news') && can('website.news.manage')) out.push({ key: 'news', name: 'News & media', href: '/news', status: 'LIVE' });
   // Data Exchange: those who bring existing records in from other systems and spreadsheets, and those who approve it.

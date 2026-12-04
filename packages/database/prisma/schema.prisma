@@ -393,6 +393,14 @@ model User {
   erasedAt      DateTime?
   erasedById    String?
   erasedReason  String?
+  // A staff record without a sign-in (a technician on the paper job card):
+  // false until the MD or the Administrator gives the person a login. No
+  // password, no sessions and no notifications while false; `email` then
+  // holds a placeholder (staff-…@no-login.invalid).
+  hasLogin      Boolean     @default(true)
+  // What the MD has granted this person beyond their role: "analytics"
+  // (Business Analytics), "settings" (system settings), "it" (IT control room).
+  accessGrants  String[]    @default([])
   lastLoginAt   DateTime?
   // Brought in from another system (P7): where from (SAP HR, LEGACY), the
   // personnel number there (kept and searchable), the import, and when the

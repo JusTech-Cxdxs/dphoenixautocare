@@ -35,6 +35,7 @@ export const PERMISSIONS = {
   'integrity.review': { module: 'Administration', label: 'Review integrity alerts (unusual money, parts, warranty, gate and sign-in activity) and Speak up reports — never alerts about themselves' },
   // Analytics
   'analytics.business.view': { module: 'Analytics', label: 'View Business Analytics (sales, cost, profit, cash)' },
+  'money.totals.view': { module: 'Analytics', label: 'See money totals on the dashboard, customer and fleet pages (spend and amounts owed)' },
   'analytics.inventory.view': { module: 'Analytics', label: 'View Inventory Analytics' },
   'analytics.warranty.view': { module: 'Analytics', label: 'View Warranty Analytics' },
   // Workshop
@@ -340,12 +341,54 @@ export type Principal = { userId: string; isSuperAdmin: boolean; roleSlugs: stri
   withheld?: readonly PermissionKey[] };
 
 /** What "Front Desk sees money totals" covers: the business figures (sales, profit, cash, spend). Estimates, invoices and payments are the Front Desk's daily work and stay. */
-export const MONEY_TOTAL_KEYS: readonly PermissionKey[] = ['analytics.business.view'];
+export const MONEY_TOTAL_KEYS: readonly PermissionKey[] = ['money.totals.view'];
 
-/** The permissions held back from a person by their organisation's settings. */
-export function withheldFor(roleSlugs: readonly string[], settings: { frontDeskSeesMoney?: boolean | null } | null | undefined): readonly PermissionKey[] | undefined {
-  if (!settings || settings.frontDeskSeesMoney !== false) return undefined;
-  return roleSlugs.includes('front-desk-admin') && !roleSlugs.includes('owner') ? MONEY_TOTAL_KEYS : undefined;
+/**
+ * What the MD can hand to another person, on that person's staff record
+ * (Users → the person → Extra access). Nobody but the MD holds these by
+ * default in this edition: the Administrator does the daily work without them.
+ */
+export const ACCESS_GRANTS = {
+  analytics: { label: 'Business Analytics', hint: 'Revenue, profit, spend and cash.', keys: ['analytics.business.view'] },
+  settings: { label: 'System settings', hint: 'Settings, roles, the organisation profile, departments and Enyo.', keys: ['admin.settings.manage', 'admin.roles.manage', 'admin.organisation.manage', 'admin.structure.manage', 'enyo.manage'] },
+  it: { label: 'IT control room', hint: 'The IT control room and the full audit trail.', keys: ['audit.view'] },
+} as const satisfies Record<string, { label: string; hint: string; keys: readonly PermissionKey[] }>;
+export type AccessGrant = keyof typeof ACCESS_GRANTS;
+export const ACCESS_GRANT_KEYS = Object.keys(ACCESS_GRANTS) as AccessGrant[];
+export function isAccessGrant(v: unknown): v is AccessGrant {
+  return typeof v === 'string' && v in ACCESS_GRANTS;
+}
+/** The permissions a set of grants opens. */
+export function grantedKeys(grants: readonly string[] | null | undefined): PermissionKey[] {
+  return (grants ?? []).filter(isAccessGrant).flatMap((g) => [...ACCESS_GRANTS[g].keys]);
+}
+
+/** What the Administrator (Front Desk (Admin)) does not hold unless the MD grants it: the business figures, system settings and the IT control room. */
+export const ADMIN_HELD_BACK: readonly PermissionKey[] = [...new Set(ACCESS_GRANT_KEYS.flatMap((g) => [...ACCESS_GRANTS[g].keys]))];
+
+/**
+ * The platform support account (the master administrator): the IT control
+ * room and system settings only. Customers, vehicles, job cards, money,
+ * staff records and broadcasts are the workshop's own business.
+ */
+export const PLATFORM_KEYS: readonly PermissionKey[] = ['audit.view', 'admin.settings.manage', 'admin.roles.manage', 'admin.organisation.manage', 'admin.structure.manage', 'enyo.manage'];
+
+/**
+ * The permissions held back from a person: the Administrator's held-back
+ * areas (minus what the MD granted them) and, with "Front Desk sees money
+ * totals" switched off, the money totals.
+ */
+export function withheldFor(roleSlugs: readonly string[], settings: { frontDeskSeesMoney?: boolean | null } | null | undefined, grants?: readonly string[] | null): readonly PermissionKey[] | undefined {
+  if (roleSlugs.includes('owner') || !roleSlugs.includes('front-desk-admin')) return undefined;
+  const granted = new Set(grantedKeys(grants));
+  const out: PermissionKey[] = ADMIN_HELD_BACK.filter((k) => !granted.has(k));
+  if (settings?.frontDeskSeesMoney === false) out.push(...MONEY_TOTAL_KEYS);
+  return out.length ? out : undefined;
+}
+
+/** The extra permissions a person's grants give them (organisation-wide). */
+export function grantScopes(grants: readonly string[] | null | undefined): Partial<Record<PermissionKey, Scope>> {
+  return Object.fromEntries(grantedKeys(grants).map((k) => [k, 'ALL' as Scope]));
 }
 
 /** The permissions whose organisation-wide holders get the branch lens (headquarters roles). */
@@ -363,7 +406,8 @@ export type Decision = { allowed: boolean; scope: Scope | null; reason: string }
 
 /** The widest scope this person holds for a permission (null = none). */
 export function scopeFor(p: Principal, key: PermissionKey): Scope | null {
-  if (p.isSuperAdmin) return 'ALL';
+  // The platform support account: the IT control room and system settings only.
+  if (p.isSuperAdmin) return PLATFORM_KEYS.includes(key) ? 'ALL' : null;
   if (p.withheld?.includes(key)) return null;
   let best: Scope | null = BASELINE[key] ?? null;
   const consider = (s?: Scope) => { if (s && (!best || RANK[s] > RANK[best])) best = s; };

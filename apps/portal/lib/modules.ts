@@ -58,11 +58,15 @@ export const EDITION_FEATURES = {
   // A separate Vehicle Service flow for new work: services are opened as a
   // Job Card with Service ticked; old Vehicle Services stay readable.
   separateVehicleService: false,
+  // One workshop: every record belongs to the one branch, and headquarters,
+  // regions, branch switching and "all branches" views are off the screens.
+  // The tables and code stay; switching this on brings them back.
+  multiBranch: false,
 } as const;
 export type EditionFeature = keyof typeof EDITION_FEATURES;
 
 export function featureOn(feature: EditionFeature): boolean {
-  return EDITION_FEATURES[feature];
+  return EDITION_FEATURES[feature] as boolean;
 }
 
 /**

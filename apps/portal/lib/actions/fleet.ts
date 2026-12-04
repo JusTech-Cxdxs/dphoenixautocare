@@ -35,7 +35,7 @@ class FleetError extends Error {}
 /** Whether this person sees money totals in the Fleet area. */
 async function seesMoney(): Promise<boolean> {
   const p = await getPrincipal();
-  return !(p.withheld ?? []).includes('analytics.business.view');
+  return !(p.withheld ?? []).includes('money.totals.view');
 }
 
 const withoutMoney = (f: FleetSummary): FleetSummary => ({

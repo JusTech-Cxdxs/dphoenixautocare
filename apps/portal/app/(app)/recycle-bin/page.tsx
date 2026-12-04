@@ -48,9 +48,9 @@ function DeleteStaffPermanently({ r, email }: { r: RecycleBinRow; email: string 
         </div>
         <div>
           <label htmlFor={`erase-email-${r.id}`} className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">
-            Type their email to confirm: <span className="font-semibold text-[var(--ejo-text)] [overflow-wrap:anywhere]">{email}</span>
+            Type their {email.includes('@') ? 'email' : 'full name'} to confirm: <span className="font-semibold text-[var(--ejo-text)] [overflow-wrap:anywhere]">{email}</span>
           </label>
-          <input id={`erase-email-${r.id}`} name="confirmEmail" type="email" required autoComplete="off" spellCheck={false} inputMode="email" className={FIELD} />
+          <input id={`erase-email-${r.id}`} name="confirmEmail" type="text" required autoComplete="off" spellCheck={false} inputMode={email.includes('@') ? 'email' : 'text'} className={FIELD} />
         </div>
         <ConfirmDeleteButton
           confirmMessage={`Delete this staff member permanently? This cannot be undone.`}
@@ -63,7 +63,7 @@ function DeleteStaffPermanently({ r, email }: { r: RecycleBinRow; email: string 
   );
 }
 
-function Row({ r, isPlatform, selectable, index }: { r: RecycleBinRow; isPlatform: boolean; selectable: boolean; index: number }) {
+function Row({ r, isPlatform, isMd, selectable, index }: { r: RecycleBinRow; isPlatform: boolean; isMd: boolean; selectable: boolean; index: number }) {
   const icon = BIN_KIND[r.entityType].icon as IconName;
   const open = r.state === 'IN_BIN';
   return (
@@ -109,8 +109,8 @@ function Row({ r, isPlatform, selectable, index }: { r: RecycleBinRow; isPlatfor
                 />
               </form>
             ) : null}
-            {isPlatform && r.entityType === 'User' ? (
-              r.staffEmail ? <DeleteStaffPermanently r={r} email={r.staffEmail} /> : null
+            {r.entityType === 'User' ? (
+              isMd && r.staffEmail ? <DeleteStaffPermanently r={r} email={r.staffEmail} /> : null
             ) : isPlatform ? (
               <form action={purgeSelectedFormAction}>
                 <input type="hidden" name="ids" value={r.id} />
@@ -244,7 +244,7 @@ export default async function RecycleBinPage({ searchParams }: { searchParams: P
         <>
           <p className="mb-2 text-xs text-[var(--ejo-text-muted)]">{pluralize(data.rows.length, 'item')} on this page{sp.cursor ? ' (older)' : ''}</p>
           <ul aria-label="Recycle bin items" className="divide-y divide-[var(--ejo-border)] overflow-hidden rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]">
-            {data.rows.map((r, i) => <Row key={r.id} r={r} isPlatform={data.isPlatform} selectable={selectable && r.state === 'EXPIRED'} index={i} />)}
+            {data.rows.map((r, i) => <Row key={r.id} r={r} isPlatform={data.isPlatform} isMd={data.isMd} selectable={selectable && r.state === 'EXPIRED'} index={i} />)}
           </ul>
         </>
       )}
