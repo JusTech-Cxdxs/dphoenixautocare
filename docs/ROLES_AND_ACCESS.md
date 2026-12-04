@@ -28,6 +28,95 @@ Three things hold for everyone:
   limited to their own organisation, and to their branch for branch-scoped
   people.
 
+## The two-person workshop (the D'Phoenix Autocare edition)
+
+D'Phoenix Autocare is run by two people: the MD, and one Front Desk person who
+is also the administrator. Technicians write on paper; the Front Desk enters
+it. The edition is set up for that, and everything else is switched off, not
+removed.
+
+**Two roles are switched on.** Every other role in this document still exists
+in code and in the database, hidden until it is needed.
+
+| Role | What it is for |
+|---|---|
+| **Owner / MD** (`owner`) | Sees and can do everything: every job, estimates, invoices and payments, the fleets, the figures, people and settings. |
+| **Front Desk (Admin)** (`front-desk-admin`) | Runs a whole job alone and looks after the system. Everything the Owner / MD has except the Integrity review. |
+
+- **Switching another role on.** *Roles* lists the other roles under "Other
+  roles". "Switch on" makes a role available to give to people; "Switch off"
+  hides it again. A role that somebody holds cannot be switched off. Recorded
+  as `role.switched_on` / `role.switched_off`. People who held another role
+  before this edition keep it (the deploy script
+  `scripts/postdeploy/0007-two-person-workshop.sql` switches on the roles in
+  use).
+- **One person runs a whole job.** The Front Desk registers the customer and
+  vehicle, opens the Job Card (with the mileage at check-in and, if they wish,
+  the technician's name from the job sheet), writes the estimate, sends it,
+  records progress, completes, takes payment, closes and checks the vehicle
+  out. Nothing waits for a supervisor, a technician or a manager: the Job Card
+  is approved and accepted as it is opened (`job_card.run_alone`), and the
+  estimate is approved by the person who wrote it (`estimate.approved_alone`).
+- **Skipping a step, with a reason.** A step that normally waits for someone
+  else (the inspection, the customer's answer, the quality check) can be
+  skipped by the Front Desk or the MD. A short reason is required and is kept
+  in the job's history (`job_card.step_skipped`). The permission is
+  `workshop.job.run_alone`; only the two roles above hold it.
+- **"The MD approves every estimate"** (*Organisation → How the workshop
+  runs*, off by default). When on, the Front Desk sends each estimate to the
+  MD and cannot approve it; the MD gives the final word.
+- **"Front Desk sees money totals"** (same place, on by default). When off,
+  the Front Desk has no Business Analytics, no spend on the Fleet pages and
+  no fleet report. Prices on the jobs they work on stay visible: they write
+  the estimates and take the payments.
+- **Staff.** Every staff member gets an employee ID automatically and can be
+  given a company email address (*Users*). The MD and the Front Desk can
+  switch a person off (deactivate). Deleting a staff member is for the
+  platform administrator only, and goes to the Recycle bin, where it can be
+  restored (`user.moved_to_recycle_bin`).
+
+### Sending documents
+
+"Send estimate" emails the customer the estimate with the PDF attached and
+offers WhatsApp in the same step. On a phone that can share files, "Share PDF
+on WhatsApp" hands the PDF itself to WhatsApp (the Web Share API); elsewhere
+"Open WhatsApp" opens a message with the document's link, and "Download PDF"
+is always there. Invoices and receipts have the same three choices. No paid
+WhatsApp service is used. The PDF is served by `/api/documents/pdf` to people
+who may see the document's Job Card, and to nobody else.
+
+### Fleet
+
+*Fleet* (on the menu for the people who see customers: `crm.view`) shows each
+client company with its vehicles in one view.
+
+- **Per vehicle:** plate, make and model, mileage, last service, next service
+  due (by date or mileage, whichever comes first), open jobs, total spent.
+- **Per fleet:** vehicles due or overdue for service, vehicles in the workshop
+  now, spend this month and this year, what is still owed, and the full job
+  history. Spend is money received less refunds, plus invoices brought in
+  from the system used before (the same rule as the customer's page).
+- **The fleet report**, for a chosen period, as a PDF on the letterhead and
+  as Excel: downloaded, emailed to the fleet contact with both files, or
+  shared from a phone. It shows money, so it needs money totals
+  (`fleet.report_sent`, `fleet.report_downloaded`).
+- **The service reminder:** one message to the fleet contact naming every
+  vehicle due or overdue and not already in the workshop, by email, with the
+  same words ready for WhatsApp. It needs `workshop.customer.notify`, and is
+  recorded on each vehicle and as `fleet.service_reminder_sent`.
+- A fleet is read inside the organisation and the branches the person
+  reaches; a pasted address to another organisation's fleet opens nothing.
+
+### Bringing records in and taking them out
+
+*Data Exchange* opens with "Moving from Zoho": customers, vehicles, past
+invoices and past jobs, in the order they load. Each file is checked and
+previewed before anything is saved, and a finished import can be undone. In
+this edition the person who prepared an import may approve it themselves
+(they hold `workshop.job.run_alone`); it is recorded as
+`separation_of_duties.waived`. Customers, vehicles, Job Cards, estimates and
+invoices export to Excel from the same page.
+
 ## Branches have a kind, and the plant is its own branch
 
 Every branch is one kind of place (`apps/portal/lib/branch-types.ts`):

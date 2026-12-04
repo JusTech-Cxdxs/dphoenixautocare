@@ -152,8 +152,9 @@ export const OTHER_JOBS = [
 export type LineSpec = { type: 'LABOUR' | 'STORE_PART' | 'EXTERNAL_PART' | 'EXTERNAL_JOB' | 'INTERNAL_JOB' | 'SUNDRY'; description: string; qty?: number; price: number; uom?: string };
 const L = (description: string, price: number): LineSpec => ({ type: 'LABOUR', description, price });
 const P = (description: string, price: number, qty = 1, uom = 'pcs'): LineSpec => ({ type: 'EXTERNAL_PART', description, price, qty, uom });
-const S = (description: string, price: number): LineSpec => ({ type: 'SUNDRY', description, price });
-const X = (description: string, price: number): LineSpec => ({ type: 'EXTERNAL_JOB', description, price });
+// Estimates are written the simple way: every line is a Part or Labour. Consumables are a part line; work sent out is a labour line.
+const S = (description: string, price: number): LineSpec => ({ type: 'EXTERNAL_PART', description, price });
+const X = (description: string, price: number): LineSpec => ({ type: 'LABOUR', description, price });
 
 export const JOB_LINES: Record<string, LineSpec[]> = {
   // Services: petrol cars, diesel pickups and SUVs, buses and vans.
