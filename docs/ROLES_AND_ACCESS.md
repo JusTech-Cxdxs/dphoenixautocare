@@ -28,52 +28,117 @@ Three things hold for everyone:
   limited to their own organisation, and to their branch for branch-scoped
   people.
 
-## The two-person workshop (the D'Phoenix Autocare edition)
+## One workshop (the D'Phoenix Autocare edition)
 
-D'Phoenix Autocare is run by two people: the MD, and one Front Desk person who
-is also the administrator. Technicians write on paper; the Front Desk enters
-it. The edition is set up for that, and everything else is switched off, not
-removed.
+D'Phoenix Autocare is one small workshop that also manages vehicle fleets for
+client companies. Technicians write on paper job cards; the Administrator
+enters everything. Everything else is switched off, not removed.
 
-**Two roles are switched on.** Every other role in this document still exists
-in code and in the database, hidden until it is needed.
+**One branch.** Headquarters, branches, regions, the branch bar and "all
+branches" reports are hidden behind one setting, `multiBranch` (off) in
+`apps/portal/lib/modules.ts`. Every record belongs to the one branch on its
+own; no form asks for a branch. The tables and code stay, so several branches
+can be switched on later.
 
-| Role | What it is for |
-|---|---|
-| **Owner / MD** (`owner`) | Sees and can do everything: every job, estimates, invoices and payments, the fleets, the figures, people and settings. |
-| **Front Desk (Admin)** (`front-desk-admin`) | Runs a whole job alone and looks after the system. Everything the Owner / MD has except the Integrity review. |
+**Who sees what.**
 
-- **Switching another role on.** *Roles* lists the other roles under "Other
-  roles". "Switch on" makes a role available to give to people; "Switch off"
-  hides it again. A role that somebody holds cannot be switched off. Recorded
-  as `role.switched_on` / `role.switched_off`. People who held another role
-  before this edition keep it (the deploy script
-  `scripts/postdeploy/0007-two-person-workshop.sql` switches on the roles in
-  use).
-- **One person runs a whole job.** The Front Desk registers the customer and
-  vehicle, opens the Job Card (with the mileage at check-in and, if they wish,
-  the technician's name from the job sheet), writes the estimate, sends it,
-  records progress, completes, takes payment, closes and checks the vehicle
-  out. Nothing waits for a supervisor, a technician or a manager: the Job Card
-  is approved and accepted as it is opened (`job_card.run_alone`), and the
-  estimate is approved by the person who wrote it (`estimate.approved_alone`).
-- **Skipping a step, with a reason.** A step that normally waits for someone
-  else (the inspection, the customer's answer, the quality check) can be
-  skipped by the Front Desk or the MD. A short reason is required and is kept
-  in the job's history (`job_card.step_skipped`). The permission is
-  `workshop.job.run_alone`; only the two roles above hold it.
+| Person | Role | What they see |
+|---|---|---|
+| **MD** (owner) | `owner` | Everything, Business Analytics (revenue, profit, spend, cash) and Settings included. Can grant Business Analytics, Settings or the IT control room to another person (*Users*, a person's access). Only the MD permanently deletes a staff member. |
+| **Administrator** | `front-desk-admin` | All the daily work: customers, vehicles, job cards, estimates, sending to customers, fleet, staff records, broadcasts, import and export. No Business Analytics, IT control room, roles, organisation or system settings unless the MD grants them. |
+| **Supervisor, Technician, Accounts, Security** | `workshop-supervisor`, `technician`, `finance-officer`, `security-officer` | Off by default; switched on in *Settings → Switch on more roles*. When on, each sees only its own work. |
+| **Platform support account** | platform | The IT control room, system settings, roles and the audit trail only: no customers, jobs, fleet or money. |
+
+The rule is enforced in four places: the menu, the page (a blocked address
+typed into the browser shows "You don't have access to this page"), every
+server action and the API. `apps/portal/e2e/who-sees-what.spec.ts` signs in as
+each person and opens every page. The table it checks:
+
+| Page | MD | Administrator | Supervisor | Technician | Accounts | Security | Platform (JusTech) |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| `/analytics` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/analytics/workflows` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/approvals` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
+| `/audit-logs` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/audit-logs/errors` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/crm` | Allowed | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
+| `/crm/support` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/dashboard` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
+| `/data-exchange` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/data-exchange/exports` | Allowed | Allowed | Blocked | Blocked | Allowed | Blocked | Blocked |
+| `/data-exchange/new` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/enyo/learning` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/enyo/models` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/fleet` | Allowed | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
+| `/fleet/jobs` | Allowed | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
+| `/fleet/vehicles` | Allowed | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
+| `/integrity` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/it` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/notifications` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
+| `/notifications/broadcasts` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/notifications/broadcasts/analytics` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/notifications/broadcasts/new` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/organisation` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/permissions` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/profile` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
+| `/recycle-bin` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/reminders` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
+| `/roles` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/schedule` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/schedule/rooms` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/security/contractors` | Allowed | Allowed | Blocked | Blocked | Blocked | Allowed | Blocked |
+| `/security/deliveries` | Allowed | Allowed | Blocked | Blocked | Blocked | Allowed | Blocked |
+| `/security/exit-passes` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
+| `/security/incidents` | Allowed | Allowed | Blocked | Blocked | Blocked | Allowed | Blocked |
+| `/security/on-premises` | Allowed | Allowed | Blocked | Blocked | Blocked | Allowed | Blocked |
+| `/security/register` | Allowed | Allowed | Blocked | Blocked | Blocked | Allowed | Blocked |
+| `/security/road-tests` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked |
+| `/security/vehicles` | Allowed | Allowed | Blocked | Blocked | Blocked | Allowed | Blocked |
+| `/security/visitors` | Allowed | Allowed | Blocked | Blocked | Blocked | Allowed | Blocked |
+| `/settings` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/settings/enyo` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/settings/support` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/settings/whatsapp` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/structure` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/support/help` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
+| `/users` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/users/new` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/workshop` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked | Blocked |
+| `/workshop/custody` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked | Blocked |
+| `/workshop/customers` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked | Blocked |
+| `/workshop/job-cards` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked | Blocked |
+| `/workshop/refunds` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked | Blocked |
+| `/workshop/service-tracker` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked | Blocked |
+| `/workshop/vehicle-service` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked | Blocked |
+| `/workshop/vehicles` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked | Blocked |
+
+(The Store role belongs to the Inventory module, which is switched off in this
+edition.)
+
+**Staff.** Every staff member has a staff record (name, role, department,
+phone, employee ID), with or without a login; "Give this person a login" is
+separate and optional. Departments are simple (Workshop, Front Office…).
+Only people with a login and an email get notifications. Only the MD
+permanently deletes a staff member (typing their email or full name to
+confirm).
+
+**The job flow.** Check in → Inspection (optional; skip with a reason) →
+Estimate → Send to customer → Work in progress → Ready for collection →
+Collected and closed. Supervisor and technician approval steps are off by
+default; when a job needs them, the Administrator picks the people from the
+staff list (no login needed) and the job card records their names. The
+Administrator can approve, do or skip any step on someone's behalf in one tap,
+with a short reason kept in the job's history. No step needs another person to
+sign in.
+
 - **"The MD approves every estimate"** (*Organisation → How the workshop
-  runs*, off by default). When on, the Front Desk sends each estimate to the
-  MD and cannot approve it; the MD gives the final word.
+  runs*, off by default). When on, the Administrator sends each estimate to
+  the MD and cannot approve it.
 - **"Front Desk sees money totals"** (same place, on by default). When off,
-  the Front Desk has no Business Analytics, no spend on the Fleet pages and
-  no fleet report. Prices on the jobs they work on stay visible: they write
-  the estimates and take the payments.
-- **Staff.** Every staff member gets an employee ID automatically and can be
-  given a company email address (*Users*). The MD and the Front Desk can
-  switch a person off (deactivate). Deleting a staff member is for the
-  platform administrator only, and goes to the Recycle bin, where it can be
-  restored (`user.moved_to_recycle_bin`).
+  the Administrator has no spend on the Fleet pages and no fleet report.
+  Prices on the jobs they work on stay visible.
+- **Message all staff** (*Broadcasts*): an email to every staff member with a
+  login, or one department. Only the MD and the Administrator can send it.
 
 ### Sending documents
 
