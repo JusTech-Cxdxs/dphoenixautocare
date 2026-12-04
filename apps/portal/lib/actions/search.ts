@@ -24,6 +24,7 @@ const MORE_PAGES: (SearchHit & { needs?: PermissionKey[]; module?: string; featu
   { label: 'Vehicle Services (SV)', href: '/workshop/vehicle-service', needs: ['workshop.view'] },
   { label: 'Vehicles', href: '/workshop/vehicles', needs: ['workshop.view'] },
   { label: 'Customers', href: '/workshop/customers', needs: ['workshop.view'] },
+  { label: 'Import from Zoho or Excel', href: '/data-exchange', needs: ['dataexchange.import.run'] },
   { label: 'In custody', href: '/workshop/custody', needs: ['workshop.view'] },
   { label: 'Parts', href: '/inventory/parts', needs: ['store.view'], module: 'inventory' },
   { label: 'Goods receipts (GRN)', href: '/inventory/goods-receipts', needs: STORE_COST_PERMISSIONS, module: 'inventory' },

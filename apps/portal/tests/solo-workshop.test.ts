@@ -197,3 +197,37 @@ test('deleting a staff member: the platform administrator only, to the Recycle b
   for (const slug of CORE_ROLES) assert.equal(decide(who([slug]), 'admin.users.manage').allowed, true, slug);
   assert.match(src('app/(app)/users/page.tsx'), /\{isPlatformTeam && !u\.roles\.some\(\(r\) => r\.isPlatform\) \? \(\s*<form action=\{deleteStaffFormAction\}/);
 });
+
+test('bringing records in from Zoho: one person can check, approve and load their own file, and it is recorded', () => {
+  const actions = src('lib/actions/data-exchange.ts');
+  const waive = actions.slice(actions.indexOf('async function secondSignatureAsMaster('), actions.indexOf('// ── Lists and one import'));
+  assert.match(waive, /await allows\('workshop\.job\.run_alone'\)/);
+  assert.match(waive, /action: 'separation_of_duties\.waived'/, 'approving your own import is written to the audit trail');
+  const approve = fn('lib/actions/data-exchange.ts', 'approveImport');
+  assert.match(approve, /job\.createdById === userId && !\(await secondSignatureAsMaster\(userId, job\.id\)\)/);
+  assert.match(approve, /job\.status !== 'AWAITING_APPROVAL'/, 'still only after the file has been checked and sent for approval');
+  // Both roles of the two-person workshop hold it; a receptionist of a larger workshop does not.
+  for (const slug of CORE_ROLES) {
+    for (const key of ['workshop.job.run_alone', 'dataexchange.import.run', 'dataexchange.import.approve', 'dataexchange.export.run'] as PermissionKey[]) assert.equal(decide(who([slug]), key).allowed, true, `${slug}: ${key}`);
+  }
+  assert.equal(decide(who(['receptionist']), 'workshop.job.run_alone').allowed, false);
+  // The page says so, and lists the Zoho files in the order they load.
+  assert.match(src('components/data-exchange/ImportJobView.tsx'), /You run the workshop, so you may approve it yourself after looking through the preview below; this is recorded\./);
+  const page = src('app/(app)/data-exchange/page.tsx');
+  assert.match(page, /title="Moving from Zoho"/);
+  const order = ['customers', 'vehicles', 'invoices', 'jobs'].map((e) => page.indexOf(`{ entity: '${e}',`));
+  assert.ok(order.every((i) => i > 0) && order.every((v, i) => i === 0 || v > order[i - 1]!), 'customers, then vehicles, then past invoices, then past jobs');
+});
+
+test('estimates export to Excel: one row per line, with each estimate’s totals on its first line only', () => {
+  const kinds = src('lib/exports/kinds.ts');
+  const est = kinds.slice(kinds.indexOf("const estimates: ExportKind = {"), kinds.indexOf("const services: ExportKind = {"));
+  assert.match(est, /key: 'estimates', label: 'Estimates', view: \['workshop\.job_card\.view'\]/);
+  for (const header of ['Job Card', 'Customer', 'Plate', 'Type', 'Description', 'Quantity', 'Unit price', 'Line total', 'Subtotal', 'Discount', 'VAT', 'Total']) assert.ok(est.includes(`header: '${header}'`), header);
+  assert.match(est, /reachWhere\('workshop\.job_card\.view'\)/, 'only the Job Cards within reach');
+  assert.match(est, /jobCardTotals\(e, billingOf\(jc\)\)/, 'the same totals as the estimate, the PDF and the invoice');
+  assert.match(est, /i === 0 \? \{ subtotal: t\.subtotal, discount: t\.discountAmount, vatRate: t\.vatRate, vat: t\.vatAmount, total: t\.total \} : \{ subtotal: null/);
+  assert.match(kinds, /\[customers, vehicles, parts, stock, suppliers, goodsReceipts, jobCards, estimates, services,/);
+  const page = src('app/(app)/data-exchange/page.tsx');
+  for (const kind of ['customers', 'vehicles', 'job-cards', 'estimates']) assert.ok(page.includes(`{ kind: '${kind}',`), `${kind} is offered under Export`);
+});

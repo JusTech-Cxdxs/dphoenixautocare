@@ -24,7 +24,16 @@ const EXPORTS: { kind: string; label: string }[] = [
   { kind: 'customers', label: 'Customers' },
   { kind: 'vehicles', label: 'Vehicles' },
   { kind: 'job-cards', label: 'Job Cards' },
+  { kind: 'estimates', label: 'Estimates' },
   { kind: 'invoices', label: 'Invoices' },
+];
+
+/** Coming over from Zoho: the files in the order they load, and where each comes from. */
+const ZOHO_STEPS: { entity: EntityKey; title: string; how: string; action: string }[] = [
+  { entity: 'customers', title: 'Customers', how: 'In Zoho Books or Zoho Invoice, open Customers (Contacts) and choose Export. Companies and people both come in, with phone numbers, emails and addresses.', action: 'Import customers' },
+  { entity: 'vehicles', title: 'Vehicles', how: 'Zoho keeps no vehicle list, so use your own sheet or the Excel template: one row per vehicle, with the plate, make and model, mileage and the customer it belongs to.', action: 'Import vehicles' },
+  { entity: 'invoices', title: 'Past invoices', how: 'In Zoho Books or Zoho Invoice, open Invoices and choose Export. They become read-only history that counts in each customer’s spend and in the fleet figures.', action: 'Import past invoices' },
+  { entity: 'jobs', title: 'Past jobs and services', how: 'Optional: a sheet of earlier jobs and services with their dates and mileage. A vehicle’s last service is where its next-service date is counted from.', action: 'Import past jobs' },
 ];
 
 /**
@@ -51,6 +60,29 @@ export default async function DataExchangePage({ searchParams }: { searchParams:
         description={`Bring records in from an Excel or CSV file — ${sap ? 'from SAP, Zoho, an old system or your own spreadsheet' : 'from Zoho, an old system or your own spreadsheet'} — and take any list out to Excel. Every file is checked first, approved by the department that owns the records, and can be undone.`}
         actions={sap && (canExport || canApprove) ? <HeaderAction href="/data-exchange/sap" icon="match" variant="secondary">Postings for SAP</HeaderAction> : null}
       />
+
+      {canRun && !sap ? (
+        <SectionCard icon="rocket" title="Moving from Zoho" description="Bring your records over in this order. Each file is shown to you before anything is saved: what will be added, what needs a look and what is left out. A finished import can be undone.">
+          <ol className="grid gap-3 md:grid-cols-2 xl:grid-cols-4" data-testid="zoho-steps">
+            {ZOHO_STEPS.filter((z) => EDITION_ENTITY_KEYS.includes(z.entity)).map((z, i) => (
+              <li key={z.entity} className="flex flex-col justify-between gap-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] p-4">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-2 text-sm font-semibold text-[var(--ejo-text)]">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--ejo-primary)]/15 text-xs font-bold text-[var(--ejo-primary)]">{i + 1}</span>
+                    {z.title}
+                  </p>
+                  <p className="mt-1.5 text-xs text-[var(--ejo-text-muted)]">{z.how}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Link href={`/data-exchange/new?entity=${z.entity}`} className="inline-flex w-fit items-center gap-2 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white hover:opacity-90"><Icon name="plus" size={14} /> {z.action}</Link>
+                  <a href={`/data-exchange/templates/${z.entity}`} className="text-xs font-medium text-[var(--ejo-primary)] hover:underline">Excel template</a>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-3 text-xs text-[var(--ejo-text-muted)]">Zoho’s own column names are recognised (Display Name, EmailID, Invoice Number, Total and the rest), so the export can be used as it is. Columns that are not recognised are shown for you to match by hand.</p>
+        </SectionCard>
+      ) : null}
 
       <SectionCard icon="plus" title="Import" description="Choose what to bring in. Load customers before their vehicles, and vehicles before job cards."
         actions={<Link href="/data-exchange/cutover" className="text-xs font-medium text-[var(--ejo-primary)] hover:underline">Going live? The cut-over checklist →</Link>}>

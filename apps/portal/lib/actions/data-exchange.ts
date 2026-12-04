@@ -146,11 +146,17 @@ async function nextImportNumber(): Promise<string> {
 // eslint-disable-next-line no-control-regex
 const cleanFileName = (n: string) => String(n ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) || 'import';
 
-/** The master administrator may sign the second step while nobody else holds the role (audited, flagged by Integrity). */
+/**
+ * Who may sign the second step on their own import: the master
+ * administrator while nobody else holds the role, and the people who run a
+ * two-person workshop alone (the Owner / MD and the Front Desk (Admin):
+ * 'workshop.job.run_alone'). Either way it is recorded, and Integrity sees it.
+ */
 async function secondSignatureAsMaster(userId: string, jobId: string): Promise<boolean> {
   const master = await prisma.userRole.findFirst({ where: { userId, role: { isSuperAdmin: true } }, select: { userId: true } });
-  if (!master) return false;
-  await writeAuditLog({ userId, action: 'separation_of_duties.waived', entityType: 'ImportJob', entityId: jobId, metadata: { step: 'import approval', by: 'master administrator' } });
+  const alone = master ? false : await allows('workshop.job.run_alone');
+  if (!master && !alone) return false;
+  await writeAuditLog({ userId, action: 'separation_of_duties.waived', entityType: 'ImportJob', entityId: jobId, metadata: { step: 'import approval', by: master ? 'master administrator' : 'the person who runs the workshop alone' } });
   return true;
 }
 
@@ -220,7 +226,7 @@ export type ImportJobDetail = ImportJobRow & {
   customerPortal: { withEmail: number; invited: number; waiting: number; noEmail: number; alreadyIn: number } | null;
   /** The staged copy of the file: its size, whether it was released (by whom), and when it will be. */
   staged: { bytes: number | null; releasedAt: Date | null; releasedBy: string | null; releasable: boolean; why: string | null; dueAt: Date | null; days: number };
-  me: { id: string; canRun: boolean; canApprove: boolean; isMaster: boolean; canSignOff: boolean; canInvite: boolean; canInvitePortal: boolean };
+  me: { id: string; canRun: boolean; canApprove: boolean; /** May approve an import they prepared themselves. */ isMaster: boolean; /** …because they run a two-person workshop alone. */ runsAlone: boolean; canSignOff: boolean; canInvite: boolean; canInvitePortal: boolean };
   /** Whether what is left to load fits in the database's plan (checked before sending, approving, loading and resuming). */
   room: { ok: boolean; message: string | null };
 };
@@ -242,6 +248,7 @@ export async function getImportJob(jobId: string): Promise<ImportJobDetail> {
   ]);
   const days = stagingDays(org?.importStagingDays);
   const rel = releaseState(job, days);
+  const runsAlone = await allows('workshop.job.run_alone');
   const stagedBytes = job.stagedBytes ?? (['UPLOADING', 'CANCELLED'].includes(job.status) ? null : await refreshStagedBytes(job.id));
   const [createdBy, approvedBy, preview, problems, possible, groups, profiles, sameFileBefore, master] = await Promise.all([
     prisma.user.findUnique({ where: { id: job.createdById }, select: { fullName: true } }),
@@ -279,7 +286,7 @@ export async function getImportJob(jobId: string): Promise<ImportJobDetail> {
     staffAccounts: job.entity === 'staff' && job.status === 'COMPLETED' ? await staffAccountsOf(job.id) : null,
     customerPortal: job.entity === 'customers' && job.status === 'COMPLETED' ? await customerPortalOf(job.id, job.organisationId) : null,
     staged: { bytes: stagedBytes, releasedAt: job.rowsReleasedAt, releasedBy: job.rowsReleasedAt ? releaser?.fullName ?? 'the daily clean-up' : null, releasable: rel.releasable, why: rel.why, dueAt: rel.dueAt, days },
-    me: { id: me.userId, canRun: run, canApprove: approve && approveThis, isMaster: Boolean(master), canSignOff: financeSigned(entity) && signOff, canInvite: entity === 'staff' && (await getPrincipal().then((pr) => pr.isSuperAdmin || scopeFor(pr, 'admin.users.manage') === 'ALL')), canInvitePortal: entity === 'customers' && (await allows('crm.manage')) },
+    me: { id: me.userId, canRun: run, canApprove: approve && approveThis, isMaster: Boolean(master) || runsAlone, runsAlone: runsAlone && !master, canSignOff: financeSigned(entity) && signOff, canInvite: entity === 'staff' && (await getPrincipal().then((pr) => pr.isSuperAdmin || scopeFor(pr, 'admin.users.manage') === 'ALL')), canInvitePortal: entity === 'customers' && (await allows('crm.manage')) },
     room: ['VALIDATED', 'AWAITING_APPROVAL', 'APPROVED', 'PAUSED'].includes(job.status) ? roomFor(job, await readDatabaseSpace({ fresh: true })) : { ok: true, message: null },
   };
 }

@@ -274,6 +274,27 @@ export const GUIDE: GuideEntry[] = [
     ],
   },
   {
+    id: 'import-zoho', title: 'Bring records in from Zoho or Excel', page: '/data-exchange', needs: ['dataexchange.import.run', 'dataexchange.import.approve'], does: ['dataexchange.import.run'],
+    keywords: ['zoho', 'import', 'bring in', 'upload', 'excel', 'csv', 'spreadsheet', 'old system', 'move data', 'migrate', 'customers file', 'past invoices', 'data exchange'],
+    steps: [
+      'Go to Data Exchange. "Moving from Zoho" lists the files in the order they load: customers, then vehicles, then past invoices, then past jobs and services.',
+      'Export the list from Zoho as Excel or CSV (Customers or Invoices, then Export), press the step’s Import button and choose the file. Zoho’s column names are recognised; match any others by hand.',
+      'Press Check. The preview shows what will be added, what needs a look and what is left out, with the reason for each row. Nothing is saved yet.',
+      'Send it for approval, approve it and start loading. In a two-person workshop the person who prepared the file may approve it themselves; this is recorded.',
+      'A finished import can be undone from the same page while its records are still as the file left them.',
+    ],
+  },
+  {
+    id: 'export-excel', title: 'Export customers, vehicles, jobs or estimates to Excel', page: '/data-exchange', needs: ['dataexchange.import.run', 'dataexchange.import.approve'], does: ['dataexchange.export.run'],
+    keywords: ['export', 'excel', 'xlsx', 'csv', 'download list', 'customers list', 'vehicles list', 'job cards list', 'estimates', 'spreadsheet', 'backup'],
+    steps: [
+      'Go to Data Exchange. Under "Export", press Customers, Vehicles, Job Cards, Estimates or Invoices and choose Excel or CSV.',
+      'The Estimates file has one row per estimate line (description, quantity, unit price, line total). Each estimate’s subtotal, discount, VAT and total are on its first line.',
+      'Every list also has its own Export button, which follows the search and filters on that list.',
+      'Each export is recorded, and the files made are listed under "Exports made and scheduled".',
+    ],
+  },
+  {
     id: 'fleet-view', title: 'See a client company’s fleet', page: '/fleet', needs: ['crm.view'],
     keywords: ['fleet', 'fleets', 'company vehicles', 'client company', 'due for service', 'overdue', 'mileage', 'last service', 'next service', 'in the workshop', 'spend', 'fleet history'],
     steps: [
