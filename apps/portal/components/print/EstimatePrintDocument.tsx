@@ -61,6 +61,7 @@ const PAYMENT_METHOD_LABEL: Record<string, string> = {
  */
 const ESTIMATE_AUDIT_LABEL: Record<string, string> = {
   'estimate.created': 'Estimate started',
+  'estimate.saved': 'Estimate saved',
   'estimate.line_item_added': 'Estimate line added',
   'estimate.line_item_updated': 'Estimate line updated',
   'estimate.line_item_removed': 'Estimate line removed',

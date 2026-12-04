@@ -34,6 +34,7 @@ import {
   approveEstimate,
   approveEstimateAsManager,
   setEstimateDiscount,
+  saveEstimate,
   setEstimateLineDiscount,
   returnEstimateForChanges,
   notifyCustomerOfApprovedEstimate,
@@ -522,6 +523,21 @@ export async function setEstimateDiscountFormAction(formData: FormData) {
   }
   revalidatePath(`/workshop/job-cards/${jobCardId}`);
   redirect(`/workshop/job-cards/${jobCardId}?status=discount-saved`);
+}
+
+/**
+ * The estimate entry screen's Save: the whole estimate in one call. Answers
+ * with the outcome instead of redirecting, so the screen keeps what was
+ * typed when something is refused and says why in plain words.
+ */
+export async function saveEstimateAction(jobCardId: string, entry: unknown): Promise<{ ok: true; lines: number; total: number } | { ok: false; error: string }> {
+  try {
+    const saved = await saveEstimate(String(jobCardId), entry);
+    revalidatePath(`/workshop/job-cards/${jobCardId}`);
+    return { ok: true, ...saved };
+  } catch (err) {
+    return { ok: false, error: friendlyError(err, 'Could not save the estimate.', 'workshop-form-handlers') };
+  }
 }
 
 export async function setEstimateLineDiscountFormAction(formData: FormData) {

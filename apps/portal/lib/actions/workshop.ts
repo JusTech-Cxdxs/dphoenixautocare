@@ -37,6 +37,7 @@ import { creditStanding } from '@/lib/credit';
 import { CLEARED_CUSTOMER_ANSWER, issueApprovalLink, revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
 import { approvalLinkUrl } from '@ejo/utils/approval-link';
 import { moduleIsOn } from '@/lib/modules';
+import { cleanEntry, diffLines, entryTotals, lineTotal, EstimateEntryError, ENTRY_TYPE_LABEL, type EntryType, type SavedLine } from '@/lib/estimate-entry';
 import { prisma, JobCardStatus, setAuditActor, setAuditActorResolver, type Prisma } from '@ejo/database';
 import { claimed, lockExisting } from '@/lib/integrity';
 import { exceedsBalance, NUMBER_CLASH_TRIES, numberClashPause, retryOnNumberClash } from '@/lib/integrity-core';
@@ -2413,6 +2414,135 @@ export async function setEstimateDiscount(jobCardId: string, amount: number, rea
   });
 }
 
+/**
+ * Saves the whole estimate as it stands on the entry screen, in one step:
+ * the lines (added, changed and removed), the discount with its reason, VAT
+ * on or off for this estimate, and the vehicle's mileage at check-in. Only
+ * what changed is written, checked and recorded.
+ *
+ * The workshop's rules are the same as for one line at a time: a Job Card
+ * its supervisor has approved; the people working on the estimate; a price
+ * only from someone who may price that kind of line; new lines only while
+ * the estimate is a draft; nothing once it is approved. Every amount is
+ * worked out here from quantity × unit price, never taken from the screen.
+ * Store Part lines are the Store's and are left as they are.
+ */
+export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ lines: number; total: number }> {
+  let entry;
+  try {
+    entry = cleanEntry(raw);
+  } catch (err) {
+    if (err instanceof EstimateEntryError) throw new WorkshopActionError(err.message);
+    throw err;
+  }
+  const jobCard = await prisma.jobCard.findUnique({
+    where: { id: jobCardId },
+    select: {
+      supervisorId: true, assignedTechnicianId: true, approvalStatus: true, mileageAtCheckIn: true, status: true,
+      estimate: { select: { id: true, status: true, discountAmount: true, discountReason: true, vatExempt: true, lineItems: { select: { id: true, type: true, description: true, quantity: true, unitPrice: true, amount: true, unitOfMeasure: true, discountAmount: true, billTo: true, enteredById: true } } } },
+      ...JOB_CARD_BILLING_SELECT,
+    },
+  });
+  if (!jobCard) throw new WorkshopActionError('Job Card not found.');
+  if (jobCard.approvalStatus !== 'APPROVED') {
+    throw new WorkshopActionError('This Job Card must be approved by its supervisor before an estimate can be started.');
+  }
+  const editor = await requireEstimateContributor(jobCard);
+  const status = jobCard.estimate?.status ?? 'DRAFT';
+  if (status === 'APPROVED' || status === 'MANAGER_APPROVED') {
+    throw new WorkshopActionError(status === 'APPROVED'
+      ? 'This estimate has been approved by the supervisor and is waiting for the Manager — it can no longer be edited. Ask the Manager to send it back if it needs changing.'
+      : 'This estimate has already been approved by the manager and can no longer be edited.');
+  }
+  const settings = billingOf(jobCard);
+  const existing = jobCard.estimate?.lineItems ?? [];
+  const mine: SavedLine[] = existing.filter((l) => l.type !== 'STORE_PART').map((l) => ({ id: l.id, type: l.type, description: l.description, quantity: l.quantity, unitPrice: l.unitPrice === null ? null : Number(l.unitPrice), unitOfMeasure: l.unitOfMeasure }));
+  const diff = diffLines(mine, entry.lines);
+  if (diff.unknownIds.length > 0) throw new WorkshopActionError('This estimate was changed by someone else — refresh the page and enter your changes again.');
+  if (diff.added.length > 0 && status !== 'DRAFT') {
+    throw new WorkshopActionError('This estimate has already been submitted and can no longer have lines added — edit an existing line instead.');
+  }
+  // Who may price what (a technician prices only what they sourced outside).
+  for (const l of diff.added) if (l.unitPrice !== null) await requirePricingAuthority(l.type, jobCard, editor.id);
+  for (const c of diff.changed) if (c.after.unitPrice !== null && (c.priceChanged || c.before.type !== c.after.type)) await requirePricingAuthority(c.after.type, jobCard, editor.id);
+  // Removing a line: whoever entered it, the supervisor, or a person who may act for any role.
+  if (diff.removed.length > 0 && jobCard.supervisorId !== editor.id && !(await currentUserIsMasterAdmin())) {
+    const enteredBy = new Map(existing.map((l) => [l.id, l.enteredById]));
+    if (diff.removed.some((l) => enteredBy.get(l.id) !== editor.id)) {
+      return refuse('workshop.estimate.edit', 'saveEstimate', 'Only whoever entered a line or the assigned supervisor can remove it.');
+    }
+  }
+  const currentDiscount = jobCard.estimate?.discountAmount == null ? 0 : Number(jobCard.estimate.discountAmount);
+  const discountChanged = currentDiscount !== entry.discountAmount || (entry.discountAmount > 0 && (jobCard.estimate?.discountReason ?? '') !== entry.discountReason);
+  // The discount is checked against what the customer pays after this save
+  // (lines not charged to the customer never count).
+  const freeIds = new Set(existing.filter((l) => !isCustomerLine(l)).map((l) => l.id));
+  const charged = entry.lines.filter((l) => !l.id || !freeIds.has(l.id));
+  const totals = entryTotals({ lines: charged, discountAmount: entry.discountAmount, vatOn: entry.vatOn }, settings);
+  if (entry.discountAmount > totals.subtotal) throw new WorkshopActionError(`A discount can't be more than the customer's subtotal (${nairaText(totals.subtotal)}).`);
+  const vatExempt = settings.vatEnabled ? !entry.vatOn : (jobCard.estimate?.vatExempt ?? false);
+  const vatChanged = vatExempt !== (jobCard.estimate?.vatExempt ?? false);
+  const mileageChanged = entry.mileage !== null && entry.mileage !== jobCard.mileageAtCheckIn;
+  if (diff.added.length + diff.changed.length + diff.removed.length === 0 && !discountChanged && !vatChanged && !mileageChanged) {
+    return { lines: entry.lines.length, total: totals.total };
+  }
+
+  const estimate = jobCard.estimate ?? await prisma.estimate.upsert({ where: { jobCardId }, update: {}, create: { jobCardId, createdById: editor.id }, select: { id: true } });
+  const savedDiscount = new Map(existing.map((l) => [l.id, l.discountAmount === null ? null : Number(l.discountAmount)]));
+  await withEstimateUnchanged(estimate.id, status, async (tx) => {
+    for (const l of diff.removed) await tx.estimateLineItem.delete({ where: { id: l.id } });
+    for (const c of diff.changed) {
+      const amount = lineTotal(c.after);
+      const lineDiscount = savedDiscount.get(c.before.id) ?? null;
+      await tx.estimateLineItem.update({
+        where: { id: c.before.id },
+        data: {
+          type: c.after.type, description: c.after.description, quantity: c.after.quantity, unitPrice: c.after.unitPrice, amount,
+          unitOfMeasure: c.after.unitOfMeasure ?? null,
+          // A line discount never stays above the line.
+          ...(lineDiscount !== null && (amount === null || lineDiscount > amount) ? { discountAmount: amount !== null && amount > 0 ? amount : null } : {}),
+        },
+      });
+    }
+    for (const l of diff.added) {
+      await tx.estimateLineItem.create({
+        data: { estimateId: estimate.id, type: l.type, description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, amount: lineTotal(l), unitOfMeasure: l.unitOfMeasure ?? null, enteredById: editor.id },
+      });
+    }
+    if (discountChanged || vatChanged) {
+      await tx.estimate.update({
+        where: { id: estimate.id },
+        data: {
+          // A changed discount is a new discount: an earlier approval of it no longer stands.
+          ...(discountChanged ? { discountAmount: entry.discountAmount > 0 ? entry.discountAmount : null, discountReason: entry.discountAmount > 0 ? entry.discountReason : null, discountApprovedById: null, discountApprovedAt: null } : {}),
+          // "No VAT on this estimate" holds the rate at 0 from now on; switching it back leaves the organisation's setting to apply.
+          ...(vatChanged ? { vatExempt, vatRate: vatExempt ? 0 : null } : {}),
+        },
+      });
+    }
+    if (mileageChanged) await tx.jobCard.update({ where: { id: jobCardId }, data: { mileageAtCheckIn: entry.mileage } });
+  });
+
+  const brief = (l: { type: string; description: string; quantity: number; unitPrice: number | null }) => ({ type: ENTRY_TYPE_LABEL[l.type as EntryType] ?? l.type, description: l.description, quantity: l.quantity, unitPrice: l.unitPrice });
+  await writeAuditLog({
+    userId: editor.id,
+    action: 'estimate.saved',
+    entityType: 'JobCard',
+    entityId: jobCardId,
+    metadata: {
+      ...(diff.added.length ? { added: diff.added.map(brief) } : {}),
+      ...(diff.changed.length ? { changed: diff.changed.map((c) => ({ from: brief(c.before), to: brief(c.after) })) } : {}),
+      ...(diff.removed.length ? { removed: diff.removed.map(brief) } : {}),
+      ...(discountChanged ? { discount: { from: currentDiscount || null, to: entry.discountAmount || null, reason: entry.discountReason || undefined, needsManager: discountNeedsManager({ subtotal: totals.subtotal, discountAmount: entry.discountAmount }, settings.discountApprovalPercent) } } : {}),
+      ...(vatChanged ? { vat: vatExempt ? 'No VAT on this estimate' : 'VAT charged' } : {}),
+      ...(mileageChanged ? { mileage: { from: jobCard.mileageAtCheckIn, to: entry.mileage } } : {}),
+      lines: entry.lines.length,
+      total: totals.total,
+    },
+  });
+  return { lines: entry.lines.length, total: totals.total };
+}
+
 /** An informal "please take a look" email while the estimate is being
  * built. Unlike submitEstimateForValidation() it never changes status.
  * Audited even if the email fails. */
@@ -2785,6 +2915,8 @@ export async function approveEstimateAsManager(jobCardId: string, approveDiscoun
       discountAmount: true,
       discountReason: true,
       discountApprovedAt: true,
+      vatExempt: true,
+      vatRate: true,
       lineItems: ESTIMATE_TOTALS_SELECT.lineItems,
       jobCard: {
         select: {
@@ -2825,7 +2957,8 @@ export async function approveEstimateAsManager(jobCardId: string, approveDiscoun
     data: {
       status: 'MANAGER_APPROVED', managerApprovedAt: approvedAt, managerApprovedById: user.id,
       // The VAT is fixed now: the price the customer is sent never changes with the settings.
-      vatRate: settings.vatEnabled ? Number(settings.vatRate) : 0,
+      // "No VAT on this estimate" was chosen when it was written, and stays.
+      vatRate: estimate.vatExempt ? 0 : settings.vatEnabled ? Number(settings.vatRate) : 0,
       ...(discountToApprove ? { discountApprovedById: user.id, discountApprovedAt: approvedAt } : {}),
     },
   }), 'This estimate was just approved or changed by someone else — refresh the page.');
@@ -2900,6 +3033,8 @@ export async function returnEstimateForChanges(jobCardId: string, reason: string
     // Open for editing again: the VAT follows the settings until the Manager approves it once more, and the customer answers the changed estimate afresh.
     data: { status: 'SUBMITTED', approvedAt: null, approvedById: null, vatRate: null, ...CLEARED_CUSTOMER_ANSWER },
   }), 'This estimate was just approved or changed by someone else — refresh the page.');
+  // "No VAT on this estimate" was the writer's choice, not the settings': it stays at 0.
+  await prisma.estimate.updateMany({ where: { id: estimate.id, vatExempt: true }, data: { vatRate: 0 } });
   await prisma.estimateApprovalLink.updateMany({ where: { estimateId: estimate.id, usedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
   // The estimate PDF links sent on WhatsApp stop opening too: the estimate will change.
   await prisma.documentLink.updateMany({ where: { kind: 'ESTIMATE', recordId: jobCardId, revokedAt: null }, data: { revokedAt: new Date() } });

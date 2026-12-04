@@ -37,6 +37,8 @@ import { Suspense } from 'react';
 import { EstimateLinesTable, EstimateLineEditLink, EstimateLineRemoveButton, EstimateLineEditor, type EstimateLineView } from '@/components/EstimateLinesTable';
 import { requestStoreMatchingFormAction } from '@/lib/actions/store-form-handlers';
 import { COMMON_ESTIMATE_LINE_DESCRIPTIONS } from '@/lib/workshop-constants';
+import { EstimateEditor } from '@/components/estimate/EstimateEditor';
+import { ENTRY_TYPES, isEntryType, type EntryType } from '@/lib/estimate-entry';
 import { assignTechnicianFormAction, approveJobCardFormAction, rejectJobCardFormAction, acceptTechnicianAssignmentFormAction, rejectTechnicianAssignmentFormAction, reassignSupervisorFormAction, updateEstimateLineItemFormAction, deleteEstimateLineItemFormAction, notifySupervisorAboutEstimateFormAction, notifyTechnicianAboutEstimateFormAction, submitEstimateForValidationFormAction, approveEstimateFormAction, approveEstimateAsManagerFormAction, setEstimateDiscountFormAction, setEstimateLineDiscountFormAction, returnEstimateForChangesFormAction, notifyCustomerOfApprovedEstimateFormAction, recordPaymentFormAction, requestJobCardCancellationFormAction, approveCancellationRequestFormAction, declineCancellationRequestFormAction, requestJobCardCloseFormAction, approveCloseRequestFormAction, declineCloseRequestFormAction, updateJobCardStatusFormAction } from '@/lib/actions/workshop-form-handlers';
 import { formatDateOnly, formatDateTime } from '@/lib/utils/format-date';
 import { SubmitButton } from '@/components/SubmitButton';
@@ -106,6 +108,7 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
   'job_card.status_updated': 'Status updated',
   'assignment.accepted': 'Technician accepted assignment',
   'assignment.rejected': 'Technician rejected assignment',
+  'estimate.saved': 'Estimate saved',
   'estimate.line_item_added': 'Estimate line added',
   'estimate.line_item_updated': 'Estimate line updated',
   'estimate.line_item_removed': 'Estimate line removed',
@@ -211,6 +214,21 @@ function formatAuditDetail(entry: { action: string; metadata: unknown }): string
       return typeof meta.invoiceNumber === 'string' ? meta.invoiceNumber : null;
     case 'job_card.created_from_vehicle_service':
       return typeof meta.serviceNumber === 'string' ? `From Vehicle Service ${meta.serviceNumber}` : null;
+    case 'estimate.saved': {
+      // In words: what this save added, changed and removed, and the new total.
+      const count = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+      const parts: string[] = [];
+      if (count(meta.added)) parts.push(`${count(meta.added)} added`);
+      if (count(meta.changed)) parts.push(`${count(meta.changed)} changed`);
+      if (count(meta.removed)) parts.push(`${count(meta.removed)} removed`);
+      const discount = meta.discount as { to?: unknown; reason?: unknown } | undefined;
+      if (discount) parts.push(typeof discount.to === 'number' ? `discount ${formatNaira(discount.to)}${typeof discount.reason === 'string' ? ` (${discount.reason})` : ''}` : 'discount removed');
+      if (typeof meta.vat === 'string') parts.push(meta.vat);
+      const mileage = meta.mileage as { to?: unknown } | undefined;
+      if (mileage && typeof mileage.to === 'number') parts.push(`mileage ${mileage.to.toLocaleString('en-NG')} km`);
+      if (typeof meta.total === 'number') parts.push(`total ${formatNaira(meta.total)}`);
+      return parts.join(' · ') || null;
+    }
     case 'estimate.line_item_added':
     case 'estimate.line_item_updated': {
       const parts: string[] = [];
@@ -494,6 +512,9 @@ export default async function JobCardDetailPage({
   const liveTotals = jobCardTotals(estimate ? { discountAmount: estimate.discountAmount, vatRate: estimate.vatRate, lineItems: estimateLineItems.map((li: (typeof estimateLineItems)[number]) => ({ amount: getLiveLineAmount(li), billTo: li.billTo, discountAmount: li.discountAmount })) } : null, billingSettings);
   const discountForManager = Boolean(estimate && !estimate.discountApprovedAt && discountNeedsManager(liveTotals, billingSettings?.discountApprovalPercent ?? null));
   const canDiscount = Boolean(estimate && isEstimateContributor && (estimate.status === 'DRAFT' || estimate.status === 'SUBMITTED') && estimateLineItems.length > 0);
+  // The one-screen estimate entry (components/estimate/EstimateEditor) for the people writing it.
+  // With the Store on, Store Part lines need its part types and matching, so the line-by-line form stays.
+  const useEstimateEditor = !moduleIsOn('inventory') && jobCard.approvalStatus === 'APPROVED' && isEstimateContributor && (!estimate || estimate.status === 'DRAFT' || estimate.status === 'SUBMITTED');
   const invoiceable = ['COMPLETED', 'READY_FOR_COLLECTION', 'CHECKED_OUT', 'CLOSED'].includes(jobCard.status) && estimate?.status === 'MANAGER_APPROVED';
   // A cancelled job that took money shows refund progress, not payment progress.
   const paymentStatus: 'AWAITING_PAYMENT' | 'PARTIAL' | 'DEPOSIT_MET' | 'PAID_IN_FULL' | 'REFUND_DUE' | 'REFUNDED' =
@@ -902,7 +923,29 @@ export default async function JobCardDetailPage({
               ) : null}
             </div>
 
-            {jobCard.approvalStatus !== 'APPROVED' ? (
+            {useEstimateEditor ? (
+              // Writing the estimate: the whole of it on one screen, saved in one step.
+              <EstimateEditor
+                key={`${estimate?.status ?? 'new'}:${estimate?.discountAmount ?? ''}:${estimate?.vatExempt ?? ''}:${jobCard.mileageAtCheckIn ?? ''}:${estimateLineItems.map((li: (typeof estimateLineItems)[number]) => `${li.id}${li.updatedAt.getTime()}`).join(',')}`}
+                jobCardId={jobCard.id}
+                lines={estimateLineItems.filter((li: (typeof estimateLineItems)[number]) => isEntryType(li.type)).map((li: (typeof estimateLineItems)[number]) => ({
+                  id: li.id, type: li.type as EntryType, description: li.description, quantity: li.quantity,
+                  unitPrice: li.unitPrice === null ? null : Number(li.unitPrice), unitOfMeasure: li.unitOfMeasure,
+                  locked: !(viewerId === li.enteredById || isApprover),
+                }))}
+                discountAmount={estimate?.discountAmount != null ? Number(estimate.discountAmount) : 0}
+                discountReason={estimate?.discountReason ?? ''}
+                vat={{ enabled: Boolean(billingSettings?.vatEnabled), rate: Number(billingSettings?.vatRate ?? 0) }}
+                vatOn={!estimate?.vatExempt}
+                mileage={jobCard.mileageAtCheckIn}
+                canAdd={!estimate || estimate.status === 'DRAFT'}
+                canPrice={isApprover ? [...ENTRY_TYPES] : ['EXTERNAL_PART', 'EXTERNAL_JOB']}
+                discountNote={billingSettings?.discountApprovalPercent != null
+                  ? `A discount above ${billingSettings.discountApprovalPercent}% of the subtotal needs the Manager's approval.`
+                  : undefined}
+                suggestions={COMMON_ESTIMATE_LINE_DESCRIPTIONS}
+              />
+            ) : jobCard.approvalStatus !== 'APPROVED' ? (
               <p className="mt-2 text-sm text-[var(--ejo-text-muted)]">
                 This Job Card must be approved by its supervisor before an estimate can be started.
               </p>
@@ -1105,7 +1148,7 @@ export default async function JobCardDetailPage({
               </Suspense>
             ) : null}
 
-            {jobCard.approvalStatus === 'APPROVED' && isEstimateContributor && (!estimate || estimate.status === 'DRAFT') ? (
+            {!useEstimateEditor && jobCard.approvalStatus === 'APPROVED' && isEstimateContributor && (!estimate || estimate.status === 'DRAFT') ? (
               <EstimateLineItemForm
                 key={estimate?.lineItems.length ?? 0}
                 jobCardId={jobCard.id}

@@ -1018,6 +1018,10 @@ model Estimate {
   // off or its rate changes. Null while the estimate is being written: the
   // organisation's current setting applies.
   vatRate              Decimal?  @db.Decimal(5, 2)
+  // "No VAT on this estimate": chosen while the estimate is written, for an
+  // organisation that charges VAT. vatRate is then held at 0 from that
+  // moment, so every total (both apps, the PDFs) agrees without reading this.
+  vatExempt            Boolean   @default(false)
   // The customer's own answer to the estimate once they have been told:
   // approved by the secure link (LINK), in the customer portal (PORTAL), by
   // phone (PHONE, taken down by customerApprovedByStaffId) or by paying the
