@@ -32,6 +32,11 @@ function summarise(c: Company, d: FleetData, now: Date): FleetSummary {
 
 /** Every client company with at least one vehicle, the ones needing attention first. */
 export async function listFleets(fence: Fence, reach: Reach, now: Date = new Date()): Promise<FleetSummary[]> {
+  return (await listFleetsWithData(fence, reach, now)).map((f) => ({ id: f.id, name: f.name, contact: f.contact, rows: f.rows, totals: f.totals, active: f.active }));
+}
+
+/** The same, each fleet with what it was worked out from (its vehicles' rows and its jobs), for the lists behind the figures. */
+export async function listFleetsWithData(fence: Fence, reach: Reach, now: Date = new Date()): Promise<(FleetSummary & { data: FleetData })[]> {
   const companies = (await prisma.customer.findMany({
     where: { ...fence, customerType: 'ORGANIZATION', vehicles: { some: {} } },
     orderBy: { fullName: 'asc' },
@@ -42,10 +47,10 @@ export async function listFleets(fence: Fence, reach: Reach, now: Date = new Dat
   // One organisation's customers at a time (the platform team sees several).
   const byOrg = new Map<string, Company[]>();
   for (const c of companies) byOrg.set(c.organisationId, [...(byOrg.get(c.organisationId) ?? []), c]);
-  const out: FleetSummary[] = [];
+  const out: (FleetSummary & { data: FleetData })[] = [];
   for (const [organisationId, list] of byOrg) {
     const data = await loadFleetData(list.map((c) => c.id), organisationId, reach);
-    for (const c of list) out.push(summarise(c, data.get(c.id)!, now));
+    for (const c of list) out.push({ ...summarise(c, data.get(c.id)!, now), data: data.get(c.id)! });
   }
   const urgency = (f: FleetSummary) => f.totals.overdue * 1000 + f.totals.dueSoon * 10 + f.totals.inWorkshop;
   return out.sort((a, b) => urgency(b) - urgency(a) || a.name.localeCompare(b.name));

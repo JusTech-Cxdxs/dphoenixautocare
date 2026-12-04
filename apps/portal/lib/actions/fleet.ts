@@ -8,9 +8,9 @@ import { logFailure } from '@/lib/log';
 import { friendlyError } from '@/lib/errors';
 import { websiteBaseUrl } from '@/lib/portal-url';
 import { whatsAppShareUrlFor } from '@ejo/utils/whatsapp';
-import { listFleets, openFleet, type FleetSummary } from '@/lib/fleet-access';
+import { listFleets, listFleetsWithData, openFleet, type FleetSummary } from '@/lib/fleet-access';
 import { fleetReportPdf, fleetReportXlsx, reportOf } from '@/lib/fleet-report';
-import { fleetReminderMessage, reminderLines, reportPeriod, vehiclesToRemind, type FleetJob } from '@/lib/fleet';
+import { fleetReminderMessage, jobShowIsMoney, jobsBehind, reminderLines, reportPeriod, sortVehicles, vehicleMatches, vehicleShows, vehiclesToRemind, type FleetJob, type FleetVehicleRow, type JobListLine, type JobShow, type VehicleShow, type VehicleSort } from '@/lib/fleet';
 import { renderFleetReminderEmail, renderFleetReportEmail } from '@/lib/email-templates/fleet';
 import { requireUser } from './workshop';
 
@@ -87,6 +87,89 @@ export async function getFleet(customerId: string) {
   };
 }
 export type FleetView = NonNullable<Awaited<ReturnType<typeof getFleet>>>;
+
+export type FleetVehicleListRow = FleetVehicleRow & { fleetId: string; fleetName: string };
+
+/**
+ * The vehicles behind a figure on the Fleet pages, across every fleet or one
+ * company's: searched by plate, make, model or company, sorted as asked.
+ */
+export async function getFleetVehicles(opts: { show: VehicleShow; company?: string; q?: string; sort: VehicleSort }) {
+  await requireUser();
+  await authorize('crm.view', undefined, 'getFleetVehicles');
+  const money = await seesMoney();
+  const fleets = await listFleets(await orgWhere(), await reachWhere('crm.view', { lens: false }));
+  const companies = fleets.map((f) => ({ id: f.id, name: f.name })).sort((a, b) => a.name.localeCompare(b.name));
+  const rows: FleetVehicleListRow[] = fleets
+    .filter((f) => !opts.company || f.id === opts.company)
+    .flatMap((f) => f.rows.map((r) => ({ ...r, totalSpent: money ? r.totalSpent : 0, fleetId: f.id, fleetName: f.name })))
+    .filter((r) => vehicleShows(r, opts.show) && vehicleMatches(r, opts.q ?? ''));
+  return { money, companies, rows: sortVehicles(rows, opts.sort) };
+}
+
+export type FleetJobListRow = JobListLine & { fleetId: string; fleetName: string; plate: string };
+
+/** The jobs behind a figure ("Open jobs", "Spend this month", "Still owed"), with the amount each adds to it. Money lists need money totals in view. */
+export async function getFleetJobs(opts: { show: JobShow; company?: string }) {
+  await requireUser();
+  await authorize('crm.view', undefined, 'getFleetJobs');
+  const money = await seesMoney();
+  const fleets = await listFleetsWithData(await orgWhere(), await reachWhere('crm.view', { lens: false }));
+  const companies = fleets.map((f) => ({ id: f.id, name: f.name })).sort((a, b) => a.name.localeCompare(b.name));
+  if (jobShowIsMoney(opts.show) && !money) return { money, companies, rows: [] as FleetJobListRow[], hidden: true };
+  const rows: FleetJobListRow[] = fleets
+    .filter((f) => !opts.company || f.id === opts.company)
+    .flatMap((f) => {
+      const plate = new Map(f.rows.map((r) => [r.id, r.plate]));
+      return jobsBehind(f.data.jobs, f.data.past, opts.show).map((l) => ({ ...l, amount: money ? l.amount : 0, fleetId: f.id, fleetName: f.name, plate: (l.vehicleId && plate.get(l.vehicleId)) || '—' }));
+    })
+    .sort((a, b) => (opts.show === 'owed' ? +a.at - +b.at : +b.at - +a.at));
+  return { money, companies, rows, hidden: false };
+}
+
+/**
+ * One fleet vehicle's own page: its figures (mileage, last and next service,
+ * open job), its full service history and the documents of its jobs
+ * (approved estimates, invoices, receipts).
+ */
+export async function getFleetVehicle(vehicleId: string) {
+  await requireUser();
+  await authorize('crm.view', undefined, 'getFleetVehicle');
+  const v = await prisma.customerVehicle.findUnique({ where: { id: vehicleId }, select: { id: true, customerId: true, chassisNumber: true } }).catch(() => null);
+  if (!v) return null;
+  const fleet = await openFleet(v.customerId, await orgWhere(), await reachWhere('crm.view', { lens: false }));
+  const row = fleet?.rows.find((r) => r.id === vehicleId);
+  if (!fleet || !row) return null;
+  const money = await seesMoney();
+  const paid = (j: FleetJob) => j.payments.reduce((t, p) => t + p.amount, 0) - j.refunds.reduce((t, p) => t + p.amount, 0);
+  const jobs = fleet.data.jobs.filter((j) => j.vehicleId === vehicleId);
+  const pastInvoices = fleet.data.past.filter((p) => p.vehicleId === vehicleId);
+  const cardIds = jobs.filter((j) => j.source === 'JOB_CARD').map((j) => j.id);
+  const [estimates, invoices, receipts] = cardIds.length
+    ? await Promise.all([
+      prisma.estimate.findMany({ where: { jobCardId: { in: cardIds }, status: 'MANAGER_APPROVED' }, select: { jobCardId: true, updatedAt: true } }),
+      prisma.invoice.findMany({ where: { jobCardId: { in: cardIds } }, select: { id: true, invoiceNumber: true, jobCardId: true, createdAt: true } }),
+      prisma.payment.findMany({ where: { jobCardId: { in: cardIds } }, orderBy: { createdAt: 'desc' }, take: 50, select: { id: true, receiptNumber: true, jobCardId: true, createdAt: true } }),
+    ])
+    : [[], [], []];
+  const number = new Map(jobs.map((j) => [j.id, j.number]));
+  const documents = [
+    ...estimates.map((e) => ({ kind: 'ESTIMATE' as const, id: e.jobCardId, label: `Estimate for ${number.get(e.jobCardId) ?? 'the job'}`, at: e.updatedAt })),
+    ...invoices.map((i) => ({ kind: 'INVOICE' as const, id: i.id, label: `Invoice ${i.invoiceNumber ?? ''}`.trim(), at: i.createdAt })),
+    ...receipts.map((r) => ({ kind: 'RECEIPT' as const, id: r.id, label: `Receipt ${r.receiptNumber ?? ''}`.trim(), at: r.createdAt })),
+  ].sort((a, b) => +b.at - +a.at);
+  return {
+    fleet: { id: fleet.id, name: fleet.name },
+    vehicle: { ...row, totalSpent: money ? row.totalSpent : 0, chassisNumber: v.chassisNumber },
+    money,
+    history: jobs
+      .map((j) => ({ id: j.id, number: j.number, source: j.source, openedAt: j.openedAt, finishedAt: j.finishedAt, status: j.status, open: j.open, cancelled: j.cancelled, service: j.service, mileage: j.mileage, summary: j.summary, billed: money ? j.billed : 0, paid: money ? Math.round(paid(j) * 100) / 100 : 0 }))
+      .sort((a, b) => +b.openedAt - +a.openedAt),
+    pastInvoices: money ? pastInvoices : [],
+    documents: money ? documents : documents.filter((d) => d.kind === 'ESTIMATE'),
+  };
+}
+export type FleetVehicleView = NonNullable<Awaited<ReturnType<typeof getFleetVehicle>>>;
 
 export type FleetSent = { ok: true; at: number; emailed: boolean; to: string | null; whatsAppUrl: string | null; note: string } | { ok: false; message: string };
 
