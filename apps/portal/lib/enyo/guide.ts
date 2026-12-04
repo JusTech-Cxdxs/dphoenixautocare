@@ -274,6 +274,36 @@ export const GUIDE: GuideEntry[] = [
     ],
   },
   {
+    id: 'fleet-view', title: 'See a client company’s fleet', page: '/fleet', needs: ['crm.view'],
+    keywords: ['fleet', 'fleets', 'company vehicles', 'client company', 'due for service', 'overdue', 'mileage', 'last service', 'next service', 'in the workshop', 'spend', 'fleet history'],
+    steps: [
+      'Go to Fleet. Each client company is a card showing how many vehicles are overdue, due soon or in the workshop now. The ones needing attention come first.',
+      'Open a company to see each vehicle: plate, make and model, mileage, last service, next service due (by date or by mileage, whichever comes first), open jobs and total spent.',
+      'The tiles at the top show the fleet’s figures: vehicles due or overdue, in the workshop now, spend this month and this year, and what is still owed. The job history is at the bottom.',
+      'A company appears under Fleet once it is registered under Customers as an organisation and has at least one vehicle.',
+    ],
+  },
+  {
+    id: 'fleet-report', title: 'Send a client company its fleet report', page: '/fleet', needs: ['crm.view'],
+    keywords: ['fleet report', 'report', 'pdf', 'excel', 'period', 'send report', 'client report', 'monthly report', 'statement'],
+    steps: [
+      'Go to Fleet and open the company.',
+      'Under "Fleet report", choose the period: this month, last month, this year, the last 12 months, or your own dates.',
+      'Press "Email to" the fleet contact to send the PDF and the Excel file together. Or press "Download PDF" or "Download Excel". On a phone, "Share PDF on WhatsApp" hands the PDF itself to WhatsApp.',
+      'The report shows money, so it is not available to the Front Desk while "Front Desk sees money totals" is switched off. The Owner / MD can always send it.',
+    ],
+  },
+  {
+    id: 'fleet-reminder', title: 'Remind a fleet contact that vehicles are due for service', page: '/fleet', needs: ['crm.view'], does: ['workshop.customer.notify'],
+    keywords: ['fleet reminder', 'service reminder', 'remind', 'due', 'overdue', 'fleet contact', 'fleet manager', 'whatsapp'],
+    steps: [
+      'Go to Fleet and open the company. "Service reminders" says how many vehicles are due or overdue and not already in the workshop.',
+      'Press "Send service reminder". One message goes to the fleet contact by email, naming each vehicle and when it is due.',
+      'Press "Open WhatsApp" to send the same words from your own phone as well.',
+      'The fleet contact is the company contact whose role says fleet, transport or logistics; otherwise the first contact, otherwise the company itself. Add or change contacts on the customer’s page.',
+    ],
+  },
+  {
     id: 'crm-360', title: 'See everything about a customer', page: '/crm', needs: ['crm.view'],
     keywords: ['customer', '360', 'history', 'spend', 'crm', 'profile', 'outstanding', 'visits'],
     steps: [
