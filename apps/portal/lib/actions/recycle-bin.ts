@@ -134,11 +134,16 @@ async function auditPurges(items: Awaited<ReturnType<typeof purgeItems>>, userId
 }
 
 /** Platform team: permanently remove chosen items now (even before their time runs out). */
+/** Removing for good, after or before the restore period: the MD, and the platform team. */
+function mayPurge(p: { isSuperAdmin: boolean; roleSlugs: readonly string[] }): boolean {
+  return p.isSuperAdmin || p.roleSlugs.includes('owner');
+}
+
 export async function purgeRecycleBinItems(ids: string[]): Promise<number> {
   const user = await requireUser();
   await refuseDuringAssist('purgeRecycleBinItems');
   const p = await getPrincipal();
-  if (!p.isSuperAdmin) return refuse('admin.recycle_bin.manage', 'purgeRecycleBinItems', 'Only the platform team can remove items permanently.');
+  if (!mayPurge(p)) return refuse('admin.recycle_bin.manage', 'purgeRecycleBinItems', 'Only the MD (or the platform team) can remove items permanently.');
   const chosen = [...new Set((ids ?? []).filter((x) => typeof x === 'string' && x.length > 0))].slice(0, 500);
   if (chosen.length === 0) throw new RecycleBinActionError('Choose at least one item to remove.');
   const now = new Date();
@@ -152,7 +157,7 @@ export async function purgeExpiredRecycleBinItems(): Promise<number> {
   const user = await requireUser();
   await refuseDuringAssist('purgeExpiredRecycleBinItems');
   const p = await getPrincipal();
-  if (!p.isSuperAdmin) return refuse('admin.recycle_bin.manage', 'purgeExpiredRecycleBinItems', 'Only the platform team can remove items permanently.');
+  if (!mayPurge(p)) return refuse('admin.recycle_bin.manage', 'purgeExpiredRecycleBinItems', 'Only the MD (or the platform team) can remove items permanently.');
   const done = await purgeItems({ expiredBy: new Date() }, user.id);
   await auditPurges(done, user.id, false);
   return done.length;
@@ -190,7 +195,7 @@ export type BinFilter = { q?: string; type?: string; state?: string; org?: strin
 /** The bin for this person: their organisation (branch administrators: their
  * branch, plus customers and vehicles); the platform team: every organisation. */
 export async function listRecycleBin(filter: BinFilter = {}): Promise<{
-  rows: RecycleBinRow[]; nextCursor: string | null; isPlatform: boolean; isMd: boolean; counts: { inBin: number; expired: number }; organisations: { id: string; name: string }[]; days: number;
+  rows: RecycleBinRow[]; nextCursor: string | null; isPlatform: boolean; isMd: boolean; canPurge: boolean; counts: { inBin: number; expired: number }; organisations: { id: string; name: string }[]; days: number;
 }> {
   await requireUser();
   await authorize('admin.recycle_bin.manage', undefined, 'listRecycleBin');
@@ -252,5 +257,5 @@ export async function listRecycleBin(filter: BinFilter = {}): Promise<{
       staffEmail: entity === 'User' ? staffEmail.get(i.entityId) ?? null : null,
     };
   });
-  return { rows, nextCursor: items.length > take ? page[page.length - 1]!.id : null, isPlatform: p.isSuperAdmin, isMd: p.roleSlugs.includes('owner'), counts: { inBin, expired }, organisations: orgs, days: RETENTION_DAYS() };
+  return { rows, nextCursor: items.length > take ? page[page.length - 1]!.id : null, isPlatform: p.isSuperAdmin, isMd: p.roleSlugs.includes('owner'), canPurge: mayPurge(p), counts: { inBin, expired }, organisations: orgs, days: RETENTION_DAYS() };
 }

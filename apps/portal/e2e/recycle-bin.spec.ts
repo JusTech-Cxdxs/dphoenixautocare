@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { E2E_PASSWORD, MASTER, OTHER_ORG_ADMIN, who } from './people';
+import { BIN_MD, E2E_PASSWORD, OTHER_ORG_ADMIN, who } from './people';
 import { as, expectHealthy, open, signIn, waitOutcome } from './helpers';
 import { db, freshVehicle, jobCardIdFromUrl } from './db';
 import { jobNumber, openJobCard } from './workflows';
@@ -125,7 +125,7 @@ test('a Job Card with a payment can’t be deleted: the server refuses, and the 
   await expect(page.getByText(/has a payment recorded, so it can't be deleted\. Ask for it to be cancelled instead\./)).toBeVisible();
 });
 
-test('the platform team removes an expired item for good', async ({ page }) => {
+test('the MD removes an expired item for good', async ({ page }) => {
   const { plate } = await freshVehicle('BPG');
   await as(page, 'receptionist');
   await openJobCard(page, { plate, complaint: 'Duplicate visit' });
@@ -136,21 +136,24 @@ test('the platform team removes an expired item for good', async ({ page }) => {
   const item = await db().recycleBinItem.findFirstOrThrow({ where: { reference: S.purgeNumber, restoredAt: null }, orderBy: { deletedAt: 'desc' } });
   await db().recycleBinItem.update({ where: { id: item.id }, data: { purgeAfter: new Date(Date.now() - 60_000) } });
 
-  // Switch accounts: a signed-in visit to /login goes straight to the dashboard.
-  await page.goto('about:blank');
-  await page.context().clearCookies();
-  await signIn(page, MASTER.email, MASTER.password);
-  await open(page, `/recycle-bin?state=expired&q=${encodeURIComponent(S.purgeNumber)}`);
-  const row = binRow(page, S.purgeNumber);
-  await expect(row).toContainText('Time ran out');
-  await expect(row.getByRole('button', { name: 'Restore' })).toHaveCount(0);
-  page.once('dialog', (d) => d.accept());
-  await row.getByRole('button', { name: 'Remove for good' }).click();
-  await waitOutcome(page, /\/recycle-bin\?state=purged&purged=1/);
-  await expect(page.getByText('1 item removed for good.')).toBeVisible();
-  const after = await db().recycleBinItem.findUniqueOrThrow({ where: { id: item.id } });
-  expect(after.purgedAt).not.toBeNull();
-  expect(after.snapshot, 'the saved copy is gone').toBeNull();
+  // The MD (the platform account has the IT control room and system settings only). Their own account, switched on for this test.
+  await db().user.updateMany({ where: { email: BIN_MD.email }, data: { isActive: true } });
+  try {
+    await as(page, BIN_MD);
+    await open(page, `/recycle-bin?state=expired&q=${encodeURIComponent(S.purgeNumber)}`);
+    const row = binRow(page, S.purgeNumber);
+    await expect(row).toContainText('Time ran out');
+    await expect(row.getByRole('button', { name: 'Restore' })).toHaveCount(0);
+    page.once('dialog', (d) => d.accept());
+    await row.getByRole('button', { name: 'Remove for good' }).click();
+    await waitOutcome(page, /\/recycle-bin\?state=purged&purged=1/);
+    await expect(page.getByText('1 item removed for good.')).toBeVisible();
+    const after = await db().recycleBinItem.findUniqueOrThrow({ where: { id: item.id } });
+    expect(after.purgedAt).not.toBeNull();
+    expect(after.snapshot, 'the saved copy is gone').toBeNull();
+  } finally {
+    await db().user.updateMany({ where: { email: BIN_MD.email }, data: { isActive: false } });
+  }
 
   // The organisation can no longer restore it.
   await as(page, 'administrator');

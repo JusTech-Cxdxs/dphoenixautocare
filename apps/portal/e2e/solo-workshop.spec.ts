@@ -109,7 +109,8 @@ test('writes the estimate, approves it and tells the customer, all in one sittin
   expect([Number(fluid.exactQuantity), fluid.quantity, Number(fluid.amount)]).toEqual([4.5, 5, 15750]);
   // After saving, the screen shows the quantity as typed.
   await page.reload();
-  await expect(page.getByTestId('estimate-editor').getByLabel('Line 3 quantity')).toHaveValue('4.5');
+  // (While the page streams in, a hidden copy can sit beside the shown one: read the one on screen.)
+  await expect(page.getByTestId('estimate-editor').getByLabel('Line 3 quantity').filter({ visible: true })).toHaveValue('4.5');
   // One button, not three: no supervisor step, no Manager step.
   await expect(page.getByRole('button', { name: 'Submit for validation' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Approve as Manager' })).toHaveCount(0);

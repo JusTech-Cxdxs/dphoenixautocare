@@ -65,6 +65,7 @@ export const MATRIX_MD: Person = { email: 'md-matrix@e2e.test', name: 'Moji Mdma
 export const MATRIX_ADMIN: Person = { email: 'admin-matrix@e2e.test', name: 'Ade Adminmatrix', role: 'front-desk-admin' };
 export const FLOW_DESK: Person = { email: 'desk-flow@e2e.test', name: 'Funke Flowdesk', role: 'front-desk-admin' };
 export const NOTICE_DESK: Person = { email: 'desk-notice@e2e.test', name: 'Nike Noticedesk', role: 'front-desk-admin' };
+export const BIN_MD: Person = { email: 'md-bin@e2e.test', name: 'Bisi Mdbin', role: 'owner' };
 
 /** One account per role (the FIRST person with a role is the one `who(role)` returns). */
 export const PEOPLE: readonly Person[] = [
