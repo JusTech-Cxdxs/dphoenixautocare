@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { ORGANISATION_SLUG, who } from './people';
 import { as, latestMail } from './helpers';
 import { db } from './db';
@@ -49,9 +49,15 @@ test.beforeAll(async () => {
   });
 });
 
+/** Open a Fleet page and wait until it has settled: the page arrives in two steps. */
+async function openFleet(page: Page, path: string) {
+  await page.goto(path);
+  await expect(page.getByTestId(path === '/fleet' ? 'fleet-list' : 'fleet-figures')).toHaveCount(1);
+}
+
 test('Fleet is on the menu; the list shows each client company with what needs attention', async ({ page }) => {
   await as(page, 'receptionist');
-  await page.goto('/fleet');
+  await openFleet(page, '/fleet');
   await expect(page.getByRole('heading', { name: 'Fleet', level: 1 })).toBeVisible();
   await expect(page.locator('a[href="/fleet"]').first()).toBeAttached();
   const card = page.getByTestId('fleet-card').filter({ hasText: FLEET.name });
@@ -65,11 +71,9 @@ test('Fleet is on the menu; the list shows each client company with what needs a
 
 test('one fleet: the figures, and each vehicle with mileage, last service, next service due and spend', async ({ page }) => {
   await as(page, 'receptionist');
-  await page.goto(`/fleet/${FLEET.id}`);
+  await openFleet(page, `/fleet/${FLEET.id}`);
   await expect(page.getByRole('heading', { name: FLEET.name, level: 1 })).toBeVisible();
-  // The page arrives in two steps; wait until it has settled into one copy.
   const figures = page.getByTestId('fleet-figures');
-  await expect(figures).toHaveCount(1);
   await expect(figures).toContainText('Vehicles');
   await expect(figures).toContainText('Overdue for service');
   await expect(figures).toContainText('In the workshop now');
@@ -93,20 +97,20 @@ test('one fleet: the figures, and each vehicle with mileage, last service, next 
 test('on a phone the vehicles are cards and nothing scrolls sideways', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
   await as(page, 'receptionist');
-  await page.goto(`/fleet/${FLEET.id}`);
+  await openFleet(page, `/fleet/${FLEET.id}`);
   const cards = page.getByTestId('fleet-vehicle-cards');
   await expect(cards).toBeVisible();
   await expect(cards).toContainText(FLEET.due);
   await expect(page.getByTestId('fleet-vehicle-table')).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
-  await page.goto('/fleet');
+  await openFleet(page, '/fleet');
   await expect(page.getByTestId('fleet-list')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('the fleet report for a chosen period: a PDF and an Excel file, and both by email to the fleet contact', async ({ page, request }) => {
   await as(page, 'receptionist');
-  await page.goto(`/fleet/${FLEET.id}`);
+  await openFleet(page, `/fleet/${FLEET.id}`);
   const panel = page.getByTestId('fleet-report').first();
   await page.getByLabel('Period').selectOption('last-12-months');
 
@@ -144,7 +148,7 @@ test('the fleet report for a chosen period: a PDF and an Excel file, and both by
 
 test('the service reminder: one message to the fleet contact, by email and ready for WhatsApp, recorded on the vehicle', async ({ page, request }) => {
   await as(page, 'receptionist');
-  await page.goto(`/fleet/${FLEET.id}`);
+  await openFleet(page, `/fleet/${FLEET.id}`);
   const panel = page.getByTestId('fleet-reminder');
   const since = Date.now();
   await panel.getByRole('button', { name: 'Send service reminder (1 vehicle)' }).click();
