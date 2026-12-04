@@ -56,6 +56,19 @@ export async function listFleetsWithData(fence: Fence, reach: Reach, now: Date =
   return out.sort((a, b) => urgency(b) - urgency(a) || a.name.localeCompare(b.name));
 }
 
+/** The names of the fleets listFleets reads (the same companies), for a company filter. Nothing else is read. */
+export async function listFleetNames(fence: Fence): Promise<{ id: string; name: string }[]> {
+  const companies = await prisma.customer.findMany({
+    where: { ...fence, customerType: 'ORGANIZATION', vehicles: { some: {} } },
+    orderBy: { fullName: 'asc' },
+    take: 500,
+    select: { id: true, fullName: true, customerCompany: { select: { companyName: true } } },
+  });
+  return companies
+    .map((c: { id: string; fullName: string; customerCompany: { companyName: string } | null }) => ({ id: c.id, name: c.customerCompany?.companyName?.trim() || c.fullName }))
+    .sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name));
+}
+
 export type FleetOpened = FleetSummary & { data: FleetData; organisationId: string; company: { email: string | null; phone: string | null; altPhone: string | null; paymentTermsDays: number | null }; contacts: Company['contacts'] };
 
 /** One fleet, or null when it is not a client company the person can see. */
