@@ -21,7 +21,18 @@ const plain = 'inline-flex min-h-9 items-center rounded-[var(--ejo-radius-md)] b
  * `whatsAppUrl` is the prepared wa.me message (null: no usable number, so
  * only the file and the download are offered).
  */
-export function SharePdfActions({ doc, whatsAppUrl, testId }: { doc: { kind: ShareKind; id: string }; whatsAppUrl: string | null; testId: string }) {
+export function SharePdfActions({ doc, address, whatsAppUrl, message, testId }: {
+  /** A customer document (estimate, invoice, receipt)… */
+  doc?: { kind: ShareKind; id: string };
+  /** …or any other PDF a signed-in colleague may fetch (the fleet report): where to read it and where to download it. */
+  address?: { view: string; download: string };
+  whatsAppUrl: string | null;
+  /** The words to go with the shared file when there is no prepared WhatsApp message. */
+  message?: string;
+  testId: string;
+}) {
+  const view = address?.view ?? (doc ? pdfAddress(doc.kind, doc.id) : '');
+  const download = address?.download ?? (doc ? pdfAddress(doc.kind, doc.id, true) : '');
   const [file, setFile] = useState<File | null>(null);
   const [canShare, setCanShare] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -39,13 +50,13 @@ export function SharePdfActions({ doc, whatsAppUrl, testId }: { doc: { kind: Sha
     }
     if (!canShareFile(nav, probe)) return;
     setCanShare(true);
-    const key = `${doc.kind}:${doc.id}`;
-    if (asked.current === key) return;
-    asked.current = key;
+    if (!view || asked.current === view) return;
+    asked.current = view;
+    setFile(null);
     let stop = false;
     (async () => {
       try {
-        const res = await fetch(pdfAddress(doc.kind, doc.id), { credentials: 'same-origin', cache: 'no-store' });
+        const res = await fetch(view, { credentials: 'same-origin', cache: 'no-store' });
         if (!res.ok) throw new Error(String(res.status));
         const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'document.pdf';
         const made = new File([await res.blob()], name, { type: 'application/pdf' });
@@ -55,12 +66,12 @@ export function SharePdfActions({ doc, whatsAppUrl, testId }: { doc: { kind: Sha
       }
     })();
     return () => { stop = true; };
-  }, [doc.kind, doc.id]);
+  }, [view]);
 
   const share = async () => {
     setBusy(true);
     setNote(null);
-    const outcome = await sharePdf(navigator as unknown as ShareNavigator, { file, text: messageInWhatsAppUrl(whatsAppUrl), title: file?.name });
+    const outcome = await sharePdf(navigator as unknown as ShareNavigator, { file, text: messageInWhatsAppUrl(whatsAppUrl) || message, title: file?.name });
     setNote(shareNote(outcome));
     if (outcome === 'unsupported' || outcome === 'failed') setCanShare(false);
     setBusy(false);
@@ -79,7 +90,7 @@ export function SharePdfActions({ doc, whatsAppUrl, testId }: { doc: { kind: Sha
             Open WhatsApp
           </a>
         ) : null}
-        <a href={pdfAddress(doc.kind, doc.id, true)} download data-testid={`${testId}-download`} className={plain}>
+        <a href={download} download data-testid={`${testId}-download`} className={plain}>
           Download PDF
         </a>
       </span>

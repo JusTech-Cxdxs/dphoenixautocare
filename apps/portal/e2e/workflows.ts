@@ -63,6 +63,8 @@ export async function openJobCard(page: Page, opts: { plate: string; customer?: 
     // On a narrow screen the form sits behind a button above the list.
     const reveal = page.getByRole('button', { name: 'Open a new Job Card' });
     const form = jcForm(page, 'Open Job Card');
+    // Wait for the page to show one of the two before deciding which it is.
+    await expect(reveal.or(form).first()).toBeVisible();
     if (await reveal.isVisible().catch(() => false)) {
       // The button answers once the page is ready: tap again until the form shows.
       await expect(async () => {

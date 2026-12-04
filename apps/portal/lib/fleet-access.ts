@@ -1,0 +1,66 @@
+import { prisma } from '@ejo/database';
+import { loadFleetData, type FleetData } from '@/lib/fleet-server';
+import { fleetContactOf, fleetTotals, fleetVehicleRows, type FleetContact, type FleetTotals, type FleetVehicleRow } from '@/lib/fleet';
+
+/**
+ * The fleets a person may open, and one fleet opened. A fleet is a client
+ * company (an organisation customer) of the person's own organisation; its
+ * jobs and money are read within the branches the person reaches.
+ *
+ * The callers do the permission check (lib/actions/fleet.ts and the report
+ * route: authorize('crm.view')) and pass the fences they worked out:
+ *   fence  the organisation fence for customers (orgWhere())
+ *   reach  the branches in reach for jobs (reachWhere('crm.view'))
+ */
+export type Fence = { organisationId?: string };
+export type Reach = { branchId?: string | { in: string[] } };
+
+const COMPANY_SELECT = {
+  id: true, fullName: true, email: true, phone: true, altPhone: true, organisationId: true, isActive: true,
+  customerCompany: { select: { companyName: true, paymentTermsDays: true, creditLimit: true } },
+  contacts: { orderBy: { createdAt: 'asc' as const }, select: { id: true, name: true, email: true, phone: true, role: true } },
+} as const;
+
+type Company = { id: string; fullName: string; email: string | null; phone: string | null; altPhone: string | null; organisationId: string; isActive: boolean; customerCompany: { companyName: string; paymentTermsDays: number | null; creditLimit: unknown } | null; contacts: { id: string; name: string; email: string | null; phone: string | null; role: string | null }[] };
+
+export type FleetSummary = { id: string; name: string; contact: FleetContact; rows: FleetVehicleRow[]; totals: FleetTotals; active: boolean };
+
+function summarise(c: Company, d: FleetData, now: Date): FleetSummary {
+  const rows = fleetVehicleRows(d.vehicles, d.services, d.jobs, d.past);
+  return { id: c.id, name: c.customerCompany?.companyName?.trim() || c.fullName, contact: fleetContactOf(c, c.contacts), rows, totals: fleetTotals(rows, d.jobs, d.past, now), active: c.isActive };
+}
+
+/** Every client company with at least one vehicle, the ones needing attention first. */
+export async function listFleets(fence: Fence, reach: Reach, now: Date = new Date()): Promise<FleetSummary[]> {
+  const companies = (await prisma.customer.findMany({
+    where: { ...fence, customerType: 'ORGANIZATION', vehicles: { some: {} } },
+    orderBy: { fullName: 'asc' },
+    take: 500,
+    select: COMPANY_SELECT,
+  })) as Company[];
+  if (companies.length === 0) return [];
+  // One organisation's customers at a time (the platform team sees several).
+  const byOrg = new Map<string, Company[]>();
+  for (const c of companies) byOrg.set(c.organisationId, [...(byOrg.get(c.organisationId) ?? []), c]);
+  const out: FleetSummary[] = [];
+  for (const [organisationId, list] of byOrg) {
+    const data = await loadFleetData(list.map((c) => c.id), organisationId, reach);
+    for (const c of list) out.push(summarise(c, data.get(c.id)!, now));
+  }
+  const urgency = (f: FleetSummary) => f.totals.overdue * 1000 + f.totals.dueSoon * 10 + f.totals.inWorkshop;
+  return out.sort((a, b) => urgency(b) - urgency(a) || a.name.localeCompare(b.name));
+}
+
+export type FleetOpened = FleetSummary & { data: FleetData; organisationId: string; company: { email: string | null; phone: string | null; altPhone: string | null; paymentTermsDays: number | null }; contacts: Company['contacts'] };
+
+/** One fleet, or null when it is not a client company the person can see. */
+export async function openFleet(customerId: string, fence: Fence, reach: Reach, now: Date = new Date()): Promise<FleetOpened | null> {
+  if (!customerId) return null;
+  const c = (await prisma.customer.findFirst({ where: { id: customerId, ...fence, customerType: 'ORGANIZATION' }, select: COMPANY_SELECT })) as Company | null;
+  if (!c) return null;
+  const data = (await loadFleetData([c.id], c.organisationId, reach)).get(c.id)!;
+  return {
+    ...summarise(c, data, now), data, organisationId: c.organisationId, contacts: c.contacts,
+    company: { email: c.email, phone: c.phone, altPhone: c.altPhone, paymentTermsDays: c.customerCompany?.paymentTermsDays ?? null },
+  };
+}

@@ -81,9 +81,9 @@ test('"Send estimate": the email with the PDF and the WhatsApp message in one st
 
 test('estimates, invoices and receipts all offer: share the PDF, open WhatsApp, download', () => {
   const actions = src('components/SharePdfActions.tsx');
-  for (const must of ['Share PDF on WhatsApp', 'Open WhatsApp', 'Download PDF', 'canShareFile(', 'sharePdf(', 'pdfAddress(doc.kind, doc.id, true)']) assert.ok(actions.includes(must), must);
+  for (const must of ['Share PDF on WhatsApp', 'Open WhatsApp', 'Download PDF', 'canShareFile(', 'sharePdf(', 'pdfAddress(doc.kind, doc.id, true)', 'pdfAddress(doc.kind, doc.id)']) assert.ok(actions.includes(must), must);
   // The file is fetched before the press, so the press opens the share sheet at once.
-  assert.match(actions, /useEffect\(\(\) => \{[\s\S]*fetch\(pdfAddress\(doc\.kind, doc\.id\)/);
+  assert.match(actions, /useEffect\(\(\) => \{[\s\S]*fetch\(view, /);
   const button = src('components/WhatsAppSendButton.tsx');
   assert.match(button, /state\?\.ok && 'document' in prepare \? \(\s*<SharePdfActions doc=\{prepare\.document\} whatsAppUrl=\{state\.url\} testId=\{testId\} \/>/);
   // Nothing paid: no template send is added by this step.

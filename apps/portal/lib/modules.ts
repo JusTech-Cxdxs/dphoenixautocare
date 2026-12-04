@@ -21,6 +21,8 @@ export const platformModules: PlatformModuleDescriptor[] = [
   { key: 'permissions', name: 'Permissions', status: 'LIVE', href: '/permissions', icon: 'key' },
   { key: 'workshop', name: 'Workshop', status: 'LIVE', href: '/workshop', icon: 'wrench' },
   { key: 'crm', name: 'Customers', status: 'LIVE', href: '/crm', icon: 'users' },
+  // Each client company with its vehicles in one view: mileage, service due, open jobs, spend, the fleet report.
+  { key: 'fleet', name: 'Fleet', status: 'LIVE', href: '/fleet', icon: 'truck' },
   // Not part of the D'Phoenix Autocare edition (kept in code, off the menu,
   // the dashboard, search, Enyo and the customer portal). Switching one back on is this one line.
   { key: 'inventory', name: 'Inventory', status: 'DISABLED', href: '/inventory', icon: 'boxes' },

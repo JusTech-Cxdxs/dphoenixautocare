@@ -83,6 +83,7 @@ export const AREAS: { prefix: string; title: string }[] = [
   { prefix: '/security', title: 'Security & passes' },
   { prefix: '/schedule', title: 'Calendar' },
   { prefix: '/crm', title: 'Customers & support' },
+  { prefix: '/fleet', title: 'Fleet' },
   { prefix: '/support', title: 'Help' },
   { prefix: '/analytics', title: 'Analytics' },
   { prefix: '/notifications', title: 'Notifications' },
