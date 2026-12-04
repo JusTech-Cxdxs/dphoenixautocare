@@ -1,0 +1,243 @@
+import { test, expect } from '@playwright/test';
+import { CUSTOMER, SOLO_DESK, SOLO_OWNER, ORGANISATION_SLUG } from './people';
+import { as, open, expectNoUrlError, waitOutcome } from './helpers';
+import { db, freshVehicle, jobCardIdFromUrl } from './db';
+import { expectStatus, jcForm, nextStep, recordPayment, statusPanel, suggestion } from './workflows';
+import { INVENTORY_ENABLED } from './edition';
+
+/**
+ * The two-person workshop: one Front Desk person, who is also the
+ * administrator, runs a whole job alone, from check-in to check-out. Nothing
+ * waits for another role; a step that normally would is skipped with a short
+ * reason, kept in the job's history. With "The MD approves every estimate"
+ * switched on, the estimate waits for the Owner / MD instead.
+ *
+ * The two people are seeded switched off (so the other specs' counts of who
+ * is told and who may approve stay as they were), and are switched on here.
+ */
+test.describe.configure({ mode: 'serial' });
+test.skip(INVENTORY_ENABLED, 'The one-screen estimate entry is used when the Store is switched off.');
+
+const S = { plate: '', url: '', id: '' };
+const people = [SOLO_DESK.email, SOLO_OWNER.email];
+const setRules = (data: { estimateNeedsMdApproval?: boolean; frontDeskSeesMoney?: boolean }) => db().organisation.update({ where: { slug: ORGANISATION_SLUG }, data });
+
+test.beforeAll(async () => {
+  await db().user.updateMany({ where: { email: { in: people } }, data: { isActive: true } });
+  await setRules({ estimateNeedsMdApproval: false, frontDeskSeesMoney: true });
+});
+test.afterAll(async () => {
+  await setRules({ estimateNeedsMdApproval: false, frontDeskSeesMoney: true });
+  await db().user.updateMany({ where: { email: { in: people } }, data: { isActive: false } });
+});
+
+/** The Front Desk opens a job that waits for nobody; returns its path. */
+async function openAlone(page: import('@playwright/test').Page, plate: string, complaint: string): Promise<string> {
+  await page.goto('/workshop/job-cards');
+  const form = jcForm(page, 'Open Job Card');
+  const reveal = page.getByRole('button', { name: 'Open a new Job Card' });
+  if (await reveal.isVisible().catch(() => false)) {
+    await expect(async () => {
+      if (!(await form.isVisible()) && (await reveal.isVisible())) await reveal.click();
+      await expect(form).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 30_000 });
+  }
+  await form.getByPlaceholder('Search by name, email, or phone…').fill(CUSTOMER.name);
+  await page.getByRole('option', { name: new RegExp(CUSTOMER.name) }).first().click();
+  const vehicle = form.locator('select[name="vehicleId"]');
+  await expect(vehicle.locator('option', { hasText: plate })).toHaveCount(1);
+  await vehicle.selectOption((await vehicle.locator('option', { hasText: plate }).first().getAttribute('value'))!);
+  // No supervisor to choose: the person at the desk runs the job. The technician's name is typed from the job sheet.
+  await expect(form.locator('select[name="supervisorId"]')).toHaveCount(0);
+  await expect(form.getByText('You run this job yourself: nothing waits for a supervisor.')).toBeVisible();
+  await form.locator('input[name="technicianName"]').fill('Emeka (bay 2)');
+  await form.locator('input[name="mileageAtCheckIn"]').fill('88450');
+  await form.locator('input[name="complaints"]').first().fill(complaint);
+  await form.getByRole('button', { name: 'Open Job Card' }).click();
+  await waitOutcome(page, /\/workshop\/job-cards\/[^/?]+\?status=job_card_created/);
+  return new URL(page.url()).pathname;
+}
+
+/** Type one line into the estimate and save it. */
+async function writeEstimate(page: import('@playwright/test').Page, lines: { description: string; quantity: number; price: number; labour?: boolean }[]) {
+  const editor = page.getByTestId('estimate-editor');
+  await expect(editor).toBeVisible();
+  for (const [i, l] of lines.entries()) {
+    const n = i + 1;
+    if (i > 0) await editor.getByRole('button', { name: '+ Add a line' }).click();
+    await editor.getByLabel(`Line ${n} description`).fill(l.description);
+    await editor.getByLabel(`Line ${n} quantity`).fill(String(l.quantity));
+    await editor.getByLabel(`Line ${n} unit price`).fill(String(l.price));
+    if (l.labour) await editor.getByRole('radiogroup', { name: `Line ${n}: part or labour` }).getByRole('radio', { name: 'Labour' }).check();
+  }
+  await editor.getByRole('button', { name: 'Save estimate' }).click();
+  await expect(editor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
+}
+
+test('the Front Desk opens a job alone: approved and accepted at once, with the mileage and the technician\'s name', async ({ page }) => {
+  S.plate = (await freshVehicle('SOLO')).plate;
+  await as(page, SOLO_DESK);
+  S.url = await openAlone(page, S.plate, 'Brakes squeal when stopping');
+  S.id = await jobCardIdFromUrl(S.url);
+  const job = await db().jobCard.findUniqueOrThrow({ where: { id: S.id }, select: { approvalStatus: true, technicianAcceptanceStatus: true, technicianName: true, mileageAtCheckIn: true, supervisor: { select: { email: true } } } });
+  expect(job.approvalStatus).toBe('APPROVED');
+  expect(job.technicianAcceptanceStatus).toBe('ACCEPTED');
+  expect(job.technicianName).toBe('Emeka (bay 2)');
+  expect(job.mileageAtCheckIn).toBe(88450);
+  expect(job.supervisor?.email).toBe(SOLO_DESK.email);
+  // Nothing to approve, nobody to wait for; the estimate can be written straight away.
+  await expect(page.locator('#review-approval')).toHaveCount(0);
+  await expect(page.getByText('Emeka (bay 2)').first()).toBeVisible();
+  await expect(page.getByTestId('estimate-editor')).toBeVisible();
+  expect(await db().auditLog.count({ where: { entityId: S.id, action: 'job_card.run_alone' } })).toBe(1);
+});
+
+test('writes the estimate, approves it and tells the customer, all in one sitting', async ({ page }) => {
+  await as(page, SOLO_DESK);
+  await open(page, S.url);
+  await writeEstimate(page, [
+    { description: 'Front brake pads (set)', quantity: 1, price: 45000 },
+    { description: 'Fit pads and bleed the brakes', quantity: 1, price: 20000, labour: true },
+  ]);
+  await expect(page.getByTestId('estimate-total')).toContainText('₦65,000.00');
+  // One button, not three: no supervisor step, no Manager step.
+  await expect(page.getByRole('button', { name: 'Submit for validation' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Approve as Manager' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Approve estimate', exact: true }).click();
+  await waitOutcome(page, /status=estimate-approved-alone/);
+  const est = await db().estimate.findUniqueOrThrow({ where: { jobCardId: S.id }, select: { status: true, managerApprovedBy: { select: { email: true } } } });
+  expect(est.status).toBe('MANAGER_APPROVED');
+  expect(est.managerApprovedBy?.email).toBe(SOLO_DESK.email);
+  expect(await db().auditLog.count({ where: { entityId: S.id, action: 'estimate.approved_alone' } })).toBe(1);
+  await page.getByRole('button', { name: 'Notify customer' }).click();
+  await expect(page.getByText(/^Customer notified on /)).toBeVisible();
+  await expectStatus(page, 'Awaiting Customer Approval');
+});
+
+test('skips the wait for the customer\'s answer: a reason is required, and is kept in the job\'s history', async ({ page }) => {
+  await as(page, SOLO_DESK);
+  await open(page, S.url);
+  await page.getByRole('link', { name: 'Move to another step, or skip one' }).click();
+  await page.waitForURL(/editStatus=true/);
+  const form = statusPanel(page).locator('form').filter({ has: page.getByLabel('New status') });
+  await form.getByLabel('New status').selectOption('IN_PROGRESS');
+  // Without a reason the move is refused, in plain words.
+  await form.getByRole('button', { name: 'Update status' }).click();
+  await expect(page.getByText('This skips a step. Give a short reason: it is kept in the job\'s history.')).toBeVisible();
+  await expectStatus(page, 'Awaiting Customer Approval');
+  // With one, it goes through.
+  if (!/editStatus=true/.test(page.url())) await page.getByRole('link', { name: 'Move to another step, or skip one' }).click();
+  const again = statusPanel(page).locator('form').filter({ has: page.getByLabel('New status') });
+  await again.getByLabel('New status').selectOption('IN_PROGRESS');
+  await again.getByLabel('Reason, if this skips a step').fill('Customer said yes on the phone; deposit to follow');
+  await again.getByRole('button', { name: 'Update status' }).click();
+  await expectStatus(page, 'In Progress');
+  expectNoUrlError(page);
+  const skipped = await db().auditLog.findFirst({ where: { entityId: S.id, action: 'job_card.step_skipped' }, select: { metadata: true } });
+  expect(JSON.stringify(skipped?.metadata)).toContain('Customer said yes on the phone; deposit to follow');
+  // And the history on the page says so.
+  await open(page, S.url);
+  const trail = page.getByRole('heading', { name: 'Audit trail' }).locator('..');
+  const showAll = trail.getByRole('button', { name: /^Show all/ });
+  if (await showAll.count()) await showAll.click();
+  await expect(trail.getByText('Customer said yes on the phone; deposit to follow').first()).toBeVisible();
+});
+
+test('records progress, takes the payment, completes, closes and checks the vehicle out: nobody else is needed', async ({ page }) => {
+  await as(page, SOLO_DESK);
+  await open(page, S.url);
+  await nextStep(page, 'Work done — send to quality check', 'Quality Check');
+  await nextStep(page, 'Passed quality check — mark Completed', 'Completed');
+  await nextStep(page, 'Mark Ready for Collection', 'Ready for Collection');
+  await recordPayment(page, 'FULL', 'CASH', 'Paid at collection');
+  await expect(page.getByText('Paid in full — nothing further to record.')).toBeVisible();
+  // One step closes the job: no request, no Manager.
+  await expect(page.getByRole('button', { name: 'Request close' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close this job' }).click();
+  await expectStatus(page, 'Closed');
+  await open(page, S.url);
+  const checkout = jcForm(page, 'Check out vehicle');
+  await checkout.getByRole('button', { name: 'Check out vehicle' }).click();
+  await expect(statusPanel(page).locator('span').first()).toHaveText('Checked Out', { timeout: 30_000 });
+  expect(await db().jobCard.count({ where: { id: S.id, status: 'CHECKED_OUT' } })).toBe(1);
+});
+
+test('"The MD approves every estimate": the Front Desk sends it to the MD and cannot approve it; the MD gives the final word', async ({ page }) => {
+  await setRules({ estimateNeedsMdApproval: true });
+  const plate = (await freshVehicle('SOLM')).plate;
+  await as(page, SOLO_DESK);
+  const url = await openAlone(page, plate, 'Service due');
+  const id = await jobCardIdFromUrl(url);
+  await writeEstimate(page, [{ description: 'Engine oil 5W-30 (5 litres)', quantity: 1, price: 38000 }]);
+  await page.getByRole('button', { name: 'Send to the MD for approval' }).click();
+  await waitOutcome(page, /status=estimate-with-md/);
+  await expect(page.getByTestId('estimate-with-md')).toBeVisible();
+  expect((await db().estimate.findUniqueOrThrow({ where: { jobCardId: id }, select: { status: true } })).status).toBe('APPROVED');
+  // No way round it from the Front Desk's page.
+  await expect(page.getByRole('button', { name: 'Approve estimate', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Approve as Manager' })).toHaveCount(0);
+
+  await as(page, SOLO_OWNER);
+  await open(page, url);
+  await page.getByRole('button', { name: 'Approve estimate', exact: true }).click();
+  await waitOutcome(page, /status=estimate-approved-alone/);
+  const est = await db().estimate.findUniqueOrThrow({ where: { jobCardId: id }, select: { status: true, managerApprovedBy: { select: { email: true } } } });
+  expect(est.status).toBe('MANAGER_APPROVED');
+  expect(est.managerApprovedBy?.email).toBe(SOLO_OWNER.email);
+  await setRules({ estimateNeedsMdApproval: false });
+});
+
+test('the Owner / MD sets how the workshop runs; the Front Desk reads it; with money totals off the Front Desk has no business analytics', async ({ page }) => {
+  await as(page, SOLO_OWNER);
+  await page.goto('/organisation');
+  const rules = page.locator('#how-the-workshop-runs');
+  await expect(rules.getByLabel('The MD approves every estimate')).not.toBeChecked();
+  await expect(rules.getByLabel('Front Desk sees money totals')).toBeChecked();
+  await rules.getByLabel('Front Desk sees money totals').uncheck();
+  await rules.getByRole('button', { name: 'Save' }).click();
+  await waitOutcome(page, /status=rules-updated/);
+  expect((await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { frontDeskSeesMoney: true } })).frontDeskSeesMoney).toBe(false);
+
+  await as(page, SOLO_DESK);
+  await page.goto('/organisation');
+  await expect(page.locator('#how-the-workshop-runs').getByText('Only the Owner / MD can change these.')).toBeVisible();
+  await expect(page.locator('#how-the-workshop-runs').getByRole('button', { name: 'Save' })).toHaveCount(0);
+  await page.goto('/analytics');
+  await page.waitForURL(/\/access-denied/);
+  // The daily work is untouched: job cards still open.
+  await page.goto('/workshop/job-cards');
+  await expect(page.getByRole('heading', { name: 'Job Cards', level: 1 })).toBeVisible();
+  await setRules({ frontDeskSeesMoney: true });
+});
+
+test('other roles are switched off until switched on; a role people hold cannot be switched off', async ({ page }) => {
+  // One role nobody holds, switched off for this check and put back after.
+  const org = await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { id: true, extraRoles: true } });
+  await db().organisation.update({ where: { id: org.id }, data: { extraRoles: org.extraRoles.filter((s) => s !== 'calendar-user') } });
+  const holders = await db().userRole.findMany({ where: { role: { organisationId: org.id, slug: 'calendar-user' } }, select: { userId: true } });
+  await db().user.updateMany({ where: { id: { in: holders.map((h) => h.userId) } }, data: { isActive: false } });
+  try {
+    await as(page, SOLO_OWNER);
+    await page.goto('/roles');
+    const other = page.locator('#other-roles');
+    const row = other.getByRole('listitem').filter({ hasText: 'Calendar User' });
+    await expect(row.getByText('Switched off')).toBeVisible();
+    // Not offered when adding a person.
+    await page.goto('/users/new');
+    const firstRole = page.getByRole('textbox', { name: 'First role' });
+    await firstRole.fill('Front Desk');
+    await expect(suggestion(page, 'Front Desk (Admin)')).toBeVisible();
+    await firstRole.fill('Calendar');
+    await expect(suggestion(page, 'Calendar User')).toHaveCount(0);
+    await page.goto('/roles');
+    await page.locator('#other-roles').getByRole('button', { name: 'Switch on Calendar User' }).click();
+    await waitOutcome(page, /status=role-on/);
+    expect((await db().organisation.findUniqueOrThrow({ where: { id: org.id }, select: { extraRoles: true } })).extraRoles).toContain('calendar-user');
+    // A role with people in it stays on.
+    await page.locator('#other-roles').getByRole('button', { name: 'Switch off Technician' }).click();
+    await expect(page.getByText(/still (has|have) this role/)).toBeVisible();
+  } finally {
+    await db().user.updateMany({ where: { id: { in: holders.map((h) => h.userId) } }, data: { isActive: true } });
+    await db().organisation.update({ where: { id: org.id }, data: { extraRoles: org.extraRoles } });
+  }
+});
