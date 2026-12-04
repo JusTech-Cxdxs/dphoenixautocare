@@ -112,8 +112,12 @@ export function getSelectableJobCardStatuses(
  * reason, which is kept in the job's history. The usual next step, and
  * rework (which asks for its own reason), are not skips.
  */
+/** The short job flow's own steps: "work in progress" straight to "work finished" (no separate quality check). Not skips. */
+export const SHORT_FLOW_MOVES: readonly (readonly [string, string])[] = [['IN_PROGRESS', 'COMPLETED']];
+
 export function skipsAStep(from: JobCardStatus, to: JobCardStatus): boolean {
   if (from === to) return false;
+  if (SHORT_FLOW_MOVES.some(([f, t]) => f === from && t === to)) return false;
   const usual = getSelectableJobCardStatuses(from, { isMasterAdmin: false, isSupervisor: true, isAssignedTechnician: true, isEligibleManager: true });
   return !usual.includes(to) && !isReworkTransition(from, to);
 }

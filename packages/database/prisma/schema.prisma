@@ -939,6 +939,23 @@ model JobCard {
   // Name of whoever collected the vehicle (the customer or someone they
   // sent). Free text: collectors usually have no account.
   collectedByName String?
+  // The short job flow (check in → inspection → estimate → send → work →
+  // ready → collected and closed). The inspection is optional: recorded, or
+  // skipped with a reason.
+  inspectedAt             DateTime?
+  inspectedByName         String?
+  inspectionNotes         String?
+  inspectionSkippedReason String?
+  // The supervisor and technician on the paper job card, picked from the
+  // staff records (a login is not needed). Their approval steps are off
+  // unless this job needs them (needsSignOff); the Administrator records them
+  // on their behalf.
+  needsSignOff        Boolean   @default(false)
+  supervisorStaffId   String?
+  supervisorName      String?
+  technicianStaffId   String?
+  supervisorSignedAt  DateTime?
+  technicianSignedAt  DateTime?
   // Opened as a routine service, not a repair (one Job Card for both). Once
   // checked out (not cancelled), it starts the vehicle's next-service count
   // like a completed Vehicle Service does: anchored on mileageAtCheckIn and
