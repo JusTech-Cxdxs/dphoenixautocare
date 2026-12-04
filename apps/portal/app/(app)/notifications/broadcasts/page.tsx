@@ -1,5 +1,5 @@
 import { guardPage } from '@/lib/authz/server';
-import { listBroadcasts, canBroadcast } from '@/lib/actions/notifications';
+import { listBroadcasts, canBroadcast, canMessageStaff } from '@/lib/actions/notifications';
 import { LoadingLink } from '@/components/LoadingLink';
 import { SecurityTable } from '@/components/SecurityTable';
 import { AUDIENCE_LABEL, BROADCAST_CATEGORY, BROADCAST_STATE_LABEL } from '@/lib/notification-rules';
@@ -14,7 +14,7 @@ const AUDIENCE = AUDIENCE_LABEL;
 export default async function BroadcastsPage({ searchParams }: { searchParams: Promise<{ q?: string; tab?: string; category?: string; status?: string }> }) {
   await guardPage('notifications.broadcast.send', '/notifications/broadcasts');
   const { q, tab, category, status } = await searchParams;
-  const [{ tab: current, counts, rows }, allowed] = await Promise.all([listBroadcasts(q, tab, category), canBroadcast()]);
+  const [{ tab: current, counts, rows }, allowed, staffAllowed] = await Promise.all([listBroadcasts(q, tab, category), canBroadcast(), canMessageStaff()]);
   const keep = (k: string) => `/notifications/broadcasts?tab=${k}${q ? `&q=${encodeURIComponent(q)}` : ''}${category ? `&category=${category}` : ''}`;
   return (
     <div className="w-full p-4 sm:p-8">
@@ -25,6 +25,8 @@ export default async function BroadcastsPage({ searchParams }: { searchParams: P
         description="News, announcements, alerts, maintenance notices and greetings — on dashboards, the scrolling bar, notifications and email."
         actions={<>
           <HeaderAction href="/notifications/broadcasts/analytics" icon="chart" variant="secondary">Analytics</HeaderAction>
+          {staffAllowed ? <HeaderAction href="/notifications/broadcasts/new?for=staff" icon="mail" variant="secondary">Message all staff</HeaderAction> : null}
+          {staffAllowed ? <HeaderAction href="/notifications/broadcasts/new?for=department" variant="secondary">Message a department</HeaderAction> : null}
           {allowed ? <HeaderAction href="/notifications/broadcasts/new">+ New broadcast</HeaderAction> : null}
         </>}
       />
