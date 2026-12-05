@@ -203,8 +203,9 @@ test('the import cards are identical: Import and Excel template side by side, in
     const steps = page.getByTestId('zoho-steps');
     await expect(steps).toBeVisible();
     const places: string[] = [];
-    for (const title of ['Customers', 'Vehicles', 'Past invoices']) {
-      const card = steps.getByRole('listitem').filter({ has: page.getByText(title, { exact: true }) });
+    for (const [entity, title] of [['customers', 'Customers'], ['vehicles', 'Vehicles'], ['invoices', 'Past invoices']] as const) {
+      const card = steps.getByTestId(`zoho-step-${entity}`);
+      await expect(card).toContainText(title);
       const button = card.getByTestId('import-button');
       const template = card.getByTestId('template-button');
       await expect(button).toBeVisible();

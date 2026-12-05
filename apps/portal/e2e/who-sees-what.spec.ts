@@ -72,7 +72,7 @@ const MUST: { who: Account; url: string; allowed: boolean }[] = [
   ...['/users', '/roles', '/recycle-bin', '/data-exchange'].map((url) => ({ who: person('Administrator with every grant', MATRIX_ADMIN, ['analytics', 'settings', 'it']), url, allowed: false })),
   ...['/it', '/settings', '/audit-logs'].map((url) => ({ who: PLATFORM, url, allowed: true })),
   ...['/analytics', '/workshop/job-cards', '/users', '/fleet', '/crm', '/notifications/broadcasts', '/recycle-bin', '/data-exchange'].map((url) => ({ who: PLATFORM, url, allowed: false })),
-  ...['Supervisor', 'Technician', 'Accounts', 'Security'].flatMap((label) => ['/analytics', '/settings', '/users', '/it', '/notifications/broadcasts'].map((url) => ({ who: ACCOUNTS.find((a) => a.label === label)!, url, allowed: false }))),
+  ...ACCOUNTS.filter((a) => ['Supervisor', 'Technician', 'Accounts', 'Security'].includes(a.label)).flatMap((who) => ['/analytics', '/settings', '/users', '/it', '/notifications/broadcasts'].map((url) => ({ who, url, allowed: false }))),
 ];
 
 test('the business rules agree with the catalogue', () => {

@@ -86,7 +86,7 @@ export default async function DataExchangePage({ searchParams }: { searchParams:
         <SectionCard icon="rocket" title="Moving from Zoho" description="Bring your records over in this order. Each file is shown to you before anything is saved: what will be added, what needs a look and what is left out. A finished import can be undone.">
           <ol className="grid gap-3 md:grid-cols-2" data-testid="zoho-steps">
             {ZOHO_STEPS.filter((z) => EDITION_ENTITY_KEYS.includes(z.entity)).map((z, i) => (
-              <li key={z.entity} className="flex flex-col justify-between gap-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] p-4">
+              <li key={z.entity} data-testid={`zoho-step-${z.entity}`} className="flex flex-col justify-between gap-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] p-4">
                 <div className="min-w-0">
                   <p className="flex items-center gap-2 text-sm font-semibold text-[var(--ejo-text)]">
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--ejo-primary)]/15 text-xs font-bold text-[var(--ejo-primary)]">{i + 1}</span>
