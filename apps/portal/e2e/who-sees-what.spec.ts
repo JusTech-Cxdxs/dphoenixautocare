@@ -4,15 +4,19 @@ import { AREAS as ALL_AREAS, BOTH as ALL_BOTH, EVERYONE } from '../lib/authz/pag
 import { E2E_PASSWORD, MASTER, MATRIX_ADMIN, MATRIX_MD, who, type Person } from './people';
 import { gotoSettled, menuLinks, signIn, watchServerErrors } from './helpers';
 import { db } from './db';
-import { inEdition, OFF_URL_PREFIXES } from './edition';
+import { inEdition, OFF_URL_PREFIXES, SECURITY_ENABLED } from './edition';
 
 /**
  * Who sees what, signed in as each person in turn, on EVERY page:
  *
- *   MD (owner)        everything, Business Analytics and Settings included
- *   Administrator     the daily work; no Business Analytics, settings or IT
- *                     control room unless the MD grants them
- *   Supervisor, Technician, Accounts, Security: their own work only
+ *   MD (owner)        everything, Business Analytics and Settings included;
+ *                     Users, Roles, the Recycle bin and Data Exchange are the MD's
+ *   Administrator     the daily workshop and fleet work; no Users, Roles,
+ *                     Recycle bin or Data Exchange (ever), and no Business
+ *                     Analytics, settings or IT control room unless the MD
+ *                     grants them
+ *   Supervisor, Technician, Accounts (and Security, where that module is on):
+ *                     their own work only
  *   Platform account  the IT control room and system settings only
  *
  * A blocked page typed into the address bar shows "You don't have access to
@@ -51,20 +55,24 @@ const ACCOUNTS: Account[] = [
   person('Supervisor', who('workshop-supervisor')),
   person('Technician', who('technician')),
   person('Accounts', who('finance-officer')),
-  person('Security', who('security-officer')),
+  ...(SECURITY_ENABLED ? [person('Security', who('security-officer'))] : []),
   PLATFORM,
 ];
 
 /** The business rules, by name: whatever the catalogue says, these hold. */
 const MUST: { who: Account; url: string; allowed: boolean }[] = [
-  ...['/analytics', '/settings', '/roles', '/users', '/it', '/audit-logs', '/workshop/job-cards', '/fleet', '/notifications/broadcasts', '/recycle-bin'].map((url) => ({ who: MD, url, allowed: true })),
-  ...['/workshop/job-cards', '/workshop/customers', '/workshop/vehicles', '/fleet', '/crm', '/users', '/notifications/broadcasts', '/data-exchange', '/recycle-bin'].map((url) => ({ who: ADMIN, url, allowed: true })),
-  ...['/analytics', '/settings', '/roles', '/organisation', '/it', '/audit-logs', '/enyo/models'].map((url) => ({ who: ADMIN, url, allowed: false })),
+  ...['/analytics', '/settings', '/roles', '/users', '/users/new', '/it', '/audit-logs', '/workshop/job-cards', '/fleet', '/notifications/broadcasts', '/recycle-bin', '/data-exchange', '/data-exchange/exports'].map((url) => ({ who: MD, url, allowed: true })),
+  ...['/workshop/job-cards', '/workshop/customers', '/workshop/vehicles', '/fleet', '/crm', '/notifications/broadcasts', '/schedule'].map((url) => ({ who: ADMIN, url, allowed: true })),
+  // The MD's: people, roles, the Recycle bin and Data Exchange (imports and exports).
+  ...['/users', '/users/new', '/roles', '/permissions', '/recycle-bin', '/data-exchange', '/data-exchange/exports', '/data-exchange/new'].map((url) => ({ who: ADMIN, url, allowed: false })),
+  ...['/analytics', '/settings', '/organisation', '/it', '/audit-logs', '/enyo/models'].map((url) => ({ who: ADMIN, url, allowed: false })),
   { who: ADMIN_WITH_ANALYTICS, url: '/analytics', allowed: true },
   { who: ADMIN_WITH_ANALYTICS, url: '/settings', allowed: false },
+  // Not even with every grant: the MD's areas stay the MD's.
+  ...['/users', '/roles', '/recycle-bin', '/data-exchange'].map((url) => ({ who: person('Administrator with every grant', MATRIX_ADMIN, ['analytics', 'settings', 'it']), url, allowed: false })),
   ...['/it', '/settings', '/audit-logs'].map((url) => ({ who: PLATFORM, url, allowed: true })),
   ...['/analytics', '/workshop/job-cards', '/users', '/fleet', '/crm', '/notifications/broadcasts', '/recycle-bin', '/data-exchange'].map((url) => ({ who: PLATFORM, url, allowed: false })),
-  ...['Supervisor', 'Technician', 'Accounts', 'Security'].flatMap((label) => ['/analytics', '/settings', '/users', '/it', '/notifications/broadcasts'].map((url) => ({ who: ACCOUNTS.find((a) => a.label === label)!, url, allowed: false }))),
+  ...ACCOUNTS.filter((a) => ['Supervisor', 'Technician', 'Accounts', 'Security'].includes(a.label)).flatMap((who) => ['/analytics', '/settings', '/users', '/it', '/notifications/broadcasts'].map((url) => ({ who, url, allowed: false }))),
 ];
 
 test('the business rules agree with the catalogue', () => {
@@ -119,11 +127,11 @@ for (const acct of ACCOUNTS) {
     }
     // Switched-off parts of the app are not found, for everyone.
     // (Checked in the browser: "Page not found" can stream after a loading screen, with status 200.)
-    for (const off of OFF_URL_PREFIXES.filter((u) => u === '/branches' || u === '/headquarters')) {
+    for (const off of OFF_URL_PREFIXES.filter((u) => ['/branches', '/headquarters', '/security', '/support/assist'].includes(u))) {
       await gotoSettled(page, off);
       const answer = page.getByRole('heading', { name: 'Page not found' }).or(page.getByRole('heading', { name: "You don't have access to this page" }));
       const gone = await answer.first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
-      if (!gone) problems.push(`${off}: opened, but several branches are switched off`);
+      if (!gone) problems.push(`${off}: opened, but it is switched off in this edition`);
     }
     expect(problems, problems.join('\n')).toEqual([]);
     expect(serverErrors(), 'document responses ≥ 500').toEqual([]);
@@ -138,4 +146,17 @@ test('the API refuses what the page refuses: the platform account and the fleet 
   test.skip(!fleet, 'no client company to ask for');
   const res = await page.request.get(`/api/fleet/${fleet!.id}/report?format=pdf`);
   expect(res.status(), 'the platform account gets no fleet report').toBeGreaterThanOrEqual(400);
+});
+
+test('the Administrator still prints and shares one record, but takes no lists out', async ({ page }) => {
+  await db().user.updateMany({ where: { email: MATRIX_ADMIN.email }, data: { isActive: true, accessGrants: [] } });
+  await page.context().clearCookies();
+  await signIn(page, MATRIX_ADMIN.email, E2E_PASSWORD);
+  const fleet = await db().customer.findFirst({ where: { customerType: 'ORGANIZATION' }, select: { id: true } });
+  if (fleet) {
+    const report = await page.request.get(`/api/fleet/${fleet.id}/report?format=pdf`);
+    expect(report.status(), 'one fleet report, printed by the Administrator').toBe(200);
+  }
+  const template = await page.request.get('/data-exchange/templates/customers');
+  expect(template.status(), 'no Data Exchange template for the Administrator').toBeGreaterThanOrEqual(400);
 });

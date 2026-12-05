@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { decide, ROLE_GRANTS, ROLE_DESCRIPTIONS, ROLE_LABELS, APPROVAL_PERMISSIONS, STORE_COST_PERMISSIONS, PERMISSIONS, type Principal } from '../lib/authz/catalogue';
 import { navigationFor } from '../lib/authz/navigation';
 import { isOffPermission } from '../lib/edition';
+import { featureOn, moduleIsOn } from '../lib/modules';
 import { approvalArea, isApproval } from '../lib/approvals';
 
 const who = (roleSlugs: string[], extra: Partial<Principal> = {}): Principal => ({ userId: 'me', isSuperAdmin: false, roleSlugs, branchId: 'a', departmentId: null, ...extra });
@@ -21,7 +22,15 @@ test('every role says in plain words what it is for', () => {
   for (const k of APPROVAL_PERMISSIONS) assert.ok(k in PERMISSIONS, `${k} is a real permission`);
 });
 
-test('people who are not on the Security desk get their own exit passes, not the gate', () => {
+test('with Security switched off (this edition), nobody is offered the desk, exit passes, visitors or Assisted sessions', () => {
+  for (const role of Object.keys(ROLE_GRANTS)) {
+    const k = keys([role]);
+    if (!moduleIsOn('security')) for (const off of ['security', 'exit-passes', 'my-visitors', 'deliveries']) assert.ok(!k.includes(off), `${role}: ${off}`);
+    if (!featureOn('assistedSessions')) assert.ok(!k.includes('assist'), `${role}: assisted sessions`);
+  }
+});
+
+test('people who are not on the Security desk get their own exit passes, not the gate', { skip: !moduleIsOn('security') }, () => {
   for (const role of ['technician', 'workshop-supervisor', 'finance-officer', 'store-officer', 'warranty-officer', 'calendar-user', 'workshop-manager', 'department-head']) {
     const k = keys([role]);
     assert.ok(k.includes('exit-passes'), `${role}: My exit passes`);
@@ -43,7 +52,7 @@ test('the Workshop Manager approves passes but does not run the gate', () => {
 });
 
 test('Approvals is in the menu for people who decide things, not for the workshop floor', () => {
-  for (const role of ['workshop-manager', 'workshop-supervisor', 'department-head', 'chief-security-officer']) {
+  for (const role of ['workshop-manager', 'workshop-supervisor', ...(moduleIsOn('security') ? ['department-head', 'chief-security-officer'] : [])]) {
     assert.ok(keys([role]).includes('approvals'), `${role}: Approvals`);
   }
   // Roles whose approval steps belong to areas an edition may switch off

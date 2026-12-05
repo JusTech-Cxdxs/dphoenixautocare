@@ -194,3 +194,34 @@ test('templates download as Excel (with instructions) and CSV', async ({ page })
   const csv = await page.request.get('/data-exchange/templates/vehicles?format=csv');
   expect(await csv.text()).toContain('Chassis number (VIN)');
 });
+
+test('the import cards are identical: Import and Excel template side by side, in the same place, on desktop and phone', async ({ page }) => {
+  await as(page, 'it-administrator');
+  for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size);
+    await open(page, '/data-exchange');
+    const steps = page.getByTestId('zoho-steps');
+    await expect(steps).toBeVisible();
+    const places: string[] = [];
+    for (const [entity, title] of [['customers', 'Customers'], ['vehicles', 'Vehicles'], ['invoices', 'Past invoices']] as const) {
+      const card = steps.getByTestId(`zoho-step-${entity}`);
+      await expect(card).toContainText(title);
+      const button = card.getByTestId('import-button');
+      const template = card.getByTestId('template-button');
+      await expect(button).toBeVisible();
+      await expect(template).toBeVisible();
+      const [c, b, t] = await Promise.all([card.boundingBox(), button.boundingBox(), template.boundingBox()]);
+      // One row: the same top and height, the button first.
+      expect(Math.abs(b!.y - t!.y), `${title} @${size.width}: on one row`).toBeLessThanOrEqual(1);
+      expect(Math.abs(b!.height - t!.height), `${title} @${size.width}: the same height`).toBeLessThanOrEqual(1);
+      expect(b!.x + b!.width, `${title} @${size.width}: side by side`).toBeLessThanOrEqual(t!.x + 1);
+      // Inside the card, the words not cut off.
+      expect(t!.x + t!.width, `${title} @${size.width}: inside the card`).toBeLessThanOrEqual(c!.x + c!.width);
+      for (const el of [button, template]) expect(await el.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `${title} @${size.width}: words fit`).toBe(true);
+      // The same place on every card: from the card's left and bottom edges, and the same widths.
+      places.push([b!.x - c!.x, c!.y + c!.height - b!.y, b!.width, t!.width].map((n) => Math.round(n)).join(','));
+    }
+    // Cards in the same row share a bottom edge; the offsets must match on every card.
+    expect(new Set(places).size, `the same place on every card @${size.width}: ${places.join(' | ')}`).toBe(1);
+  }
+});

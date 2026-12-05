@@ -1,4 +1,5 @@
 import { WORK_START_HOUR, WORK_END_HOUR, lagosYmd } from '@/lib/nigeria-calendar';
+import { moduleIsOn } from './modules';
 import { pluralize } from './utils/pluralize';
 
 /**
@@ -99,7 +100,7 @@ export function computeSchedulingAnalytics(input: { appts: SAppt[]; rooms: SRoom
   const pending = input.appts.filter((a) => a.status === 'SCHEDULED' && +a.endsAt <= +now);
   if (pending.length) actions.push({ priority: 1, title: `${plural(pending.length, 'meeting')} waiting for an outcome`, detail: 'Mark each as completed or a no-show so the records and statistics stay true.', href: '/schedule/appointments?show=awaiting' });
   const visitorsToday = todayAppts.filter((a) => a.visitors > 0 && a.status === 'SCHEDULED');
-  if (visitorsToday.length) actions.push({ priority: 2, title: `${plural(visitorsToday.length, 'meeting')} with visitors today`, detail: 'Security has the bookings under Expected today.', href: '/security' });
+  if (visitorsToday.length && moduleIsOn('security')) actions.push({ priority: 2, title: `${plural(visitorsToday.length, 'meeting')} with visitors today`, detail: 'Security has the bookings under Expected today.', href: '/security' });
   stats.busiestHosts.filter((h) => h.total >= 3 && h.noShow / h.total >= 0.3).forEach((h) => actions.push({ priority: 3, title: `${h.name}: frequent no-shows`, detail: `${plural(h.noShow, 'no-show')} out of ${plural(h.total, 'meeting')} in 90 days — confirm visitors a day before.`, href: '/schedule/appointments?show=no_show' }));
   stats.busiestRooms.filter((r) => r.hours === 0).forEach((r) => actions.push({ priority: 3, title: `${r.name} unused for 90 days`, detail: 'Consider closing it or using it for other purposes.', href: '/schedule/rooms' }));
   actions.sort((a, b) => a.priority - b.priority);

@@ -3,7 +3,10 @@ import { who } from './people';
 import { as, open, eventually, expectHealthy, expectNoUrlError, uniq, waitOutcome } from './helpers';
 import { freshVehicle } from './db';
 import { jcForm, openJobCard, pickSearchable } from './workflows';
-import { INVENTORY_ENABLED, INVENTORY_OFF } from './edition';
+import { INVENTORY_ENABLED, INVENTORY_OFF, SECURITY_ENABLED, SECURITY_OFF } from './edition';
+
+// Switched off in this edition (lib/modules.ts): the whole file is skipped.
+test.skip(!SECURITY_ENABLED, SECURITY_OFF);
 
 /**
  * The gate and reception, as Security, the front desk, Store and the

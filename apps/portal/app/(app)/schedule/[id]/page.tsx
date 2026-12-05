@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { moduleIsOn } from '@/lib/modules';
 import { getAppointment, getAppointmentHistory, getSchedulingAccess } from '@/lib/actions/scheduling';
 import { appointmentActionFormAction, removeVisitorGroupFormAction } from '@/lib/actions/scheduling-form-handlers';
 import { pluralize } from '@/lib/utils/pluralize';
@@ -96,7 +97,7 @@ export default async function AppointmentPage({ params, searchParams }: { params
                     <span className="block text-xs text-[var(--ejo-text-muted)]">{[v.visitorName + (v.partySize > 1 ? ' (lead)' : ''), ...v.memberNames].join(', ')}</span>
                     <span className="block text-xs text-[var(--ejo-text-muted)]">{v.purpose}{v.phone ? ` · ${v.phone}` : ''}</span>
                   </span>
-                  <LoadingLink href={`/security/visitors/${v.id}`} className="shrink-0 text-xs text-[var(--ejo-primary)] hover:underline">{v.visitNumber} — {VISIT_STATUS_LABEL[v.status]}{v.checkedInAt ? `, arrived ${formatDateTime(v.checkedInAt)}` : ''} →</LoadingLink>
+                  {moduleIsOn('security') ? (<LoadingLink href={`/security/visitors/${v.id}`} className="shrink-0 text-xs text-[var(--ejo-primary)] hover:underline">{v.visitNumber} — {VISIT_STATUS_LABEL[v.status]}{v.checkedInAt ? `, arrived ${formatDateTime(v.checkedInAt)}` : ''} →</LoadingLink>) : null}
                 </div>
                 {canManage && open && v.status === 'EXPECTED' ? (
                   <div className="mt-2 flex flex-wrap items-center gap-2">

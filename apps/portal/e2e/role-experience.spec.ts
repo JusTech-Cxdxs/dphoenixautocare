@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { as, expectHealthy, open, waitOutcome } from './helpers';
-import { EXTERNAL_PROCUREMENT_ENABLED, INVENTORY_ENABLED, WARRANTY_ENABLED } from './edition';
+import { EXTERNAL_PROCUREMENT_ENABLED, INVENTORY_ENABLED, MULTI_BRANCH, WARRANTY_ENABLED } from './edition';
 
 /**
  * Each role sees its own job (docs/ROLES_AND_ACCESS.md): a technician gets
@@ -168,7 +168,9 @@ test('an executive sees the business at a glance, read-only; decides only what i
   const panel = page.getByTestId('leadership-overview');
   await expect(panel.getByRole('heading', { name: /at a glance/ })).toBeVisible({ timeout: 30_000 });
   await expect(panel.getByText('Decisions waiting', { exact: false }).first()).toBeVisible();
-  await expect(panel.getByText('Branches side by side')).toBeVisible();
+  // One workshop: no branch comparison.
+  if (MULTI_BRANCH) await expect(panel.getByText('Branches side by side')).toBeVisible();
+  else await expect(panel.getByText('Branches side by side')).toHaveCount(0);
   await expect(page.getByTestId('it-overview')).toHaveCount(0);
   await open(page, '/analytics');
   await expect(page.getByRole('heading', { name: 'Business analytics', level: 1 })).toBeVisible();

@@ -63,7 +63,7 @@ test('someone whose access is to their own branch is offered only what that bran
   assert.deepEqual(menu(['store-manager'], { ownBranchType: 'WAREHOUSE' }).includes('inventory'), moduleIsOn('inventory'));
   // Areas not tied to a kind of branch are untouched.
   const full = (type: string) => navigationFor(who(['branch-administrator']), { ownBranchType: type }).map((i) => i.key);
-  for (const k of ['dashboard', 'crm', 'security', 'analytics', 'users']) assert.ok(full('ASSEMBLY_PLANT').includes(k), `${k} at the plant`);
+  for (const k of ['dashboard', 'crm', ...(moduleIsOn('security') ? ['security'] : []), 'analytics', 'users']) assert.ok(full('ASSEMBLY_PLANT').includes(k), `${k} at the plant`);
 });
 
 test('no role is offered an area its own branch cannot have; with no branch known, nothing is hidden (as before)', () => {

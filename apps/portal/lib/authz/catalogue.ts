@@ -352,7 +352,7 @@ export const MONEY_TOTAL_KEYS: readonly PermissionKey[] = ['money.totals.view'];
  */
 export const ACCESS_GRANTS = {
   analytics: { label: 'Business Analytics', hint: 'Revenue, profit, spend and cash.', keys: ['analytics.business.view'] },
-  settings: { label: 'System settings', hint: 'Settings, roles, the organisation profile, departments and Enyo.', keys: ['admin.settings.manage', 'admin.roles.manage', 'admin.organisation.manage', 'admin.structure.manage', 'enyo.manage'] },
+  settings: { label: 'System settings', hint: 'Settings, the organisation profile, departments and Enyo (roles stay with the MD).', keys: ['admin.settings.manage', 'admin.roles.manage', 'admin.organisation.manage', 'admin.structure.manage', 'enyo.manage'] },
   it: { label: 'IT control room', hint: 'The IT control room and the full audit trail.', keys: ['audit.view'] },
 } as const satisfies Record<string, { label: string; hint: string; keys: readonly PermissionKey[] }>;
 export type AccessGrant = keyof typeof ACCESS_GRANTS;
@@ -369,6 +369,17 @@ export function grantedKeys(grants: readonly string[] | null | undefined): Permi
 export const ADMIN_HELD_BACK: readonly PermissionKey[] = [...new Set(ACCESS_GRANT_KEYS.flatMap((g) => [...ACCESS_GRANTS[g].keys]))];
 
 /**
+ * The MD's own areas in this edition: people and their logins, roles, the
+ * Recycle bin and Data Exchange (imports and exports). Always held back from
+ * the Administrator, whatever the MD grants; single job cards, estimates and
+ * reports are still printed and shared from their own pages.
+ */
+export const MD_ONLY_KEYS: readonly PermissionKey[] = [
+  'admin.users.manage', 'admin.roles.manage', 'admin.recycle_bin.manage',
+  'dataexchange.import.run', 'dataexchange.import.approve', 'dataexchange.export.run', 'dataexchange.export.sensitive',
+];
+
+/**
  * The platform support account (the master administrator): the IT control
  * room and system settings only. Customers, vehicles, job cards, money,
  * staff records and broadcasts are the workshop's own business.
@@ -383,7 +394,8 @@ export const PLATFORM_KEYS: readonly PermissionKey[] = ['audit.view', 'admin.set
 export function withheldFor(roleSlugs: readonly string[], settings: { frontDeskSeesMoney?: boolean | null } | null | undefined, grants?: readonly string[] | null): readonly PermissionKey[] | undefined {
   if (roleSlugs.includes('owner') || !roleSlugs.includes('front-desk-admin')) return undefined;
   const granted = new Set(grantedKeys(grants));
-  const out: PermissionKey[] = ADMIN_HELD_BACK.filter((k) => !granted.has(k));
+  const out: PermissionKey[] = ADMIN_HELD_BACK.filter((k) => !granted.has(k) && !MD_ONLY_KEYS.includes(k));
+  out.push(...MD_ONLY_KEYS);
   if (settings?.frontDeskSeesMoney === false) out.push(...MONEY_TOTAL_KEYS);
   return out.length ? out : undefined;
 }
@@ -489,7 +501,7 @@ export function nameWithRole(name: string, slugs: string[], opts: { isSuperAdmin
  */
 export const ROLE_DESCRIPTIONS: Record<string, string> = {
   owner: 'The owner or managing director. Sees and can do everything: every job from check-in to collection, estimates, invoices and payments, the fleets, the figures, people and settings. Gives the final word on an estimate when "The MD approves estimates" is switched on.',
-  'front-desk-admin': 'The front desk, who also looks after the system. Runs a whole job alone: registers the customer and vehicle, opens the Job Card, writes and sends the estimate, records progress, completes and closes. A step that normally waits for someone else can be done or skipped with a short reason, which is kept in the job\'s history. Also adds people, changes settings and brings records in.',
+  'front-desk-admin': 'The front desk, who also looks after the system. Runs a whole job alone: registers the customer and vehicle, opens the Job Card, writes and sends the estimate, records progress, completes and closes. A step that normally waits for someone else can be done or skipped with a short reason, which is kept in the job\'s history. Also does the daily workshop and fleet work; people, roles, the Recycle bin and Data Exchange stay with the MD.',
   administrator: 'Sets up the organisation for every branch: people, roles, structure, settings and branding. Sees every module read-only, the audit trail and all analytics. Does not open jobs, approve money or record payments.',
   'branch-administrator': 'Looks after one branch: adds people and gives them roles, and keeps an eye on the branch (workshop, store, warranty, security and analytics) without doing the departments\' work.',
   receptionist: 'The front desk. Registers customers and vehicles, opens Job Cards and Vehicle Services, tells customers when estimates are approved, asks for jobs to be closed, and receives visitors.',

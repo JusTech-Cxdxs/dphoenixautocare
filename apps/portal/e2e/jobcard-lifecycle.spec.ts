@@ -6,7 +6,7 @@ import {
   addLine, assignTechnician, expectEstimateTotal, expectStatus, jobNumber, jcForm, nextStep, notifyCustomer, openJobCard, recordPayment,
   requestStoreMatching, statusPanel, storeMatchesAll, submitEstimate, supervisorApproves, supervisorApprovesEstimate, technicianAccepts,
 } from './workflows';
-import { EXTERNAL_PROCUREMENT_ENABLED, EXTERNAL_PROCUREMENT_OFF, INVENTORY_ENABLED, INVENTORY_OFF, WARRANTY_ENABLED, WARRANTY_OFF } from './edition';
+import { EXTERNAL_PROCUREMENT_ENABLED, EXTERNAL_PROCUREMENT_OFF, INVENTORY_ENABLED, INVENTORY_OFF, WARRANTY_ENABLED, WARRANTY_OFF, SECURITY_ENABLED, SECURITY_OFF } from './edition';
 
 /**
  * One Job Card, A to Z, by the people who really do each step:
@@ -315,6 +315,7 @@ test('quality check → completed → ready; balance paid; close approved; vehic
 });
 
 test('Security lets the collected vehicle out through the gate', async ({ page }) => {
+  test.skip(!SECURITY_ENABLED, SECURITY_OFF);
   await as(page, 'security-officer');
   await page.goto(`/security/vehicles?q=${encodeURIComponent(S.plate)}`);
   await expect(page.getByRole('heading', { name: 'Vehicles cleared to leave' })).toBeVisible();

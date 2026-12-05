@@ -1,4 +1,5 @@
-import { redirect } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
+import { featureOn } from '@/lib/modules';
 import { decide } from '@/lib/authz/catalogue';
 import { currentAssist, getSignedInPrincipal } from '@/lib/authz/server';
 import { listAssistSessionHistory, searchAssistableColleagues } from '@/lib/actions/assist';
@@ -19,6 +20,8 @@ export const metadata = { title: 'Assist a colleague' };
  * User administrators see the history of every session in their reach.
  */
 export default async function AssistPage({ searchParams }: { searchParams: Promise<{ q?: string; colleague?: string; ended?: string }> }) {
+  // Off in this edition (lib/modules.ts): not found, for everyone.
+  if (!featureOn('assistedSessions')) notFound();
   const sp = await searchParams;
   // Always the person who signed in, never the colleague being helped.
   const p = await getSignedInPrincipal();

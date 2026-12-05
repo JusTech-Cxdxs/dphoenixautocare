@@ -66,6 +66,9 @@ const QUICK: { key: PermissionKey; label: string; href: string; icon: IconName }
   { key: 'security.exit_pass.request', label: 'What I can do here', href: '/support/features', icon: 'sparkles' },
 ];
 
+/** Shortcuts everyone signed in has (their own help desk and features guide), whatever their role and edition. */
+const EVERYONE_HREFS = ['/support/help', '/support/features'];
+
 /** The "at a glance" tiles: an icon per destination; colour only when it means something. */
 const GLANCE_ICON: Record<string, IconName> = {
   '/workshop/custody': 'clipboard', '/workshop/vehicle-service-custody': 'droplet', '/workshop/parts-requests': 'package', '/workshop/external-procurement': 'cart',
@@ -94,7 +97,7 @@ export default async function DashboardPage() {
   const me = await requireUser().catch(() => redirect('/signed-out'));
   // Shortcuts and approval steps of areas switched off in this edition (Store, Warranty, the plant) are left out (lib/edition.ts).
   const [seesWorkshop, seesMoney, quickAllowed, approverFlags, worksJobs] = await Promise.all([
-    allows('workshop.view'), allows('analytics.business.view'), Promise.all(QUICK.map((q) => (isOffPermission(q.key) ? false : allows(q.key)))), Promise.all(APPROVAL_PERMISSIONS.filter(permissionShown).map((k) => allows(k))),
+    allows('workshop.view'), allows('analytics.business.view'), Promise.all(QUICK.map((q) => (EVERYONE_HREFS.includes(q.href) ? true : isOffPermission(q.key) ? false : allows(q.key)))), Promise.all(APPROVAL_PERMISSIONS.filter(permissionShown).map((k) => allows(k))),
     Promise.all([allows('workshop.job.work'), allows('workshop.job.supervise')]).then((xs) => xs.some(Boolean)),
   ]);
   const approver = approverFlags.some(Boolean);

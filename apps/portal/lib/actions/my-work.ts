@@ -7,6 +7,7 @@ import { requireUser } from './workshop';
 import { lagosYmd } from '@/lib/nigeria-calendar';
 import { fenceStaffHelp } from '@/lib/support/reach';
 import { isOffPermission } from '@/lib/edition';
+import { moduleIsOn } from '@/lib/modules';
 
 /**
  * The personal side of the dashboard: the jobs this person is working on,
@@ -195,7 +196,7 @@ export async function getMyNumbers(): Promise<MyNumber[]> {
     out.push({ label: 'Staff out on passes', value: out2, hint: 'Due back through the gate', href: '/security/people-out', icon: 'walk' });
     out.push({ label: 'Vehicles on road test', value: tests, hint: 'Out with a driver', href: '/security/road-tests?tab=out', icon: 'road' });
   }
-  if (out.length === 0) {
+  if (out.length === 0 && moduleIsOn('security')) {
     // Everyone requests their own exit passes — the one number that is always theirs.
     const passes = await n(prisma.exitPass.count({ where: { ...mine, requestedById: user.id, createdAt: { gte: since } } }));
     out.push({ label: 'My exit passes this month', value: passes, hint: 'Requested by you', href: '/security/exit-passes', icon: 'exit' });

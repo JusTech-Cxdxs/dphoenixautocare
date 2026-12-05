@@ -16,7 +16,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ADMIN_HELD_BACK, CORE_ROLES, decide, givesFinalEstimateWord, MONEY_TOTAL_KEYS, PERMISSIONS, ROLE_GRANTS, ROLE_LABELS, roleInUse, scopeFor, withheldFor, type PermissionKey, type Principal } from '../lib/authz/catalogue';
+import { ADMIN_HELD_BACK, MD_ONLY_KEYS, CORE_ROLES, decide, givesFinalEstimateWord, MONEY_TOTAL_KEYS, PERMISSIONS, ROLE_GRANTS, ROLE_LABELS, roleInUse, scopeFor, withheldFor, type PermissionKey, type Principal } from '../lib/authz/catalogue';
 import { SKIP_REASON_NEEDED, skipReasonProblem, skipsAStep } from '../lib/job-card-status-rules';
 
 const ROOT = join(__dirname, '..', '..');
@@ -128,10 +128,15 @@ test('"Front Desk sees money totals": on by default; off, the business totals ar
   assert.match(src('../../packages/database/prisma/schema.prisma'), /frontDeskSeesMoney\s+Boolean\s+@default\(true\)/);
   assert.deepEqual([...MONEY_TOTAL_KEYS], ['money.totals.view']);
   // The Administrator never has Business Analytics, settings or the IT control room unless the MD grants them.
-  assert.deepEqual(withheldFor(['front-desk-admin'], { frontDeskSeesMoney: true }), ADMIN_HELD_BACK);
-  assert.deepEqual(withheldFor(['front-desk-admin'], null), ADMIN_HELD_BACK);
-  assert.deepEqual(withheldFor(['front-desk-admin'], { frontDeskSeesMoney: false }), [...ADMIN_HELD_BACK, ...MONEY_TOTAL_KEYS]);
+  // Users, Roles, the Recycle bin and Data Exchange are the MD's: always held back, whatever is granted.
+  const HELD = [...ADMIN_HELD_BACK.filter((k) => !MD_ONLY_KEYS.includes(k)), ...MD_ONLY_KEYS];
+  assert.deepEqual(withheldFor(['front-desk-admin'], { frontDeskSeesMoney: true }), HELD);
+  assert.deepEqual(withheldFor(['front-desk-admin'], null), HELD);
+  assert.deepEqual(withheldFor(['front-desk-admin'], { frontDeskSeesMoney: false }), [...HELD, ...MONEY_TOTAL_KEYS]);
   assert.ok(!withheldFor(['front-desk-admin'], null, ['analytics'])!.includes('analytics.business.view'), 'the MD grants Business Analytics');
+  const everything = withheldFor(['front-desk-admin'], null, ['analytics', 'settings', 'it'])!;
+  for (const k of MD_ONLY_KEYS) assert.ok(everything.includes(k), `${k} stays with the MD, granted or not`);
+  for (const k of ['admin.users.manage', 'admin.roles.manage', 'admin.recycle_bin.manage', 'dataexchange.import.run', 'dataexchange.import.approve', 'dataexchange.export.run'] as PermissionKey[]) assert.ok(MD_ONLY_KEYS.includes(k), k);
   // Never the Owner / MD, even one who also holds the Front Desk role.
   assert.equal(withheldFor(['owner'], { frontDeskSeesMoney: false }), undefined);
   assert.equal(withheldFor(['owner', 'front-desk-admin'], { frontDeskSeesMoney: false }), undefined);
