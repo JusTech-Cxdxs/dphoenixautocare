@@ -182,7 +182,7 @@ export const BROADCAST_STATE_LABEL: Record<BroadcastState, string> = { SCHEDULED
 
 /** Who a broadcast is for, in words (lists, analytics, detail pages). */
 export const AUDIENCE_LABEL: Record<string, string> = {
-  ALL: 'Everyone', BRANCH: 'Branches', DEPARTMENT: 'Departments', ROLE: 'Roles', CUSTOMERS_ALL: 'All customers', CUSTOMERS_SELECTED: 'Selected customers',
+  ALL: 'All staff', BRANCH: 'Branches', DEPARTMENT: 'Departments', ROLE: 'Roles', CUSTOMERS_ALL: 'All customers', CUSTOMERS_SELECTED: 'Selected customers',
 };
 
 /** Customer broadcasts: shown on the customer portal (and emailed to customers) — never to staff. */

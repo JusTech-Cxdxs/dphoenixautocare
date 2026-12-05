@@ -5,6 +5,7 @@ import { getPrincipal, guardPage } from '@/lib/authz/server';
 import { decide, type PermissionKey } from '@/lib/authz/catalogue';
 import { formatDateTime, formatRelative } from '@/lib/utils/format-date';
 import { Icon, PageHeader, type IconName } from '@/components/ui';
+import { featureOn } from '@/lib/modules';
 
 const card = 'rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]';
 
@@ -20,15 +21,17 @@ const GROUPS: Group[] = [
     areas: [
       { href: '/organisation', icon: 'building', title: 'Organisation profile', text: 'Name, logo, contacts, business units and the website ID.', needs: 'admin.organisation.manage' },
       { href: '/organisation/people', icon: 'users', title: 'People we publish', text: 'Leadership and heads of department Enyo can introduce (“who is …”).', needs: 'admin.organisation.manage' },
-      { href: '/branches', icon: 'branch', title: 'Branches and departments', text: 'Locations, departments and teams.', needs: 'admin.structure.manage' },
-      { href: '/structure', icon: 'sitemap', title: 'Structure', text: 'Reporting lines and who approves what.', needs: 'admin.structure.manage' },
+      // One workshop (multiBranch off): no Branches page; Structure is the plain list of departments.
+      ...(featureOn('multiBranch') ? [{ href: '/branches', icon: 'branch', title: 'Branches and departments', text: 'Locations, departments and teams.', needs: 'admin.structure.manage' } as Area] : []),
+      { href: '/structure', icon: 'sitemap', title: featureOn('multiBranch') ? 'Structure' : 'Departments', text: featureOn('multiBranch') ? 'Reporting lines and who approves what.' : 'The departments staff belong to (Workshop, Front Office…).', needs: 'admin.structure.manage' },
     ],
   },
   {
     id: 'people', title: 'People and access', text: 'Who can sign in and what each person may see and do.',
     areas: [
-      { href: '/users', icon: 'users', title: 'Users', text: 'Invite staff, reset access, assign roles and branches.', needs: 'admin.users.manage' },
+      { href: '/users', icon: 'users', title: 'Users', text: featureOn('multiBranch') ? 'Invite staff, reset access, assign roles and branches.' : 'Staff records, logins, roles and departments.', needs: 'admin.users.manage' },
       { href: '/roles', icon: 'shield', title: 'Roles', text: 'The roles people hold and what each covers.', needs: 'admin.roles.manage' },
+      { href: '/roles#other-roles', icon: 'user-plus', title: 'Switch on more roles', text: 'Supervisor, Technician, Store, Accounts and Security are off until you switch them on; each then sees only its own work.', needs: 'admin.roles.manage' },
       { href: '/permissions', icon: 'key', title: 'Permissions', text: 'Every permission, and which roles have it.', needs: 'admin.roles.manage' },
     ],
   },

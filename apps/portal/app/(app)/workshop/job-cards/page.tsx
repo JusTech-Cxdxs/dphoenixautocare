@@ -7,6 +7,7 @@ import { getJobCardOutcomes } from '@/lib/actions/visit-outcomes';
 import { OutcomeFilterTabs } from '@/components/OutcomeFilterTabs';
 import { matchesOutcomeFilter, outcomeBadge, parseOutcomeFilter, OUTCOME_FILTERS } from '@/lib/visit-outcome';
 import { listJobCards } from '@/lib/actions/workshop';
+import { JOB_STATES, isJobState } from '@/lib/job-card-states';
 import { createJobCardFormAction } from '@/lib/actions/workshop-form-handlers';
 import { SubmitButton } from '@/components/SubmitButton';
 import { FormPendingOverlay } from '@/components/FormPendingOverlay';
@@ -45,7 +46,7 @@ const VISIT_DOT = 'h-4 w-4 shrink-0 rounded-full border-2 border-[var(--ejo-bord
 export default async function WorkshopJobCardsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; type?: string; status?: string; error?: string; outcome?: string; binned?: string; prefill?: string; customerId?: string; vehicleId?: string; complaint?: string | string[]; mileage?: string; service?: string; vehicle?: string }>;
+  searchParams: Promise<{ q?: string; type?: string; state?: string; status?: string; error?: string; outcome?: string; binned?: string; prefill?: string; customerId?: string; vehicleId?: string; complaint?: string | string[]; mileage?: string; service?: string; vehicle?: string }>;
 }) {
   await guardAnyPage(['workshop.view'], '/workshop');
   const sp = await searchParams;
@@ -63,7 +64,9 @@ export default async function WorkshopJobCardsPage({
   const runsAlone = await allows('workshop.job.run_alone');
   const outcomeFilter = parseOutcomeFilter(rawOutcome);
   const vehicleType = type === 'PASSENGER' || type === 'COMMERCIAL' ? type : undefined;
-  const jobCards = await listJobCards(undefined, q, vehicleType);
+  // A figure's list (the dashboard's workshop boxes): exactly the Job Cards it counts.
+  const state = isJobState(sp.state) ? sp.state : null;
+  const jobCards = await listJobCards(undefined, q, vehicleType, state ? JOB_STATES[state].statuses : undefined);
   // How each Job Card ended — completed normally, or cancelled (refunded or
   // not). Works alongside the Passenger / Commercial filter above.
   const outcomes = await getJobCardOutcomes(jobCards.map((jc: (typeof jobCards)[number]) => jc.id));
@@ -76,6 +79,12 @@ export default async function WorkshopJobCardsPage({
     <div className="p-8">
       <BackLink href="/workshop" label="Back to Workshop" className="mb-4" />
       <BinnedNotice reference={binned} />
+      {state ? (
+        <p data-testid="job-list-filter" className="mb-4 flex flex-wrap items-center gap-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-primary)]/30 bg-[var(--ejo-primary)]/5 px-3 py-2 text-sm">
+          <span>Showing <strong>{JOB_STATES[state].label}</strong>: <span data-testid="job-list-count">{shown.length}</span> {shown.length === 1 ? 'Job Card' : 'Job Cards'}.</span>
+          <LoadingLink href="/workshop/job-cards" className="font-medium text-[var(--ejo-primary)] hover:underline">Show all</LoadingLink>
+        </p>
+      ) : null}
       {error ? <FormFeedbackBanner kind="error" message={error} /> : null}
       <PageHeader
         icon="clipboard"

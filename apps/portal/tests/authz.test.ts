@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decide, scopeFor, PERMISSIONS, ROLE_GRANTS, ROLE_LABELS, PAGE_PERMISSIONS, type Principal, type PermissionKey } from '../lib/authz/catalogue';
+import { decide, scopeFor, PLATFORM_KEYS, PERMISSIONS, ROLE_GRANTS, ROLE_LABELS, PAGE_PERMISSIONS, type Principal, type PermissionKey } from '../lib/authz/catalogue';
 
 const A = 'branch-a';
 const B = 'branch-b';
@@ -13,9 +13,15 @@ const who = (roleSlugs: string[], extra: Partial<Principal> = {}): Principal => 
 const yes = (p: Principal, k: PermissionKey, r?: Parameters<typeof decide>[2]) => assert.equal(decide(p, k, r).allowed, true, `${p.roleSlugs.join('+') || 'baseline'} should be allowed ${k}`);
 const no = (p: Principal, k: PermissionKey, r?: Parameters<typeof decide>[2]) => assert.equal(decide(p, k, r).allowed, false, `${p.roleSlugs.join('+') || 'baseline'} should be refused ${k}`);
 
-test('Master Admin (platform team) holds everything, everywhere', () => {
+test('The platform support account holds the IT control room and system settings only', () => {
   const m = who([], { isSuperAdmin: true });
-  for (const k of Object.keys(PERMISSIONS) as PermissionKey[]) yes(m, k, { branchId: B });
+  for (const k of Object.keys(PERMISSIONS) as PermissionKey[]) {
+    if (PLATFORM_KEYS.includes(k)) yes(m, k, { branchId: B });
+    else no(m, k, { branchId: B });
+  }
+  yes(m, 'audit.view');
+  no(m, 'workshop.job_card.view');
+  no(m, 'analytics.business.view');
 });
 
 test('Receptionist opens jobs and receives visitors in their branch only', () => {
@@ -198,8 +204,8 @@ test('Approvals and money need the person to BELONG to the branch (homeBranch)',
   no(who(['finance-officer'], { branchId: null }), 'workshop.payment.record', { branchId: A, homeBranch: true });
   yes(who(['finance-officer']), 'workshop.payment.record', { branchId: A, homeBranch: true });
   no(who(['finance-officer']), 'workshop.payment.record', { branchId: B, homeBranch: true });
-  // The platform team and organisation-wide (ALL) grants are unaffected.
-  yes(who([], { isSuperAdmin: true, branchId: null }), 'workshop.close.approve', { branchId: B, homeBranch: true });
+  // The platform support account never approves or moves money.
+  no(who([], { isSuperAdmin: true, branchId: null }), 'workshop.close.approve', { branchId: B, homeBranch: true });
 });
 
 test('Analytics: each module’s own people see its analytics; others do not', () => {
@@ -222,6 +228,7 @@ test('Tenant fence: no scope — not even ALL — reaches another organisation',
   const tech = who(['technician'], { organisationId: 'org-1', orgBranchIds: mine });
   no(tech, 'workshop.job.work', { branchId: 'org-2-branch', assigneeIds: ['me'] });
   assert.equal(decide(admin, 'workshop.job_card.view', { branchId: 'org-2-branch' }).reason, 'Outside your organisation');
-  // The platform team is not fenced.
-  yes(who([], { isSuperAdmin: true, orgBranchIds: mine }), 'workshop.job_card.view', { branchId: 'org-2-branch' });
+  // The platform support account is not fenced, and reads no job cards anywhere.
+  yes(who([], { isSuperAdmin: true, orgBranchIds: mine }), 'audit.view', { branchId: 'org-2-branch' });
+  no(who([], { isSuperAdmin: true, orgBranchIds: mine }), 'workshop.job_card.view', { branchId: 'org-2-branch' });
 });

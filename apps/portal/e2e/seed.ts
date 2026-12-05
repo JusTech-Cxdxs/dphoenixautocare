@@ -17,7 +17,7 @@
  */
 import { PrismaClient } from '@prisma/client';
 import { hashPassword } from 'better-auth/crypto';
-import { E2E_PASSWORD, EDITION_ROLES, ORGANISATION_SLUG, PEOPLE, RESET, SOLO_DESK, SOLO_OWNER, OTHER_ORG_ADMIN, OTHER_BRANCH_TECH, SECOND_BRANCH, PLANT_BRANCH, CUSTOMER, PORTAL_CUSTOMERS, SEED_PARTS, SEED_CATEGORY, SEED_WARRANTY, type Person } from './people';
+import { E2E_PASSWORD, EDITION_ROLES, ORGANISATION_SLUG, PEOPLE, RESET, SOLO_DESK, SOLO_OWNER, MATRIX_MD, MATRIX_ADMIN, FLOW_DESK, NOTICE_DESK, BIN_MD, OTHER_ORG_ADMIN, OTHER_BRANCH_TECH, SECOND_BRANCH, PLANT_BRANCH, CUSTOMER, PORTAL_CUSTOMERS, SEED_PARTS, SEED_CATEGORY, SEED_WARRANTY, type Person } from './people';
 import { INVENTORY_ENABLED, PLANT_ENABLED, WARRANTY_ENABLED } from './edition';
 
 const prisma = new PrismaClient();
@@ -74,7 +74,7 @@ async function main() {
   }
   for (const p of [...PEOPLE, RESET]) await person(org.id, p.branch === 'plant' && plantId ? plantId : branch.id, p);
   // The two-person workshop's own people: there, but switched off until solo-workshop.spec uses them.
-  for (const p of [SOLO_OWNER, SOLO_DESK]) {
+  for (const p of [SOLO_OWNER, SOLO_DESK, MATRIX_MD, MATRIX_ADMIN, FLOW_DESK, NOTICE_DESK, BIN_MD]) {
     const made = await person(org.id, branch.id, p);
     await prisma.user.update({ where: { id: made.id }, data: { isActive: false } });
   }
@@ -189,6 +189,8 @@ async function main() {
   await prisma.department.upsert({ where: { branchId_slug: { branchId: otherBranch.id, slug: 'workshop' } }, update: {}, create: { branchId: otherBranch.id, name: 'Workshop', slug: 'workshop' } });
   await prisma.role.upsert({ where: { organisationId_slug: { organisationId: other.id, slug: 'administrator' } }, update: {}, create: { organisationId: other.id, name: 'Organisation Administrator', slug: 'administrator', isSystem: true } });
   await person(other.id, otherBranch.id, { ...OTHER_ORG_ADMIN, role: 'administrator' });
+  // Its administrator's role is switched on there (a role nobody switched on gives nothing: lib/authz/server.ts).
+  await prisma.organisation.update({ where: { id: other.id }, data: { extraRoles: ['administrator'] } });
   await prisma.customer.upsert({ where: { email: 'other-customer@e2e.test' }, update: {}, create: { organisationId: other.id, fullName: 'Other Customer', email: 'other-customer@e2e.test', phone: '08000000009', address: 'Garki, Abuja' } });
 
   // eslint-disable-next-line no-console

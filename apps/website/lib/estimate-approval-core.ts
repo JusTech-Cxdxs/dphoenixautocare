@@ -56,7 +56,8 @@ const JOB_SELECT = {
     select: {
       id: true, status: true, customerNotifiedAt: true, customerApprovedAt: true, customerDeclinedAt: true, discountAmount: true, vatRate: true,
       // Only the lines the customer pays for; never internal types, costs or who entered them.
-      lineItems: { where: { billTo: 'CUSTOMER' as const }, orderBy: { createdAt: 'asc' as const }, select: { id: true, description: true, quantity: true, exactQuantity: true, unitOfMeasure: true, amount: true, discountAmount: true } },
+      // In the order shown on the estimate (lines saved before that existed: the order they were added), with their headings.
+      lineItems: { where: { billTo: 'CUSTOMER' as const }, orderBy: [{ position: { sort: 'asc' as const, nulls: 'last' as const } }, { createdAt: 'asc' as const }], select: { id: true, description: true, quantity: true, exactQuantity: true, unitOfMeasure: true, amount: true, discountAmount: true, section: true } },
     },
   },
 } satisfies Prisma.JobCardSelect;

@@ -39,6 +39,7 @@ const lagosDay = (d: Date) => new Date(`${new Date(d.getTime() + 3_600_000).toIS
 
 /** `opts.history` false: leave out the invoices from SAP before EJO (EJO's own figures only). */
 export async function getHeadquarters(periodKey?: string, opts: { history?: boolean } = {}): Promise<Headquarters> {
+  if (!featureOn('multiBranch')) throw new Error('Headquarters is switched off: this business has one workshop.');
   await authorize('analytics.business.view', undefined, 'getHeadquarters', 'Headquarters is for leadership and managers.');
   const [reach, org, p] = await Promise.all([reachWhere('analytics.business.view'), myOrganisationId(), getPrincipal()]);
   const period = hqPeriod(periodKey);

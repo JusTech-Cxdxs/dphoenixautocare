@@ -32,6 +32,8 @@ const GUARDS = [
   'documentsDesk(',
   // Scheduled exports (lib/actions/export-schedules.ts): authorize('dataexchange.export.run'); a schedule is its owner's alone.
   'exportScheduler(',
+  // The short job flow (lib/actions/job-flow.ts): authorize('workshop.job.run_alone', { branchId }) with the job's branch.
+  'runningThe(',
 ];
 /** Acting only on the person's OWN data (their read marks, their passes) — checked inside by user id. */
 const SELF_SCOPED = new Set(['markNotificationsRead', 'markNotificationsUnread', 'markAllRead', 'setNotificationsMuted', 'cancelExitPass', 'createExitPass', 'getJobCardSourcingNeeds',

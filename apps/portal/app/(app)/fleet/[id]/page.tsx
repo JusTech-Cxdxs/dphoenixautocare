@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { guardPage } from '@/lib/authz/server';
 import { getFleet } from '@/lib/actions/fleet';
 import { JOB_STATUS_LABEL, jobTone, naira, type Tone } from '@/lib/crm';
-import { DUE_LABEL, dayText, dueText, lastServiceText, nextDueText, type DueStatus } from '@/lib/fleet';
+import { DUE_LABEL, dayText, dueText, jobListHref, lastServiceText, nextDueText, vehicleListHref, type DueStatus } from '@/lib/fleet';
 import { CrmIcon } from '@/components/crm/CrmIcon';
 import { Chip, Empty, Kpi, Section } from '@/components/crm/ui';
 import { FleetReminderButton } from '@/components/fleet/FleetReminderButton';
@@ -51,17 +51,19 @@ export default async function FleetDetailPage({ params }: { params: Promise<{ id
         </div>
       </section>
 
-      <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="fleet-figures">
-        <Kpi icon="car" label="Vehicles" value={t.vehicles} />
-        <Kpi icon="alert" label="Overdue for service" value={t.overdue} tone={t.overdue > 0 ? 'error' : undefined} delay={40} />
-        <Kpi icon="clock" label="Due soon" value={t.dueSoon} tone={t.dueSoon > 0 ? 'warning' : undefined} delay={80} />
-        <Kpi icon="wrench" label="In the workshop now" value={t.inWorkshop} hint={t.openJobs > t.inWorkshop ? `${t.openJobs} open jobs` : undefined} delay={120} />
+      {/* Each figure opens the list of exactly what it counts, for this company. */}
+      <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3" data-testid="fleet-figures">
+        <Kpi icon="car" label="Vehicles" value={t.vehicles} href={vehicleListHref('all', fleet.id)} />
+        <Kpi icon="alert" label="Overdue for service" value={t.overdue} tone={t.overdue > 0 ? 'error' : undefined} href={vehicleListHref('overdue', fleet.id)} delay={40} />
+        <Kpi icon="clock" label="Due soon" value={t.dueSoon} tone={t.dueSoon > 0 ? 'warning' : undefined} href={vehicleListHref('due-soon', fleet.id)} delay={80} />
+        <Kpi icon="wrench" label="In the workshop now" value={t.inWorkshop} href={vehicleListHref('in-workshop', fleet.id)} delay={120} />
+        <Kpi icon="activity" label="Open jobs" value={t.openJobs} href={jobListHref('open', fleet.id)} delay={160} />
         {money ? (
           <>
-            <Kpi icon="wallet" label="Spend this month" value={t.spentThisMonth} format="naira" delay={160} />
-            <Kpi icon="chart" label="Spend this year" value={t.spentThisYear} format="naira" delay={200} />
-            <Kpi icon="receipt" label="Spend, all time" value={t.spentAllTime} format="naira" delay={240} />
-            <Kpi icon="note" label="Still owed" value={t.outstanding} format="naira" tone={t.outstanding > 0 ? 'warning' : undefined} hint={fleet.company.paymentTermsDays ? `On credit: ${fleet.company.paymentTermsDays} days` : undefined} delay={280} />
+            <Kpi icon="wallet" label="Spend this month" value={t.spentThisMonth} format="naira" href={jobListHref('month', fleet.id)} delay={200} />
+            <Kpi icon="chart" label="Spend this year" value={t.spentThisYear} format="naira" href={jobListHref('year', fleet.id)} delay={240} />
+            <Kpi icon="receipt" label="Spend, all time" value={t.spentAllTime} format="naira" href={jobListHref('all-time', fleet.id)} delay={280} />
+            <Kpi icon="note" label="Still owed" value={t.outstanding} format="naira" tone={t.outstanding > 0 ? 'warning' : undefined} hint={fleet.company.paymentTermsDays ? `On credit: ${fleet.company.paymentTermsDays} days` : undefined} href={jobListHref('owed', fleet.id)} delay={320} />
           </>
         ) : null}
       </div>
@@ -79,7 +81,7 @@ export default async function FleetDetailPage({ params }: { params: Promise<{ id
                   <li key={r.id} className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] p-3">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <Link href={`/workshop/vehicles/${r.id}/edit`} prefetch={false} className="text-base font-semibold text-[var(--ejo-text)] hover:text-[var(--ejo-primary)]">{r.plate}</Link>
+                        <Link href={`/fleet/vehicles/${r.id}`} prefetch={false} className="text-base font-semibold text-[var(--ejo-text)] hover:text-[var(--ejo-primary)]">{r.plate}</Link>
                         <p className="text-sm text-[var(--ejo-text-muted)]">{r.name}</p>
                       </div>
                       <Chip tone={DUE_TONE[r.due]}>{DUE_LABEL[r.due]}</Chip>
@@ -111,7 +113,7 @@ export default async function FleetDetailPage({ params }: { params: Promise<{ id
                   <tbody>
                     {fleet.rows.map((r) => (
                       <tr key={r.id} className="border-b border-[var(--ejo-border)] last:border-0">
-                        <td className={`${td} font-semibold`}><Link href={`/workshop/vehicles/${r.id}/edit`} prefetch={false} className="hover:text-[var(--ejo-primary)]">{r.plate}</Link></td>
+                        <td className={`${td} font-semibold`}><Link href={`/fleet/vehicles/${r.id}`} prefetch={false} className="hover:text-[var(--ejo-primary)]">{r.plate}</Link></td>
                         <td className={td}>{r.name}</td>
                         <td className={`${td} text-right tabular-nums`}>{km(r.mileage)}</td>
                         <td className={td}>{lastServiceText(r)}</td>

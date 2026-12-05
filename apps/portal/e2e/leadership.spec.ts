@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { as, menuLinks, open, visitHealthy } from './helpers';
 import { PLANT_BRANCH } from './people';
-import { INVENTORY_ENABLED, INVENTORY_OFF, PLANT_ENABLED, PLANT_OFF } from './edition';
+import { INVENTORY_ENABLED, INVENTORY_OFF, MULTI_BRANCH, MULTI_BRANCH_OFF, PLANT_ENABLED, PLANT_OFF, inEdition } from './edition';
 
 /**
  * Headquarters roles in a real browser: the branch bar on every page (all
@@ -11,6 +11,7 @@ import { INVENTORY_ENABLED, INVENTORY_OFF, PLANT_ENABLED, PLANT_OFF } from './ed
 test.describe.configure({ mode: 'serial' });
 
 test('an executive chooses a branch in the bar; every page follows; All branches puts it back', async ({ page }) => {
+  test.skip(!MULTI_BRANCH, MULTI_BRANCH_OFF);
   await as(page, 'executive');
   await visitHealthy(page, '/dashboard');
   const bar = page.getByTestId('branch-lens');
@@ -49,7 +50,7 @@ test('an executive chooses a branch in the bar; every page follows; All branches
 const area = (page: import('@playwright/test').Page, name: string) => menuLinks(page).filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) });
 
 test('the branch bar and the menu follow the kind of branch: the plant is not a choice under Inventory, and has no Inventory of its own', async ({ page }) => {
-  test.skip(!PLANT_ENABLED || !INVENTORY_ENABLED, !PLANT_ENABLED ? PLANT_OFF : INVENTORY_OFF);
+  test.skip(!MULTI_BRANCH || !PLANT_ENABLED || !INVENTORY_ENABLED, !MULTI_BRANCH ? MULTI_BRANCH_OFF : !PLANT_ENABLED ? PLANT_OFF : INVENTORY_OFF);
   await as(page, 'executive');
   // A director oversees every branch: Workshop, Inventory and the Assembly plant are all in the menu.
   await visitHealthy(page, '/dashboard');
@@ -103,7 +104,7 @@ test('the plantâ€™s people are not offered Workshop or Inventory; the workshopâ€
   }
 });
 
-test('an IT administrator has the IT control room; the branch bar too', async ({ page }) => {
+test('an IT administrator has the IT control room; the branch bar only with several branches', async ({ page }) => {
   await as(page, 'it-administrator');
   await visitHealthy(page, '/it');
   const room = page.getByTestId('it-control-room');
@@ -112,7 +113,7 @@ test('an IT administrator has the IT control room; the branch bar too', async ({
     await expect(room.getByRole('heading', { name: h, exact: true }).first(), h).toBeVisible();
   }
   await expect(page.getByRole('button', { name: 'Brief me on IT' })).toBeVisible();
-  await expect(page.getByTestId('branch-lens')).toBeVisible();
+  await expect(page.getByTestId('branch-lens')).toHaveCount(MULTI_BRANCH ? 1 : 0);
   await visitHealthy(page, '/audit-logs/errors');
 });
 
@@ -120,7 +121,7 @@ test('branch staff see their own branch: no bar, no Headquarters, no IT control 
   await as(page, 'technician');
   await visitHealthy(page, '/dashboard');
   await expect(page.getByTestId('branch-lens')).toHaveCount(0);
-  for (const url of ['/it', '/headquarters', '/headquarters/team']) {
+  for (const url of ['/it', '/headquarters', '/headquarters/team'].filter(inEdition)) {
     await page.goto(url);
     await expect(page, url).toHaveURL(/access-denied/);
   }
@@ -132,7 +133,7 @@ test('branch staff see their own branch: no bar, no Headquarters, no IT control 
 test('the staff sign-in page says what the platform does', async ({ page }) => {
   await page.goto('/login');
   const panel = page.locator('main section').first();
-  await expect(panel.getByText('One platform for every branch, every department, every role.')).toBeVisible();
-  await expect(panel.getByText('Headquarters & analytics')).toBeVisible();
+  await expect(panel.getByText('One workshop, every job, every role.')).toBeVisible();
+  await expect(panel.getByText('Business analytics')).toBeVisible();
   await expect(panel.getByText('Nobody approves their own request')).toBeVisible();
 });

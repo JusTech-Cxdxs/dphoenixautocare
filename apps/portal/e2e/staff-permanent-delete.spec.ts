@@ -1,16 +1,16 @@
 import { test, expect, type Page } from '@playwright/test';
-import { MASTER, SOLO_DESK, SOLO_OWNER, who } from './people';
+import { E2E_PASSWORD, SOLO_DESK, SOLO_OWNER, who } from './people';
 import { as, open, signIn, uniq, waitOutcome } from './helpers';
 import { db, freshVehicle, jobCardIdFromUrl } from './db';
 import { openJobCard } from './workflows';
 
 /**
- * Deleting a staff member, in two steps, both for the platform administrator
- * only: the Recycle bin first (restorable), then "Delete permanently" from the
- * bin, confirmed by typing the person's email. After that the account,
- * sessions and sign-in records are gone and the email, phone, company email
- * and photo are erased, while past job cards still show the name. The Owner /
- * MD and the Front Desk can only switch someone off.
+ * Deleting a staff member, in two steps, both for the MD only: the Recycle
+ * bin first (restorable), then "Delete permanently" from the bin, confirmed
+ * by typing the person's email. After that the account, sessions and sign-in
+ * records are gone and the email, phone, company email and photo are erased,
+ * while past job cards still show the name. The Administrator can only
+ * switch someone off.
  */
 test.describe.configure({ mode: 'serial' });
 
@@ -49,9 +49,9 @@ test('past work: a job card names the technician', async ({ page }) => {
   await expect(page.getByText(P.name).first()).toBeVisible();
 });
 
-test('the Owner / MD and the Front Desk can switch someone off, but never delete', async ({ page }) => {
+test('the Administrator can switch someone off, but never delete', async ({ page }) => {
   await db().user.updateMany({ where: { email: { in: bosses } }, data: { isActive: true } });
-  for (const boss of [SOLO_OWNER, SOLO_DESK]) {
+  for (const boss of [SOLO_DESK]) {
     await as(page, boss);
     await open(page, `/users?q=${encodeURIComponent(P.email)}`);
     await expect(page.getByText(P.name).first()).toBeVisible();
@@ -61,13 +61,12 @@ test('the Owner / MD and the Front Desk can switch someone off, but never delete
     await open(page, '/recycle-bin?type=User');
     await expect(page.getByTestId('delete-staff-permanently')).toHaveCount(0);
   }
-  await db().user.updateMany({ where: { email: { in: bosses } }, data: { isActive: false } });
 });
 
-test('the platform administrator moves them to the Recycle bin, then deletes them permanently by typing their email', async ({ page }) => {
+test('the MD moves them to the Recycle bin, then deletes them permanently by typing their email', async ({ page }) => {
   await page.goto('about:blank');
   await page.context().clearCookies();
-  await signIn(page, MASTER.email, MASTER.password);
+  await signIn(page, SOLO_OWNER.email, E2E_PASSWORD);
   // Confirm boxes ("This cannot be undone") are accepted.
   page.on('dialog', (d) => d.accept().catch(() => {}));
 
@@ -86,7 +85,7 @@ test('the platform administrator moves them to the Recycle bin, then deletes the
   await row.getByLabel('Reason').fill('Left the company in November');
   await row.getByLabel(/Type their email to confirm/).fill(`someone-else-${tag.toLowerCase()}@e2e.test`);
   await row.getByRole('button', { name: 'Delete permanently' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: "Type the staff member's email exactly" })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: "Type the staff member's email or full name exactly" })).toBeVisible();
   expect((await db().user.findUniqueOrThrow({ where: { id: P.id } })).erasedAt).toBeNull();
 
   row = binRow(page);
@@ -99,7 +98,7 @@ test('the platform administrator moves them to the Recycle bin, then deletes the
 });
 
 test('after permanent deletion: personal details and sign-in are gone, who, when and why are kept', async () => {
-  const master = await db().user.findUniqueOrThrow({ where: { email: MASTER.email }, select: { id: true } });
+  const master = await db().user.findUniqueOrThrow({ where: { email: SOLO_OWNER.email }, select: { id: true } });
   const u = await db().user.findUniqueOrThrow({ where: { id: P.id } });
   expect(u.fullName).toBe(P.name);
   expect(u.email).toBe(`deleted-${P.id}@deleted.invalid`);

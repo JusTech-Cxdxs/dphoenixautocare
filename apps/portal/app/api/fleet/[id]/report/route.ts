@@ -33,7 +33,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ id: str
     const p = await getPrincipal().catch(() => null);
     if (!p?.userId) return refuse(401, 'Sign in first.');
     if (!decide(p, 'crm.view').allowed) return refuse(403, 'You do not have permission to see fleets.');
-    if ((p.withheld ?? []).includes('analytics.business.view')) return refuse(403, 'The fleet report shows money totals, which are switched off for the Front Desk.');
+    if ((p.withheld ?? []).includes('money.totals.view')) return refuse(403, 'The fleet report shows money totals, which are switched off for the Front Desk.');
     if (!/^[A-Za-z0-9_-]{8,64}$/.test(id)) return refuse(404, 'This fleet is not available.');
     const reach = await reachWhere('crm.view', { lens: false });
     const fleet = await openFleet(id, await orgWhere(), reach);

@@ -38,35 +38,43 @@ function Step({ n, icon, title, hint, children }: { n: number; icon: IconName; t
  * allows before you give it. If something is wrong, what was typed stays and
  * the reason shows above the button.
  */
-export function AddStaffForm({ branches, departments, roles, branchLocked, lockedBranchName }: { branches: FilterOption[]; departments: DepartmentOption[]; roles: RoleOption[]; branchLocked: string | null; lockedBranchName?: string }) {
+export function AddStaffForm({ branches, departments, roles, branchLocked, lockedBranchName, multiBranch = true }: { branches: FilterOption[]; departments: DepartmentOption[]; roles: RoleOption[]; branchLocked: string | null; lockedBranchName?: string; multiBranch?: boolean }) {
   const [state, action] = useActionState<AddStaffState, FormData>(addStaffMemberAction, { error: null, values: {} });
+  // One workshop: no branch to choose; every department of the workshop is offered.
   const [branchId, setBranchId] = useState<string>(branchLocked ?? state.values.branchId ?? '');
+  const [giveLogin, setGiveLogin] = useState<boolean>(state.values.giveLogin === undefined ? true : state.values.giveLogin === 'on');
   const [roleId, setRoleId] = useState<string>(state.values.roleId ?? '');
-  const deptOptions = useMemo(() => departments.filter((d) => d.branchId === branchId).map(({ value, label }) => ({ value, label })), [departments, branchId]);
+  const deptOptions = useMemo(() => departments.filter((d) => !multiBranch || d.branchId === branchId).map(({ value, label }) => ({ value, label })), [departments, branchId, multiBranch]);
   const role = roles.find((r) => r.value === roleId);
 
   return (
     <form action={action} autoComplete="off" className="space-y-5">
-      <Step n={1} icon="user" title="Who they are" hint="Their name as it should appear on records, and the work email they sign in with.">
+      <Step n={1} icon="user" title="Who they are" hint="Their name as it should appear on records. A login is optional: a technician on the paper job card needs none.">
         <div><label className={labelCls} htmlFor="fullName">Full name{req}</label><input id="fullName" name="fullName" required minLength={2} maxLength={120} autoComplete="off" placeholder="First and last name" defaultValue={state.values.fullName ?? ''} key={`n-${state.values.fullName ?? ''}`} className={field} /></div>
-        <div><label className={labelCls} htmlFor="email">Work email{req}</label><input id="email" name="email" type="email" required maxLength={200} autoComplete="off" placeholder="name@company.com" defaultValue={state.values.email ?? ''} key={`e-${state.values.email ?? ''}`} className={field} /><p className={hintCls}>The welcome email and every access change go here.</p></div>
+        <div className="sm:col-span-2">
+          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2.5 text-sm">
+            <input type="checkbox" name="giveLogin" checked={giveLogin} onChange={(e) => setGiveLogin(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--ejo-primary)]" data-testid="give-login" />
+            <span><span className="font-medium text-[var(--ejo-text)]">Give this person a login</span><span className="block text-xs text-[var(--ejo-text-muted)]">They get a welcome email to set their own password, and can then receive notifications. Leave it unticked for a staff record only: you can give a login later from their card.</span></span>
+          </label>
+        </div>
+        <div><label className={labelCls} htmlFor="email">{giveLogin ? 'Work email' : 'Email'}{giveLogin ? req : null}</label><input id="email" name="email" type="email" required={giveLogin} maxLength={200} autoComplete="off" placeholder={giveLogin ? 'name@company.com' : 'Optional'} defaultValue={state.values.email ?? ''} key={`e-${state.values.email ?? ''}`} className={field} /><p className={hintCls}>{giveLogin ? 'They sign in with this. The welcome email and every access change go here.' : 'Not needed without a login.'}</p></div>
         <div><label className={labelCls} htmlFor="phone">Phone</label><input id="phone" name="phone" type="tel" maxLength={40} autoComplete="off" placeholder="Optional" defaultValue={state.values.phone ?? ''} key={`p-${state.values.phone ?? ''}`} className={field} /></div>
         <div><label className={labelCls} htmlFor="companyEmail">Company email</label><input id="companyEmail" name="companyEmail" type="email" maxLength={200} autoComplete="off" placeholder="Optional, e.g. frontdesk@company.com" defaultValue={state.values.companyEmail ?? ''} key={`c-${state.values.companyEmail ?? ''}`} className={field} /><p className={hintCls}>The address the company gives them, shown with their name. They still sign in with the work email above.</p></div>
       </Step>
 
-      <Step n={2} icon="branch" title="Where they work" hint="The branch decides which records they see; the department decides whose exit passes their head authorises.">
-        <div>
+      <Step n={2} icon="branch" title="Where they work" hint={multiBranch ? 'The branch decides which records they see; the department decides whose exit passes their head authorises.' : 'Their department, e.g. Workshop or Front Office.'}>
+        {multiBranch ? <div>
           <span className={labelCls}>Branch{req}</span>
           {branchLocked ? (
             <><input type="hidden" name="branchId" value={branchLocked} /><p className={`${field} flex items-center bg-[var(--ejo-bg)]`}>{lockedBranchName ?? 'Your branch'}</p><p className={hintCls}>You add people to your own branch.</p></>
           ) : (
             <FilterSelect key={`b-${state.values.branchId ?? ''}`} name="branchId" required ariaLabel="Branch" placeholder="Type to find a branch…" className="w-full" large options={branches} defaultValue={state.values.branchId} onChange={setBranchId} />
           )}
-        </div>
+        </div> : null}
         <div>
           <span className={labelCls}>Department</span>
-          <FilterSelect key={`d-${branchId}-${state.values.departmentId ?? ''}`} name="departmentId" ariaLabel="Department" placeholder={branchId ? (deptOptions.length ? 'Type to find a department…' : 'This branch has no departments yet') : 'Choose the branch first'} className="w-full" large options={deptOptions} defaultValue={deptOptions.some((d) => d.value === state.values.departmentId) ? state.values.departmentId : undefined} />
-          <p className={hintCls}>Only the departments of the chosen branch.</p>
+          <FilterSelect key={`d-${branchId}-${state.values.departmentId ?? ''}`} name="departmentId" ariaLabel="Department" placeholder={!multiBranch || branchId ? (deptOptions.length ? 'Type to find a department…' : 'No departments yet') : 'Choose the branch first'} className="w-full" large options={deptOptions} defaultValue={deptOptions.some((d) => d.value === state.values.departmentId) ? state.values.departmentId : undefined} />
+          {multiBranch ? <p className={hintCls}>Only the departments of the chosen branch.</p> : null}
         </div>
       </Step>
 
@@ -87,10 +95,10 @@ export function AddStaffForm({ branches, departments, roles, branchLocked, locke
       ) : null}
 
       <div className="flex flex-col-reverse gap-3 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-        <p className="flex items-center gap-2 text-xs text-[var(--ejo-text-muted)]"><Icon name="lock" size={14} />No password is ever emailed or seen by you — they set their own from the link.</p>
+        <p className="flex items-center gap-2 text-xs text-[var(--ejo-text-muted)]"><Icon name="lock" size={14} />{giveLogin ? 'No password is ever emailed or seen by you — they set their own from the link.' : 'A staff record only: no login, no emails.'}</p>
         <div className="flex flex-wrap gap-2">
           <a href="/users" className="inline-flex min-h-11 items-center rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-4 text-sm font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]">Cancel</a>
-          <SubmitButton label="Add and send the welcome email" pendingLabel="Adding…" className="min-h-11 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-5 text-sm font-semibold text-white" />
+          <SubmitButton label={giveLogin ? 'Add and send the welcome email' : 'Add staff record'} pendingLabel="Adding…" className="min-h-11 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-5 text-sm font-semibold text-white" />
         </div>
       </div>
     </form>

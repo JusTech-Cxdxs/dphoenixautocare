@@ -196,9 +196,10 @@ export async function getItPulse(): Promise<ItPulse> {
 export async function overviewsFor(): Promise<{ leadership: boolean; it: boolean }> {
   const p = await getPrincipal();
   // Headquarters only: a branch manager keeps the branch dashboard (no branch-comparison panels).
-  const orgWide = (k: 'analytics.business.view' | 'audit.view') => p.isSuperAdmin || scopeFor(p, k) === 'ALL';
-  const [audit, users] = await Promise.all([allows('audit.view'), allows('admin.users.manage')]);
-  return { leadership: orgWide('analytics.business.view'), it: audit && users && orgWide('audit.view') };
+  // The platform account holds only its platform keys (catalogue PLATFORM_KEYS): the IT overview, never the business.
+  const orgWide = (k: 'analytics.business.view' | 'audit.view') => scopeFor(p, k) === 'ALL';
+  const [audit, users, business] = await Promise.all([allows('audit.view'), allows('admin.users.manage'), allows('analytics.business.view')]);
+  return { leadership: business && orgWide('analytics.business.view'), it: audit && (users || p.isSuperAdmin) && (p.isSuperAdmin || orgWide('audit.view')) };
 }
 
 

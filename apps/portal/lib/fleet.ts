@@ -82,7 +82,7 @@ export function spendBetween(jobs: FleetJob[], past: PastInvoice[], from: Date |
 
 /** Still owed on finished work: per job, never less than nothing (an over-payment on one job hides no debt on another). */
 export function outstandingOn(jobs: FleetJob[]): number {
-  return r2(jobs.filter((j) => j.source === 'JOB_CARD' && !j.cancelled && j.finishedAt).reduce((s, j) => s + Math.max(0, j.billed - netPaid(j)), 0));
+  return jobsTotal(jobsBehind(jobs, [], 'owed'));
 }
 
 export type FleetVehicleRow = {
@@ -145,24 +145,142 @@ export type FleetTotals = {
 
 /** The fleet's own figures: service due, in the workshop now, and spend this month and this year (Lagos calendar). */
 export function fleetTotals(rows: FleetVehicleRow[], jobs: FleetJob[], past: PastInvoice[], now: Date = new Date()): FleetTotals {
-  const tomorrow = new Date(+now + 1);
   return {
-    vehicles: rows.length,
-    overdue: rows.filter((r) => r.due === 'OVERDUE').length,
-    dueSoon: rows.filter((r) => r.due === 'DUE_SOON').length,
+    // Each figure is worked out from the list it opens (vehicleShows, jobsBehind), so the two always agree.
+    vehicles: countVehicles(rows, 'all'),
+    overdue: countVehicles(rows, 'overdue'),
+    dueSoon: countVehicles(rows, 'due-soon'),
     toRemind: vehiclesToRemind(rows).length,
-    inWorkshop: rows.filter((r) => r.inWorkshop).length,
-    openJobs: jobs.filter((j) => j.open && j.source === 'JOB_CARD').length,
-    spentThisMonth: spendBetween(jobs, past, lagosMonthStart(now), tomorrow),
-    spentThisYear: spendBetween(jobs, past, lagosYearStart(now), tomorrow),
-    spentAllTime: spendBetween(jobs, past, null, null),
-    outstanding: outstandingOn(jobs),
+    inWorkshop: countVehicles(rows, 'in-workshop'),
+    openJobs: jobsBehind(jobs, past, 'open', now).length,
+    spentThisMonth: jobsTotal(jobsBehind(jobs, past, 'month', now)),
+    spentThisYear: jobsTotal(jobsBehind(jobs, past, 'year', now)),
+    spentAllTime: jobsTotal(jobsBehind(jobs, past, 'all-time', now)),
+    outstanding: jobsTotal(jobsBehind(jobs, past, 'owed', now)),
   };
 }
 
 /** Vehicles to remind the fleet contact about: due soon or overdue, and not in the workshop already. */
 export function vehiclesToRemind(rows: FleetVehicleRow[]): FleetVehicleRow[] {
   return rows.filter((r) => (r.due === 'OVERDUE' || r.due === 'DUE_SOON') && !r.inWorkshop);
+}
+
+// ── Lists behind the figures ─────────────────────────────────────────
+// Every figure on the Fleet pages opens the list of exactly the vehicles or
+// jobs it counts, with the same rules as the figure itself.
+
+export const VEHICLE_SHOWS = ['all', 'overdue', 'due-soon', 'in-workshop'] as const;
+export type VehicleShow = (typeof VEHICLE_SHOWS)[number];
+export const VEHICLE_SHOW_LABEL: Record<VehicleShow, string> = { all: 'All vehicles', overdue: 'Overdue for service', 'due-soon': 'Due for service', 'in-workshop': 'In the workshop now' };
+export const VEHICLE_SORTS = ['attention', 'next-service', 'mileage', 'plate'] as const;
+export type VehicleSort = (typeof VEHICLE_SORTS)[number];
+export const VEHICLE_SORT_LABEL: Record<VehicleSort, string> = { attention: 'Needs attention first', 'next-service': 'Next service date', mileage: 'Mileage (highest first)', plate: 'Plate' };
+export const isVehicleShow = (v: unknown): v is VehicleShow => typeof v === 'string' && (VEHICLE_SHOWS as readonly string[]).includes(v);
+export const isVehicleSort = (v: unknown): v is VehicleSort => typeof v === 'string' && (VEHICLE_SORTS as readonly string[]).includes(v);
+
+/** Does this vehicle belong to the figure? The same rules as fleetTotals. */
+export function vehicleShows(r: FleetVehicleRow, show: VehicleShow): boolean {
+  if (show === 'overdue') return r.due === 'OVERDUE';
+  if (show === 'due-soon') return r.due === 'DUE_SOON';
+  if (show === 'in-workshop') return r.inWorkshop;
+  return true;
+}
+
+/** How many vehicles a figure counts: the length of its list. */
+export function countVehicles(rows: FleetVehicleRow[], show: VehicleShow): number {
+  return rows.filter((r) => vehicleShows(r, show)).length;
+}
+
+/** The list behind a vehicle figure, for one company when `company` is given. */
+export function vehicleListHref(show: VehicleShow, company?: string): string {
+  const q = new URLSearchParams({ show });
+  if (company) q.set('company', company);
+  return `/fleet/vehicles?${q.toString()}`;
+}
+
+/** Plate, make, model or company name, ignoring case and spaces in the plate. */
+export function vehicleMatches(r: FleetVehicleRow & { fleetName?: string }, q: string): boolean {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = `${r.plate} ${r.plate.replace(/[\s-]/g, '')} ${r.name} ${r.fleetName ?? ''}`.toLowerCase();
+  return words.every((w) => hay.includes(w));
+}
+
+const never = Number.MAX_SAFE_INTEGER;
+/** The order of the list: needing attention first (as on the fleet page), next service date (soonest first, unknown last), mileage (highest first) or plate. */
+export function sortVehicles<T extends FleetVehicleRow>(rows: T[], sort: VehicleSort): T[] {
+  const by = [...rows];
+  if (sort === 'next-service') {
+    const at = (r: FleetVehicleRow) => (r.nextDue?.date ? +new Date(r.nextDue.date) : never);
+    const km = (r: FleetVehicleRow) => r.nextDue?.kmRemaining ?? never;
+    return by.sort((a, b) => at(a) - at(b) || km(a) - km(b) || a.plate.localeCompare(b.plate));
+  }
+  if (sort === 'mileage') return by.sort((a, b) => (b.mileage ?? -1) - (a.mileage ?? -1) || a.plate.localeCompare(b.plate));
+  if (sort === 'plate') return by.sort((a, b) => a.plate.localeCompare(b.plate));
+  return by.sort((a, b) => DUE_ORDER[a.due] - DUE_ORDER[b.due] || a.plate.localeCompare(b.plate));
+}
+
+export const JOB_SHOWS = ['open', 'month', 'year', 'all-time', 'owed'] as const;
+export type JobShow = (typeof JOB_SHOWS)[number];
+export const JOB_SHOW_LABEL: Record<JobShow, string> = { open: 'Open jobs', month: 'Spend this month', year: 'Spend this year', 'all-time': 'Spend, all time', owed: 'Still owed' };
+export const isJobShow = (v: unknown): v is JobShow => typeof v === 'string' && (JOB_SHOWS as readonly string[]).includes(v);
+/** Lists that show money (every one but "Open jobs"). */
+export const jobShowIsMoney = (s: JobShow) => s !== 'open';
+
+/** The list behind a job or money figure, for one company when `company` is given. */
+export function jobListHref(show: JobShow, company?: string): string {
+  const q = new URLSearchParams({ show });
+  if (company) q.set('company', company);
+  return `/fleet/jobs?${q.toString()}`;
+}
+
+/** One line of a job list: the job (or an invoice from before) and the amount the figure counts for it. */
+export type JobListLine = { id: string; number: string; source: FleetJob['source'] | 'PAST_INVOICE'; vehicleId: string | null; at: Date; status: string; summary: string; amount: number };
+
+/** What a list's lines add up to: the figure it opens from. */
+export function jobsTotal(lines: Pick<JobListLine, 'amount'>[]): number {
+  return r2(lines.reduce((s, l) => s + (Number.isFinite(l.amount) ? l.amount : 0), 0));
+}
+
+/** The window a spend list covers (from inclusive, to exclusive; null = no limit). */
+function spendWindow(show: 'month' | 'year' | 'all-time', now: Date): [Date | null, Date | null] {
+  if (show === 'all-time') return [null, null];
+  return [show === 'month' ? lagosMonthStart(now) : lagosYearStart(now), new Date(+now + 1)];
+}
+
+/**
+ * The jobs behind a figure, each with the amount it adds to it:
+ *   open      Job Cards not yet closed (the amount is what is billed so far)
+ *   month     money received this month (Lagos) less refunds, per job, plus invoices from before dated this month
+ *   year      the same for this year (Lagos)
+ *   all-time  the same with no limit
+ *   owed      finished Job Cards with something still to pay (the amount is the balance)
+ * The fleet figures are worked out from these lists (fleetTotals), so the
+ * count of "open" is the number of jobs, and the amounts add up to the money figures.
+ */
+export function jobsBehind(jobs: FleetJob[], past: PastInvoice[], show: JobShow, now: Date = new Date()): JobListLine[] {
+  const line = (j: FleetJob, amount: number, at: Date): JobListLine => ({ id: j.id, number: j.number, source: j.source, vehicleId: j.vehicleId, at, status: j.status, summary: j.summary, amount: r2(amount) });
+  if (show === 'open') return jobs.filter((j) => j.open && j.source === 'JOB_CARD').map((j) => line(j, j.billed, j.openedAt)).sort((a, b) => +b.at - +a.at);
+  if (show === 'owed') {
+    return jobs
+      .filter((j) => j.source === 'JOB_CARD' && !j.cancelled && j.finishedAt)
+      .map((j) => line(j, Math.max(0, j.billed - netPaid(j)), j.finishedAt!))
+      .filter((l) => l.amount > 0)
+      .sort((a, b) => +a.at - +b.at);
+  }
+  const [from, to] = spendWindow(show, now);
+  const out: JobListLine[] = [];
+  for (const j of jobs) {
+    const pays = j.payments.filter((p) => within(p.at, from, to));
+    const refunds = j.refunds.filter((p) => within(p.at, from, to));
+    if (!pays.length && !refunds.length) continue;
+    const last = [...pays, ...refunds].reduce((m, p) => (+p.at > +m ? p.at : m), new Date(0));
+    out.push(line(j, sum(pays) - sum(refunds), last));
+  }
+  for (const p of past.filter((x) => within(x.at, from, to))) {
+    out.push({ id: p.id, number: p.number, source: 'PAST_INVOICE', vehicleId: p.vehicleId, at: p.at, status: 'PAID', summary: 'Invoice from the system used before', amount: r2(Number.isFinite(p.amount) ? p.amount : 0) });
+  }
+  return out.sort((a, b) => +b.at - +a.at);
 }
 
 // ── Words ─────────────────────────────────────────────────────────────

@@ -3,6 +3,7 @@ import { lineQuantity, quantityText } from '@ejo/utils/billing';
 import { EstimateAnswerForm } from '@/components/EstimateAnswerForm';
 import { LINK_PROBLEM, viewApprovalLink } from '@/lib/estimate-approval-core';
 import { naira } from '@/lib/customer-portal/format';
+import { groupBySection, hasSections } from '@ejo/utils/estimate-sections';
 
 export const dynamic = 'force-dynamic';
 // The link is the customer's key: never indexed, never passed on to another site.
@@ -35,6 +36,8 @@ export default async function EstimateApprovalPage({ params }: { params: Promise
   const f = view.figures;
   const t = f.totals;
   const discounts = Math.round((t.lineDiscounts + t.discountAmount) * 100) / 100;
+  // Under headings (Engine, Brakes…) when the workshop gave them, each with its subtotal; otherwise one list.
+  const sections = hasSections(f.lines) ? groupBySection(f.lines) : [{ title: null, lines: f.lines, indexes: f.lines.map((_, i) => i), subtotal: 0 }];
   return (
     <main className="mx-auto max-w-2xl px-4 pb-16 pt-28 sm:px-6 lg:px-10 sm:pt-32">
       <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
@@ -50,15 +53,31 @@ export default async function EstimateApprovalPage({ params }: { params: Promise
               <th className="py-2 text-right font-semibold">Amount</th>
             </tr>
           </thead>
-          <tbody>
-            {f.lines.map((l, i) => (
-              <tr key={l.id} className="border-b border-slate-100 align-top">
-                <td className="py-2 pr-2 text-slate-900">{l.description}{t.lines[i] && t.lines[i]!.discount > 0 ? <span className="block text-xs text-slate-500">Discount −{naira(t.lines[i]!.discount)}</span> : null}</td>
-                <td className="py-2 pr-2 text-right tabular-nums text-slate-700">{quantityText(lineQuantity(l))}{l.unitOfMeasure ? ` ${l.unitOfMeasure}` : ''}</td>
-                <td className="py-2 text-right tabular-nums text-slate-900">{naira(Number(l.amount ?? 0))}</td>
-              </tr>
-            ))}
-          </tbody>
+          {sections.map((sec, s) => (
+            <tbody key={s} data-testid={sec.title ? 'estimate-section' : undefined}>
+              {sec.title ? (
+                <tr className="border-b border-slate-200">
+                  <th colSpan={3} scope="colgroup" className="pb-1 pt-4 text-left text-sm font-semibold text-slate-900">{sec.title}</th>
+                </tr>
+              ) : null}
+              {sec.lines.map((l, j) => {
+                const i = sec.indexes[j]!;
+                return (
+                  <tr key={l.id} className="border-b border-slate-100 align-top">
+                    <td className="py-2 pr-2 text-slate-900">{l.description}{t.lines[i] && t.lines[i]!.discount > 0 ? <span className="block text-xs text-slate-500">Discount −{naira(t.lines[i]!.discount)}</span> : null}</td>
+                    <td className="py-2 pr-2 text-right tabular-nums text-slate-700">{quantityText(lineQuantity(l))}{l.unitOfMeasure ? ` ${l.unitOfMeasure}` : ''}</td>
+                    <td className="py-2 text-right tabular-nums text-slate-900">{naira(Number(l.amount ?? 0))}</td>
+                  </tr>
+                );
+              })}
+              {sec.title ? (
+                <tr className="border-b border-slate-200">
+                  <td colSpan={2} className="py-2 pr-2 text-right text-xs text-slate-500">{sec.title} subtotal</td>
+                  <td className="py-2 text-right text-sm font-semibold tabular-nums text-slate-900">{naira(sec.subtotal)}</td>
+                </tr>
+              ) : null}
+            </tbody>
+          ))}
         </table>
         <dl className="mt-4 space-y-1.5 text-sm">
           <div className="flex justify-between gap-3"><dt className="text-slate-600">Subtotal</dt><dd className="tabular-nums text-slate-900">{naira(t.gross)}</dd></div>

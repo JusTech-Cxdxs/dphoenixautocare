@@ -30,7 +30,7 @@ export async function notifyWarrantyDepartmentOfPartWarranty(opts: { partId: str
       opts.previousPolicyId ? prisma.warrantyPolicy.findUnique({ where: { id: opts.previousPolicyId }, select: { code: true, name: true } }) : Promise.resolve(null),
       prisma.user.findUnique({ where: { id: opts.actorId }, select: { fullName: true } }),
       prisma.user.findMany({
-        where: { isActive: true, organisationId: owner?.businessUnit.organisationId ?? '__none__', roles: { some: { role: { slug: { in: ['warranty-hod', 'warranty-officer'] } } } } },
+        where: { isActive: true, hasLogin: true, organisationId: owner?.businessUnit.organisationId ?? '__none__', roles: { some: { role: { slug: { in: ['warranty-hod', 'warranty-officer'] } } } } },
         select: { fullName: true, email: true },
       }),
     ]);

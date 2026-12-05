@@ -16,6 +16,7 @@ import { EnyoPanel } from '@/components/enyo/EnyoPanel';
 import { NavProgress } from '@/components/NavProgress';
 import { SelectSearch } from '@/components/SelectSearch';
 import { BranchLensBar } from '@/components/BranchLensBar';
+import { featureOn } from '@/lib/modules';
 import { getBranchLensOptions } from '@/lib/actions/branch-lens';
 
 /**
@@ -56,7 +57,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
 
   // Headquarters roles: the branch bar (all branches, or one) — not while working for a colleague.
-  const lens = assist ? null : await getBranchLensOptions().catch(() => null);
+  // One workshop (multiBranch off): no branch bar at all.
+  const lens = assist || !featureOn('multiBranch') ? null : await getBranchLensOptions().catch(() => null);
   // The kind of branch in view: the menu offers only the areas that branch has (a plant has no Inventory; a workshop has no line).
   const view = await getBranchView().catch(() => ({}));
 

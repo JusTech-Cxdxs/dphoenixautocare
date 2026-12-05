@@ -11,6 +11,7 @@
  */
 import { lineTypeWord, subtotalRows, subtotalsByType } from '../estimate-line-types';
 import { lineQuantity } from '@ejo/utils/billing';
+import { groupBySection, hasSections } from '@ejo/utils/estimate-sections';
 import { BILL_TO_LABEL, balanceDue, billingTotals, coveredLabel, depositOf, depositPercentOf, isCustomerLine, type BillTo, type VatSetting } from '../estimate-billing';
 import { pluralizeWord } from '../utils/pluralize';
 import type { EstimatePdfProps, InspectionPdfProps, InvoicePdfProps, ReceiptPdfProps } from './document-types';
@@ -38,7 +39,7 @@ type Vehicle = { make: string | null; model: string | null; year?: number | null
 type Customer = { fullName: string; address: string | null };
 
 const JOB_SERVICES = new Set(['STORE_PART', 'EXTERNAL_PART', 'EXTERNAL_JOB', 'INTERNAL_JOB']);
-export type JobEstimateLine = { type: string; description: string; quantity: unknown; exactQuantity?: unknown; amount: unknown; unitOfMeasure: string | null; billTo?: string | null; discountAmount?: unknown; coveringWarranty?: { warrantyNumber: string } | null };
+export type JobEstimateLine = { type: string; description: string; quantity: unknown; exactQuantity?: unknown; amount: unknown; unitOfMeasure: string | null; billTo?: string | null; discountAmount?: unknown; coveringWarranty?: { warrantyNumber: string } | null; section?: string | null };
 
 /**
  * The estimate-level money a Job Card total needs beside its lines: its
@@ -92,6 +93,8 @@ export function jobEstimatePdfProps(p: { letterhead: Letterhead; bank: Bank; job
       amount: isCustomerLine(li) ? nairaForPdf(Number(li.amount ?? 0)) : coveredLabel(li.billTo, li.coveringWarranty?.warrantyNumber),
       typeLabel: lineTypeWord(li.type),
     })),
+    // Headings (Engine, Brakes…) with what the customer pays under each; none when the estimate has no headings.
+    sections: estimateSections(p.lineItems),
     // Parts, Labour and External (what the customer pays for), above the discount and VAT.
     subtotalsByType: subtotalRows(subtotalsByType(p.lineItems.filter((li) => isCustomerLine(li)))).map((r) => ({ label: r.label, amount: nairaForPdf(r.amount) })),
     servicesSubtotal: t.services > 0 ? nairaForPdf(t.services) : null,
@@ -108,6 +111,12 @@ export function jobEstimatePdfProps(p: { letterhead: Letterhead; bank: Bank; job
     // Payment reference: number, vehicle, plate.
     paymentRemarkSuggestion: [p.jobNumber, vehicleDescription, p.vehicle.plateNumber].filter(Boolean).join(' '),
   };
+}
+
+/** The estimate's sections in the order of its lines, each subtotal counting only what the customer pays; null without headings. */
+export function estimateSections(lines: JobEstimateLine[]): EstimatePdfProps['sections'] {
+  if (!hasSections(lines)) return null;
+  return groupBySection(lines, { amountOf: (li) => (isCustomerLine(li) ? li.amount : 0) }).map((g) => ({ title: g.title, lineCount: g.lines.length, subtotal: nairaForPdf(g.subtotal) }));
 }
 
 export type ServiceEstimateLine = { type: string; description: string; quantity: unknown; exactQuantity?: unknown; amount: unknown; unitOfMeasure: string | null };

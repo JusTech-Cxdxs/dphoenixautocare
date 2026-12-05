@@ -109,8 +109,9 @@ export const auth = betterAuth({
     session: {
       create: {
         before: async (session) => {
-          const u = await prisma.user.findUnique({ where: { id: session.userId }, select: { isActive: true } });
-          return Boolean(u?.isActive);
+          // …and nor can a staff record without a login.
+          const u = await prisma.user.findUnique({ where: { id: session.userId }, select: { isActive: true, hasLogin: true } });
+          return Boolean(u?.isActive && u.hasLogin);
         },
         // Every sign-in is recorded (when, from where) — not the sessions
         // Better Auth re-issues itself. Raw update: a sign-in is not a change

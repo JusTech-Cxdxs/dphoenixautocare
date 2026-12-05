@@ -11,6 +11,7 @@
  * and a link back to the record.
  */
 import { lineTypeWord } from '@/lib/estimate-line-types';
+import { estimateLineOrder } from '@/lib/estimate-sections';
 import { lineQuantity } from '@ejo/utils/billing';
 import { AREA_BRANCH_TYPES } from '@/lib/branch-types';
 import { DEFECT_CAUSES, DEFECT_LOCATIONS, DEFECT_TYPES } from '@/lib/plant/line';
@@ -374,7 +375,7 @@ const estimates: ExportKind = {
         branch: JOB_CARD_BILLING_SELECT.branch,
         customer: { select: { fullName: true, customerCompany: { select: { companyName: true } } } },
         vehicle: { select: { plateNumber: true, make: true, model: true } },
-        estimate: { select: { status: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerDeclinedAt: true, lineItems: { orderBy: { createdAt: 'asc' }, select: { type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, billTo: true, discountAmount: true } } } },
+        estimate: { select: { status: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerDeclinedAt: true, lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, billTo: true, discountAmount: true } } } },
       },
     }), from)) {
       yield {

@@ -246,11 +246,11 @@ test('a fleet is read inside the organisation and the branches the person reache
 
 test('money totals switched off for the Front Desk: no spend on the fleet pages and no report', () => {
   const actions = src('lib/actions/fleet.ts');
-  assert.match(actions, /'analytics\.business\.view'/);
+  assert.match(actions, /'money\.totals\.view'/);
   assert.match(actions, /billed: money \? j\.billed : 0/);
   const email = actions.slice(actions.indexOf('export async function emailFleetReport('));
   assert.match(email, /seesMoney\(\)/, 'the report shows money, so it is refused without money totals');
-  assert.match(src('app/api/fleet/[id]/report/route.ts'), /withheld \?\? \[\]\)\.includes\('analytics\.business\.view'\)\) return refuse\(403/);
+  assert.match(src('app/api/fleet/[id]/report/route.ts'), /withheld \?\? \[\]\)\.includes\('money\.totals\.view'\)\) return refuse\(403/);
 });
 
 test('reminders and reports sent are recorded: on the vehicle, and on the audit trail', () => {

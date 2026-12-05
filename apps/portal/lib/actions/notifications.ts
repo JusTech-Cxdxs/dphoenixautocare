@@ -7,6 +7,7 @@ import { after } from 'next/server';
 import { prisma } from '@ejo/database';
 import { requireUser } from './workshop';
 import { writeAuditLog } from '@/lib/workshop-core';
+import { featureOn } from '@/lib/modules';
 import { authorize, allows, currentAssist, getPrincipal, refuseDuringAssist } from '@/lib/authz/server';
 import { actorLabel } from '@/lib/assist/rules';
 import { nameWithRole } from '@/lib/authz/catalogue';
@@ -294,6 +295,20 @@ async function ownBroadcast<T extends object>(m: Me, id: string, select: T) {
   return b as Record<string, unknown>;
 }
 
+/**
+ * Messages to staff (all staff, a department, a role) are for the MD and the
+ * Administrator only, e.g. payroll or a holiday. Customer broadcasts keep the
+ * broadcast permission.
+ */
+export async function canMessageStaff(): Promise<boolean> {
+  try {
+    const p = await getPrincipal();
+    return !p.isSuperAdmin && (p.roleSlugs.includes('owner') || p.roleSlugs.includes('front-desk-admin')) && (await allows('notifications.broadcast.send'));
+  } catch {
+    return false;
+  }
+}
+
 export async function canBroadcast(): Promise<boolean> {
   try {
     const m = await me();
@@ -329,6 +344,8 @@ export async function createBroadcast(input: BroadcastInput): Promise<{ id: stri
   if (!input.title.trim()) throw new NotificationError('Give the broadcast a title.');
   if (!input.message.trim()) throw new NotificationError('Write the message.');
   if (!['ALL', 'BRANCH', 'DEPARTMENT', 'ROLE', 'CUSTOMERS_ALL', 'CUSTOMERS_SELECTED'].includes(input.audience)) throw new NotificationError('Choose who it is for.');
+  if (input.audience === 'BRANCH' && !featureOn('multiBranch')) throw new NotificationError('Choose who it is for.');
+  if (!isCustomerAudience(input.audience) && !(await canMessageStaff())) throw new NotificationError('Only the MD and the Administrator can message staff.');
   const ids = [...new Set(input.audienceIds.filter(Boolean))];
   const noIds = input.audience === 'ALL' || input.audience === 'CUSTOMERS_ALL';
   if (!noIds && ids.length === 0) throw new NotificationError(`Choose at least one ${input.audience === 'BRANCH' ? 'branch' : input.audience === 'DEPARTMENT' ? 'department' : input.audience === 'CUSTOMERS_SELECTED' ? 'customer' : 'role'}.`);
@@ -447,7 +464,7 @@ export async function getBroadcastAnalytics() {
   const since = new Date(Date.now() - 365 * 86400000);
   const [rows, users, emails] = await Promise.all([
     prisma.broadcast.findMany({ where: { organisationId: m.organisationId ?? '', createdAt: { gte: since } }, orderBy: { createdAt: 'desc' }, select: { id: true, broadcastNumber: true, category: true, title: true, audience: true, audienceIds: true, startsAt: true, endsAt: true, isActive: true, stoppedAt: true, sendEmail: true, createdAt: true } }),
-    prisma.user.findMany({ where: { organisationId: m.organisationId ?? '', isActive: true }, select: { branchId: true, departmentId: true, roles: { select: { role: { select: { slug: true } } } } } }),
+    prisma.user.findMany({ where: { organisationId: m.organisationId ?? '', isActive: true, hasLogin: true }, select: { branchId: true, departmentId: true, roles: { select: { role: { select: { slug: true } } } } } }),
     // Delivery records of THIS organisation's broadcasts only (by broadcast id —
     // scheduled deliveries may carry no organisation of their own).
     prisma.broadcast.findMany({ where: { organisationId: m.organisationId ?? '', createdAt: { gte: since } }, select: { id: true } })

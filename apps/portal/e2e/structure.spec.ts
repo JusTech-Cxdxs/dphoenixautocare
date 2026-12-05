@@ -1,9 +1,25 @@
 import { test, expect } from '@playwright/test';
 import { E2E_PASSWORD, who } from './people';
 import { signIn } from './helpers';
-import { ROADMAP_ENABLED, ROADMAP_OFF } from './edition';
+import { MULTI_BRANCH, ROADMAP_ENABLED, ROADMAP_OFF } from './edition';
+
+test('one workshop: Departments lists the workshop\'s departments with their people, and adds one', async ({ page }) => {
+  test.skip(MULTI_BRANCH, 'several branches: the organisation structure below');
+  await signIn(page, who('administrator').email, E2E_PASSWORD);
+  await page.goto('/structure');
+  await expect(page.getByRole('heading', { name: 'Departments', level: 1 })).toBeVisible();
+  const list = page.getByTestId('department-list');
+  await expect(list.getByText('Workshop', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Departments' }).getByText(/branch/i)).toHaveCount(0);
+  const name = `Front Office ${Date.now() % 10000}`;
+  await page.getByRole('textbox', { name: 'New department' }).fill(name);
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByText('Department added.')).toBeVisible();
+  await expect(list.getByText(name, { exact: true })).toBeVisible();
+});
 
 test('organisation structure: departments are real, added and protected', async ({ page }) => {
+  test.skip(!MULTI_BRANCH, 'one workshop: Departments above');
   await signIn(page, who('administrator').email, E2E_PASSWORD);
   await page.goto('/structure');
   await expect(page.getByRole('heading', { name: 'Organisation structure' })).toBeVisible();

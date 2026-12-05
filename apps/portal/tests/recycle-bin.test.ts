@@ -201,14 +201,15 @@ test('server half: locks, checks again under the lock, snapshots and deletes in 
   assert.ok(read('../../packages/database/src/audit-journal.ts').includes("'RecycleBinItem',"), 'the snapshot is not copied again into the journal');
 });
 
-test('actions: refused during an assisted session; restore needs the bin permission; purge is platform-only', () => {
+test('actions: refused during an assisted session; restore needs the bin permission; purge is the MD\'s and the platform\'s', () => {
   const src = read('lib/actions/recycle-bin.ts');
   for (const fn of ['moveToRecycleBin', 'restoreFromRecycleBin', 'purgeRecycleBinItems', 'purgeExpiredRecycleBinItems']) {
     const body = src.slice(src.indexOf(`export async function ${fn}(`), src.indexOf('\nexport ', src.indexOf(`export async function ${fn}(`) + 10));
     assert.match(body, new RegExp(`refuseDuringAssist\\('${fn}'\\)`), fn);
   }
   assert.match(src, /export async function restoreFromRecycleBin[\s\S]{0,700}inMyOrganisation\(item\.organisationId\)[\s\S]{0,300}authorize\('admin\.recycle_bin\.manage', \{ branchId: item\.branchId \}/);
-  for (const fn of ['purgeRecycleBinItems', 'purgeExpiredRecycleBinItems']) assert.match(src, new RegExp(`export async function ${fn}[\\s\\S]{0,300}if \\(!p\\.isSuperAdmin\\) return refuse\\(`), fn);
+  for (const fn of ['purgeRecycleBinItems', 'purgeExpiredRecycleBinItems']) assert.match(src, new RegExp(`export async function ${fn}[\\s\\S]{0,300}if \\(!mayPurge\\(p\\)\\) return refuse\\(`), fn);
+  assert.match(src, /function mayPurge\([^)]*\): boolean \{\s*return p\.isSuperAdmin \|\| p\.roleSlugs\.includes\('owner'\);/);
   // The old platform-only hard deletes are gone.
   for (const f of ['lib/actions/workshop.ts', 'lib/actions/vehicle-service.ts']) assert.doesNotMatch(read(f), /export async function delete(JobCard|Vehicle|VehicleService)\(/, f);
 });

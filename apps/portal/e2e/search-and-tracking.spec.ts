@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { as, uniq, open } from './helpers';
 import { db } from './db';
 import { who } from './people';
-import { IMPORT_SOURCE, SAP_ENABLED } from './edition';
+import { IMPORT_SOURCE, MULTI_BRANCH, SAP_ENABLED } from './edition';
 
 /**
  * Search and tracking: a record is found by the number SAP gave it, every
@@ -117,6 +117,8 @@ test('Data Exchange, day by day; dashboards with or without the history from bef
   await as(page, 'administrator');
   await open(page, '/data-exchange/timeline');
   await expect(page.getByRole('link', { name: importNumber }).first()).toBeVisible();
+  // The history switch is on Headquarters, which exists only with several branches.
+  if (!MULTI_BRANCH) return;
   await open(page, '/headquarters?period=this_year');
   await expect(page.getByRole('link', { name: 'EJO only' })).toBeVisible();
   await page.getByRole('link', { name: 'EJO only' }).click();

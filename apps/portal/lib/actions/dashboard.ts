@@ -351,7 +351,7 @@ export async function getDashboardTrend(): Promise<DashboardTrendPoint[]> {
   // Same reach as the lists (a branch-scoped person sees their branch).
   // Amounts only for people allowed to see business figures; they are never
   // sent to anyone else's browser.
-  const [reach, money] = await Promise.all([reachWhere('workshop.job_card.view'), allows('analytics.business.view')]);
+  const [reach, money] = await Promise.all([reachWhere('workshop.job_card.view'), allows('analytics.business.view').then(async (a) => a || allows('money.totals.view'))]);
   const viaJob = reach.branchId ? { OR: [{ jobCard: reach }, { vehicleService: reach }] } : {};
   const none = Promise.resolve([] as { recordedAt: Date; amount: unknown }[]);
   const [jobCards, services, payments, refunds] = await Promise.all([
@@ -434,7 +434,7 @@ export async function getPlatformGlance(): Promise<GlanceTile[]> {
   // No separate Vehicle Service in this edition: its custody tile shows only while old ones are still in the workshop.
   const NEED: Record<string, boolean> = { '/workshop/custody': cw, '/workshop/vehicle-service-custody': cw && (separateVehicleServiceOn() || svActive > 0), '/workshop/parts-requests': cs && storeOn, '/workshop/external-procurement': cs && eprOn, '/inventory/goods-receipts': ccost && storeOn, '/warranty/claims': cwa && warrantyOn, '/security/on-premises': csec, '/security/incidents?tab=open': csec, '/schedule/appointments?show=today': csch, '/notifications?tab=broadcasts': true };
   const tiles: GlanceTile[] = [
-    { label: 'Job Cards in progress', value: jcActive, hint: 'Open, not yet checked out', href: '/workshop/custody', tone: 'primary' },
+    { label: 'Job Cards in progress', value: jcActive, hint: 'Open, not yet checked out', href: '/workshop/job-cards?state=active', tone: 'primary' },
     { label: 'Vehicle Services in custody', value: svActive, hint: 'Still in the workshop (cancelled ones awaiting hand-back included)', href: '/workshop/vehicle-service-custody', tone: 'info' },
     { label: 'Parts requests open', value: prsOpen, hint: 'Awaiting approval or release', href: '/workshop/parts-requests', tone: prsOpen ? 'warning' : 'muted' },
     { label: 'Outside purchases (EPR) open', value: eprOpen, hint: 'Awaiting review, approval or cash', href: '/workshop/external-procurement', tone: eprOpen ? 'warning' : 'muted' },

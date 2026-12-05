@@ -88,7 +88,7 @@ export async function deliverDueBroadcastEmails(now: Date = new Date()): Promise
       total += r.sent;
       continue;
     }
-    const users = await prisma.user.findMany({ where: { organisationId: b.organisationId, isActive: true }, select: { fullName: true, email: true, branchId: true, departmentId: true, roles: { select: { role: { select: { slug: true } } } } } });
+    const users = await prisma.user.findMany({ where: { organisationId: b.organisationId, isActive: true, hasLogin: true }, select: { fullName: true, email: true, branchId: true, departmentId: true, roles: { select: { role: { select: { slug: true } } } } } });
     const audience = users.filter((u: (typeof users)[number]) => u.email && reaches(b, { branchId: u.branchId, departmentId: u.departmentId, roleSlugs: u.roles.map((r: { role: { slug: string } }) => r.role.slug) }));
     const meta = BROADCAST_CATEGORY[b.category] ?? BROADCAST_CATEGORY.ANNOUNCEMENT!;
     const portal = portalBaseUrl();

@@ -13,8 +13,8 @@ const label = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]';
 type Options = { branches: { id: string; name: string }[]; departments: { id: string; name: string }[]; roles: { slug: string; name: string }[] };
 
 /** Create a broadcast — step by step, nothing pre-filled, with a live preview. */
-export function BroadcastForm({ options, action, initialAudience, initialCustomers }: { options: Options; action: (f: FormData) => Promise<void>; initialAudience?: string; initialCustomers?: { id: string; fullName: string }[] }) {
-  const [category, setCategory] = useState('');
+export function BroadcastForm({ options, action, initialAudience, initialCustomers, initialCategory, initialEmail, staffAllowed = true, multiBranch = true }: { options: Options; action: (f: FormData) => Promise<void>; initialAudience?: string; initialCustomers?: { id: string; fullName: string }[]; initialCategory?: string; initialEmail?: 'yes' | 'no'; staffAllowed?: boolean; multiBranch?: boolean }) {
+  const [category, setCategory] = useState(initialCategory ?? '');
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
   const [audience, setAudience] = useState(initialAudience ?? '');
@@ -45,10 +45,14 @@ export function BroadcastForm({ options, action, initialAudience, initialCustome
               <label htmlFor="broadcast-form-audience" className={label}>Who is it for?</label>
               <select id="broadcast-form-audience" name="audience" required value={audience} onChange={(e) => setAudience(e.target.value)} className={input}>
                 <option value="" disabled>Choose…</option>
-                <option value="ALL">Everyone in the organisation</option>
-                <option value="BRANCH">Particular branches</option>
-                <option value="DEPARTMENT">Particular departments</option>
-                <option value="ROLE">Particular roles</option>
+                {staffAllowed ? (
+                  <optgroup label="Staff (by email and in the portal)">
+                    <option value="ALL">All staff</option>
+                    {multiBranch ? <option value="BRANCH">Particular branches</option> : null}
+                    <option value="DEPARTMENT">One or more departments</option>
+                    <option value="ROLE">Particular roles</option>
+                  </optgroup>
+                ) : null}
                 <optgroup label="Customers (their portal dashboard)">
                   <option value="CUSTOMERS_ALL">All customers</option>
                   <option value="CUSTOMERS_SELECTED">Particular customers</option>
@@ -83,9 +87,9 @@ export function BroadcastForm({ options, action, initialAudience, initialCustome
               </div>
               <div>
                 <label htmlFor="broadcast-form-sendEmail" className={label}>Email it too?</label>
-                <select id="broadcast-form-sendEmail" name="sendEmail" required defaultValue="" className={input}>
+                <select id="broadcast-form-sendEmail" name="sendEmail" required defaultValue={initialEmail ?? ''} className={input}>
                   <option value="" disabled>Choose…</option>
-                  <option value="yes">{isCustomerAudience(audience) ? 'Yes — email the customers who chose email updates' : 'Yes — email everyone it is for'}</option>
+                  <option value="yes">{isCustomerAudience(audience) ? 'Yes — email the customers who chose email updates' : 'Yes — email everyone it is for who has a login'}</option>
                   <option value="no">No — dashboard and notifications only</option>
                 </select>
               </div>

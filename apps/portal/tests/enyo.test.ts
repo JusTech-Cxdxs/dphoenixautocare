@@ -85,7 +85,7 @@ test('guide search: a technician gets workshop steps, never pages they cannot op
 });
 
 test('guide search: the same question gives each role what is theirs', () => {
-  assert.equal(searchGuide('business analytics', who(['finance-officer'])).results[0]?.id, 'business-analytics');
+  assert.equal(searchGuide('business analytics', who(['owner'])).results[0]?.id, 'business-analytics');
   assert.equal(searchGuide('restore from the recycle bin', who(['administrator'])).results[0]?.id, 'recycle-bin');
   // Everyone requests their own exit pass.
   for (const role of ['technician', 'calendar-user', 'finance-officer', 'security-officer']) {

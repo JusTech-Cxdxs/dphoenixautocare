@@ -16,7 +16,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CORE_ROLES, decide, givesFinalEstimateWord, MONEY_TOTAL_KEYS, PERMISSIONS, ROLE_GRANTS, ROLE_LABELS, roleInUse, scopeFor, withheldFor, type PermissionKey, type Principal } from '../lib/authz/catalogue';
+import { ADMIN_HELD_BACK, CORE_ROLES, decide, givesFinalEstimateWord, MONEY_TOTAL_KEYS, PERMISSIONS, ROLE_GRANTS, ROLE_LABELS, roleInUse, scopeFor, withheldFor, type PermissionKey, type Principal } from '../lib/authz/catalogue';
 import { SKIP_REASON_NEEDED, skipReasonProblem, skipsAStep } from '../lib/job-card-status-rules';
 
 const ROOT = join(__dirname, '..', '..');
@@ -69,13 +69,14 @@ test('a skipped step needs a short reason; the usual next step and rework do not
   // Past the customer's answer, past the quality check, straight to the end.
   assert.equal(skipsAStep('CHECKED_IN', 'IN_PROGRESS'), true);
   assert.equal(skipsAStep('AWAITING_CUSTOMER_APPROVAL', 'IN_PROGRESS'), true);
-  assert.equal(skipsAStep('IN_PROGRESS', 'COMPLETED'), true);
+  // The short flow: work in progress straight to finished is the usual step.
+  assert.equal(skipsAStep('IN_PROGRESS', 'COMPLETED'), false);
   assert.equal(skipsAStep('IN_PROGRESS', 'READY_FOR_COLLECTION'), true);
 
-  assert.equal(skipReasonProblem('IN_PROGRESS', 'COMPLETED', ''), SKIP_REASON_NEEDED);
-  assert.equal(skipReasonProblem('IN_PROGRESS', 'COMPLETED', '  x '), SKIP_REASON_NEEDED);
-  assert.equal(skipReasonProblem('IN_PROGRESS', 'COMPLETED', undefined), SKIP_REASON_NEEDED);
-  assert.equal(skipReasonProblem('IN_PROGRESS', 'COMPLETED', 'No road test: owner in a hurry'), null);
+  assert.equal(skipReasonProblem('IN_PROGRESS', 'READY_FOR_COLLECTION', ''), SKIP_REASON_NEEDED);
+  assert.equal(skipReasonProblem('IN_PROGRESS', 'READY_FOR_COLLECTION', '  x '), SKIP_REASON_NEEDED);
+  assert.equal(skipReasonProblem('IN_PROGRESS', 'READY_FOR_COLLECTION', undefined), SKIP_REASON_NEEDED);
+  assert.equal(skipReasonProblem('IN_PROGRESS', 'READY_FOR_COLLECTION', 'No road test: owner in a hurry'), null);
   assert.equal(skipReasonProblem('IN_PROGRESS', 'QUALITY_CHECK', ''), null);
 });
 
@@ -125,20 +126,23 @@ test('"The MD approves every estimate": off, the Front Desk approves its own est
 
 test('"Front Desk sees money totals": on by default; off, the business totals are held back from the Front Desk only', () => {
   assert.match(src('../../packages/database/prisma/schema.prisma'), /frontDeskSeesMoney\s+Boolean\s+@default\(true\)/);
-  assert.deepEqual([...MONEY_TOTAL_KEYS], ['analytics.business.view']);
-  assert.equal(withheldFor(['front-desk-admin'], { frontDeskSeesMoney: true }), undefined);
-  assert.equal(withheldFor(['front-desk-admin'], null), undefined);
-  assert.deepEqual(withheldFor(['front-desk-admin'], { frontDeskSeesMoney: false }), MONEY_TOTAL_KEYS);
+  assert.deepEqual([...MONEY_TOTAL_KEYS], ['money.totals.view']);
+  // The Administrator never has Business Analytics, settings or the IT control room unless the MD grants them.
+  assert.deepEqual(withheldFor(['front-desk-admin'], { frontDeskSeesMoney: true }), ADMIN_HELD_BACK);
+  assert.deepEqual(withheldFor(['front-desk-admin'], null), ADMIN_HELD_BACK);
+  assert.deepEqual(withheldFor(['front-desk-admin'], { frontDeskSeesMoney: false }), [...ADMIN_HELD_BACK, ...MONEY_TOTAL_KEYS]);
+  assert.ok(!withheldFor(['front-desk-admin'], null, ['analytics'])!.includes('analytics.business.view'), 'the MD grants Business Analytics');
   // Never the Owner / MD, even one who also holds the Front Desk role.
   assert.equal(withheldFor(['owner'], { frontDeskSeesMoney: false }), undefined);
   assert.equal(withheldFor(['owner', 'front-desk-admin'], { frontDeskSeesMoney: false }), undefined);
-  const held = who(['front-desk-admin'], { withheld: MONEY_TOTAL_KEYS });
+  const held = who(['front-desk-admin'], { withheld: [...ADMIN_HELD_BACK, ...MONEY_TOTAL_KEYS] });
+  assert.equal(decide(held, 'money.totals.view').allowed, false);
   assert.equal(decide(held, 'analytics.business.view').allowed, false);
-  assert.equal(decide(who(['front-desk-admin']), 'analytics.business.view').allowed, true);
+  assert.equal(decide(who(['front-desk-admin'], { withheld: ADMIN_HELD_BACK }), 'money.totals.view').allowed, true);
   // The daily work with money stays: estimates, invoices and payments.
   for (const key of ['workshop.estimate.edit', 'workshop.payment.record'] as PermissionKey[]) assert.equal(decide(held, key, { branchId: 'b1' }).allowed, true, key);
-  // The platform team is never held back.
-  assert.equal(decide(who([], { isSuperAdmin: true, withheld: MONEY_TOTAL_KEYS }), 'analytics.business.view').allowed, true);
+  // The platform support account sees no money at all (IT and settings only).
+  assert.equal(decide(who([], { isSuperAdmin: true }), 'money.totals.view').allowed, false);
   assert.match(src('lib/authz/server.ts'), /withheld: isSuperAdmin \? undefined : withheldFor\(/);
 });
 
@@ -175,9 +179,9 @@ test('every staff member has an employee ID issued by the server, and can be giv
   assert.match(src('components/AddStaffForm.tsx'), /name="companyEmail"/);
 });
 
-test('deleting a staff member: the platform administrator only, to the Recycle bin; the MD switches a person off', () => {
+test('deleting a staff member: the MD only, to the Recycle bin; the Administrator switches a person off', () => {
   const del = fn('lib/actions/users-admin.ts', 'deleteStaffToBin');
-  assert.match(del, /if \(!p\.isSuperAdmin\) throw new Error\('Only the platform administrator can delete a staff member/);
+  assert.match(del, /if \(!p\.roleSlugs\.includes\('owner'\)\) throw new Error\('Only the MD can delete a staff member/);
   assert.match(del, /moveStaffToBin\(userId, why, p\.userId\)/);
   assert.match(del, /action: 'user\.moved_to_recycle_bin'/);
   assert.match(del, /You cannot delete your own account/);
@@ -193,9 +197,9 @@ test('deleting a staff member: the platform administrator only, to the Recycle b
   // Out of the Users page while it is in the bin, and not switched on from there.
   assert.match(fn('lib/actions/users-admin.ts', 'listUsersForAdmin'), /const scope = \{ binnedAt: null,/);
   assert.match(fn('lib/actions/users-admin.ts', 'setStaffActive'), /This account is in the Recycle bin\. Restore it there first\./);
-  // The MD and the Front Desk switch a person off (deactivate); the Delete form is shown to the platform team only.
+  // The MD and the Administrator switch a person off (deactivate); the Delete form is shown to the MD only.
   for (const slug of CORE_ROLES) assert.equal(decide(who([slug]), 'admin.users.manage').allowed, true, slug);
-  assert.match(src('app/(app)/users/page.tsx'), /\{isPlatformTeam && !u\.roles\.some\(\(r\) => r\.isPlatform\) \? \(\s*<form action=\{deleteStaffFormAction\}/);
+  assert.match(src('app/(app)/users/page.tsx'), /\{isMd && u\.id !== me && !u\.roles\.some\(\(r\) => r\.isPlatform\) \? \(\s*<form action=\{deleteStaffFormAction\}/);
 });
 
 test('bringing records in from Zoho: one person can check, approve and load their own file, and it is recorded', () => {

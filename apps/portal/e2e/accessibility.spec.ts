@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { inEdition } from './edition';
 import AxeBuilder from '@axe-core/playwright';
 import { as, visitHealthy } from './helpers';
 import { customerSignedIn, portal, websiteUp } from './customer';
@@ -36,7 +37,7 @@ const STAFF: [string, string[]][] = [
 for (const [role, urls] of STAFF) {
   test(`${role}: no accessibility violations on their main pages`, async ({ page }) => {
     await as(page, role);
-    for (const url of urls) {
+    for (const url of urls.filter(inEdition)) {
       await visitHealthy(page, url);
       await noViolations(page, url);
     }

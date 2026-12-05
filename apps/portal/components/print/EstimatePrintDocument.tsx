@@ -1,9 +1,11 @@
+import type { ReactNode } from 'react';
 import { DocumentHeader, SignatureBlock, DocumentFooter } from '@/components/print/DocumentHeader';
 import { humanizeAction } from '@/lib/humanize-action';
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { pluralize, pluralizeWord } from '@/lib/utils/pluralize';
 import { formatDateTime } from '@/lib/utils/format-date';
 import { coveredLabel } from '@/lib/estimate-billing';
+import { groupBySection, hasSections } from '@ejo/utils/estimate-sections';
 
 type OrganisationInfo = {
   name: string;
@@ -32,6 +34,8 @@ export type EstimatePrintLine = {
   enteredBy: string | null;
   /** Job Card lines only: who pays (a covered line is shown, never charged). */
   billTo?: string | null;
+  /** Job Card lines only: the heading the line sits under (Engine, Brakes…), if any. */
+  section?: string | null;
 };
 
 /**
@@ -142,6 +146,27 @@ function Field({ label, value }: { label: string; value: string }) {
   );
 }
 
+/** One heading of the estimate's lines: its title, its lines, and what the customer pays under it. Lines before the first heading have none. */
+function SectionRows({ title, subtotal, columnCount, after, children }: { title: string | null; subtotal: number; columnCount: number; /** Columns after Amount. */ after: number; children: ReactNode }) {
+  return (
+    <>
+      {title ? (
+        <tr style={{ borderBottom: '1px solid #CBD5E1' }}>
+          <td colSpan={columnCount} style={{ padding: '10px 4px 4px', fontWeight: 700, fontSize: '12px' }}>{title}</td>
+        </tr>
+      ) : null}
+      {children}
+      {title ? (
+        <tr style={{ borderBottom: '1px solid #E2E8F0' }}>
+          <td colSpan={columnCount - 1 - after} style={{ padding: '4px', textAlign: 'right', color: '#475569', fontSize: '11px' }}>{title} subtotal</td>
+          <td style={{ padding: '4px', textAlign: 'right', fontWeight: 700 }}>{formatNaira(subtotal)}</td>
+          {after > 0 ? <td colSpan={after} /> : null}
+        </tr>
+      ) : null}
+    </>
+  );
+}
+
 function SectionTitle({ children }: { children: string }) {
   return <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>{children}</div>;
 }
@@ -238,6 +263,22 @@ export function EstimatePrintDocument({
   const cell = { padding: '6px 4px' } as const;
   const cellRight = { padding: '6px 4px', textAlign: 'right' } as const;
   const columnCount = isOrgCopy ? 7 : 5;
+  // Headings (Engine, Brakes…): each with what the customer pays under it. None: one list, as always.
+  const sections = hasSections(lines) ? groupBySection(lines, { amountOf: (l) => (charged(l) ? l.amount : 0) }) : null;
+  const lineRow = (line: EstimatePrintLine, i: number) => (
+    <tr key={line.id} style={{ borderBottom: '1px solid #E2E8F0' }}>
+      <td style={cell}>{i + 1}</td>
+      <td style={cell}>{line.description}</td>
+      {isOrgCopy ? <td style={cell}>{line.typeLabel}</td> : null}
+      <td style={cellRight}>
+        {line.quantity}
+        {line.unitOfMeasure ? ` ${pluralizeWord(line.quantity, line.unitOfMeasure)}` : ''}
+      </td>
+      <td style={cellRight}>{line.unitPrice !== null ? formatNaira(line.unitPrice) : '—'}</td>
+      <td style={cellRight}>{!charged(line) ? <span style={{ color: '#166534', fontSize: '11px' }}>{coveredLabel(line.billTo)}</span> : line.amount !== null ? formatNaira(line.amount) : '—'}</td>
+      {isOrgCopy ? <td style={cell}>{line.enteredBy ?? '—'}</td> : null}
+    </tr>
+  );
 
   return (
     <div style={{ maxWidth: '780px', margin: '0 auto', padding: '32px 24px', fontFamily: 'Arial, Helvetica, sans-serif', color: '#0F172A' }}>
@@ -296,20 +337,13 @@ export function EstimatePrintDocument({
           </tr>
         </thead>
         <tbody>
-          {lines.map((line, i) => (
-            <tr key={line.id} style={{ borderBottom: '1px solid #E2E8F0' }}>
-              <td style={cell}>{i + 1}</td>
-              <td style={cell}>{line.description}</td>
-              {isOrgCopy ? <td style={cell}>{line.typeLabel}</td> : null}
-              <td style={cellRight}>
-                {line.quantity}
-                {line.unitOfMeasure ? ` ${pluralizeWord(line.quantity, line.unitOfMeasure)}` : ''}
-              </td>
-              <td style={cellRight}>{line.unitPrice !== null ? formatNaira(line.unitPrice) : '—'}</td>
-              <td style={cellRight}>{!charged(line) ? <span style={{ color: '#166534', fontSize: '11px' }}>{coveredLabel(line.billTo)}</span> : line.amount !== null ? formatNaira(line.amount) : '—'}</td>
-              {isOrgCopy ? <td style={cell}>{line.enteredBy ?? '—'}</td> : null}
-            </tr>
-          ))}
+          {sections
+            ? sections.map((sec, s) => (
+                <SectionRows key={`s${s}`} title={sec.title} subtotal={sec.subtotal} columnCount={columnCount} after={isOrgCopy ? 1 : 0}>
+                  {sec.lines.map((line, i) => lineRow(line, sec.indexes[i]!))}
+                </SectionRows>
+              ))
+            : lines.map((line, i) => lineRow(line, i))}
         </tbody>
         <tfoot>
           <tr style={{ borderTop: '1.5px solid #0F172A' }}>

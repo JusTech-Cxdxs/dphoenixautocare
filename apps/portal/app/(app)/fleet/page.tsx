@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { guardPage } from '@/lib/authz/server';
 import { getFleets } from '@/lib/actions/fleet';
 import { naira } from '@/lib/crm';
+import { jobListHref, vehicleListHref } from '@/lib/fleet';
 import { CrmIcon } from '@/components/crm/CrmIcon';
 import { Chip, Empty, Kpi } from '@/components/crm/ui';
 
@@ -31,13 +32,14 @@ export default async function FleetPage() {
         </div>
       </section>
 
-      <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
-        <Kpi icon="building" label="Fleets" value={fleets.length} />
-        <Kpi icon="car" label="Vehicles" value={sum((f) => f.totals.vehicles)} delay={40} />
-        <Kpi icon="alert" label="Overdue for service" value={sum((f) => f.totals.overdue)} tone={sum((f) => f.totals.overdue) > 0 ? 'error' : undefined} delay={80} />
-        <Kpi icon="clock" label="Due soon" value={sum((f) => f.totals.dueSoon)} tone={sum((f) => f.totals.dueSoon) > 0 ? 'warning' : undefined} delay={120} />
-        <Kpi icon="wrench" label="In the workshop now" value={sum((f) => f.totals.inWorkshop)} delay={160} />
-        {money ? <Kpi icon="wallet" label="Spend this month" value={sum((f) => f.totals.spentThisMonth)} format="naira" delay={200} /> : null}
+      {/* Each figure opens the list of exactly what it counts (the Fleets figure: the companies below). */}
+      <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6" data-testid="fleet-figures">
+        <Kpi icon="building" label="Fleets" value={fleets.length} href="#fleet-list" />
+        <Kpi icon="car" label="Vehicles" value={sum((f) => f.totals.vehicles)} href={vehicleListHref('all')} delay={40} />
+        <Kpi icon="alert" label="Overdue for service" value={sum((f) => f.totals.overdue)} tone={sum((f) => f.totals.overdue) > 0 ? 'error' : undefined} href={vehicleListHref('overdue')} delay={80} />
+        <Kpi icon="clock" label="Due soon" value={sum((f) => f.totals.dueSoon)} tone={sum((f) => f.totals.dueSoon) > 0 ? 'warning' : undefined} href={vehicleListHref('due-soon')} delay={120} />
+        <Kpi icon="wrench" label="In the workshop now" value={sum((f) => f.totals.inWorkshop)} href={vehicleListHref('in-workshop')} delay={160} />
+        {money ? <Kpi icon="wallet" label="Spend this month" value={sum((f) => f.totals.spentThisMonth)} format="naira" href={jobListHref('month')} delay={200} /> : null}
       </div>
 
       <div className="mt-6">
@@ -48,7 +50,7 @@ export default async function FleetPage() {
             text={<>A fleet is a client company with its vehicles. Register the company under <Link href="/crm?register=1#register" className="font-medium text-[var(--ejo-primary)] hover:underline">Customers</Link> as an organisation, then add its vehicles. It appears here once it has a vehicle.</>}
           />
         ) : (
-          <ul className="grid grid-cols-1 gap-4 lg:grid-cols-2" data-testid="fleet-list">
+          <ul id="fleet-list" className="grid scroll-mt-6 grid-cols-1 gap-4 lg:grid-cols-2" data-testid="fleet-list">
             {fleets.map((f) => (
               <li key={f.id}>
                 <Link

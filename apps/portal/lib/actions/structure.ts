@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath, revalidateTag } from 'next/cache';
+import { featureOn } from '@/lib/modules';
 import { prisma } from '@ejo/database';
 import { authorize, getPrincipal } from '@/lib/authz/server';
 import { writeAuditLog } from '@/lib/workshop-core';
@@ -152,6 +153,7 @@ export async function setDepartmentActive(departmentId: string, active: boolean)
 }
 
 export async function createBusinessUnit(name: string): Promise<void> {
+  if (!featureOn('multiBranch')) throw new Error('This business has one workshop. Business units and branches are switched off.');
   await authorize('admin.structure.manage', undefined, 'structure.businessUnit');
   const o = await orgWide();
   if (!o.organisationId) throw new StructureError('Your account is not placed in an organisation.');
@@ -181,6 +183,7 @@ export async function renameBusinessUnit(id: string, name: string): Promise<void
  * departments every branch's workflows need.
  */
 export async function createBranch(input: { businessUnitId: string; name: string; code?: string; city: string; state: string; standardDepartments: boolean; type?: string; sapPlant?: string }): Promise<{ id: string }> {
+  if (!featureOn('multiBranch')) throw new Error('This business has one workshop. Business units and branches are switched off.');
   await authorize('admin.structure.manage', undefined, 'structure.branch.create');
   const o = await orgWide();
   const unit = await prisma.businessUnit.findFirst({ where: { id: input.businessUnitId, ...orgFence(o) }, select: { id: true, name: true, countries: { select: { countryId: true }, take: 1 } } });

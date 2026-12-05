@@ -53,7 +53,7 @@ async function accessOf(userId: string) {
   const u = await prisma.user.findUnique({
     where: { id: userId },
     select: {
-      id: true, fullName: true, email: true, employeeId: true, isActive: true, branchId: true, departmentId: true,
+      id: true, fullName: true, email: true, employeeId: true, isActive: true, hasLogin: true, branchId: true, departmentId: true,
       organisation: { select: { name: true } }, branch: { select: { name: true } }, department: { select: { name: true } },
       roles: { select: { role: { select: { name: true, slug: true, isSuperAdmin: true, permissions: { select: { permission: { select: { key: true } } } } } } } },
     },
@@ -76,7 +76,8 @@ async function accessOf(userId: string) {
 export async function sendStaffAccessEmail(userId: string, kind: 'welcome' | 'updated', changeNote?: string): Promise<boolean> {
   try {
     const a = await accessOf(userId);
-    if (!a || !a.user.isActive) return false;
+    // Nobody without a login is emailed (a staff record only, with a placeholder address).
+    if (!a || !a.user.isActive || !a.user.hasLogin) return false;
     const setPasswordUrl = kind === 'welcome' ? await issueSetPasswordLink(userId) : undefined;
     const base = portalUrl();
     const { subject, html } = renderStaffAccessEmail({
@@ -114,7 +115,7 @@ export async function sendStaffAccessEmail(userId: string, kind: 'welcome' | 'up
 
 /** Tell everyone who holds a role that its permissions changed (a few at a time). */
 export async function emailHoldersOfRole(roleId: string, changeNote: string): Promise<void> {
-  const holders = await prisma.userRole.findMany({ where: { roleId, user: { isActive: true } }, select: { userId: true }, take: 500 });
+  const holders = await prisma.userRole.findMany({ where: { roleId, user: { isActive: true, hasLogin: true } }, select: { userId: true }, take: 500 });
   const ids = holders.map((h: { userId: string }) => h.userId);
   for (let i = 0; i < ids.length; i += 5) {
     await Promise.allSettled(ids.slice(i, i + 5).map((id: string) => sendStaffAccessEmail(id, 'updated', changeNote)));

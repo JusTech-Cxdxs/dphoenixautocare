@@ -5,6 +5,7 @@ import { isUniqueClashOn, retryOnNumberClash } from '@/lib/integrity-core';
 import { highestSequence } from '@/lib/recycle-bin/numbers';
 import { lagosYear } from '@/lib/utils/format-date';
 import { BILLING_SETTINGS_SELECT, jobCardTotals } from '@/lib/estimate-billing';
+import { estimateLineOrder } from '@/lib/estimate-sections';
 import { invoiceDueDate, isOnCredit } from '@/lib/credit-core';
 import { invoiceLinesFrom, invoicePdfProps, letterhead, nairaForPdf, type InvoiceLine } from '@/lib/pdf/document-props';
 import { InvoicePdf } from '@/lib/pdf/invoice-pdf';
@@ -65,7 +66,7 @@ export async function ensureInvoice(jobCardId: string, issuedById: string): Prom
           estimate: {
             select: {
               status: true, discountAmount: true, discountReason: true, vatRate: true,
-              lineItems: { orderBy: { createdAt: 'asc' }, select: { type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true } },
+              lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true } },
             },
           },
         },

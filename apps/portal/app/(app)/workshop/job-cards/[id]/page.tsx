@@ -40,6 +40,7 @@ import { requestStoreMatchingFormAction } from '@/lib/actions/store-form-handler
 import { COMMON_ESTIMATE_LINE_DESCRIPTIONS } from '@/lib/workshop-constants';
 import { EstimateEditor } from '@/components/estimate/EstimateEditor';
 import { ENTRY_TYPES, isEntryType, type EntryType } from '@/lib/estimate-entry';
+import { groupBySection, hasSections } from '@/lib/estimate-sections';
 import { approveEstimateAloneFormAction, closeJobAloneFormAction, assignTechnicianFormAction, approveJobCardFormAction, rejectJobCardFormAction, acceptTechnicianAssignmentFormAction, rejectTechnicianAssignmentFormAction, reassignSupervisorFormAction, updateEstimateLineItemFormAction, deleteEstimateLineItemFormAction, notifySupervisorAboutEstimateFormAction, notifyTechnicianAboutEstimateFormAction, submitEstimateForValidationFormAction, approveEstimateFormAction, approveEstimateAsManagerFormAction, setEstimateDiscountFormAction, setEstimateLineDiscountFormAction, returnEstimateForChangesFormAction, recordPaymentFormAction, requestJobCardCancellationFormAction, approveCancellationRequestFormAction, declineCancellationRequestFormAction, requestJobCardCloseFormAction, approveCloseRequestFormAction, declineCloseRequestFormAction, updateJobCardStatusFormAction } from '@/lib/actions/workshop-form-handlers';
 import { formatDateOnly, formatDateTime } from '@/lib/utils/format-date';
 import { SubmitButton } from '@/components/SubmitButton';
@@ -58,6 +59,9 @@ import { SapTrail } from '@/components/data-exchange/SapTrail';
 import { featureOn, moduleIsOn, oldSystemName } from '@/lib/modules';
 import { serviceJobCardCycle } from '@/lib/vehicle-service-cycle';
 import { ServiceJobCardBadge } from '@/components/ServiceJobCardBadge';
+import { JobFlowPanel, FLOW_STATUS_MESSAGE } from '@/components/JobFlowPanel';
+import { jobFlowSteps } from '@/lib/job-flow';
+import { listJobStaff } from '@/lib/actions/job-flow';
 import { WhatsAppLink } from '@/components/WhatsAppLink';
 import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
 import { SendEstimatePanel } from '@/components/SendEstimatePanel';
@@ -114,6 +118,11 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
   'estimate.approved_alone': 'Estimate approved (one person runs this job)',
   'job_card.run_alone': 'Run by one person: no supervisor or technician steps',
   'job_card.step_skipped': 'A step was skipped',
+  'job_card.inspection_recorded': 'Inspection done',
+  'job_card.inspection_skipped': 'Inspection skipped',
+  'job_card.people_set': 'Supervisor and technician chosen',
+  'job_card.supervisor_signed_on_behalf': "Supervisor's approval recorded on their behalf",
+  'job_card.technician_signed_on_behalf': "Technician's \"work done\" recorded on their behalf",
   'estimate.line_item_added': 'Estimate line added',
   'estimate.line_item_updated': 'Estimate line updated',
   'estimate.line_item_removed': 'Estimate line removed',
@@ -221,6 +230,15 @@ function formatAuditDetail(entry: { action: string; metadata: unknown }): string
       return typeof meta.serviceNumber === 'string' ? `From Vehicle Service ${meta.serviceNumber}` : null;
     case 'job_card.step_skipped':
       return `${STATUS_LABEL[String(meta.from)] ?? String(meta.from)} → ${STATUS_LABEL[String(meta.to)] ?? String(meta.to)}${typeof meta.reason === 'string' ? ` — Reason: ${meta.reason}` : ''}`;
+    case 'job_card.inspection_recorded':
+      return [typeof meta.by === 'string' ? `By ${meta.by}` : null, typeof meta.notes === 'string' ? meta.notes : null].filter(Boolean).join(' — ') || null;
+    case 'job_card.inspection_skipped':
+      return typeof meta.reason === 'string' ? `Reason: ${meta.reason}` : null;
+    case 'job_card.people_set':
+      return [typeof meta.supervisor === 'string' ? `Supervisor: ${meta.supervisor}` : null, typeof meta.technician === 'string' ? `Technician: ${meta.technician}` : null, meta.needsSignOff ? 'their approval steps are needed' : null].filter(Boolean).join(' · ') || null;
+    case 'job_card.supervisor_signed_on_behalf':
+    case 'job_card.technician_signed_on_behalf':
+      return `For ${String(meta.for ?? '')}${typeof meta.reason === 'string' ? ` — Reason: ${meta.reason}` : ''}`;
     case 'job_card.run_alone':
     case 'estimate.approved_alone':
       return Array.isArray(meta.steps) ? `${(meta.steps as string[]).join(', ')}${typeof meta.total === 'number' ? ` · total ${formatNaira(meta.total)}` : ''}` : null;
@@ -234,6 +252,7 @@ function formatAuditDetail(entry: { action: string; metadata: unknown }): string
       const discount = meta.discount as { to?: unknown; reason?: unknown } | undefined;
       if (discount) parts.push(typeof discount.to === 'number' ? `discount ${formatNaira(discount.to)}${typeof discount.reason === 'string' ? ` (${discount.reason})` : ''}` : 'discount removed');
       if (typeof meta.vat === 'string') parts.push(meta.vat);
+      if (Array.isArray(meta.sections)) parts.push(meta.sections.length ? `sections: ${(meta.sections as unknown[]).filter((t) => typeof t === 'string').join(', ')}` : 'sections removed');
       const mileage = meta.mileage as { to?: unknown } | undefined;
       if (mileage && typeof mileage.to === 'number') parts.push(`mileage ${mileage.to.toLocaleString('en-NG')} km`);
       if (typeof meta.total === 'number') parts.push(`total ${formatNaira(meta.total)}`);
@@ -452,6 +471,7 @@ export default async function JobCardDetailPage({
   const runsAlone = !isPlatformAdmin && (await actsForAnyRole(jobCard.branchId));
   const isMasterAdmin = isPlatformAdmin || runsAlone;
   const viewerIsOwner = isPlatformAdmin || (await getPrincipal()).roleSlugs.includes('owner');
+  const flowStaff = runsAlone ? await listJobStaff(id).catch(() => []) : [];
   // Parts requests (PRS) need the Store; external procurement (EPR) needs its
   // approvals. Either switched off: nothing to raise, list or link to.
   const sourcingNeeds = {
@@ -512,6 +532,10 @@ export default async function JobCardDetailPage({
     }
     return item.amount !== null ? Number(item.amount) : 0;
   }
+  // The estimate's headings (Engine, Brakes…), each with what the customer pays under it; none without headings.
+  const lineSections = hasSections(estimateLineItems)
+    ? groupBySection(estimateLineItems, { amountOf: (li: (typeof estimateLineItems)[number]) => (isCustomerLine(li) ? getLiveLineAmount(li) : 0) }).map((g) => ({ title: g.title, count: g.lines.length, subtotal: formatNaira(g.subtotal) }))
+    : null;
   // With the Store off nothing waits on Store matching (the server agrees).
   const hasUnmatchedStoreParts = STORE_ON && estimateLineItems.some((li: (typeof estimateLineItems)[number]) => li.type === 'STORE_PART' && !li.matchedPartId);
   // What the customer pays — covered lines (warranty / goodwill / internal)
@@ -618,6 +642,9 @@ export default async function JobCardDetailPage({
         </div>
       ) : null}
 
+      {status && FLOW_STATUS_MESSAGE[status] ? (
+        <div className="mb-6 mt-4 max-w-xl"><FormFeedbackBanner kind="success" message={FLOW_STATUS_MESSAGE[status]} /></div>
+      ) : null}
       {status === 'estimate_returned' ? (
         <div className="mb-6 mt-4 max-w-xl">
           <FormFeedbackBanner kind="success" message="Sent back to the supervisor. The estimate can be edited again and needs the supervisor's approval before it returns to you." />
@@ -731,6 +758,20 @@ export default async function JobCardDetailPage({
           }
           return badges;
         })()}
+      </div>
+
+      <div className="mb-6">
+        <JobFlowPanel
+          jobCardId={jobCard.id}
+          status={jobCard.status}
+          steps={jobFlowSteps({ ...jobCard, estimate: estimate ? { status: estimate.status, managerApprovedAt: estimate.managerApprovedAt, customerNotifiedAt: estimate.customerNotifiedAt, customerApprovedAt: estimate.customerApprovedAt } : null })}
+          runsAlone={runsAlone}
+          staff={flowStaff}
+          needsSignOff={jobCard.needsSignOff}
+          supervisorStaffId={jobCard.supervisorStaffId}
+          technicianStaffId={jobCard.technicianStaffId}
+          onCredit={Boolean(credit?.onCredit)}
+        />
       </div>
 
       {/* While the estimate is being written it gets the page's full width up to a wide screen, so its table has room. */}
@@ -916,7 +957,7 @@ export default async function JobCardDetailPage({
             ) : null}
           </div>
 
-          <div className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
+          <div id="estimate" className="scroll-mt-20 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Estimate</h2>
               {estimate ? (
@@ -953,7 +994,7 @@ export default async function JobCardDetailPage({
                 jobCardId={jobCard.id}
                 lines={estimateLineItems.filter((li: (typeof estimateLineItems)[number]) => isEntryType(li.type)).map((li: (typeof estimateLineItems)[number]) => ({
                   id: li.id, type: li.type as EntryType, description: li.description, quantity: lineQuantity(li),
-                  unitPrice: li.unitPrice === null ? null : Number(li.unitPrice), unitOfMeasure: li.unitOfMeasure,
+                  unitPrice: li.unitPrice === null ? null : Number(li.unitPrice), unitOfMeasure: li.unitOfMeasure, section: li.section,
                   locked: !(viewerId === li.enteredById || isApprover),
                 }))}
                 discountAmount={estimate?.discountAmount != null ? Number(estimate.discountAmount) : 0}
@@ -979,6 +1020,7 @@ export default async function JobCardDetailPage({
                 {readyEstimate ? <ReadyEstimate prediction={readyEstimate} name={enyoName} /> : null}
                 <EstimateLinesTable
                   withActions={isEstimateContributor}
+                  sections={lineSections}
                   lines={estimate.lineItems.map((item: (typeof estimate.lineItems)[number]): EstimateLineView => {
                     const canModifyThis =
                       estimate.status !== 'MANAGER_APPROVED' && isEstimateContributor && (viewerId === item.enteredById || isApprover);
@@ -1438,7 +1480,7 @@ export default async function JobCardDetailPage({
           ) : null}
 
           {payments.length > 0 || jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' || (credit?.onCredit && Boolean(invoice)) || (estimateTotal > 0 && estimate?.status === 'MANAGER_APPROVED' && ['IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status)) ? (
-            <div className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
+            <div id="payments" className="scroll-mt-20 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Payments</h2>
                 <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${PAYMENT_STATUS_COLOR[paymentStatus]}`}>

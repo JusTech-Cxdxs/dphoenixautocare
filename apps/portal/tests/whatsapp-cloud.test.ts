@@ -235,7 +235,7 @@ test('the sender checks configuration, then agreement and number, before anythin
   assert.match(customer, /catch \(err\) \{[\s\S]*return \{ status: 'FAILED'/, 'never throws');
   const staff = body(send, 'whatsAppToStaff');
   assert.match(staff, /whatsappOptIn: true/);
-  assert.match(staff, /isActive: true, accountType: 'EMPLOYEE'/);
+  assert.match(staff, /isActive: true, hasLogin: true, accountType: 'EMPLOYEE'/);
   assert.match(staff, /p\.id !== m\.exceptUserId/);
   assert.match(staff, /catch \(err\) \{[\s\S]*return 0;/);
   // A PDF goes as a fresh document link with the document's own file name.
