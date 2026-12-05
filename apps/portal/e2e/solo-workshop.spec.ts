@@ -408,7 +408,8 @@ test('sections: a heading with its lines and subtotal, a unit picked from the su
 
   // After a reload: the heading, its lines in order, the unit and the subtotal are as they were.
   await page.reload();
-  const again = page.getByTestId('estimate-editor');
+  // (While the page streams in, the form first arrives hidden: read the one on screen.)
+  const again = page.getByTestId('estimate-editor').filter({ visible: true });
   await expect(again.getByLabel('Section 1 heading')).toHaveValue('Brakes');
   for (const [i, d] of [check, pads, fit].entries()) await expect(again.getByLabel(`Line ${i + 1} description`)).toHaveValue(d);
   await expect(again.getByLabel('Line 2 unit', { exact: true })).toHaveValue('set');
