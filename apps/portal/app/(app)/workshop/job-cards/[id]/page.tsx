@@ -76,6 +76,8 @@ import { customerLinks } from '@/lib/customer-links-core';
 // code is kept, and switching a module back on brings them back.
 const STORE_ON = moduleIsOn('inventory');
 const WARRANTY_ON = moduleIsOn('warranty');
+// Road tests are requested through Security; with the module off (this edition) the panel is not shown.
+const SECURITY_ON = moduleIsOn('security');
 const EPR_ON = featureOn('externalProcurement');
 
 
@@ -1424,7 +1426,7 @@ export default async function JobCardDetailPage({
 
           {billing ? <JobCardBillingPanel jobCardId={jobCard.id} billing={billing} /> : null}
 
-          <RoadTestsPanel rows={roadTests} ready={jobCard.status === 'QUALITY_CHECK'} requestHref={['CHECKED_IN', 'IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'AWAITING_CUSTOMER_APPROVAL', 'COMPLETED', 'READY_FOR_COLLECTION', 'CLOSED'].includes(jobCard.status) && canRoadTest ? `/security/road-tests/new?jobCardId=${jobCard.id}` : null} />
+          {SECURITY_ON ? <RoadTestsPanel rows={roadTests} ready={jobCard.status === 'QUALITY_CHECK'} requestHref={['CHECKED_IN', 'IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'AWAITING_CUSTOMER_APPROVAL', 'COMPLETED', 'READY_FOR_COLLECTION', 'CLOSED'].includes(jobCard.status) && canRoadTest ? `/security/road-tests/new?jobCardId=${jobCard.id}` : null} /> : null}
 
           {WARRANTY_ON ? <WarrantyList warranties={warranties} title="Warranties issued" /> : null}
 

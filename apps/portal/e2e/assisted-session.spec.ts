@@ -1,8 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
+import { ASSISTED_SESSIONS, ASSISTED_SESSIONS_OFF } from './edition';
 import { E2E_PASSWORD, OTHER_BRANCH_TECH, who } from './people';
 import { as, eventually, open, urlOrExplain } from './helpers';
 import { db, freshVehicle } from './db';
 import { assignTechnician, openJobCard, supervisorApproves } from './workflows';
+
+// Switched off in this edition (lib/modules.ts): the whole file is skipped.
+test.skip(!ASSISTED_SESSIONS, ASSISTED_SESSIONS_OFF);
 
 /**
  * Assisted sessions: the Branch Assistant helps the seeded technician, who

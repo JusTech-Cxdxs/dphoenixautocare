@@ -57,12 +57,13 @@ export const REFERENCE_PREFIXES: RefPrefix[] = REFERENCE_TYPES.map((t) => t.pref
  * off (lib/modules.ts). The search leaves them out when theirs is off; the
  * types stay here so old references in audit logs and texts still read.
  */
-export const EDITION_PREFIXES: { module?: 'inventory' | 'warranty' | 'plant'; feature?: 'externalProcurement' | 'dataRequests'; prefixes: RefPrefix[] }[] = [
+export const EDITION_PREFIXES: { module?: 'inventory' | 'warranty' | 'plant' | 'security'; feature?: 'externalProcurement' | 'dataRequests'; prefixes: RefPrefix[] }[] = [
   { module: 'inventory', prefixes: ['PRS', 'GRN'] },
   { feature: 'externalProcurement', prefixes: ['EPR'] },
   { module: 'warranty', prefixes: ['WR', 'WC'] },
   { module: 'plant', prefixes: ['PDI', 'KIT', 'SHP', 'DEF', 'QAA'] },
   { feature: 'dataRequests', prefixes: ['DR'] },
+  { module: 'security', prefixes: ['VIS', 'VP', 'EP', 'VX', 'RT', 'INC', 'DLV', 'CTR'] },
 ];
 
 /** The same plan without the reference types given (those of switched-off areas). */

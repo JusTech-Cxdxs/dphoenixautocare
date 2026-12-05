@@ -61,6 +61,14 @@ export const DEMO_OFF = 'The demo organisation (dphoenix-demo) is loaded only on
 export const MULTI_BRANCH = process.env.E2E_MULTI_BRANCH === '1';
 export const MULTI_BRANCH_OFF = "Branches and headquarters are off: D'Phoenix Autocare is one workshop";
 
+/** Security: visitors, incidents, deliveries, exit passes, road tests and the Security roles (moduleIsOn('security')). */
+export const SECURITY_ENABLED = process.env.E2E_SECURITY === '1';
+export const SECURITY_OFF = "Security (visitors, incidents, deliveries, exit passes) is off in the D'Phoenix edition";
+
+/** Assisted sessions: a Branch Assistant working on a colleague's account (featureOn('assistedSessions')). */
+export const ASSISTED_SESSIONS = process.env.E2E_ASSISTED_SESSIONS === '1';
+export const ASSISTED_SESSIONS_OFF = "Assisted sessions are off in the D'Phoenix edition";
+
 /** The staff portal's addresses that belong to an area switched off above: not found in this edition (their layouts say so), never "Access denied". */
 export const OFF_URL_PREFIXES: string[] = [
   ...(INVENTORY_ENABLED ? [] : ['/inventory', '/workshop/parts-requests']),
@@ -74,6 +82,8 @@ export const OFF_URL_PREFIXES: string[] = [
   ...(SPEAK_UP_ENABLED ? [] : ['/support/speak-up']),
   ...(SEPARATE_VEHICLE_SERVICE ? [] : ['/workshop/vehicle-service/book']),
   ...(MULTI_BRANCH ? [] : ['/branches', '/headquarters']),
+  ...(SECURITY_ENABLED ? [] : ['/security']),
+  ...(ASSISTED_SESSIONS ? [] : ['/support/assist']),
 ];
 /** Whether an address is in this edition (not under OFF_URL_PREFIXES). */
 export const inEdition = (url: string): boolean => !OFF_URL_PREFIXES.some((p) => url === p || url.startsWith(`${p}/`) || url.startsWith(`${p}?`));

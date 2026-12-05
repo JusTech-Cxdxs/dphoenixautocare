@@ -40,77 +40,87 @@ branches" reports are hidden behind one setting, `multiBranch` (off) in
 own; no form asks for a branch. The tables and code stay, so several branches
 can be switched on later.
 
+**Security is off.** Visitors, incidents, deliveries, exit passes, road tests
+and the Security roles (Security Officer, Chief Security Officer) are switched
+off: the Security module is `DISABLED` in `apps/portal/lib/modules.ts`, so its
+menu, pages (not found, pasted links included), permissions, roles, search and
+dashboard cards are gone. The code and the records stay; setting it back to
+`LIVE` brings it all back.
+
+**Assisted sessions are off.** Working on a colleague's account (the Branch
+Assistant) is hidden everywhere behind `assistedSessions` (off) in
+`apps/portal/lib/modules.ts`: no menu item, `/support/assist` is not found, the
+permission and the Branch Assistant role are not offered.
+
+**The dashboard.** With one workshop there is no "Branches side by side" or
+any other branch comparison; every card and shortcut on the MD's and the
+Administrator's dashboards opens a page they may use
+(`e2e/dashboard-one-workshop.spec.ts`).
+
 **Who sees what.**
 
 | Person | Role | What they see |
 |---|---|---|
-| **MD** (owner) | `owner` | Everything, Business Analytics (revenue, profit, spend, cash) and Settings included. Can grant Business Analytics, Settings or the IT control room to another person (*Users*, a person's access). Only the MD permanently deletes a staff member. |
-| **Administrator** | `front-desk-admin` | All the daily work: customers, vehicles, job cards, estimates, sending to customers, fleet, staff records, broadcasts, import and export. No Business Analytics, IT control room, roles, organisation or system settings unless the MD grants them. |
-| **Supervisor, Technician, Accounts, Security** | `workshop-supervisor`, `technician`, `finance-officer`, `security-officer` | Off by default; switched on in *Settings → Switch on more roles*. When on, each sees only its own work. |
+| **MD** (owner) | `owner` | Everything, Business Analytics (revenue, profit, spend, cash) and Settings included. Users, Roles, the Recycle bin and Data Exchange (imports and exports) are the MD's alone. Can grant Business Analytics, Settings or the IT control room to another person (*Users*, a person's access). Only the MD permanently deletes a staff member. |
+| **Administrator** | `front-desk-admin` | All the daily workshop and fleet work: customers, vehicles, job cards, estimates, sending to customers, fleet, schedule, broadcasts. Prints and shares a single job card, estimate or report from its own page. Never opens Users, Roles, the Recycle bin or Data Exchange (imports and exports), whatever the MD grants (`MD_ONLY_KEYS` in `lib/authz/catalogue.ts`). No Business Analytics, IT control room, organisation or system settings unless the MD grants them. |
+| **Supervisor, Technician, Accounts** | `workshop-supervisor`, `technician`, `finance-officer` | Off by default; switched on in *Settings → Switch on more roles*. When on, each sees only its own work. |
 | **Platform support account** | platform | The IT control room, system settings, roles and the audit trail only: no customers, jobs, fleet or money. |
 
 The rule is enforced in four places: the menu, the page (a blocked address
 typed into the browser shows "You don't have access to this page"), every
 server action and the API. `apps/portal/e2e/who-sees-what.spec.ts` signs in as
-each person and opens every page. The table it checks:
+each person and opens every page. The table it checks (Security and Assisted
+sessions are switched off, so their pages are not found for everyone and are
+not listed):
 
-| Page | MD | Administrator | Supervisor | Technician | Accounts | Security | Platform (JusTech) |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| `/analytics` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/analytics/workflows` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/approvals` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
-| `/audit-logs` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/audit-logs/errors` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/crm` | Allowed | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
-| `/crm/support` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/dashboard` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
-| `/data-exchange` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/data-exchange/exports` | Allowed | Allowed | Blocked | Blocked | Allowed | Blocked | Blocked |
-| `/data-exchange/new` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/enyo/learning` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/enyo/models` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/fleet` | Allowed | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
-| `/fleet/jobs` | Allowed | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
-| `/fleet/vehicles` | Allowed | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
-| `/integrity` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/it` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/notifications` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
-| `/notifications/broadcasts` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/notifications/broadcasts/analytics` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/notifications/broadcasts/new` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/organisation` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/permissions` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/profile` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
-| `/recycle-bin` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/reminders` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
-| `/roles` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/schedule` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/schedule/rooms` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/security/contractors` | Allowed | Allowed | Blocked | Blocked | Blocked | Allowed | Blocked |
-| `/security/deliveries` | Allowed | Allowed | Blocked | Blocked | Blocked | Allowed | Blocked |
-| `/security/exit-passes` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
-| `/security/incidents` | Allowed | Allowed | Blocked | Blocked | Blocked | Allowed | Blocked |
-| `/security/on-premises` | Allowed | Allowed | Blocked | Blocked | Blocked | Allowed | Blocked |
-| `/security/register` | Allowed | Allowed | Blocked | Blocked | Blocked | Allowed | Blocked |
-| `/security/road-tests` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked |
-| `/security/vehicles` | Allowed | Allowed | Blocked | Blocked | Blocked | Allowed | Blocked |
-| `/security/visitors` | Allowed | Allowed | Blocked | Blocked | Blocked | Allowed | Blocked |
-| `/settings` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/settings/enyo` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/settings/support` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/settings/whatsapp` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/structure` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/support/help` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
-| `/users` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/users/new` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/workshop` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked | Blocked |
-| `/workshop/custody` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked | Blocked |
-| `/workshop/customers` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked | Blocked |
-| `/workshop/job-cards` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked | Blocked |
-| `/workshop/refunds` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked | Blocked |
-| `/workshop/service-tracker` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked | Blocked |
-| `/workshop/vehicle-service` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked | Blocked |
-| `/workshop/vehicles` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked | Blocked |
+| Page | MD | Administrator | Supervisor | Technician | Accounts | Platform (JusTech) |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| `/analytics` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/analytics/workflows` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/approvals` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
+| `/audit-logs` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/audit-logs/errors` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/crm` | Allowed | Allowed | Allowed | Blocked | Blocked | Blocked |
+| `/crm/support` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
+| `/dashboard` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
+| `/data-exchange` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/data-exchange/exports` | Allowed | Blocked | Blocked | Blocked | Allowed | Blocked |
+| `/data-exchange/new` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/enyo/learning` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/enyo/models` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/fleet` | Allowed | Allowed | Allowed | Blocked | Blocked | Blocked |
+| `/fleet/jobs` | Allowed | Allowed | Allowed | Blocked | Blocked | Blocked |
+| `/fleet/vehicles` | Allowed | Allowed | Allowed | Blocked | Blocked | Blocked |
+| `/integrity` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/it` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/notifications` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
+| `/notifications/broadcasts` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
+| `/notifications/broadcasts/analytics` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
+| `/notifications/broadcasts/new` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
+| `/organisation` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/permissions` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/profile` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
+| `/recycle-bin` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/reminders` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
+| `/roles` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/schedule` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
+| `/schedule/rooms` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
+| `/settings` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/settings/enyo` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/settings/support` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/settings/whatsapp` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/structure` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
+| `/support/help` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
+| `/users` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/users/new` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
+| `/workshop` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked |
+| `/workshop/custody` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked |
+| `/workshop/customers` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked |
+| `/workshop/job-cards` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked |
+| `/workshop/refunds` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked |
+| `/workshop/service-tracker` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked |
+| `/workshop/vehicle-service` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked |
+| `/workshop/vehicles` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked |
 
 (The Store role belongs to the Inventory module, which is switched off in this
 edition.)
@@ -175,8 +185,10 @@ client company with its vehicles in one view.
 
 ### Bringing records in and taking them out
 
-*Data Exchange* opens with "Moving from Zoho": customers, vehicles, past
-invoices and past jobs, in the order they load. Each file is checked and
+*Data Exchange* (the MD's) opens with "Moving from Zoho": customers, vehicles, past
+invoices and past jobs, in the order they load. Every import card ends the
+same way, on desktop and phone: the **Import** button and **Excel template**
+side by side on one row, in the same place on each card. Each file is checked and
 previewed before anything is saved, and a finished import can be undone. In
 this edition the person who prepared an import may approve it themselves
 (they hold `workshop.job.run_alone`); it is recorded as

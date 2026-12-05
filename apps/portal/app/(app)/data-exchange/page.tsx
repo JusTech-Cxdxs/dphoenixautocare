@@ -28,6 +28,27 @@ const EXPORTS: { kind: string; label: string }[] = [
   { kind: 'invoices', label: 'Invoices' },
 ];
 
+/**
+ * The foot of every import card, the same on each card and every screen: the
+ * import button and its Excel template, side by side on one row, each half
+ * the width. The card's title names the records; the button says "Import".
+ */
+function ImportActions({ entity, label, canRun }: { entity: EntityKey; label: string; canRun: boolean }) {
+  const half = 'inline-flex min-w-0 flex-1 basis-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--ejo-radius-md)] px-3 py-2 text-sm font-medium';
+  return (
+    <div className="mt-auto flex flex-nowrap items-stretch gap-2" data-testid="import-actions">
+      {canRun ? (
+        <Link href={`/data-exchange/new?entity=${entity}`} aria-label={label} className={`${half} bg-[var(--ejo-primary)] text-white hover:opacity-90`} data-testid="import-button">
+          <Icon name="plus" size={14} /> Import
+        </Link>
+      ) : null}
+      <a href={`/data-exchange/templates/${entity}`} className={`${half} border border-[var(--ejo-border)] bg-[var(--ejo-surface)] text-[var(--ejo-primary)] hover:border-[var(--ejo-primary)]/50`} data-testid="template-button">
+        <Icon name="download" size={14} /> Excel template
+      </a>
+    </div>
+  );
+}
+
 /** Coming over from Zoho: the files in the order they load, and where each comes from. */
 const ZOHO_STEPS: { entity: EntityKey; title: string; how: string; action: string }[] = [
   { entity: 'customers', title: 'Customers', how: 'In Zoho Books or Zoho Invoice, open Customers (Contacts) and choose Export. Companies and people both come in, with phone numbers, emails and addresses.', action: 'Import customers' },
@@ -63,7 +84,7 @@ export default async function DataExchangePage({ searchParams }: { searchParams:
 
       {canRun && !sap ? (
         <SectionCard icon="rocket" title="Moving from Zoho" description="Bring your records over in this order. Each file is shown to you before anything is saved: what will be added, what needs a look and what is left out. A finished import can be undone.">
-          <ol className="grid gap-3 md:grid-cols-2 xl:grid-cols-4" data-testid="zoho-steps">
+          <ol className="grid gap-3 md:grid-cols-2" data-testid="zoho-steps">
             {ZOHO_STEPS.filter((z) => EDITION_ENTITY_KEYS.includes(z.entity)).map((z, i) => (
               <li key={z.entity} className="flex flex-col justify-between gap-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] p-4">
                 <div className="min-w-0">
@@ -73,10 +94,7 @@ export default async function DataExchangePage({ searchParams }: { searchParams:
                   </p>
                   <p className="mt-1.5 text-xs text-[var(--ejo-text-muted)]">{z.how}</p>
                 </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <Link href={`/data-exchange/new?entity=${z.entity}`} className="inline-flex w-fit items-center gap-2 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white hover:opacity-90"><Icon name="plus" size={14} /> {z.action}</Link>
-                  <a href={`/data-exchange/templates/${z.entity}`} className="text-xs font-medium text-[var(--ejo-primary)] hover:underline">Excel template</a>
-                </div>
+                <ImportActions entity={z.entity} label={z.action} canRun />
               </li>
             ))}
           </ol>
@@ -86,7 +104,7 @@ export default async function DataExchangePage({ searchParams }: { searchParams:
 
       <SectionCard icon="plus" title="Import" description="Choose what to bring in. Load customers before their vehicles, and vehicles before job cards."
         actions={<Link href="/data-exchange/cutover" className="text-xs font-medium text-[var(--ejo-primary)] hover:underline">Going live? The cut-over checklist →</Link>}>
-        <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid gap-3 md:grid-cols-2">
           {EDITION_ENTITY_KEYS.map((k) => {
             const e = ENTITIES[k];
             return (
@@ -95,7 +113,7 @@ export default async function DataExchangePage({ searchParams }: { searchParams:
                   <p className="flex items-center gap-2 text-sm font-semibold text-[var(--ejo-text)]"><Icon name={ICON[k]} size={16} /> {e.label}</p>
                   <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">Recognised by {e.matchOrder.join(', then ')}.{e.after ? ` Load the ${ENTITIES[e.after].plural} file first.` : ''}</p>
                 </div>
-                {canRun ? <Link href={`/data-exchange/new?entity=${k}`} className="inline-flex w-fit items-center gap-2 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white hover:opacity-90"><Icon name="plus" size={14} /> Import {importWords(k)}</Link> : null}
+                <ImportActions entity={k} label={`Import ${importWords(k)}`} canRun={canRun} />
               </li>
             );
           })}

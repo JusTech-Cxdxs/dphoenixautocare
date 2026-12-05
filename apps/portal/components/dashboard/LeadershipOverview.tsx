@@ -15,12 +15,12 @@ const age = (h: number | null) => (h === null ? '' : h < 1 ? 'under an hour' : h
 /**
  * The leadership overview on the dashboard: this month's money, the work in
  * the workshop, decisions waiting (and for how long), customer support, and
- * every branch side by side — read-only, each tile opening the page behind
+ * every branch side by side (where there is more than one workshop) — read-only, each tile opening the page behind
  * it. For directors and managers (analytics.business.view), within their reach.
  */
 export async function LeadershipOverview() {
   const [p, a, plant] = await Promise.all([getLeadershipPulse(), getMasterAnalytics('this_month').catch(() => null), moduleIsOn('plant') ? getPlantPulse().catch(() => null) : null]);
-  const waiting = p.waiting.filter((w) => w.count > 0).sort((x, y) => (y.oldestHours ?? 0) - (x.oldestHours ?? 0));
+  const waiting = p.waiting.filter((w) => w.count > 0 && (moduleIsOn('security') || !w.href.startsWith('/security'))).sort((x, y) => (y.oldestHours ?? 0) - (x.oldestHours ?? 0));
   const totalWaiting = waiting.reduce((n, w) => n + w.count, 0);
   const stale = waiting.filter((w) => (w.oldestHours ?? 0) >= 48);
   const proj = a?.predictive.monthProjection ?? null;
@@ -109,8 +109,9 @@ export async function LeadershipOverview() {
         </SectionCard>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <SectionCard icon="branch" title="Branches side by side" description="In the workshop now, ready to collect, opened and collected this month" flush>
+      <div className={featureOn('multiBranch') ? 'grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]' : 'grid gap-4'}>
+        {/* One workshop (multiBranch off): no branch comparison. */}
+        {featureOn('multiBranch') ? <SectionCard icon="branch" title="Branches side by side" description="In the workshop now, ready to collect, opened and collected this month" flush>
           {p.branches.length ? (
             <ResponsiveTable label="Branches side by side">
               <table className="w-full text-left text-sm">
@@ -129,7 +130,7 @@ export async function LeadershipOverview() {
               </table>
             </ResponsiveTable>
           ) : <p className="p-4 text-sm text-[var(--ejo-text-muted)]">No branches yet.</p>}
-        </SectionCard>
+        </SectionCard> : null}
 
         <SectionCard icon="inbox" title="Customers and support" description="Requests from email, the website, the portal and colleagues">
           {p.support ? (

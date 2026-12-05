@@ -11,13 +11,17 @@ import { ROLE_GRANTS, type PermissionKey } from './authz/catalogue';
  */
 
 /** Each switched-off area and the permission keys that belong to it. */
-const AREA_KEYS: { on: () => boolean; prefixes: string[]; keys: string[] }[] = [
+const AREA_KEYS: { on: () => boolean; prefixes: string[]; keys: string[]; roles?: string[] }[] = [
   { on: () => moduleIsOn('inventory'), prefixes: ['store.'], keys: ['sourcing.request', 'analytics.inventory.view'] },
   { on: () => featureOn('externalProcurement'), prefixes: ['procurement.'], keys: [] },
   { on: () => moduleIsOn('warranty'), prefixes: ['warranty.'], keys: ['analytics.warranty.view'] },
   { on: () => moduleIsOn('plant'), prefixes: ['plant.'], keys: ['vehicles.label.print'] },
   { on: () => featureOn('news'), prefixes: [], keys: ['website.news.manage'] },
   { on: () => featureOn('dataRequests'), prefixes: [], keys: ['privacy.requests.manage'] },
+  // Security (visitors, incidents, deliveries, exit passes): switched off in this edition, with its roles.
+  { on: () => moduleIsOn('security'), prefixes: ['security.'], keys: [], roles: ['security-officer', 'chief-security-officer'] },
+  // Assisted sessions (working on a colleague's account): off in this edition, with the Branch Assistant role.
+  { on: () => featureOn('assistedSessions'), prefixes: [], keys: ['support.assist'], roles: ['branch-assistant'] },
 ];
 
 /** A permission that belongs to an area this edition switches off. */
@@ -36,6 +40,7 @@ export function permissionShown(key: string): boolean {
  * and it does real work in a switched-off area (Store, Warranty, the plant).
  */
 export function isOffOnlyRole(slug: string): boolean {
+  if (AREA_KEYS.some((a) => !a.on() && a.roles?.includes(slug))) return true;
   const grants = ROLE_GRANTS[slug];
   if (!grants) return false;
   const keys = Object.keys(grants);

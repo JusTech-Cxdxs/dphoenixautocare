@@ -12,6 +12,7 @@ import { describeAccess, plainLabel } from '../lib/authz/describe-access';
 import { PERMISSIONS, type Principal, type PermissionKey } from '../lib/authz/catalogue';
 import { renderStaffAccessEmail, STAFF_RULES } from '../lib/email-templates/staff-access';
 import { navigationFor } from '../lib/authz/navigation';
+import { moduleIsOn } from '../lib/modules';
 import { ROADMAP } from '../lib/roadmap';
 import { SYSTEM_DEPARTMENT_SLUGS } from '../lib/structure-rules';
 import { parseTheme, THEME_BOOT_SCRIPT } from '../lib/theme';
@@ -57,7 +58,8 @@ test('access description: exactly what the catalogue grants, with "added" grants
   const tech = describeAccess(who(['technician']));
   const keys = tech.flatMap((g) => g.lines.map((l) => l.key));
   assert.ok(keys.includes('workshop.job.work'));
-  assert.ok(keys.includes('security.exit_pass.request'), 'the everyone baseline is listed');
+  // The everyone baseline (exit passes) is listed where the Security module is on.
+  assert.equal(keys.includes('security.exit_pass.request'), moduleIsOn('security'), 'the everyone baseline is listed');
   assert.ok(!keys.includes('admin.users.manage'));
   const work = tech.flatMap((g) => g.lines).find((l) => l.key === 'workshop.job.work')!;
   assert.equal(work.where, 'on work assigned to you');

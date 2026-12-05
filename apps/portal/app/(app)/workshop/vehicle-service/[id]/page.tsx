@@ -83,6 +83,8 @@ import { featureOn, moduleIsOn, oldSystemName } from '@/lib/modules';
 // switching a module back on brings them back.
 const STORE_ON = moduleIsOn('inventory');
 const WARRANTY_ON = moduleIsOn('warranty');
+// Road tests are requested through Security; with the module off (this edition) the panel is not shown.
+const SECURITY_ON = moduleIsOn('security');
 
 const STATUS_LABEL: Record<string, string> = {
   SCHEDULED: 'Scheduled',
@@ -1206,7 +1208,7 @@ export default async function VehicleServiceDetailPage({
             </div>
           ) : null}
 
-          <RoadTestsPanel rows={roadTests} ready={service.status === 'COMPLETED'} requestHref={['CHECKED_IN', 'IN_SERVICE', 'COMPLETED', 'READY_FOR_COLLECTION', 'CLOSED'].includes(service.status) && canRoadTest ? `/security/road-tests/new?vehicleServiceId=${service.id}` : null} />
+          {SECURITY_ON ? <RoadTestsPanel rows={roadTests} ready={service.status === 'COMPLETED'} requestHref={['CHECKED_IN', 'IN_SERVICE', 'COMPLETED', 'READY_FOR_COLLECTION', 'CLOSED'].includes(service.status) && canRoadTest ? `/security/road-tests/new?vehicleServiceId=${service.id}` : null} /> : null}
 
           {WARRANTY_ON ? <WarrantyList warranties={warranties} title="Warranties issued" /> : null}
 

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { as, expectHealthy, noSidewaysScroll } from './helpers';
-import { INVENTORY_ENABLED } from './edition';
+import { INVENTORY_ENABLED, inEdition } from './edition';
 
 /**
  * Phone (375 × 812) smoke of the pages people use on the move: they render,
@@ -20,7 +20,7 @@ const PAGES: { role: string; urls: string[] }[] = [
 for (const { role, urls } of PAGES) {
   test(`phone: ${role} — pages render without sideways scroll`, async ({ page }) => {
     await as(page, role);
-    for (const url of urls) {
+    for (const url of urls.filter(inEdition)) {
       await page.goto(url);
       await page.locator('main h1').first().waitFor({ timeout: 20_000 });
       await expectHealthy(page, url);

@@ -1,7 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
+import { SECURITY_ENABLED, SECURITY_OFF } from './edition';
 import { who } from './people';
 import { as, open, uniq, waitOutcome, expectNoUrlError } from './helpers';
 import { pickSearchable } from './workflows';
+
+// Switched off in this edition (lib/modules.ts): the whole file is skipped.
+test.skip(!SECURITY_ENABLED, SECURITY_OFF);
 
 /**
  * Who approves a pass — every case, end to end, as the people really use it:

@@ -31,7 +31,7 @@ const GROUPS: Group[] = [
     areas: [
       { href: '/users', icon: 'users', title: 'Users', text: featureOn('multiBranch') ? 'Invite staff, reset access, assign roles and branches.' : 'Staff records, logins, roles and departments.', needs: 'admin.users.manage' },
       { href: '/roles', icon: 'shield', title: 'Roles', text: 'The roles people hold and what each covers.', needs: 'admin.roles.manage' },
-      { href: '/roles#other-roles', icon: 'user-plus', title: 'Switch on more roles', text: 'Supervisor, Technician, Store, Accounts and Security are off until you switch them on; each then sees only its own work.', needs: 'admin.roles.manage' },
+      { href: '/roles#other-roles', icon: 'user-plus', title: 'Switch on more roles', text: 'Supervisor, Technician, Store and Accounts are off until you switch them on; each then sees only its own work.', needs: 'admin.roles.manage' },
       { href: '/permissions', icon: 'key', title: 'Permissions', text: 'Every permission, and which roles have it.', needs: 'admin.roles.manage' },
     ],
   },

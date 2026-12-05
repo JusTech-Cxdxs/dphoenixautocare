@@ -1,7 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
+import { SECURITY_ENABLED, SECURITY_OFF } from './edition';
 import { who } from './people';
 import { as, expectHealthy, noSidewaysScroll, open, uniq, waitOutcome } from './helpers';
 import { pickSearchable } from './workflows';
+
+// Switched off in this edition (lib/modules.ts): the whole file is skipped.
+test.skip(!SECURITY_ENABLED, SECURITY_OFF);
 
 /**
  * An employee who is not on the Security desk sees only their own side of

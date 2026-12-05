@@ -1,4 +1,5 @@
 import { guardAnyPage } from '@/lib/authz/server';
+import { moduleIsOn } from '@/lib/modules';
 import { getSchedulingOverview } from '@/lib/actions/scheduling';
 import { LoadingLink } from '@/components/LoadingLink';
 import { ScheduleNav } from '@/components/ScheduleNav';
@@ -51,7 +52,7 @@ export default async function SchedulingDashboard() {
         <Kpi icon="activity" label="In progress now" value={g.inProgress.length} />
         <Kpi icon="grid" label="This week" value={g.thisWeek} href="/schedule/calendar" />
         <Kpi icon="arrow-right" label="Next 7 days" value={g.next7Days} href="/schedule/appointments?show=upcoming" />
-        <Kpi icon="badge" label="Visitors today" value={g.visitorsToday} hint="From appointments — Security has them" href="/security" />
+        {moduleIsOn('security') ? <Kpi icon="badge" label="Visitors today" value={g.visitorsToday} hint="From appointments — Security has them" href="/security" /> : null}
         <Kpi icon="room" label="Rooms free right now" value={o.grid.freeRoomsNow ?? '—'} href="/schedule/availability" />
       </div>
 

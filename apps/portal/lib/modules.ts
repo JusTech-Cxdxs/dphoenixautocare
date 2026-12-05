@@ -28,7 +28,7 @@ export const platformModules: PlatformModuleDescriptor[] = [
   { key: 'inventory', name: 'Inventory', status: 'DISABLED', href: '/inventory', icon: 'boxes' },
   { key: 'warranty', name: 'Warranty', status: 'DISABLED', href: '/warranty', icon: 'shield' },
   { key: 'plant', name: 'Assembly plant', status: 'DISABLED', href: '/plant', icon: 'factory' },
-  { key: 'security', name: 'Security', status: 'LIVE', href: '/security', icon: 'shield' },
+  { key: 'security', name: 'Security', status: 'DISABLED', href: '/security', icon: 'shield' },
   { key: 'scheduling', name: 'Scheduling', status: 'LIVE', href: '/schedule', icon: 'calendar' },
   { key: 'analytics', name: 'Business Analytics', status: 'LIVE', href: '/analytics', icon: 'bar-chart' },
   { key: 'notifications', name: 'Notifications', status: 'LIVE', href: '/notifications', icon: 'bell' },
@@ -62,6 +62,9 @@ export const EDITION_FEATURES = {
   // regions, branch switching and "all branches" views are off the screens.
   // The tables and code stay; switching this on brings them back.
   multiBranch: false,
+  // Assisted sessions (a Branch Assistant working on a colleague's account):
+  // off in this edition. The code stays; switching this on brings them back.
+  assistedSessions: false,
 } as const;
 export type EditionFeature = keyof typeof EDITION_FEATURES;
 

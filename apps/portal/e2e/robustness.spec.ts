@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { SECURITY_ENABLED, SECURITY_OFF } from './edition';
 import { as, expectHealthy, uniq, waitOutcome } from './helpers';
 import { db } from './db';
 import { jcForm, suggestion } from './workflows';
@@ -29,6 +30,7 @@ async function fillIncident(page: Page, location: string, description = 'Gate ba
 const incidentsAt = (location: string) => db().securityIncident.count({ where: { location } });
 
 test('a double click on a submit button records ONE incident', async ({ page }) => {
+  test.skip(!SECURITY_ENABLED, SECURITY_OFF);
   const location = `Gate ${uniq()}`;
   await as(page, 'security-officer');
   const form = await fillIncident(page, location);
@@ -39,6 +41,7 @@ test('a double click on a submit button records ONE incident', async ({ page }) 
 });
 
 test('Back and Refresh after saving never save it again', async ({ page }) => {
+  test.skip(!SECURITY_ENABLED, SECURITY_OFF);
   const location = `Yard ${uniq()}`;
   await as(page, 'security-officer');
   const form = await fillIncident(page, location);

@@ -6,7 +6,7 @@
  * tour can never promise a page the catalogue refuses, or the reverse.
  */
 import { STORE_COST_PERMISSIONS, type PermissionKey } from './catalogue';
-import { featureOn } from '../modules';
+import { featureOn, moduleIsOn } from '../modules';
 
 /** Protected areas and the permission(s) any of which opens them (from each page's guard). */
 export const AREAS: { url: string; needs: PermissionKey[] }[] = [
@@ -86,5 +86,5 @@ export const BOTH: { url: string; needs: PermissionKey[] }[] = [
   { url: '/crm/support', needs: ['crm.view', 'support.tickets.manage'] },
 ];
 /** Everyone signed in may open these (the roadmap only in editions that have one, lib/modules.ts). */
-export const EVERYONE = ['/dashboard', '/approvals', '/profile', '/notifications', '/security/exit-passes', '/reminders', '/support/help', ...(featureOn('roadmap') ? ['/roadmap'] : [])];
+export const EVERYONE = ['/dashboard', '/approvals', '/profile', '/notifications', ...(moduleIsOn('security') ? ['/security/exit-passes'] : []), '/reminders', '/support/help', ...(featureOn('roadmap') ? ['/roadmap'] : [])];
 
