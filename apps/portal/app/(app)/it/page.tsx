@@ -1,4 +1,5 @@
 import { getPrincipal, guardPage } from '@/lib/authz/server';
+import { featureOn } from '@/lib/modules';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { getDemoConsoleState } from '@/lib/actions/demo-console';
 import { DemoConsoleCard } from '@/components/DemoConsoleCard';
@@ -100,12 +101,13 @@ export default async function ItControlRoomPage() {
       </div>
 
       <div className="grid gap-6 xl:grid-cols-3">
-        <SectionCard icon="branch" title="People per branch" flush actions={<LoadingLink href="/users" className="text-xs font-medium text-[var(--ejo-primary)] hover:underline">Users →</LoadingLink>}>
+        {/* One workshop (multiBranch off): no branch comparison. */}
+        {featureOn('multiBranch') ? <SectionCard icon="branch" title="People per branch" flush actions={<LoadingLink href="/users" className="text-xs font-medium text-[var(--ejo-primary)] hover:underline">Users →</LoadingLink>}>
           <table className="w-full text-left text-sm">
             <thead><tr className="text-[11px] uppercase tracking-wide text-[var(--ejo-text-muted)]"><th className="px-4 py-2 font-semibold">Branch</th><th className="px-3 py-2 text-right font-semibold">People</th><th className="px-3 py-2 text-right font-semibold">Active 7 d</th><th className="px-4 py-2 text-right font-semibold">Never</th></tr></thead>
             <tbody>{it.branches.map((b) => <tr key={b.id} className="border-t border-[var(--ejo-border)]"><td className="px-4 py-2 font-medium">{b.name}</td><td className="px-3 py-2 text-right tabular-nums">{b.people}</td><td className="px-3 py-2 text-right tabular-nums">{b.active7d}</td><td className={`px-4 py-2 text-right tabular-nums ${b.neverSignedIn ? 'text-[var(--ejo-warning-text)]' : ''}`}>{b.neverSignedIn}</td></tr>)}</tbody>
           </table>
-        </SectionCard>
+        </SectionCard> : null}
         <SectionCard icon="shield" title="Roles in use" actions={<LoadingLink href="/roles" className="text-xs font-medium text-[var(--ejo-primary)] hover:underline">Roles →</LoadingLink>}>
           <ul className="space-y-1.5 text-sm">
             {it.roles.filter((r) => r.people > 0).slice(0, 12).map((r) => {

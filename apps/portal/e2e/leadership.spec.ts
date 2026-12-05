@@ -109,7 +109,7 @@ test('an IT administrator has the IT control room; the branch bar only with seve
   await visitHealthy(page, '/it');
   const room = page.getByTestId('it-control-room');
   await expect(room.getByRole('heading', { name: 'IT control room', level: 1 })).toBeVisible();
-  for (const h of ['Health checks', 'Sign-ins, last seven days', 'People per branch', 'Roles in use', 'Errors', 'Access changes', 'Scheduled jobs']) {
+  for (const h of ['Health checks', 'Sign-ins, last seven days', ...(MULTI_BRANCH ? ['People per branch'] : []), 'Roles in use', 'Errors', 'Access changes', 'Scheduled jobs']) {
     await expect(room.getByRole('heading', { name: h, exact: true }).first(), h).toBeVisible();
   }
   await expect(page.getByRole('button', { name: 'Brief me on IT' })).toBeVisible();
