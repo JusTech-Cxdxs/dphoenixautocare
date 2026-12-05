@@ -30,6 +30,9 @@ test('registering a vehicle offers an optional colour with suggestions', async (
 
 test('the colour is saved tidied, shown on the vehicle, and suggested next time', async ({ page }) => {
   const v = await freshVehicle('CLR');
+  // Editing needs every required field, the chassis/VIN included (17 characters).
+  const vin = `CLR${Date.now().toString(36).toUpperCase()}`.padEnd(17, '7').slice(0, 17);
+  await db().customerVehicle.update({ where: { id: v.id }, data: { chassisNumber: vin } });
   await as(page, SOLO_DESK);
   await open(page, `/workshop/vehicles/${v.id}/edit?edit=true`);
   const colour = page.getByLabel('Colour (optional)');
