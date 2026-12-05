@@ -1,6 +1,6 @@
 /**
  * Loads (or removes) the whole demo in the demo organisation, "D'Phoenix
- * Autocare (Demo)": the demo people with their sign-ins
+ * Autocare" (isDemo): the demo people with their sign-ins
  * (lib/demo/people-load.ts, when DEMO_STAFF_PASSWORD is set) and the seven
  * months of the Victoria Island Workshop (lib/workshop/demo):
  *

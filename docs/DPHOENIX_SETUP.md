@@ -85,9 +85,9 @@ digits). On a computer: `openssl rand -base64 48`.
 | `DATABASE_URL` | transaction pooler string (step 1.2) |
 | `DIRECT_URL` | session pooler string (step 1.2) |
 | `BETTER_AUTH_SECRET` | a random secret — **the same value in both projects** |
-| `BETTER_AUTH_URL` | the staff portal address, e.g. `https://dphoenix-staff.vercel.app` (later `https://staff.dphoenixautocare.com`) |
+| `BETTER_AUTH_URL` | the staff portal address, e.g. `https://dphoenix-staff.vercel.app` (later `https://portal.DOMAIN`, see [DOMAIN_AND_EMAIL_SETUP.md](DOMAIN_AND_EMAIL_SETUP.md)) |
 | `NEXT_PUBLIC_PORTAL_URL` | the same staff portal address |
-| `NEXT_PUBLIC_WEBSITE_URL` | the customer portal address, e.g. `https://dphoenix-customers.vercel.app` |
+| `NEXT_PUBLIC_WEBSITE_URL` | the customer portal address, e.g. `https://dphoenix-customers.vercel.app` (later `https://my.DOMAIN`) |
 | `NEXT_PUBLIC_ORGANISATION_NAME` | `D'Phoenix Autocare` |
 | `MASTER_ADMIN_NAME` | your name as it should appear |
 | `MASTER_ADMIN_EMAIL` | `<your email>` — your first sign-in (the platform administrator) |
@@ -235,7 +235,7 @@ can be undone in one click afterwards.
    update those records.
 
 To show the portal to someone without touching real customers, use the demo: it lives in its own
-organisation, *D'Phoenix Autocare (Demo)* — see `docs/DPHOENIX_DEMO.md`.
+organisation, *D'Phoenix Autocare* (slug `dphoenix-demo`, marked as the demo) — see `docs/DPHOENIX_DEMO.md`.
 
 ## 4. Scheduled jobs
 
@@ -447,13 +447,10 @@ model supports tool calling — for example OpenAI (`https://api.openai.com/v1`)
 
 ## 7. Your domain (recommended)
 
-1. Staff portal project → **Settings → Domains** → add `staff.dphoenixautocare.com`. Customer portal →
-   add `my.dphoenixautocare.com`. Add the DNS records Vercel shows at your domain registrar.
-2. Update `BETTER_AUTH_URL`, `NEXT_PUBLIC_PORTAL_URL` and `NEXT_PUBLIC_WEBSITE_URL` in **both** projects
-   to the new addresses. Put the old `vercel.app` addresses in `BETTER_AUTH_TRUSTED_ORIGINS` while you
-   move. Redeploy both.
-3. Run the two scheduler scripts again with the new staff address (step 4).
-4. On your public website, link **"Customer portal"** to `https://my.dphoenixautocare.com`.
+Everything for the move to the company's own domain (`portal.DOMAIN` for staff, `my.DOMAIN` for
+customers, Zoho Mail for the company mailbox and Resend for the system's emails) is in
+[DOMAIN_AND_EMAIL_SETUP.md](DOMAIN_AND_EMAIL_SETUP.md): the DNS records, the Vercel steps, the
+environment variables for both projects and the buttons for the main website.
 
 ## 8. Branding — what is already done
 

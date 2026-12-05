@@ -1,19 +1,56 @@
-import nodemailer from 'nodemailer';
-import { htmlToText } from './email-templates/layout';
+import nodemailer, { type Transporter } from 'nodemailer';
+import { htmlToText, CONTACT_MARKER, contactFooterHtml } from './email-templates/layout';
+import { mailProvider, sendViaResend, shouldFallBack, systemSender, type OutboundMessage } from './mail/outbound';
+import { organisationContact } from './mail/org-contact';
 
 /**
- * The one outbound-email helper. SMTP settings come from the environment
- * (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD or SMTP_PASS, SMTP_FROM);
- * nothing is hard-coded.
+ * The one outbound-email helper for the system's automatic emails. Nothing is
+ * hard-coded: lib/mail/outbound.ts picks Resend (RESEND_API_KEY) or SMTP
+ * (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD or SMTP_PASS), with SMTP as
+ * the fallback when both are set. Sender: EMAIL_FROM (or SMTP_FROM);
+ * replies: EMAIL_REPLY_TO.
  */
-const transporter = nodemailer.createTransport({
-  host: process.env.SMTP_HOST,
-  port: Number(process.env.SMTP_PORT ?? 587),
-  secure: Number(process.env.SMTP_PORT) === 465,
-  auth: process.env.SMTP_USER
-    ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD ?? process.env.SMTP_PASS }
-    : undefined,
-});
+let transporter: Transporter | null = null;
+
+function smtp(): Transporter {
+  transporter ??= nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port: Number(process.env.SMTP_PORT ?? 587),
+    secure: Number(process.env.SMTP_PORT) === 465,
+    auth: process.env.SMTP_USER
+      ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD ?? process.env.SMTP_PASS }
+      : undefined,
+  });
+  return transporter;
+}
+
+async function sendBySmtp(msg: OutboundMessage): Promise<void> {
+  const { from, replyTo } = systemSender();
+  await smtp().sendMail({ from, ...(replyTo ? { replyTo } : {}), to: msg.to, ...(msg.bcc?.length ? { bcc: msg.bcc } : {}), subject: msg.subject, html: msg.html, text: msg.text, headers: msg.headers, attachments: msg.attachments });
+}
+
+/** Resend first when configured; SMTP when it is the only option or Resend is down. */
+export async function deliver(msg: OutboundMessage): Promise<void> {
+  const provider = mailProvider();
+  if (provider === 'resend') {
+    try {
+      await sendViaResend(msg);
+      return;
+    } catch (err) {
+      if (!shouldFallBack(err)) throw err;
+      // eslint-disable-next-line no-console
+      console.warn(JSON.stringify({ level: 'warn', at: 'email', message: 'Resend failed; sent by SMTP instead.', reason: err instanceof Error ? err.message : 'unknown' }));
+    }
+  }
+  await sendBySmtp(msg);
+}
+
+/** Fills the footer's contact line from Settings → Organisation when the template left it open. */
+export async function withContactLine(html: string): Promise<string> {
+  if (!html.includes(CONTACT_MARKER)) return html;
+  const line = contactFooterHtml(await organisationContact());
+  return html.replace(CONTACT_MARKER, line);
+}
 
 export type EmailAttachment = {
   filename: string;
@@ -54,13 +91,13 @@ export async function sendEmail(to: string | null | undefined, subject: string, 
   // The observer copy is for staff workflow mail only: never sign-in links or
   // account emails (observer: false), never mail to customers or outsiders.
   const watch = options.observer === false ? [] : await staffOnly(to).then((ok) => (ok ? observerCopies(to) : [])).catch(() => []);
-  await transporter.sendMail({
-    from: process.env.SMTP_FROM ?? 'EJO 100 <no-reply@example.com>',
+  const body = await withContactLine(html);
+  await deliver({
     to,
     ...(watch.length ? { bcc: watch } : {}),
     subject,
-    html,
-    text: options.text ?? htmlToText(html),
+    html: body,
+    text: options.text ?? htmlToText(body),
     headers: options.headers,
     attachments,
   });

@@ -85,7 +85,8 @@ test('two customer-portal sign-ins: an individual and a fleet company on credit 
 
 test('the demo has its own organisation: dphoenix-demo by default (DEMO_ORG_SLUG changes it), never the real dphoenix-autocare nor one with its own records', () => {
   assert.equal(DEMO_ORG_SLUG, 'dphoenix-demo');
-  assert.equal(DEMO_ORG_NAME, "D'Phoenix Autocare (Demo)");
+  // No "(Demo)" in names that reach emails and printouts; isDemo and the slug mark it.
+  assert.equal(DEMO_ORG_NAME, "D'Phoenix Autocare");
   assert.equal(REAL_ORG_SLUG, 'dphoenix-autocare');
   assert.equal(demoOrgSlug({}), 'dphoenix-demo');
   assert.equal(demoOrgSlug({ DEMO_ORG_SLUG: ' my-demo ' }), 'my-demo');
@@ -93,7 +94,11 @@ test('the demo has its own organisation: dphoenix-demo by default (DEMO_ORG_SLUG
   assert.match(org, /if \(org\.slug === REAL_ORG_SLUG\) return/);
   assert.match(org, /prisma\.customer\.count\(\{ where: \{ organisationId: org\.id \} \}\)/);
   assert.match(org, /isDemo: true/);
-  assert.match(org, /name: 'Victoria Island Workshop \(Demo\)'/);
+  assert.match(org, /name: 'Victoria Island Workshop', code: 'DPD'/);
+  // Older "(Demo)" labels are renamed in place on the next run, only in the demo organisation, never deleted.
+  assert.match(org, /export async function renameOldDemoLabels/);
+  assert.match(org, /if \(!org\?\.isDemo\) return null;/);
+  assert.doesNotMatch(org.replace(/const OLD_NAMES = [^\n]+/, ''), /\(Demo\)'|\(demo\)'|\(DEMO\)"|'Demo Bank'/);
   const people = read('apps/portal/scripts/demo-people.ts');
   assert.match(people, /ensureDemoOrganisation\(prisma, demoOrgSlug\(env\)\)/);
   assert.ok(!OLD_ORGANISATION.test(people + org + read('apps/portal/lib/demo/people-load.ts')));

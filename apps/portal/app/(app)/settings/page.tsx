@@ -19,7 +19,7 @@ const GROUPS: Group[] = [
   {
     id: 'organisation', title: 'Organisation', text: 'Who you are and how you are organised.',
     areas: [
-      { href: '/organisation', icon: 'building', title: 'Organisation profile', text: 'Name, logo, contacts, business units and the website ID.', needs: 'admin.organisation.manage' },
+      { href: '/organisation', icon: 'building', title: 'Organisation profile', text: 'Name, address, phones, email, TIN, bank details, business units and the website ID.', needs: 'admin.organisation.manage' },
       { href: '/organisation/people', icon: 'users', title: 'People we publish', text: 'Leadership and heads of department Enyo can introduce (“who is …”).', needs: 'admin.organisation.manage' },
       // One workshop (multiBranch off): no Branches page; Structure is the plain list of departments.
       ...(featureOn('multiBranch') ? [{ href: '/branches', icon: 'branch', title: 'Branches and departments', text: 'Locations, departments and teams.', needs: 'admin.structure.manage' } as Area] : []),
@@ -159,7 +159,7 @@ export default async function SettingsPage() {
                 {emails7d.sent} sent · <span className={emails7d.failed ? 'text-[var(--ejo-error)]' : ''}>{emails7d.failed} failed</span>
               </p>
               {emails7d.lastError ? <p className="mt-2 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-error)]/10 p-3 text-xs text-[var(--ejo-error)]">Last error: {emails7d.lastError}</p> : null}
-              <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Failures usually mean the mail settings (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM) are missing or wrong in Vercel.</p>
+              <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Failures usually mean the mail settings are missing or wrong in Vercel: RESEND_API_KEY, EMAIL_FROM and EMAIL_REPLY_TO (or, for SMTP, SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD). See docs/DOMAIN_AND_EMAIL_SETUP.md.</p>
             </div>
           ) : null}
         </section>

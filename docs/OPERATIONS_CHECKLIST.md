@@ -28,7 +28,9 @@ Names only. Values never go into the repository, chat, or tickets.
 | `NEXT_PUBLIC_WEBSITE_URL` | yes | The website's public address (customer links) |
 | `NEXT_PUBLIC_ORGANISATION_NAME` | yes | Name on the sign-in pages, e.g. `D'Phoenix Autocare` |
 | `CRON_SECRET` | yes | Long random secret for the scheduled jobs |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | yes | Outgoing email |
+| `EMAIL_FROM`, `EMAIL_REPLY_TO` | yes | The system's sender and reply-to ([DOMAIN_AND_EMAIL_SETUP.md](DOMAIN_AND_EMAIL_SETUP.md)) |
+| `RESEND_API_KEY` | recommended | Sends through Resend's API; SMTP becomes the fallback |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | yes, unless Resend is set | Outgoing email by SMTP (and the fallback when Resend is down). `SMTP_FROM` still works as the sender when `EMAIL_FROM` is not set |
 | `PLATFORM_OWNER_EMAIL` | yes | The platform owner account |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | optional (recommended on free plans) | Instant notifications; also cuts each open tab's regular checks from every 10 s to every minute ([FREE_PLAN.md](FREE_PLAN.md)) |
 | `DATABASE_SPACE_LIMIT_MB` | optional | The database plan's size in MB (default `500`, Supabase Free). Imports that would not fit are refused and a load near the limit pauses; `0` switches the checks off ([FREE_PLAN.md](FREE_PLAN.md)) |

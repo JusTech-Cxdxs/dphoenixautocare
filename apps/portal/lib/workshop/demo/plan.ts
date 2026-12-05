@@ -576,7 +576,7 @@ export function planWorkshopDemo(anchor: Date): WorkshopDemoPlan {
     }
   }
   // Today, deliberately: one visitor long overdue, one just in, two still expected.
-  visits.push({ key: `vis${visits.length + 1}`, status: 'CHECKED_IN', visitorName: 'Mr Ibikunle (insurance assessor)', company: 'Insurance assessor (demo)', phone: '0800 000 0699', purpose: 'Insurance assessor inspection', hostKey: who(P.supFleet), expectedAt: plus(now, -3.5 * HOUR), durationMinutes: 60, vehicleType: 'CAR', plate: plate(), checkedInAt: plus(now, -3.2 * HOUR), checkedOutAt: null, walkIn: false, createdAt: plus(now, -26 * HOUR) });
+  visits.push({ key: `vis${visits.length + 1}`, status: 'CHECKED_IN', visitorName: 'Mr Ibikunle (insurance assessor)', company: 'Insurance assessor', phone: '0800 000 0699', purpose: 'Insurance assessor inspection', hostKey: who(P.supFleet), expectedAt: plus(now, -3.5 * HOUR), durationMinutes: 60, vehicleType: 'CAR', plate: plate(), checkedInAt: plus(now, -3.2 * HOUR), checkedOutAt: null, walkIn: false, createdAt: plus(now, -26 * HOUR) });
   visits.push({ key: `vis${visits.length + 1}`, status: 'CHECKED_IN', visitorName: 'Mrs Okoye-Bello', company: null, phone: '0800 000 0698', purpose: 'Collecting a vehicle', hostKey: who(P.frontdesk), expectedAt: plus(now, -40 * 60_000), durationMinutes: 60, vehicleType: 'ON_FOOT', plate: null, checkedInAt: plus(now, -25 * 60_000), checkedOutAt: null, walkIn: true, createdAt: plus(now, -25 * 60_000) });
   visits.push({ key: `vis${visits.length + 1}`, status: 'EXPECTED', visitorName: 'Fleet Manager, RCL Africa', company: 'RCL Africa', phone: '0800 000 0311', purpose: 'Fleet account meeting', hostKey: who(P.manager), expectedAt: plus(now, 1.5 * HOUR), durationMinutes: 90, vehicleType: 'CAR', plate: plate(), checkedInAt: null, checkedOutAt: null, walkIn: false, createdAt: plus(now, -2 * DAY) });
   visits.push({ key: `vis${visits.length + 1}`, status: 'EXPECTED', visitorName: 'Accounts officer, Dori Construction', company: 'Dori Construction', phone: '0800 000 0324', purpose: 'Paying an invoice', hostKey: who(P.finance), expectedAt: plus(now, 3 * HOUR), durationMinutes: 45, vehicleType: 'CAR', plate: plate(), checkedInAt: null, checkedOutAt: null, walkIn: false, createdAt: plus(now, -DAY) });
@@ -607,18 +607,18 @@ export function planWorkshopDemo(anchor: Date): WorkshopDemoPlan {
   });
   // Parts bought outside arrive at the gate (the Store is off: they go straight to the bay).
   const deliveries: DemoDelivery[] = [];
-  const vendors = ['Ladipo parts vendor (demo)', 'Toyota parts dealer (demo)', 'Tyre distributor (demo)', 'Lubricants distributor (demo)'];
+  const vendors = ['Ladipo parts vendor', 'Toyota parts dealer', 'Tyre distributor', 'Lubricants distributor'];
   for (let i = 0; i < 24; i += 1) {
     const d = workingDayBack(int(r, 1, 200));
     const arrivedAt = at(d, int(r, 9, 15), int(r, 0, 59));
     const supplierName = pick(r, vendors);
     deliveries.push({ key: `dlv${i + 1}`, status: 'LEFT', supplierName, items: supplierName.startsWith('Tyre') ? `${int(r, 4, 12)} tyres` : supplierName.startsWith('Lubricants') ? `Engine oil, ${int(r, 10, 40)} litres` : `${int(r, 1, 6)} parts for job cards in the bay`, expectedAt: plus(arrivedAt, -30 * 60_000), arrivedAt, receivedAt: plus(arrivedAt, 10 * 60_000), leftAt: plus(arrivedAt, 25 * 60_000), driverName: pick(r, ['Mr Sule', 'Mr Chukwu', 'Mr Bako', 'Mr Ikenna']), plate: plate(), createdAt: plus(arrivedAt, -DAY) });
   }
-  deliveries.push({ key: 'dlv-today-1', status: 'AT_GATE', supplierName: 'Toyota parts dealer (demo)', items: 'Radiator and thermostat for the Hilux in the fleet bay', expectedAt: plus(now, -20 * 60_000), arrivedAt: plus(now, -8 * 60_000), receivedAt: null, leftAt: null, driverName: 'Mr Chukwu', plate: plate(), createdAt: plus(now, -DAY) });
-  deliveries.push({ key: 'dlv-today-2', status: 'EXPECTED', supplierName: 'Tyre distributor (demo)', items: 'Eight 17-inch tyres', expectedAt: plus(now, 2.5 * HOUR), arrivedAt: null, receivedAt: null, leftAt: null, driverName: 'Mr Bako', plate: plate(), createdAt: plus(now, -2 * DAY) });
+  deliveries.push({ key: 'dlv-today-1', status: 'AT_GATE', supplierName: 'Toyota parts dealer', items: 'Radiator and thermostat for the Hilux in the fleet bay', expectedAt: plus(now, -20 * 60_000), arrivedAt: plus(now, -8 * 60_000), receivedAt: null, leftAt: null, driverName: 'Mr Chukwu', plate: plate(), createdAt: plus(now, -DAY) });
+  deliveries.push({ key: 'dlv-today-2', status: 'EXPECTED', supplierName: 'Tyre distributor', items: 'Eight 17-inch tyres', expectedAt: plus(now, 2.5 * HOUR), arrivedAt: null, receivedAt: null, leftAt: null, driverName: 'Mr Bako', plate: plate(), createdAt: plus(now, -2 * DAY) });
   for (const d of deliveries) if (d.createdAt > now) d.createdAt = plus(now, -HOUR);
   const contractors: DemoContractor[] = [{
-    key: 'ctr1', status: 'APPROVED', company: 'Roofing contractor (demo)', work: 'Replace the roof sheets over the wash bay', workArea: 'Wash bay and bays 5–6', leadName: 'Mr Okeke', teamSize: 4, validFrom: plus(today, -3 * DAY), validUntil: plus(today, 4 * DAY), hostKey: who(P.manager), requestedByKey: who(P.manager), managerAt: plus(today, -4 * DAY + 14 * HOUR),
+    key: 'ctr1', status: 'APPROVED', company: 'Roofing contractor', work: 'Replace the roof sheets over the wash bay', workArea: 'Wash bay and bays 5–6', leadName: 'Mr Okeke', teamSize: 4, validFrom: plus(today, -3 * DAY), validUntil: plus(today, 4 * DAY), hostKey: who(P.manager), requestedByKey: who(P.manager), managerAt: plus(today, -4 * DAY + 14 * HOUR),
     attendance: ([1, 2, 3].map((k) => { const d = plus(today, -k * DAY); return { date: d, workers: 4, inAt: at(d, 8, 5), outAt: at(d, 16, 40) as Date | null }; }).filter((a) => isWorkDay(a.date))).concat(isWorkDay(today) && at(today, 8, 10) <= now ? [{ date: today, workers: 3, inAt: at(today, 8, 10), outAt: null }] : []),
   }];
   // The team is still on site: on a day it does not work, the last day's sign-out is open.

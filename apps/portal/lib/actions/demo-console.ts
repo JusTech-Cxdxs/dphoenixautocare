@@ -3,7 +3,7 @@
 /**
  * The platform team's demo console (IT control room → Demo organisation):
  * which organisation is the demo, how much demo is in it, one button to make
- * the demo organisation ("D'Phoenix Autocare (Demo)", kept apart from the
+ * the demo organisation ("D'Phoenix Autocare", marked isDemo, kept apart from the
  * real one), one to load it again as of now (people → workshop) and one to
  * take the demo records out. The same code as `npm run demo:reset`.
  *
