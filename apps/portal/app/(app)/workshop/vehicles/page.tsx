@@ -143,7 +143,7 @@ export default async function WorkshopVehiclesPage({
                 <label className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Owner</label>
                 <CustomerSearchField required />
               </div>
-              <VehicleMakeModelPicker />
+              <VehicleMakeModelPicker colour={<VehicleColourField id="workshop-vehicles-colour" />} />
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="workshop-vehicles-year" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Year <span className="text-[var(--ejo-error)]">*</span></label>
@@ -178,8 +178,6 @@ export default async function WorkshopVehiclesPage({
                 <label htmlFor="workshop-vehicles-engineNumber" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Engine number</label>
                 <input id="workshop-vehicles-engineNumber" name="engineNumber" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]" />
               </div>
-
-              <VehicleColourField id="workshop-vehicles-colour" />
 
               <SubmitButton
                 label="Register vehicle"

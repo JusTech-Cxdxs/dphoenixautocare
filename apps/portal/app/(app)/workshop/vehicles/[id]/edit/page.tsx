@@ -199,6 +199,7 @@ export default async function VehiclePage({
               defaultMake={vehicle.make ?? undefined}
               defaultModel={vehicle.model ?? undefined}
               defaultEngineType={vehicle.engineType ?? undefined}
+              colour={<VehicleColourField id="vehicles-edit-colour" defaultValue={vehicle.colour} />}
             />
 
             <div className="grid grid-cols-2 gap-3">
@@ -249,8 +250,6 @@ export default async function VehiclePage({
                 className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]"
               />
             </div>
-
-            <VehicleColourField id="vehicles-edit-colour" defaultValue={vehicle.colour} />
 
             <div className="border-t border-[var(--ejo-border)] pt-4">
               <p className="mb-2 text-xs font-medium text-[var(--ejo-text-muted)]">This vehicle&apos;s own service interval</p>

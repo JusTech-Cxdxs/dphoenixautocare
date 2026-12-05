@@ -29,7 +29,11 @@ test('the colour is optional on registering and editing a vehicle, and saved thr
   assert.match(field, /name="colour"/);
   assert.doesNotMatch(field, /\brequired\b/);
   assert.match(field, /<datalist/);
-  assert.match(src('app/(app)/workshop/vehicles/page.tsx'), /<VehicleColourField id="workshop-vehicles-colour"/);
+  // Next to Make, Model and Engine (inside the picker, under Engine), on both forms.
+  assert.match(src('app/(app)/workshop/vehicles/page.tsx'), /<VehicleMakeModelPicker colour=\{<VehicleColourField id="workshop-vehicles-colour" \/>\} \/>/);
+  assert.match(src('app/(app)/workshop/vehicles/[id]/edit/page.tsx'), /colour=\{<VehicleColourField id="vehicles-edit-colour"/);
+  const picker = src('components/VehicleMakeModelPicker.tsx');
+  assert.ok(picker.indexOf('{colour}') > picker.indexOf('name="engineType"'), 'under Engine');
   assert.match(src('app/(app)/workshop/vehicles/[id]/edit/page.tsx'), /<VehicleColourField id="vehicles-edit-colour" defaultValue=\{vehicle\.colour\}/);
   const actions = src('lib/actions/workshop.ts');
   assert.equal(actions.match(/colour: cleanColour\(input\.colour\)/g)?.length, 2, 'create and update');

@@ -24,6 +24,10 @@ test('registering a vehicle offers an optional colour with suggestions', async (
   const colour = page.getByLabel('Colour (optional)');
   await expect(colour).toBeVisible();
   await expect(colour).not.toHaveAttribute('required', /.*/);
+  // In the Make → Model → Engine block, right under Engine, before Year.
+  const [engine, col, year] = await Promise.all([page.getByLabel('Engine', { exact: true }).boundingBox(), colour.boundingBox(), page.getByLabel('Year').boundingBox()]);
+  expect(engine!.y).toBeLessThan(col!.y);
+  expect(col!.y).toBeLessThan(year!.y);
   const options = await page.locator('#workshop-vehicles-colour-suggestions option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
   for (const c of ['White', 'Black', 'Silver', 'Grey']) expect(options, c).toContain(c);
 });
