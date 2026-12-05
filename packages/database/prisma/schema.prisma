@@ -789,6 +789,9 @@ model CustomerVehicle {
   // engine serial number (engineNumber). One model name can have different
   // engines, and different models can share one.
   engineType   String?
+  // Body colour (optional), e.g. "Silver": typed freely, with suggestions
+  // (lib/vehicle-colours.ts).
+  colour       String?
   mileage       Int?     // last known odometer reading, updated at each Job Card check-in
   // The vehicle's own service interval, overriding the organisation's
   // default (Organisation.primaryServiceIntervalKm/Days) when set.

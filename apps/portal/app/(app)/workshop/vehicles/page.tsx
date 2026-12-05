@@ -14,6 +14,7 @@ import { BinnedNotice } from '@/components/RecycleBinPanel';
 import { SegmentedCodeInput } from '@/components/SegmentedCodeInput';
 import { CustomerSearchField } from '@/components/CustomerSearchField';
 import { VehicleMakeModelPicker } from '@/components/VehicleMakeModelPicker';
+import { VehicleColourField } from '@/components/VehicleColourField';
 import { CategoryFilterTabs } from '@/components/CategoryFilterTabs';
 import { formatDateTimeCompact } from '@/lib/utils/format-date';
 import { LiveSearchInput } from '@/components/LiveSearchInput';
@@ -109,6 +110,7 @@ export default async function WorkshopVehiclesPage({
                       <LoadingLink href={`/workshop/vehicles/${v.id}/edit`} className="hover:underline hover:text-[var(--ejo-text)]">
                         {[v.year, v.make, v.model].filter(Boolean).join(' ') || '—'}
                       </LoadingLink>
+                      {v.colour ? <span className="block text-xs">{v.colour}</span> : null}
                     </td>
                     <td data-label="Type" className="px-4 py-3 text-[var(--ejo-text-muted)]">
                       {v.vehicleType === 'PASSENGER' ? 'Passenger' : v.vehicleType === 'COMMERCIAL' ? 'Commercial' : '—'}
@@ -176,6 +178,8 @@ export default async function WorkshopVehiclesPage({
                 <label htmlFor="workshop-vehicles-engineNumber" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Engine number</label>
                 <input id="workshop-vehicles-engineNumber" name="engineNumber" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]" />
               </div>
+
+              <VehicleColourField id="workshop-vehicles-colour" />
 
               <SubmitButton
                 label="Register vehicle"

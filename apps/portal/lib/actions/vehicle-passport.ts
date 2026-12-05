@@ -36,7 +36,7 @@ export type VehiclePassport = {
   /** The VIN's own check digit (null: not a 17-character VIN). */
   checkDigitOk: boolean | null;
   description: string | null;
-  vehicle: { id: string; plate: string | null; make: string | null; model: string | null; year: number | null; engineNumber: string | null; mileage: number | null; customer: { id: string; name: string } | null; registeredAt: Date } | null;
+  vehicle: { id: string; plate: string | null; make: string | null; model: string | null; year: number | null; engineNumber: string | null; colour: string | null; mileage: number | null; customer: { id: string; name: string } | null; registeredAt: Date } | null;
   stages: LifeStage[];
   now: string | null;
   after: {
@@ -70,7 +70,7 @@ export async function getVehiclePassport(raw: string): Promise<VehiclePassport |
   const [vehicle, records] = await Promise.all([
     prisma.customerVehicle.findFirst({
       where: { chassisNumber: { equals: vin, mode: 'insensitive' }, customer: fence },
-      select: { id: true, plateNumber: true, make: true, model: true, year: true, engineNumber: true, mileage: true, createdAt: true, customer: { select: { id: true, fullName: true } } },
+      select: { id: true, plateNumber: true, make: true, model: true, year: true, engineNumber: true, colour: true, mileage: true, createdAt: true, customer: { select: { id: true, fullName: true } } },
     }),
     prisma.vehicleHistoryRecord.findMany({
       where: { ...fence, vinKey: vin, voidedAt: null },
@@ -148,7 +148,7 @@ export async function getVehiclePassport(raw: string): Promise<VehiclePassport |
     vin,
     checkDigitOk: vinCheckDigitOk(vin),
     description: vehicle ? [vehicle.make, vehicle.model, vehicle.year].filter(Boolean).join(' ') : plantVehicle ? [plantVehicle.make, plantVehicle.modelName ?? plantVehicle.modelCode].join(' ') : kits[0] ? (modelByCode(kits[0].modelCode)?.name.replace(/ \(.*\)$/, '') ?? kits[0].modelCode) : model,
-    vehicle: vehicle ? { id: vehicle.id, plate: vehicle.plateNumber, make: vehicle.make, model: vehicle.model, year: vehicle.year, engineNumber: vehicle.engineNumber, mileage: vehicle.mileage, customer: canCustomers && vehicle.customer ? { id: vehicle.customer.id, name: vehicle.customer.fullName } : null, registeredAt: vehicle.createdAt } : null,
+    vehicle: vehicle ? { id: vehicle.id, plate: vehicle.plateNumber, make: vehicle.make, model: vehicle.model, year: vehicle.year, engineNumber: vehicle.engineNumber, colour: vehicle.colour, mileage: vehicle.mileage, customer: canCustomers && vehicle.customer ? { id: vehicle.customer.id, name: vehicle.customer.fullName } : null, registeredAt: vehicle.createdAt } : null,
     stages,
     now: currentStage(stages)?.label ?? null,
     after: {
