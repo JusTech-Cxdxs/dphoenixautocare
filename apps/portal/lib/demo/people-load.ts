@@ -186,7 +186,7 @@ async function placeProfiles(prisma: PrismaClient, ids: Map<string, string>): Pr
         userId, jobTitle: s.jobTitle, employmentType: 'Full-time', employmentStatus: 'Active',
         dateEmployed: new Date(Date.UTC(2015 + (s.email.length % 9), s.name.length % 12, 1 + (s.email.length % 27))),
         reportingManagerId: s.reportsTo ? ids.get(s.reportsTo) ?? null : null,
-        emergencyContactName: 'Next of kin (demo)', emergencyContactRelationship: 'Spouse', emergencyContactPhone: '0800 000 0000',
+        emergencyContactName: 'Next of kin', emergencyContactRelationship: 'Spouse', emergencyContactPhone: '0800 000 0000',
       },
     });
   }

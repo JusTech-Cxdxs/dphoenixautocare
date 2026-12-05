@@ -2,7 +2,7 @@
 
 The demo is a working copy of the Victoria Island workshop that anyone can
 be shown without touching a real customer: its own organisation,
-**D'Phoenix Autocare (Demo)** (`dphoenix-demo`), with its own Victoria Island
+**D'Phoenix Autocare** (`dphoenix-demo`), with its own Victoria Island
 workshop, kept apart from the real organisation (`dphoenix-autocare`),
 which never receives a demo record. It has a person for every role —
 **Headquarters** (organisation-wide, no branch) and the **Victoria Island

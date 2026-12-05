@@ -7,6 +7,7 @@ import 'server-only';
  *
  * Organisation-fenced everywhere: every query carries the organisation.
  */
+import { senderDomain } from '@/lib/mail/outbound';
 import { asCalendar, effectiveHolidays, isIsoDay, type HolidayCalendar } from './holidays';
 import { randomBytes } from 'node:crypto';
 import { prisma, type Prisma } from '@ejo/database';
@@ -294,7 +295,7 @@ export type Outgoing = { organisationId: string; ticketId: string; mailboxId: st
  */
 export async function sendFromSupport(o: Outgoing): Promise<{ messageId: string; via: 'mailbox' | 'system' }> {
   const box = o.mailboxId ? await prisma.supportMailbox.findFirst({ where: { id: o.mailboxId, organisationId: o.organisationId, status: { not: 'PAUSED' } }, select: MAILBOX_SECRET_SELECT }) : null;
-  const domain = (box?.address ?? process.env.SMTP_FROM ?? 'support.local').replace(/^.*@/, '').replace(/[>\s].*$/, '');
+  const domain = box?.address ? box.address.replace(/^.*@/, '').replace(/[>\s].*$/, '') : senderDomain();
   const messageId = newMessageId(o.ticketId, domain, randomBytes(6).toString('hex'));
   const headers: Record<string, string> = {
     ...(o.automatic ? autoReplyHeaders(o.inReplyTo, o.references) : { ...(o.inReplyTo ? { 'In-Reply-To': o.inReplyTo } : {}), ...(o.references?.length ? { References: o.references.slice(-10).join(' ') } : {}) }),

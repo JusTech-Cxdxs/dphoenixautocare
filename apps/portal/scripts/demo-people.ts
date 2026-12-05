@@ -5,7 +5,7 @@
  *   npm run demo:people                     the organisation(s) marked as a demo
  *   npm run demo:people -- --org <slug>     that organisation (made, or marked, first)
  *
- * The demo lives in its own organisation, "D'Phoenix Autocare (Demo)" (slug
+ * The demo lives in its own organisation, "D'Phoenix Autocare" marked isDemo (slug
  * dphoenix-demo, or DEMO_ORG_SLUG), never in the real one: with no
  * organisation marked yet, that demo organisation is made — its own
  * Victoria Island workshop and departments — and the log says so. The real

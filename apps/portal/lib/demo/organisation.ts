@@ -1,5 +1,6 @@
 /**
- * The demo organisation: "D'Phoenix Autocare (Demo)", slug dphoenix-demo,
+ * The demo organisation: "D'Phoenix Autocare", slug dphoenix-demo, marked
+ * isDemo (the IT control room's Demo organisation card shows the Demo label),
  * kept apart from the real D'Phoenix Autocare organisation so that nothing
  * of the demo ever mixes with real customers, vehicles or money.
  *
@@ -20,11 +21,15 @@ import type { PrismaClient } from '@prisma/client';
 import { DEMO_DOMAIN } from './people';
 
 export const DEMO_ORG_SLUG = 'dphoenix-demo';
-export const DEMO_ORG_NAME = "D'Phoenix Autocare (Demo)";
+/** No "(Demo)" in the name: it reaches emails and printouts, where test words read as spam. isDemo and the slug mark it. */
+export const DEMO_ORG_NAME = "D'Phoenix Autocare";
+/** What older versions called the demo's records, renamed on the next demo run (never deleted). */
+const OLD_NAMES = { org: "D'Phoenix Autocare (Demo)", legal: "D'PHOENIX AUTOCARE (DEMO)", address: 'Victoria Island, Lagos (demo address)', vat: 'TIN 00000000-0001 (demo)', branch: 'Victoria Island Workshop (Demo)', bank: 'Demo Bank' } as const;
 /** The real organisation (packages/database/prisma/seed.ts): never marked as a demo, never given demo records. */
 export const REAL_ORG_SLUG = 'dphoenix-autocare';
 
-const DEMO_ADDRESS = 'Victoria Island, Lagos (demo address)';
+const DEMO_ADDRESS = 'Victoria Island, Lagos';
+const DEMO_VAT_NUMBER = 'TIN 00000000-0001';
 const DEMO_HOTLINES = ['0800 000 0001', '0800 000 0002'];
 
 /** The slug the demo tooling uses: DEMO_ORG_SLUG from the environment, or dphoenix-demo. */
@@ -55,14 +60,15 @@ export async function ensureDemoOrganisation(prisma: PrismaClient, slug: string 
     const refusal = await demoMarkRefusal(prisma, existing);
     if (refusal) throw new Error(refusal);
     if (!existing.isDemo) await prisma.organisation.update({ where: { id: existing.id }, data: { isDemo: true } });
+    const name = await renameOldDemoLabels(prisma, existing.id);
     await ensureDemoWorkshop(prisma, existing.id);
-    return { id: existing.id, name: existing.name, slug: existing.slug, created: false };
+    return { id: existing.id, name: name ?? existing.name, slug: existing.slug, created: false };
   }
   const org = await prisma.organisation.create({
     data: {
       name: slug === DEMO_ORG_SLUG ? DEMO_ORG_NAME : `${DEMO_ORG_NAME} — ${slug}`,
       slug,
-      legalName: "D'PHOENIX AUTOCARE (DEMO)",
+      legalName: "D'Phoenix Autocare Limited",
       email: `frontdesk@${DEMO_DOMAIN}`,
       hqAddress: DEMO_ADDRESS,
       hotlines: DEMO_HOTLINES,
@@ -73,7 +79,7 @@ export async function ensureDemoOrganisation(prisma: PrismaClient, slug: string 
       // deposit from individual customers, discounts above 10% for the Manager.
       vatEnabled: true,
       vatRate: 7.5,
-      vatNumber: 'TIN 00000000-0001 (demo)',
+      vatNumber: DEMO_VAT_NUMBER,
       depositRequired: true,
       depositPercent: 50,
       discountApprovalPercent: 10,
@@ -102,13 +108,35 @@ async function ensureDemoWorkshop(prisma: PrismaClient, organisationId: string):
     where: { id: branchId },
     update: {},
     create: {
-      id: branchId, businessUnitId: unit.id, cityId: vi.id, name: 'Victoria Island Workshop (Demo)', code: 'DPD', type: 'WORKSHOP',
+      id: branchId, businessUnitId: unit.id, cityId: vi.id, name: 'Victoria Island Workshop', code: 'DPD', type: 'WORKSHOP',
       address: DEMO_ADDRESS, email: `frontdesk@${DEMO_DOMAIN}`, hotlines: DEMO_HOTLINES,
-      bankName: 'Demo Bank', bankAccountName: "D'Phoenix Autocare (Demo)", bankAccountNumber: '0000000000',
+      bankName: 'Example Bank', bankAccountName: DEMO_ORG_NAME, bankAccountNumber: '0000000000',
     },
     select: { id: true },
   });
   for (const [slug, name] of [['workshop', 'Workshop'], ['workshop-passenger', 'Cars and SUVs'], ['workshop-commercial', 'Fleet and commercial vehicles']] as const) {
     await prisma.department.upsert({ where: { branchId_slug: { branchId: branch.id, slug } }, update: {}, create: { branchId: branch.id, name, slug } });
   }
+}
+
+/**
+ * Renames what older versions labelled "(Demo)" on the demo organisation and
+ * its branches: only those exact old values, only in the demo organisation,
+ * nothing deleted. Returns the organisation's new name when it changed.
+ */
+export async function renameOldDemoLabels(prisma: PrismaClient, organisationId: string): Promise<string | null> {
+  const org = await prisma.organisation.findUnique({ where: { id: organisationId }, select: { name: true, legalName: true, hqAddress: true, vatNumber: true, isDemo: true } });
+  if (!org?.isDemo) return null;
+  const data: { name?: string; legalName?: string; hqAddress?: string; vatNumber?: string } = {};
+  if (org.name.startsWith(OLD_NAMES.org)) data.name = org.name.replace(OLD_NAMES.org, DEMO_ORG_NAME);
+  if (org.legalName === OLD_NAMES.legal) data.legalName = "D'Phoenix Autocare Limited";
+  if (org.hqAddress === OLD_NAMES.address) data.hqAddress = DEMO_ADDRESS;
+  if (org.vatNumber === OLD_NAMES.vat) data.vatNumber = DEMO_VAT_NUMBER;
+  if (Object.keys(data).length) await prisma.organisation.update({ where: { id: organisationId }, data });
+  const inOrg = { businessUnit: { organisationId } };
+  await prisma.branch.updateMany({ where: { ...inOrg, name: OLD_NAMES.branch }, data: { name: 'Victoria Island Workshop' } });
+  await prisma.branch.updateMany({ where: { ...inOrg, address: OLD_NAMES.address }, data: { address: DEMO_ADDRESS } });
+  await prisma.branch.updateMany({ where: { ...inOrg, bankName: OLD_NAMES.bank }, data: { bankName: 'Example Bank' } });
+  await prisma.branch.updateMany({ where: { ...inOrg, bankAccountName: OLD_NAMES.org }, data: { bankAccountName: DEMO_ORG_NAME } });
+  return data.name ?? null;
 }

@@ -185,7 +185,7 @@ export const serviceKindFor = (m: Pick<CatalogueModel, 'diesel' | 'key'>): 'serv
 
 // ── Security, scheduling, support texts ─────────────────────────────────
 export const VISITOR_PURPOSES = ['Bringing a vehicle for service', 'Collecting a vehicle', 'Parts delivery from a vendor', 'Insurance assessor inspection', 'Estimate discussion with the supervisor', 'Fleet account meeting', 'Job interview', 'Paying an invoice'];
-export const VISITOR_COMPANIES = ['', '', 'Parts vendor (demo)', 'Insurance assessor (demo)', '', 'Fleet customer', '', ''];
+export const VISITOR_COMPANIES = ['', '', 'Parts vendor', 'Insurance assessor', '', 'Fleet customer', '', ''];
 export const EXIT_REASONS = ['Buy parts at Ladipo market', 'Bank: lodge the day’s cash', 'Roadside call-out to a customer in Lekki', 'Deliver a vehicle to a fleet customer’s office', 'Medical appointment', 'Collect an injector set from the diesel specialist'];
 export const INCIDENTS: { type: string; severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'; location: string; text: string; action: string }[] = [
   { type: 'Vehicle leaving without release', severity: 'HIGH', location: 'Main gate', text: 'A driver tried to take a vehicle out before it was released; stopped at the gate.', action: 'Vehicle returned to the yard; Front Desk and Finance informed.' },

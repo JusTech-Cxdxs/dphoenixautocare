@@ -130,9 +130,9 @@ export async function loadWorkshopDemo(organisationId: string, anchor: Date = ne
   // The settings the story is priced with (a demo organisation only): VAT, the deposit, the discount limit and the service interval.
   await prisma.organisation.update({
     where: { id: organisationId },
-    data: { vatEnabled: true, vatRate: DEMO_VAT_RATE, vatNumber: org.vatNumber ?? 'TIN 00000000-0001 (demo)', depositRequired: true, depositPercent: Math.round(DEMO_DEPOSIT_FRACTION * 100), discountApprovalPercent: DEMO_DISCOUNT_APPROVAL_PERCENT, primaryServiceIntervalKm: DEMO_SERVICE_INTERVAL.km, primaryServiceIntervalDays: DEMO_SERVICE_INTERVAL.days },
+    data: { vatEnabled: true, vatRate: DEMO_VAT_RATE, vatNumber: org.vatNumber ?? 'TIN 00000000-0001', depositRequired: true, depositPercent: Math.round(DEMO_DEPOSIT_FRACTION * 100), discountApprovalPercent: DEMO_DISCOUNT_APPROVAL_PERCENT, primaryServiceIntervalKm: DEMO_SERVICE_INTERVAL.km, primaryServiceIntervalDays: DEMO_SERVICE_INTERVAL.days },
   });
-  const vatNumber = org.vatNumber ?? 'TIN 00000000-0001 (demo)';
+  const vatNumber = org.vatNumber ?? 'TIN 00000000-0001';
 
   const plan = planWorkshopDemo(anchor);
   const made: Record<string, number> = {};

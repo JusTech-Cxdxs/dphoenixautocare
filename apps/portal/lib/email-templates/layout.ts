@@ -255,6 +255,24 @@ export type BranchContact = {
   email?: string | null;
 };
 
+/**
+ * Where the organisation's contact line goes when a template has no branch
+ * contact of its own. The sender (lib/email.ts) fills it from Settings →
+ * Organisation, so every email carries a postal address and a phone number
+ * (spam filters, and the law in many places, expect both).
+ */
+export const CONTACT_MARKER = '<!--ejo:contact-->';
+
+/** The footer's contact line: address · phones · email. Empty when there is nothing to show. */
+export function contactFooterHtml(contact: BranchContact | null | undefined): string {
+  const parts = contact
+    ? [contact.address, (contact.phones ?? []).filter(Boolean).join(', '), contact.email].map((x) => (x ?? '').trim()).filter(Boolean)
+    : [];
+  if (!parts.length) return '';
+  return html`
+              <p class="ejo-muted" style="margin: 0 0 2px 0; color: ${raw(C.muted)};">${parts.join(' · ')}</p>`.value;
+}
+
 export type EmailLayoutOptions = {
   /** The line inbox lists show after the subject. */
   previewText: string;
@@ -438,10 +456,7 @@ export function renderEmailLayout(opts: EmailLayoutOptions): string {
       : opts.audience === 'staff'
         ? `You are receiving this because of your role at ${name}.`
         : `This email was sent by ${name}.`);
-  const contact = opts.branchContact;
-  const contactLine = contact
-    ? [contact.address, (contact.phones ?? []).filter(Boolean).join(', '), contact.email].map((x) => (x ?? '').trim()).filter(Boolean)
-    : [];
+  const contactLine = contactFooterHtml(opts.branchContact);
   const tone = opts.status ? TONES[opts.status.tone] : null;
 
   const chip = opts.status && tone
@@ -536,8 +551,7 @@ ${raw('<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width: 600px;">
           <tr>
             <td class="ejo-px" align="center" style="padding: 24px 40px 0 40px; font-family: ${raw(EMAIL_FONT)}; font-size: 12px; line-height: 1.6; color: ${raw(C.muted)};">
-              <p class="ejo-body" style="margin: 0 0 2px 0; font-size: 13px; font-weight: 700; color: ${raw(C.body)};">${name}${context[0] ? html`<span class="ejo-muted" style="font-weight: 400; color: ${raw(C.muted)};"> &middot; ${context[0]}</span>` : ''}</p>${contactLine.length ? html`
-              <p class="ejo-muted" style="margin: 0 0 2px 0; color: ${raw(C.muted)};">${contactLine.join(' · ')}</p>` : ''}
+              <p class="ejo-body" style="margin: 0 0 2px 0; font-size: 13px; font-weight: 700; color: ${raw(C.body)};">${name}${context[0] ? html`<span class="ejo-muted" style="font-weight: 400; color: ${raw(C.muted)};"> &middot; ${context[0]}</span>` : ''}</p>${raw(contactLine || CONTACT_MARKER)}
               <p class="ejo-muted" style="margin: 10px 0 0 0; color: ${raw(C.muted)};">${reason}</p>${brandsLine(dealerBrands())}
               <p class="ejo-muted" style="margin: 14px 0 0 0; font-size: 11px; letter-spacing: 0.04em; color: ${raw(C.faint)};">${PLATFORM.poweredBy}</p>
             </td>

@@ -1,6 +1,7 @@
 import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
 import { prisma } from '@ejo/database';
 import { sendEmail } from '@/lib/email';
+import { unsubscribeHeaders } from '@/lib/mail/outbound';
 import { renderWarrantyStaffNoticeEmail } from '@/lib/email-templates/warranty-staff-notice';
 import { BROADCAST_CATEGORY, reaches, isCustomerAudience } from '@/lib/notification-rules';
 import { renderCustomerBroadcastEmail } from '@/lib/email-templates/customer-broadcast';
@@ -31,7 +32,7 @@ async function emailCustomers(b: { id: string; title: string; message: string; c
         preferencesUrl,
       });
       // Announcements are optional (notifyByEmail), so mail clients may offer an unsubscribe link to the preference page.
-      return sendEmail(c.email, subject, html, undefined, { headers: { 'List-Unsubscribe': `<${preferencesUrl}>` } });
+      return sendEmail(c.email, subject, html, undefined, { headers: unsubscribeHeaders(preferencesUrl) });
     }));
     for (let k = 0; k < results.length; k += 1) {
       const r = results[k]!;

@@ -73,8 +73,8 @@ export function dayRandom(dayKey: string, salt: string): () => number {
 
 export const PULSE_VISITORS = [
   { name: 'Fleet Manager (a fleet customer)', purpose: 'Bringing a vehicle for service', company: 'Fleet customer', hh: 10, mm: 0, minutes: 60, vehicle: 'TRUCK' },
-  { name: 'Insurance assessor', purpose: 'Insurance assessor inspection', company: 'Insurance assessor (demo)', hh: 14, mm: 0, minutes: 60, vehicle: 'CAR' },
-  { name: 'Parts vendor', purpose: 'Parts delivery from a vendor', company: 'Parts vendor (demo)', hh: 11, mm: 30, minutes: 45, vehicle: 'CAR' },
+  { name: 'Insurance assessor', purpose: 'Insurance assessor inspection', company: 'Insurance assessor', hh: 14, mm: 0, minutes: 60, vehicle: 'CAR' },
+  { name: 'Parts vendor', purpose: 'Parts delivery from a vendor', company: 'Parts vendor', hh: 11, mm: 30, minutes: 45, vehicle: 'CAR' },
   { name: 'Ms Ekanem', purpose: 'Estimate discussion with the supervisor', company: '', hh: 9, mm: 30, minutes: 30, vehicle: 'ON_FOOT' },
 ] as const;
 
