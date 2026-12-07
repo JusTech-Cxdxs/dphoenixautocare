@@ -3,6 +3,7 @@ import { who } from './people';
 import { as, open, expectNoUrlError, latestMail, uniq, visitHealthy, waitOutcome } from './helpers';
 import { jcForm, pickSearchable, reveal } from './workflows';
 import { db } from './db';
+import { SECURITY_ENABLED, SECURITY_OFF } from './edition';
 
 /**
  * Scheduling: the scheduling admin sets up a meeting room → a calendar user
@@ -57,6 +58,7 @@ test('a calendar user books the room with a colleague, who is emailed', async ({
 });
 
 test('an outside visitor is added — Security will expect them', async ({ page }) => {
+  test.skip(!SECURITY_ENABLED, SECURITY_OFF);
   await as(page, 'calendar-user');
   await open(page, S.url);
   await page.getByRole('link', { name: '+ Add visitors' }).click();

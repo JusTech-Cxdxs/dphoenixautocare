@@ -12,6 +12,11 @@ import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { BackLink, PageTitle } from '@/components/ui';
 import { CheckInSummary } from '@/components/CheckInSummary';
 import { hasEmail } from '@/lib/customer-email';
+import { WhatsAppLink } from '@/components/WhatsAppLink';
+import { checkInRecordMessage, customerWhatsAppUrl } from '@/lib/whatsapp-messages';
+import { workshopContactFor } from '@/lib/workshop-core';
+import { websiteBaseUrl } from '@/lib/portal-url';
+import { customerLinks } from '@/lib/customer-links-core';
 
 const input = 'min-h-11 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
 const card = 'rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5';
@@ -38,6 +43,11 @@ export default async function CheckInPage({ params, searchParams }: { params: Pr
   const saved = Object.keys(checkIn.inventory).length > 0;
   const photoCounts: Record<string, number> = {};
   for (const p of photoData.photos) if (p.stage === 'CHECK_IN' && p.slot) photoCounts[p.slot] = (photoCounts[p.slot] ?? 0) + 1;
+
+  // The free one-tap WhatsApp: the colleague sends the customer's copy from their own phone (no usable phone, no button).
+  const recordWhatsApp = done
+    ? customerWhatsAppUrl(checkIn.customer, checkInRecordMessage({ customerName: checkIn.customer.fullName, organisation: jobCard.customer.customerType === 'ORGANIZATION', vehicle: checkIn.vehicle, jobNumber: jobCard.jobNumber, portalUrl: customerLinks(websiteBaseUrl()).jobCard(id), workshop: await workshopContactFor(jobCard.branchId) }))
+    : null;
 
   const values: CheckInFormValues = {
     customer: {
@@ -68,6 +78,7 @@ export default async function CheckInPage({ params, searchParams }: { params: Pr
             {done ? `Signed ${stamp(checkIn.completedAt!)}` : saved ? 'Saved, not signed yet' : 'Not filled in yet'}
           </span>
           <a href={`/print/job-cards/${id}/check-in`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center rounded-full border border-[var(--ejo-border)] px-4 text-sm font-medium text-[var(--ejo-text)] hover:border-[var(--ejo-primary)]" data-testid="check-in-print">Print the check-in sheet</a>
+          {recordWhatsApp && !editing ? <WhatsAppLink href={recordWhatsApp} label="Send the customer's copy on WhatsApp" testId="check-in-whatsapp" /> : null}
           {done && mayFill && !editing ? (
             <a href={`/workshop/job-cards/${id}/check-in?edit=1`} className="inline-flex min-h-11 items-center rounded-full border border-[var(--ejo-border)] px-4 text-sm font-medium text-[var(--ejo-text)] hover:border-[var(--ejo-primary)]">Correct something</a>
           ) : null}

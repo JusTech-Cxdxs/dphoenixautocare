@@ -158,13 +158,26 @@ export async function getWorkshopDepartmentForVehicleType(
 /** Re-checks a chosen supervisor server-side: a supervisor in the
  * department, or a Master Administrator standing in while the department
  * has none (the same two cases the picker offers). */
+/**
+ * The MD (owner role) of the organisation a department belongs to: the MD
+ * may always supervise a job, so when the department has no supervisor the
+ * MD is offered before the platform's stand-in.
+ */
+export async function mdSupervisorWhere(departmentId: string): Promise<{ organisationId: string; isActive: true; hasLogin: true; roles: { some: { role: { slug: 'owner' } } } } | null> {
+  const d = await prisma.department.findUnique({ where: { id: departmentId }, select: { branch: { select: { businessUnit: { select: { organisationId: true } } } } } });
+  const organisationId = d?.branch.businessUnit.organisationId;
+  return organisationId ? { organisationId, isActive: true, hasLogin: true, roles: { some: { role: { slug: 'owner' } } } } : null;
+}
+
 export async function isEligibleSupervisor(userId: string, departmentId: string): Promise<boolean> {
+  const md = await mdSupervisorWhere(departmentId);
   const match = await prisma.user.findFirst({
     where: {
       id: userId,
       isActive: true,
       OR: [
         { departmentId, roles: { some: { role: { slug: 'workshop-supervisor' } } } },
+        ...(md ? [md] : []),
         { roles: { some: { role: { isSuperAdmin: true } } } },
       ],
     },

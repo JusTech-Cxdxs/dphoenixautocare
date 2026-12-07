@@ -79,8 +79,15 @@ test('the technician is picked from the staff list and accepted for them; the su
   const j = await db().jobCard.findUniqueOrThrow({ where: { id: J.id } });
   expect([j.supervisorName, j.technicianName, j.needsSignOff]).toEqual([sup.name, tech.name, true]);
 
+  // Each step's action shows only at its own stage: the supervisor approves once the estimate has gone to the customer.
+  await expect(step(page, 'supervisor')).toHaveAttribute('data-state', 'waiting');
+  await expect(page.getByTestId('flow-sign-supervisor')).toHaveCount(0);
+  const desk = await db().user.findFirstOrThrow({ where: { email: FLOW_DESK.email }, select: { id: true } });
+  const sent = { status: 'MANAGER_APPROVED' as const, managerApprovedAt: new Date(), customerNotifiedAt: new Date() };
+  await db().estimate.upsert({ where: { jobCardId: J.id }, update: sent, create: { jobCardId: J.id, createdById: desk.id, ...sent } });
+  await open(page, J.url);
+  await expect(step(page, 'supervisor')).toHaveAttribute('data-state', 'current');
   const s = page.getByTestId('flow-sign-supervisor');
-  if (!(await s.isVisible())) await step(page, 'supervisor').getByText("Approve on the supervisor's behalf").click();
   await s.getByLabel(/Short reason/).fill('Approved on the paper job card');
   await s.getByRole('button', { name: 'Approve for the supervisor' }).click();
   await waitOutcome(page, /status=flow-signed/);
@@ -91,6 +98,10 @@ test('the technician is picked from the staff list and accepted for them; the su
 
 test('work, technician\'s work done, QC, ready and released by the right person', async ({ page }) => {
   await as(page, FLOW_DESK);
+  await open(page, J.url);
+  // Waiting for the customer's answer; once it is in (here by phone), the work starts in one tap.
+  await expect(step(page, 'approved')).toHaveAttribute('data-state', 'current');
+  await db().estimate.update({ where: { jobCardId: J.id }, data: { customerApprovedAt: new Date(), customerApprovedVia: 'PHONE' } });
   await open(page, J.url);
   const w = page.getByTestId('flow-start-work');
   await w.getByLabel(/Reason/).fill('Customer approved by phone');

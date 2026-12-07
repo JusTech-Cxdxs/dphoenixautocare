@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { CUSTOMER, E2E_PASSWORD, ORGANISATION_SLUG, OTHER_BRANCH_TECH, OTHER_ORG_ADMIN, SEED_WARRANTY } from './people';
 import { as, expectHealthy, signIn } from './helpers';
 import { db } from './db';
-import { EXTERNAL_PROCUREMENT_ENABLED, INVENTORY_ENABLED, WARRANTY_ENABLED } from './edition';
+import { EXTERNAL_PROCUREMENT_ENABLED, INVENTORY_ENABLED, SECURITY_ENABLED, SECURITY_OFF, WARRANTY_ENABLED } from './edition';
 
 /**
  * The header search finds EVERY kind of numbered record — by its prefix
@@ -30,7 +30,7 @@ const GROUP: Record<string, string> = {
   APT: 'Appointments', BC: 'Broadcasts',
 };
 /** The kinds of the Store, outside purchases and Warranty: searched only where the edition has them (edition.ts). */
-const OFF_KINDS = [...(INVENTORY_ENABLED ? [] : ['PRS', 'GRN']), ...(EXTERNAL_PROCUREMENT_ENABLED ? [] : ['EPR']), ...(WARRANTY_ENABLED ? [] : ['WR', 'WC'])];
+const OFF_KINDS = [...(INVENTORY_ENABLED ? [] : ['PRS', 'GRN']), ...(EXTERNAL_PROCUREMENT_ENABLED ? [] : ['EPR']), ...(WARRANTY_ENABLED ? [] : ['WR', 'WC']), ...(SECURITY_ENABLED ? [] : ['VIS', 'VP', 'EP', 'VX', 'RT', 'INC', 'DLV', 'CTR'])];
 const inEdition = (prefixes: string[]) => prefixes.filter((p) => !OFF_KINDS.includes(p));
 const SEARCHED = inEdition(Object.keys(GROUP));
 
@@ -146,16 +146,19 @@ test('a prefix on its own (no digits) lists that kind of record: VX, RT, PRS, EP
     await expect(panel, `"${prefix}" must not come back empty`).not.toContainText('Nothing found for');
     await expect(panel.getByRole('option', { name: new RegExp(`^${prefix}-\\d{4}-\\d{6}`) }).first(), `"${prefix}" lists ${GROUP[prefix]}`).toBeVisible();
   }
-  // One letter: the V-prefixed types (visits, vehicle exits), a few each.
-  const panel = await search(page, 'V');
-  await expect(panel.getByRole('option', { name: /^(VX|VIS)-\d{4}-\d{6}/ }).first()).toBeVisible();
-  await expect(panel.getByRole('option')).not.toHaveCount(0);
+  // One letter: the V-prefixed types (visits, vehicle exits), a few each. (Security off: there are none.)
+  if (SECURITY_ENABLED) {
+    const panel = await search(page, 'V');
+    await expect(panel.getByRole('option', { name: /^(VX|VIS)-\d{4}-\d{6}/ }).first()).toBeVisible();
+    await expect(panel.getByRole('option')).not.toHaveCount(0);
+  }
   // A plate and a name still work.
   const plate = await search(page, 'srch731042');
   await expect(plate.getByRole('option', { name: /Honda Accord/ }).first()).toBeVisible();
 });
 
 test('the gate finds its own records but no workshop or store numbers', async ({ page }) => {
+  test.skip(!SECURITY_ENABLED, SECURITY_OFF);
   await as(page, 'security-officer');
   await page.goto('/security');
   for (const prefix of ['VX', 'RT', 'VIS', 'INC']) {

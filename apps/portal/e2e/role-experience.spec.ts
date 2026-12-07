@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { as, expectHealthy, open, waitOutcome } from './helpers';
-import { EXTERNAL_PROCUREMENT_ENABLED, INVENTORY_ENABLED, MULTI_BRANCH, WARRANTY_ENABLED } from './edition';
+import { EXTERNAL_PROCUREMENT_ENABLED, INVENTORY_ENABLED, MULTI_BRANCH, SECURITY_ENABLED, SECURITY_OFF, WARRANTY_ENABLED } from './edition';
 
 /**
  * Each role sees its own job (docs/ROLES_AND_ACCESS.md): a technician gets
@@ -14,6 +14,7 @@ const main = (page: Page) => page.getByRole('navigation', { name: 'Main' });
 const securityTabs = (page: Page) => page.getByRole('navigation', { name: 'Security' });
 
 test('a technician sees only their own exit passes under Security — never the gate', async ({ page }) => {
+  test.skip(!SECURITY_ENABLED, SECURITY_OFF);
   await as(page, 'technician');
   await expect(main(page).getByRole('link', { name: 'My exit passes', exact: true })).toBeVisible();
   await expect(main(page).getByRole('link', { name: 'Security', exact: true })).toHaveCount(0);
@@ -36,6 +37,7 @@ test('a technician sees only their own exit passes under Security — never the 
 });
 
 test('a Security Officer has the whole desk', async ({ page }) => {
+  test.skip(!SECURITY_ENABLED, SECURITY_OFF);
   await as(page, 'security-officer');
   await open(page, '/security');
   await expect(page.getByRole('heading', { name: 'Security', level: 1 })).toBeVisible();
@@ -45,6 +47,7 @@ test('a Security Officer has the whole desk', async ({ page }) => {
 });
 
 test('a Workshop Manager approves passes but is not given the gate registers', async ({ page }) => {
+  test.skip(!SECURITY_ENABLED, SECURITY_OFF);
   await as(page, 'workshop-manager');
   await expect(main(page).getByRole('link', { name: /^Approvals(\s*\d+)?$/ })).toBeVisible();
   await expect(main(page).getByRole('link', { name: 'My exit passes', exact: true })).toBeVisible();
@@ -53,6 +56,7 @@ test('a Workshop Manager approves passes but is not given the gate registers', a
 });
 
 test('an exit pass waits in each approver’s Approvals list until they decide it', async ({ page }) => {
+  test.skip(!SECURITY_ENABLED, SECURITY_OFF);
   await as(page, 'technician');
   await page.goto('/security/exit-passes/new');
   const form = page.locator('form').filter({ has: page.locator('select[name="who"]') }).first();
@@ -115,8 +119,9 @@ const DASHBOARDS: { role: string; tiles: string[]; jobs?: boolean; approvals?: b
   // With outside purchases off, Finance has no approval step, so no Approvals card.
   { role: 'finance-officer', tiles: ['Payments I recorded this month', ...(EXTERNAL_PROCUREMENT_ENABLED ? ['Outside purchases with Finance'] : [])], approvals: EXTERNAL_PROCUREMENT_ENABLED },
   ...(WARRANTY_ENABLED ? [{ role: 'warranty-officer', tiles: ['Warranties awaiting verification', 'Warranty claims open'] }] : []),
-  { role: 'security-officer', tiles: ['Visitors on site', 'Staff out on passes', 'Vehicles on road test'] },
-  { role: 'calendar-user', tiles: ['My exit passes this month'] },
+  ...(SECURITY_ENABLED ? [{ role: 'security-officer', tiles: ['Visitors on site', 'Staff out on passes', 'Vehicles on road test'] }] : []),
+  // Their one figure is their exit passes: with Security off they have no numbers to show.
+  ...(SECURITY_ENABLED ? [{ role: 'calendar-user', tiles: ['My exit passes this month'] }] : []),
 ];
 
 for (const d of DASHBOARDS) {
@@ -146,7 +151,7 @@ test('the Roles page explains each role before it is given', async ({ page }) =>
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
   for (const { role, urls } of [
-    { role: 'technician', urls: ['/dashboard', '/security/exit-passes', '/approvals'] },
+    { role: 'technician', urls: ['/dashboard', ...(SECURITY_ENABLED ? ['/security/exit-passes'] : []), '/approvals'] },
     { role: 'workshop-manager', urls: ['/dashboard', '/approvals'] },
   ]) {
     test(`${role}: no sideways scroll`, async ({ page }) => {
