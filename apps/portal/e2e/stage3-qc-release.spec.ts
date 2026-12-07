@@ -197,6 +197,9 @@ test('the MD releases with the next service; who and when are kept; the Authorit
   await open(page, J.url);
   await page.getByTestId('flow-release').click();
   await page.waitForURL(/\/release$/);
+  // While the page streams in, a hidden copy can sit beside the shown one for a moment: wait for the one that stays.
+  await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
+  await expect(page.getByTestId('release-form')).toHaveCount(1);
   await expect(page.getByTestId('release-statement')).toHaveText('I confirm that this vehicle is in good condition and I further certify this vehicle fit to be released to the customer (Owner).');
   const form = page.getByTestId('release-form');
   await form.getByLabel('Name of the person collecting the vehicle').fill('Ada Driver');
