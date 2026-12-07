@@ -78,9 +78,12 @@ async function revisionDesk(j: Job, where: string): Promise<{ id: string }> {
   return refuse('workshop.customer.notify', where, 'Only Front Desk or the MD can send extra work to the customer or take their answer.');
 }
 
-/** The MD's people for the organisation (to tell them a revision waits for them). */
+/**
+ * Who approves a revision, to tell them one waits: the MD, and a role the
+ * organisation switched it on for (Roles). Never a role that cannot approve it.
+ */
 async function mdPeople(organisationId: string): Promise<string[]> {
-  const rows = await prisma.user.findMany({ where: { organisationId, isActive: true, accountType: 'EMPLOYEE', roles: { some: { role: { slug: { in: ['owner', 'workshop-manager'] } } } } }, select: { id: true }, take: 25 });
+  const rows = await prisma.user.findMany({ where: { organisationId, isActive: true, accountType: 'EMPLOYEE', roles: { some: { role: { OR: [{ slug: 'owner' }, { permissions: { some: { permission: { key: 'workshop.estimate.revision_approve' } } } }] } } } }, select: { id: true }, take: 25 });
   return rows.map((r) => r.id);
 }
 
@@ -387,7 +390,7 @@ export async function sendEstimateRevisionToCustomer(revisionId: string): Promis
   // The paid WhatsApp template too, when it is set up and the customer agreed (the free one-tap message is below).
   await whatsAppToCustomer({
     customerId: job.customerId, key: 'estimate_revision', related: { type: 'JobCard', id: job.id },
-    values: { vehicle: vehicleText(job.vehicle), record: jobRecord(job.jobNumber), reason: rev.reason, added: nairaText(change.added), link: url, expiresOn },
+    values: { vehicle: vehicleText(job.vehicle), record: jobRecord(job.jobNumber), reason: `${rev.reason.trim().replace(/[.!\s]+$/, '')}.`, added: nairaText(change.added), link: url, expiresOn },
   }).catch((err) => logFailure('Failed to send the revised estimate on WhatsApp', job.id, err));
   let emailed = false;
   if (job.customer.email) {

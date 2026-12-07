@@ -12,10 +12,8 @@ export type EstimateLine = { id: string; type: string; description: string; quan
 export type BranchInfo = { name: string; address: string | null; hotlines: string[]; email: string | null; bank: BankDetails };
 export type LinkedWarranty = { id: string; number: string; subject: string; endsAt: Date; status: string };
 
-const LINE_GROUP: Record<string, string> = {
-  STORE_PART: 'Parts & Services', EXTERNAL_PART: 'Parts & Services', EXTERNAL_JOB: 'Parts & Services', INTERNAL_JOB: 'Parts & Services',
-  LABOUR: 'Labour', SUNDRY: 'Sundry',
-};
+// The customer's three groups only: any other kind (or one this edition does not know) is Parts & Services.
+const groupOf = (type: string) => (type === 'LABOUR' ? 'Labour' : type === 'SUNDRY' ? 'Sundry' : 'Parts & Services');
 
 const METHOD: Record<string, string> = { BANK_TRANSFER: 'Bank transfer', CASH: 'Cash' };
 
@@ -73,7 +71,7 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
   const owe = item.phase === 'cancelled' || item.status === 'ESCALATED' ? 0 : (m.balance ?? 0);
   const reference = `${item.number} — ${item.vehicle.label}${item.vehicle.plate ? ` — ${item.vehicle.plate}` : ''}`;
   const groups = new Map<string, number>();
-  for (const l of lines ?? []) groups.set(LINE_GROUP[l.type] ?? 'Other', (groups.get(LINE_GROUP[l.type] ?? 'Other') ?? 0) + (l.amount ?? 0));
+  for (const l of lines ?? []) groups.set(groupOf(l.type), (groups.get(groupOf(l.type)) ?? 0) + (l.amount ?? 0));
   const waiting = item.waitingDays ?? 0;
 
   return (
@@ -177,7 +175,7 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
                         <li key={l.id} data-testid="estimate-line" className="px-4 py-3 text-sm @lg:grid @lg:grid-cols-[minmax(0,1fr)_5.5rem_7.5rem_8.5rem] @lg:items-baseline @lg:gap-3">
                           <div className="min-w-0">
                             <p className="break-words font-medium leading-snug text-[var(--ejo-text)]">{l.description}</p>
-                            <p className="mt-0.5 text-xs text-[var(--ejo-text-muted)]">{LINE_GROUP[l.type] ?? 'Other'}</p>
+                            <p className="mt-0.5 text-xs text-[var(--ejo-text-muted)]">{groupOf(l.type)}</p>
                           </div>
                           <div className="mt-2 flex items-baseline justify-between gap-3 @lg:contents">
                             <span className="min-w-0 text-xs text-[var(--ejo-text-muted)] @lg:hidden">Qty {qty}{unitPrice !== null ? ` × ${naira(unitPrice)}` : ''}</span>

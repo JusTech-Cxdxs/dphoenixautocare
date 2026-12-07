@@ -48,9 +48,9 @@ export function renderCustomerEstimateApprovedEmail(o: CustomerEstimateApprovedE
 export function renderCustomerEstimate(o: Omit<CustomerEstimateApprovedEmailOptions, 'jobNumber'> & { recordLabel: string; recordNumber: string }): string {
   const vehicle = vehicleLabel(o.vehicleDescription, o.plateNumber);
   const totals: MoneyTotal[] = [
-    o.servicesSubtotal ? { label: 'Parts and services', amount: o.servicesSubtotal } : null,
+    o.servicesSubtotal ? { label: 'Parts & Services', amount: o.servicesSubtotal } : null,
     o.labourSubtotal ? { label: 'Labour', amount: o.labourSubtotal } : null,
-    o.sundrySubtotal ? { label: 'Sundries', amount: o.sundrySubtotal } : null,
+    o.sundrySubtotal ? { label: 'Sundry', amount: o.sundrySubtotal } : null,
     o.discountAmount ? { label: 'Discount', amount: o.discountAmount } : null,
     o.vatLabel && o.vatAmount ? { label: o.vatLabel, amount: o.vatAmount } : null,
     { label: 'Total', amount: o.totalAmount, emphasis: true },
@@ -81,7 +81,7 @@ export function renderCustomerEstimate(o: Omit<CustomerEstimateApprovedEmailOpti
     ${o.approvalUrl ? para('Use the secure link below to approve the estimate or tell us you do not want the work. It works once, for 7 days. You can also reply in your client portal or call the branch.') : ''}
     ${o.approvalUrl ? primaryButton('Approve or decline online', o.approvalUrl) : ''}
     ${sectionTitle('How to pay')}
-    ${para(html`${strong('Bank transfer.')} Use the payment reference below so we can match your payment to this ${o.recordLabel}.`)}
+    ${para(html`${strong('Bank transfer.')} Use the payment reference below so we can match your payment to this ${o.recordLabel.toLowerCase()}.`)}
     ${details([
       ['Bank', o.bankName],
       ['Account name', o.accountName],

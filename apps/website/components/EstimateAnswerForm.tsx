@@ -28,7 +28,7 @@ export function EstimateAnswerForm({ token, jobCardId, revisionId, declined, app
               <div><dt className="inline text-slate-500">Account number: </dt><dd className="inline font-medium tabular-nums">{state.pay.accountNumber}</dd></div>
               <div><dt className="inline text-slate-500">Payment reference: </dt><dd className="inline font-medium">{state.pay.reference}</dd></div>
             </dl>
-            <p className="mt-2 text-xs text-slate-500">Please use the reference so we can match your payment. Our team confirms it on our system, and you get a receipt by email.</p>
+            <p className="mt-2 text-xs text-slate-500">Please use the reference so we can match your payment. We confirm it when it reaches us and send you a receipt.</p>
           </div>
         ) : null}
       </div>

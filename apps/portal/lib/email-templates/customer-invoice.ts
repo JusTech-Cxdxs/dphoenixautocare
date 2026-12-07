@@ -1,4 +1,4 @@
-import { renderEmailLayout, html, greeting, para, details, highlight, sectionTitle } from './layout';
+import { renderEmailLayout, html, greeting, para, details, highlight, sectionTitle, formatNaira } from './layout';
 
 export type CustomerInvoiceEmailOptions = {
   customerName: string;
@@ -10,6 +10,8 @@ export type CustomerInvoiceEmailOptions = {
   dueOn?: string | null;
   totalAmount: string;
   amountPaid: string;
+  /** Approved credit notes against the invoice, added up ("₦5,000.00"); null or left out when there are none. */
+  credited?: string | null;
   /** Null when nothing is left to pay. */
   balanceDue: string | null;
   bankName: string;
@@ -33,8 +35,9 @@ export function renderCustomerInvoiceEmail(o: CustomerInvoiceEmailOptions): stri
       o.dueOn ? ['Payment due by', o.dueOn] : null,
       ['Job card', o.jobNumber],
       ['Invoice total', o.totalAmount],
+      o.credited ? ['Credit notes', `−${o.credited}`] : null,
       ['Paid so far', o.amountPaid],
-      ['Balance due', o.balanceDue ?? 'None (paid in full)'],
+      ['Balance due', o.balanceDue ?? `${formatNaira(0)} (paid in full)`],
     ])}
     ${o.balanceDue ? sectionTitle('How to pay') : ''}
     ${o.balanceDue ? details([

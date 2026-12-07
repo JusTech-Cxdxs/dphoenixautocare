@@ -78,7 +78,8 @@ export async function requestCreditNote(invoiceId: string, amountRaw: number, re
   if (amount > r2(Number(inv.total) - already)) throw new CreditNoteError(`That is more than is left on the invoice. At most ${nairaText(Math.max(0, r2(Number(inv.total) - already)))} can be credited.`);
   await prisma.creditNote.create({ data: { invoiceId: inv.id, amount, reason, requestedById: user.id } });
   await writeAuditLog({ userId: user.id, action: 'credit_note.requested', entityType: 'JobCard', entityId: inv.jobCardId, metadata: { invoiceNumber: inv.invoiceNumber, amount, reason } });
-  const md = await prisma.user.findMany({ where: { organisationId: inv.organisationId, isActive: true, accountType: 'EMPLOYEE', roles: { some: { role: { slug: { in: ['owner', 'workshop-manager'] } } } } }, select: { id: true }, take: 25 });
+  // The MD, and a role the organisation switched the approval on for (Roles): never a role that cannot approve it.
+  const md = await prisma.user.findMany({ where: { organisationId: inv.organisationId, isActive: true, accountType: 'EMPLOYEE', roles: { some: { role: { OR: [{ slug: 'owner' }, { permissions: { some: { permission: { key: 'finance.credit_note.approve' } } } }] } } } }, select: { id: true }, take: 25 });
   emailColleaguesLater({
     branchId: inv.branchId, userIds: md.map((m) => m.id), exceptUserId: user.id, path: `/workshop/job-cards/${inv.jobCardId}#invoice`, where: 'credit_note.requested',
     notice: {

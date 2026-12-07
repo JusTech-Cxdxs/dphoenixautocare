@@ -22,7 +22,7 @@ export function renderCustomerJobInProgressEmail(o: CustomerJobInProgressEmailOp
     ])}
     ${para('There is nothing you need to do for now. You can follow each step in your client portal.', 'small')}`;
   return renderEmailLayout({
-    previewText: `Our technicians have started work on your ${o.vehicleDescription}.`,
+    previewText: `Work on your ${o.vehicleDescription} has started.`,
     companyName: o.companyName,
     logoUrl: o.logoUrl,
     orgContext: [o.branchName],

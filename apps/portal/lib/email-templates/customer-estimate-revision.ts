@@ -26,9 +26,11 @@ export type CustomerEstimateRevisionEmailOptions = {
  */
 export function renderCustomerEstimateRevisionEmail(o: CustomerEstimateRevisionEmailOptions): { subject: string; html: string } {
   const vehicle = vehicleLabel(o.vehicleDescription, o.plateNumber);
+  // The staff's words end the sentence here: no doubled full stop.
+  const reason = o.reason.trim().replace(/[.!\s]+$/, '');
   const bodyHtml = html`
     ${greeting(o.customerName)}
-    ${para(`While working on your ${vehicle}, we found something else that needs attention: ${o.reason}.`)}
+    ${para(`While working on your ${vehicle}, we found something else that needs attention: ${reason}.`)}
     ${para('Please look at the extra work and approve it or decline it. You are only approving the new items. The work you approved before is not affected.')}
     ${primaryButton('See and approve the extra work', o.approvalUrl)}
     ${highlight('Extra work', o.added, `The link works once and stops working on ${o.expiresOn}.`, 'warning')}

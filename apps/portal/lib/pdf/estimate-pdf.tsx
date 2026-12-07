@@ -278,7 +278,7 @@ export function EstimatePdf(props: EstimatePdfProps) {
           <Text style={styles.paymentNote}>Please use this reference so we can match your payment to this record.</Text>
           <View style={styles.paymentDivider}>
             <Text style={styles.paymentOptionTitle}>Option 2 — Pay in person</Text>
-            <Text style={styles.paymentLine}>Pay the cashier at our {branch.name} office; they&apos;ll confirm your payment on our system.</Text>
+            <Text style={styles.paymentLine}>Pay at our {branch.name} office; we give you a receipt for every payment.</Text>
           </View>
         </View>
 

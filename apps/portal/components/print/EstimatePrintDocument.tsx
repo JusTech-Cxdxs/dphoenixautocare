@@ -449,7 +449,7 @@ export function EstimatePrintDocument({
         <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>Please use this reference so we can match your payment to this record.</div>
         <div style={{ borderTop: '1px solid #E2E8F0', marginTop: '8px', paddingTop: '8px' }}>
           <div style={{ fontWeight: 700 }}>Option 2 — Pay in person</div>
-          <div>Pay the cashier at our {branch.name} office; they&apos;ll confirm your payment on our system.</div>
+          <div>Pay at our {branch.name} office; we give you a receipt for every payment.</div>
         </div>
       </div>
 

@@ -230,6 +230,7 @@ export async function sendInvoiceEmail(invoiceId: string): Promise<boolean> {
         dueOn: inv.dueDate ? invoiceDate(inv.dueDate) : null,
         totalAmount: nairaForPdf(total),
         amountPaid: nairaForPdf(paid),
+        credited: creditedOn(inv) > 0 ? nairaForPdf(creditedOn(inv)) : null,
         balanceDue: balance > 0 ? nairaForPdf(balance) : null,
         ...(await bankDetailsFor(inv.branch.id)),
         dashboardUrl: customerLinks(websiteUrl).jobCard(inv.jobCard.id),
