@@ -79,6 +79,9 @@ test('Front Desk examines the vehicle: graded findings, one to the estimate, one
     if (remark) await f.locator('#finding-remark').fill(remark);
     await f.getByRole('button', { name: 'Add the finding' }).click();
     await waitOutcome(page, /status=finding-added/);
+    // The page has finished refreshing (the finding is listed, the form is empty) before the next one is typed.
+    await expect(page.getByTestId('finding').filter({ hasText: title })).toBeVisible();
+    await expect(f.locator('#finding-title')).toHaveValue('');
   };
   await add('RED', 'Front brake pads worn', '2 mm left');
   await add('AMBER', 'Wiper blades streaking');

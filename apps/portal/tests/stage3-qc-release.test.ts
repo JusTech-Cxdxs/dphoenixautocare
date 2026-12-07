@@ -287,6 +287,9 @@ test('whoever may release finishes the release: the close is part of it, checked
   assert.match(alone, /authorize\(opts\?\.byRelease \? 'workshop\.vehicle\.release' : 'workshop\.job\.run_alone'/);
   const req = w.slice(w.indexOf('export async function requestJobCardClose'));
   assert.match(req, /opts\?\.byRelease && \(await allows\('workshop\.vehicle\.release', \{ branchId: jobCard\.branchId \}\)\) \? await requireUser\(\) : await requireJobCardCreatorOrSupervisor\(jobCard\)/);
+  const approve = w.slice(w.indexOf('export async function approveCloseRequest'));
+  assert.match(approve, /const releasing = Boolean\(opts\?\.byRelease\) && \(await allows\('workshop\.vehicle\.release', \{ branchId: request\.jobCard\.branchId \}\)\);/, 'the release itself is checked, not just the flag');
+  assert.match(alone, /overCreditLimit, \{ byRelease: opts\?\.byRelease \}\)/);
 });
 
 test('"Examined by" starts on whoever examined it, or on a new examination the person at the desk', () => {

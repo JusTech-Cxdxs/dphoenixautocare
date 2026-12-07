@@ -2858,7 +2858,7 @@ export async function closeJobAlone(jobCardId: string, overCreditLimit = false, 
   if (!pending) await requestJobCardClose(jobCardId, { alone: true, byRelease: opts?.byRelease });
   const request = pending ?? (await prisma.closeRequest.findFirst({ where: { jobCardId, status: 'PENDING' }, orderBy: { requestedAt: 'desc' }, select: { id: true } }));
   if (!request) throw new WorkshopActionError('The close could not be started — refresh the page.');
-  await approveCloseRequest(request.id, opts?.byRelease ? 'Closed at the release of the vehicle.' : 'Closed by the person running the job (one-person workshop).', overCreditLimit);
+  await approveCloseRequest(request.id, opts?.byRelease ? 'Closed at the release of the vehicle.' : 'Closed by the person running the job (one-person workshop).', overCreditLimit, { byRelease: opts?.byRelease });
 }
 
 /** An informal "please take a look" email while the estimate is being
@@ -4414,7 +4414,7 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
 
 /** The Manager approves: the Job Card becomes CLOSED (set here, since
  * updateJobCardStatus refuses CLOSED) and staff and the customer are emailed. */
-export async function approveCloseRequest(requestId: string, decisionNotes?: string, overCreditLimit = false): Promise<void> {
+export async function approveCloseRequest(requestId: string, decisionNotes?: string, overCreditLimit = false, opts?: { byRelease?: boolean }): Promise<void> {
   // Decisions are never taken during an assisted session (the assistant approves nothing).
   await refuseDuringAssist('approveCloseRequest');
   // Catalogue check first (who may attempt this); branch eligibility and
@@ -4454,8 +4454,10 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
     throw new WorkshopActionError('This Job Card is no longer Ready for Collection, so it cannot be closed — decline this request.');
   }
   const user = await requireEligibleManager(request.jobCard.branchId, 'workshop.close.approve');
-  // Segregation of duties: whoever asked for this cannot also approve it.
-  if (request.requestedById === user.id && !(await actsForAnyRole(request.jobCard.branchId))) {
+  // Segregation of duties: whoever asked for this cannot also approve it, except
+  // at the release, where the person releasing closes the job in the one act.
+  const releasing = Boolean(opts?.byRelease) && (await allows('workshop.vehicle.release', { branchId: request.jobCard.branchId }));
+  if (request.requestedById === user.id && !releasing && !(await actsForAnyRole(request.jobCard.branchId))) {
     throw new WorkshopActionError('You asked for this — another Manager decides it.');
   }
   // Money is checked again at the decision: paid in full, or an organisation
