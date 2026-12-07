@@ -211,6 +211,9 @@ test('the MD releases with the next service; who and when are kept; the Authorit
   expect(rel.feedbackDueAt!.getTime() - rel.releasedAt.getTime()).toBe(24 * 3600_000);
   // The free one-tap WhatsApp: the MD can ask for feedback from their own phone (when the customer has a phone).
   const cust = await db().jobCard.findUniqueOrThrow({ where: { id: J.id }, select: { customer: { select: { phone: true, altPhone: true } } } });
+  // On the release page, which now shows who released it and when.
+  await open(page, `${J.url}/release`);
+  await expect(page.getByTestId('release-done')).toContainText(`By ${SOLO_OWNER.name}`);
   const ask = page.getByTestId('release-feedback-whatsapp');
   if (cust.customer.phone || cust.customer.altPhone) {
     const text = decodeURIComponent(((await ask.getAttribute('href')) ?? '').split('?text=')[1] ?? '');
