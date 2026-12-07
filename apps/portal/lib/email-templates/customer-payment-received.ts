@@ -7,7 +7,13 @@ export type CustomerPaymentReceivedEmailOptions = {
   receiptNumber?: string;
   amountReceived: string;
   totalPaidSoFar: string;
+  /** The job's total when the payment was recorded (lib/receipt-money). */
   totalEstimate: string;
+  /** "Invoice total" once the invoice is issued; "Estimate total" before (the default). */
+  totalLabel?: string;
+  /** Stage 4: each credit note approved by then, as its own line ("Credit note CN-2026-000001", "−₦2,500.00"). */
+  credits?: { label: string; amount: string }[];
+  /** What is still to pay; left out when it is paid in full (the email then reads ₦0.00). */
   balanceRemaining?: string;
   dashboardUrl: string;
   logoUrl: string;
@@ -24,9 +30,10 @@ export function renderCustomerPaymentReceivedEmail(o: CustomerPaymentReceivedEma
     ${details([
       ['Receipt number', o.receiptNumber ?? null],
       ['Job card', o.jobNumber],
-      ['Estimate total', o.totalEstimate],
+      [o.totalLabel ?? 'Estimate total', o.totalEstimate],
+      ...(o.credits ?? []).map((c): [string, string] => [c.label, c.amount]),
       ['Paid so far', o.totalPaidSoFar],
-      ['Balance due', o.balanceRemaining ?? 'None (paid in full)'],
+      ['Balance due', o.balanceRemaining ?? '₦0.00'],
     ])}
     ${para(`${o.receiptNumber ? `Keep this email as your receipt (${o.receiptNumber}).` : 'Keep this email as your confirmation.'} Your full payment history is in your client portal.`, 'small')}`;
   return renderEmailLayout({

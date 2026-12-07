@@ -4,7 +4,8 @@ import { prisma } from '@ejo/database';
 import { allows, authorize, seeJobCard } from '@/lib/authz/server';
 import { ensureInvoice, sendInvoiceEmail, INVOICEABLE_STATUSES, INVOICE_DOCUMENT_SELECT } from '@/lib/invoices';
 import { writeAuditLog } from '@/lib/workshop-core';
-import { BILLING_SETTINGS_SELECT, ESTIMATE_TOTALS_SELECT } from '@/lib/estimate-billing';
+import { BILLING_SETTINGS_SELECT } from '@/lib/estimate-billing';
+import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT } from '@/lib/receipt-money';
 import { requireUser } from './workshop';
 
 class InvoiceActionError extends Error {}
@@ -84,7 +85,8 @@ export async function getReceipt(paymentId: string) {
         select: {
           id: true, jobNumber: true, branchId: true,
           branch: { select: { name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisation: { select: BILLING_SETTINGS_SELECT } } } } },
-          estimate: { select: ESTIMATE_TOTALS_SELECT },
+          estimate: { select: ESTIMATE_RECEIPT_SELECT },
+          invoice: { select: INVOICE_RECEIPT_SELECT },
           customer: { select: { fullName: true, phone: true, customerType: true, customerCompany: { select: { companyName: true } } } },
           vehicle: { select: { make: true, model: true, plateNumber: true } },
           payments: { select: { id: true, amount: true, recordedAt: true } },

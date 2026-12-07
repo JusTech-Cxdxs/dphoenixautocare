@@ -15,6 +15,10 @@ export type CustomerEstimateRevisionEmailOptions = {
   items?: { description: string; group: string; amount: string }[];
   /** What comes off the estimate, when the revision removes approved lines. */
   removed?: string | null;
+  /** Each approved line coming off, named (amounts formatted). */
+  removals?: { description: string; amount: string }[];
+  /** The branch, in the header like the other customer emails. */
+  branchName?: string | null;
   /** The secure link (works once, for 7 days). */
   approvalUrl: string;
   expiresOn: string;
@@ -37,10 +41,11 @@ export function renderCustomerEstimateRevisionEmail(o: CustomerEstimateRevisionE
     ${o.items?.length ? html`${sectionTitle('The extra work')}${moneyTable(o.items.map((i) => ({ label: i.description, meta: i.group, amount: i.amount })), [{ label: 'Extra work', amount: o.added, emphasis: true }])}` : ''}
     ${primaryButton('See and approve the extra work', o.approvalUrl)}
     ${highlight('Extra work', o.added, `The link works once and stops working on ${o.expiresOn}.`, 'warning')}
+    ${o.removed && o.removals?.length ? html`${sectionTitle('Taken off the estimate')}${moneyTable(o.removals.map((r) => ({ label: r.description, amount: `−${r.amount}` })), [{ label: 'Taken off', amount: `−${o.removed}`, emphasis: true }])}` : ''}
     ${details([
       ['Job card', o.jobNumber],
       ['Vehicle', vehicle],
-      o.removed ? ['Taken off the estimate', o.removed] : null,
+      o.removed && !o.removals?.length ? ['Taken off the estimate', o.removed] : null,
     ])}
     ${para('If you have any questions, call or WhatsApp us before you answer.', 'small')}`;
   return {
@@ -49,6 +54,7 @@ export function renderCustomerEstimateRevisionEmail(o: CustomerEstimateRevisionE
       previewText: `We found extra work on your ${vehicle}. Please approve or decline it.`,
       companyName: o.companyName,
       logoUrl: o.logoUrl,
+      ...(o.branchName ? { orgContext: [o.branchName] } : {}),
       status: { label: 'Please answer', tone: 'warning' },
       heading: 'Extra work found',
       bodyHtml,

@@ -146,9 +146,15 @@ export function ReceiptPdf(props: ReceiptPdfProps) {
 
         <View style={styles.totalsBox}>
           <View style={styles.row}>
-            <Text style={styles.rowLabel}>Total for this Job Card</Text>
+            <Text style={styles.rowLabel}>{props.totalLabel ?? 'Total for this Job Card'}</Text>
             <Text style={styles.rowValue}>{props.totalAmount}</Text>
           </View>
+          {(props.credits ?? []).map((c) => (
+            <View key={c.label} style={styles.row}>
+              <Text style={styles.rowLabel}>{c.label}</Text>
+              <Text style={styles.rowValue}>{c.amount}</Text>
+            </View>
+          ))}
           <View style={styles.row}>
             <Text style={styles.rowLabel}>Paid up to and including this receipt</Text>
             <Text style={styles.rowValue}>{props.paidToDate}</Text>

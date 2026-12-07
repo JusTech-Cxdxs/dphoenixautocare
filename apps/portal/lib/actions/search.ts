@@ -1,6 +1,7 @@
 'use server';
 
 import { AREA_BRANCH_TYPES } from '@/lib/branch-types';
+import { branchDetailsPath } from '@/lib/branch-links';
 import { prisma, type Prisma } from '@ejo/database';
 import { requireUser } from './workshop';
 import { navigationFor } from '@/lib/authz/navigation';
@@ -320,9 +321,9 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
     { group: 'Warranty policies', hits: policies.map((r) => ({ label: r.name, sub: r.code, href: `/warranty/policies/${r.id}` })) },
     { group: 'Warranty providers', hits: providers.map((r) => ({ label: r.name, href: `/warranty/providers/${r.id}` })) },
     { group: 'Meeting rooms', hits: rooms.map((r) => ({ label: r.name, href: '/schedule/rooms' })) },
-    { group: 'Branches', hits: branches.map((r) => ({ label: r.name, href: `/branches/${r.id}` })) },
-    // Departments are edited on their branch's page.
-    { group: 'Departments', hits: departments.map((r) => ({ label: r.name, sub: r.branch?.name, href: `/branches/${r.branchId}` })) },
+    { group: 'Branches', hits: branches.map((r) => ({ label: r.name, href: branchDetailsPath(r.id) })) },
+    // Departments are edited on their branch's page (one workshop: on Structure).
+    { group: 'Departments', hits: departments.map((r) => ({ label: r.name, sub: r.branch?.name, href: featureOn('multiBranch') ? `/branches/${r.branchId}` : '/structure' })) },
     { group: 'Staff', hits: staff.map((r) => ({ label: r.fullName, sub: r.email, href: `/users?q=${encodeURIComponent(r.email)}` })) },
   ];
   // Numbers SAP (or the old system) gave records: every match, labelled with its kind and year.

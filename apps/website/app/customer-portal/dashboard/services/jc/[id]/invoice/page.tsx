@@ -28,8 +28,8 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
     where: { jobCardId: id, customerId: me.id, organisationId: me.organisationId, jobCard: { customerId: me.id } },
     select: {
       invoiceNumber: true, issuedAt: true, dueDate: true, subtotal: true, lineDiscounts: true, discountAmount: true, discountReason: true,
-      vatRate: true, vatAmount: true, vatNumber: true, total: true, lines: true,
-      organisation: { select: { name: true, legalName: true, hqAddress: true, rcNumber: true, hotlines: true, email: true, invoiceWarrantyOn: true, invoiceWarrantyText: true } },
+      vatRate: true, vatAmount: true, vatNumber: true, total: true, lines: true, warrantyText: true,
+      organisation: { select: { name: true, legalName: true, hqAddress: true, rcNumber: true, hotlines: true, email: true } },
       // Stage 4: approved credit notes lower what is owed (the invoice itself never changes).
       creditNotes: { where: { status: 'APPROVED' }, orderBy: { decidedAt: 'asc' }, select: { creditNoteNumber: true, amount: true } },
       branch: { select: { name: true, address: true, hotlines: true, bankName: true, bankAccountName: true, bankAccountNumber: true } },
@@ -45,7 +45,8 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
   // The customer's three groups (Parts & Services, Labour, Sundry).
   const groups = { 'Parts & Services': 0, Labour: 0, Sundry: 0 } as Record<string, number>;
   for (const l of lines) if (!l.billTo || l.billTo === 'CUSTOMER') groups[l.type === 'LABOUR' ? 'Labour' : l.type === 'SUNDRY' ? 'Sundry' : 'Parts & Services']! += r2(l.amount - l.lineDiscount);
-  const warranty = inv.organisation.invoiceWarrantyOn ? (inv.organisation.invoiceWarrantyText?.trim() || 'Workmanship warranty: our labour on this job is guaranteed for 30 days or 1,000 km, whichever comes first. Parts carry the maker’s own warranty.') : null;
+  // The wording frozen on the invoice when it was issued (null = none).
+  const warranty = inv.warrantyText;
   const vatRate = num(inv.vatRate);
   const discounts = r2(num(inv.lineDiscounts) + num(inv.discountAmount));
   const v = inv.jobCard.vehicle;

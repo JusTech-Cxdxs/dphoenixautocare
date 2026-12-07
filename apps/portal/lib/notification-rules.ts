@@ -101,7 +101,8 @@ export function recordUrl(entityType: string, id: string): string {
     Broadcast: `/notifications/broadcasts/${id}`,
     Announcement: '/notifications/broadcasts',
     Organisation: '/organisation',
-    Branch: '/branches',
+    // One workshop (multiBranch off): its details are under Organisation.
+    Branch: featureOn('multiBranch') ? '/branches' : `/organisation/workshop/${id}`,
     AssistSession: '/profile#assisted',
     Reminder: '/reminders',
     ReminderDelegate: '/reminders',

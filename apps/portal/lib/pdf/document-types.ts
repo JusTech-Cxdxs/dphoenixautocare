@@ -67,6 +67,10 @@ export type EstimatePdfProps = {
   /** Label above the reference number. Defaults to "JOB CARD"; Vehicle
    * Service passes "VEHICLE SERVICE". */
   referenceLabel?: string;
+  /** "Estimate" (the default) or "Revised estimate" once approved extra work joined it. */
+  documentTitle?: string;
+  /** Stage 4: once the customer has approved, this box replaces "Work begins once you approve this estimate". */
+  approvalBox?: { eyebrow: string; note: string } | null;
 };
 
 export type InspectionPdfItem = {
@@ -181,7 +185,11 @@ export type ReceiptPdfProps = {
   methodLabel: string;
   reference: string | null;
   receivedByName: string;
+  /** "Invoice total", "Estimate total" or "Total for this Job Card". */
+  totalLabel?: string;
   totalAmount: string;
+  /** Stage 4: each credit note approved by then ("Credit note CN-2026-000001", "−₦2,500.00"). */
+  credits?: { label: string; amount: string }[];
   paidToDate: string;
   balanceAfter: string;
   /** "Paid in full" or "Part payment". */

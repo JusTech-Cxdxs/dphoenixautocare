@@ -73,8 +73,34 @@ export function jobEstimateTotals(lines: { type: string; amount: unknown; billTo
 /** "VAT (7.5%)" */
 export const vatLabel = (rate: number) => `VAT (${Number(rate.toFixed(2))}%)`;
 
-export function jobEstimatePdfProps(p: { letterhead: Letterhead; bank: Bank; jobNumber: string; customer: Customer; vehicle: Vehicle; lineItems: JobEstimateLine[]; billing?: JobEstimateBilling }): EstimatePdfProps {
+/** Stage 4: where the customer's answer stands, for the estimate PDF's title and approval box. */
+export type EstimateAnswerState = {
+  /** The customer approved the estimate (by link, portal, phone or a payment). */
+  approved: boolean;
+  /** Extra work the customer approved has joined the estimate (a revision). */
+  revised: boolean;
+  /** Extra work sent to the customer is waiting for their answer. */
+  extraWorkWaiting: boolean;
+};
+
+/**
+ * The estimate PDF's title and approval box. Before the customer answers:
+ * "Estimate" and "Work begins once you approve this estimate". After they
+ * approve, it never asks again: "Revised estimate" once extra work they
+ * approved has joined it, and a request to approve only the extra work while
+ * some waits for them.
+ */
+export function estimateApprovalBox(a: EstimateAnswerState | null | undefined): { title: string; box: { eyebrow: string; note: string } | null } {
+  const title = a?.revised ? 'Revised estimate' : 'Estimate';
+  if (!a?.approved) return { title, box: null };
+  if (a.extraWorkWaiting) return { title, box: { eyebrow: 'EXTRA WORK TO APPROVE', note: 'We found extra work on your vehicle. This estimate shows the work you have already approved. Please approve the extra work with the link in our email or in your client portal, or call us. The work you approved before is not affected.' } };
+  if (a.revised) return { title, box: { eyebrow: 'REVISED ESTIMATE', note: 'This revised estimate includes the extra work you approved. The work you approved before is unchanged.' } };
+  return { title, box: { eyebrow: 'APPROVED', note: 'You approved this estimate. Thank you.' } };
+}
+
+export function jobEstimatePdfProps(p: { letterhead: Letterhead; bank: Bank; jobNumber: string; customer: Customer; vehicle: Vehicle; lineItems: JobEstimateLine[]; billing?: JobEstimateBilling; answer?: EstimateAnswerState | null }): EstimatePdfProps {
   const t = jobEstimateTotals(p.lineItems, p.billing);
+  const approval = estimateApprovalBox(p.answer);
   const vehicleDescription = [p.vehicle.make, p.vehicle.model].filter(Boolean).join(' ') || 'Vehicle';
   return {
     ...p.letterhead,
@@ -105,9 +131,11 @@ export function jobEstimatePdfProps(p: { letterhead: Letterhead; bank: Bank; job
     vatLabel: t.vatRate > 0 ? vatLabel(t.vatRate) : null,
     vatAmount: t.vatRate > 0 ? nairaForPdf(t.vatAmount) : null,
     totalAmount: nairaForPdf(t.total),
-    // No deposit box when none applies (deposit switched off, or an organisation customer).
-    minimumDepositAmount: t.minimumDeposit > 0 ? nairaForPdf(t.minimumDeposit) : null,
-    depositPercent: t.minimumDeposit > 0 ? t.depositPercent : null,
+    // No deposit box when none applies (deposit switched off, or an organisation customer), or once the customer has approved.
+    minimumDepositAmount: t.minimumDeposit > 0 && !approval.box ? nairaForPdf(t.minimumDeposit) : null,
+    depositPercent: t.minimumDeposit > 0 && !approval.box ? t.depositPercent : null,
+    documentTitle: approval.title,
+    approvalBox: approval.box,
     ...p.bank,
     // Payment reference: number, vehicle, plate.
     paymentRemarkSuggestion: [p.jobNumber, vehicleDescription, p.vehicle.plateNumber].filter(Boolean).join(' '),
@@ -301,10 +329,16 @@ export function receiptPdfProps(p: {
   total: number;
   /** Payments up to and including this one, less refunds by then. */
   paidToDate: number;
+  /** "Invoice total" once the invoice was issued (default "Total for this Job Card"). */
+  totalLabel?: string;
+  /** Stage 4: credit notes approved by the time of this payment (lib/receipt-money), each its own line. */
+  credits?: { number: string; amount: number }[];
 }): ReceiptPdfProps {
   const total = money(p.total);
   const paid = money(p.paidToDate);
-  const balance = balanceDue(total, paid);
+  const credits = (p.credits ?? []).filter((c) => money(c.amount) > 0);
+  const credited = Math.round(credits.reduce((s, c) => s + money(c.amount), 0) * 100) / 100;
+  const balance = balanceDue(Math.max(0, total - credited), paid);
   return {
     ...p.letterhead,
     receiptNumber: p.receiptNumber,
@@ -317,7 +351,9 @@ export function receiptPdfProps(p: {
     methodLabel: p.method === 'CASH' ? 'Cash' : 'Bank Transfer',
     reference: p.reference?.trim() || null,
     receivedByName: p.receivedByName,
+    totalLabel: p.totalLabel ?? 'Total for this Job Card',
     totalAmount: nairaForPdf(total),
+    credits: credits.map((c) => ({ label: `Credit note ${c.number}`, amount: `−${nairaForPdf(money(c.amount))}` })),
     paidToDate: nairaForPdf(paid),
     balanceAfter: nairaForPdf(balance),
     statusLabel: balance > 0 ? 'Part payment' : 'Paid in full',

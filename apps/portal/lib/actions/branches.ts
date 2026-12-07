@@ -14,6 +14,7 @@ import { renderWarrantyStaffNoticeEmail } from '@/lib/email-templates/warranty-s
 import { logError } from '@/lib/errors';
 import { PLATFORM } from '@/lib/brand';
 import { whatsAppToStaff } from '@/lib/whatsapp/send';
+import { branchDetailsPath } from '@/lib/branch-links';
 
 class BranchActionError extends Error {}
 
@@ -122,7 +123,8 @@ export async function updateBranch(branchId: string, input: UpdateBranchInput): 
     where: { id: branchId },
     data: {
       name: trimmedName,
-      code: input.code?.trim() || null,
+      // Left out (Organisation → Workshop details has no document code): kept as it is.
+      ...(input.code !== undefined ? { code: input.code.trim() || null } : {}),
       address: input.address?.trim() || null,
       email: input.email?.trim() || null,
       hotlines,
@@ -159,12 +161,13 @@ export async function updateBranch(branchId: string, input: UpdateBranchInput): 
       try {
         const [actor, watchers] = await Promise.all([
           prisma.user.findUnique({ where: { id: user.id }, select: { fullName: true } }),
-          prisma.user.findMany({ where: { isActive: true, branchId, roles: { some: { role: { slug: { in: ['workshop-manager', 'finance-officer'] } } } } }, select: { fullName: true, email: true } })
+          // The branch's managers and finance officers, and the MD (the one-workshop edition has only the MD and Front Desk).
+          prisma.user.findMany({ where: { isActive: true, accountType: 'EMPLOYEE', OR: [{ branchId, roles: { some: { role: { slug: { in: ['workshop-manager', 'finance-officer'] } } } } }, { organisationId: before.businessUnit.organisationId, roles: { some: { role: { slug: 'owner' } } } }] }, select: { fullName: true, email: true } })
             // Nobody holds those roles at the branch yet: the master administrator is told (lib/master-fallback.ts).
             .then(async (w) => orMasterAdmins(w, (await prisma.branch.findUnique({ where: { id: branchId }, select: { businessUnit: { select: { organisationId: true } } } }))?.businessUnit.organisationId ?? null)),
         ]);
         const portal = portalBaseUrl();
-        await whatsAppToStaff({ to: watchers, key: 'staff_update', related: { type: 'Branch', id: branchId }, values: { what: `The bank account for ${trimmedName} was changed`, details: `From: ${from}. To: ${to}. By: ${actor?.fullName ?? 'an administrator'}. If you did not expect this change, report it immediately.`, link: `${portal}/branches/${branchId}` } });
+        await whatsAppToStaff({ to: watchers, key: 'staff_update', related: { type: 'Branch', id: branchId }, values: { what: `The bank account for ${trimmedName} was changed`, details: `From: ${from}. To: ${to}. By: ${actor?.fullName ?? 'an administrator'}. If you did not expect this change, report it immediately.`, link: `${portal}${branchDetailsPath(branchId)}` } });
         for (const w of watchers) {
           if (!w.email) continue;
           await sendEmail(
@@ -174,7 +177,7 @@ export async function updateBranch(branchId: string, input: UpdateBranchInput): 
               recipientName: w.fullName,
               heading: 'The branch bank account was changed',
               lines: [`Branch: ${trimmedName}`, `From: ${from}`, `To: ${to}`, `Changed by: ${actor?.fullName ?? 'an administrator'}`, 'Customers are told to pay into this account on every estimate. If you did not expect this change, report it immediately.'],
-              actionUrl: `${portal}/branches/${branchId}`,
+              actionUrl: `${portal}${branchDetailsPath(branchId)}`,
               logoUrl: `${portal}/images/logo/email-logo.png`,
               companyName: PLATFORM.name,
               branchName: trimmedName,

@@ -144,7 +144,10 @@ test('no cost price reaches a customer: not in the PDFs, emails, print copies or
 test('Sundry can be added: on the estimate (one line) and on a revision', () => {
   assert.match(read('components/EstimateLineItemForm.tsx'), /\{ value: 'SUNDRY', label: 'Sundry' \}/);
   assert.match(read('lib/actions/estimate-revisions.ts'), /const LINE_TYPES = \[[^\]]*'SUNDRY'[^\]]*\] as const;/);
-  assert.match(read('app/(app)/workshop/job-cards/[id]/revisions/page.tsx'), /\{ code: 'SUNDRY', label: 'Sundry' \}/);
+  // The revision form offers the estimate editor's own types and labels (Sundry among them).
+  assert.match(read('app/(app)/workshop/job-cards/[id]/revisions/page.tsx'), /const TYPE_OPTIONS = ENTRY_TYPES\.map\(\(code\) => \(\{ code, label: ENTRY_TYPE_LABEL\[code\] \}\)\);/);
+  assert.match(read('lib/estimate-entry.ts'), /export const ENTRY_TYPES[^\n]*'SUNDRY'/);
+  assert.match(read('lib/estimate-entry.ts'), /SUNDRY: 'Sundry',/);
 });
 
 // ── Revisions ────────────────────────────────────────────────────────
@@ -161,7 +164,8 @@ test('extra work is added only after the customer approved, before completion an
   assert.equal(completionBlockedByRevision(['APPROVED', 'DECLINED', 'WITHDRAWN']), null);
   assert.equal(isOpenRevision('MD_APPROVED'), true);
   assert.equal(isOpenRevision('APPROVED'), false);
-  assert.equal(revisionName(2), 'Revision 2');
+  assert.equal(revisionName(2), 'Revision 1', 'the first revision is Revision 1 (its stored number is the estimate version after it)');
+  assert.equal(revisionName(3), 'Revision 2');
   assert.equal(REVISION_STATUS_LABEL.SUBMITTED.length > 0, true);
 });
 
@@ -411,7 +415,8 @@ test('the fleet proforma is marked "Proforma: not a tax invoice", for organisati
   assert.equal(p.warrantyText, null);
   assert.equal(invoiceOf({ paid: 0 }).notice, null);
   const page = read('app/print/job-cards/[id]/estimate/page.tsx');
-  assert.match(page, /if \(proforma && \(jobCard\.customer\.customerType !== 'ORGANIZATION' \|\| \(await getJobCardInvoice\(id\)\.catch\(\(\) => null\)\)\)\) notFound\(\);/);
+  assert.match(page, /if \(proforma && \(jobCard\.customer\.customerType !== 'ORGANIZATION' \|\| !estimate\.customerApprovedAt \|\| \(await getJobCardInvoice\(id\)\.catch\(\(\) => null\)\)\)\) notFound\(\);/, 'only once the customer approved the estimate');
+  assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /estimate\.status === 'MANAGER_APPROVED' && estimate\.customerApprovedAt && jobCard\.customer\.customerType === 'ORGANIZATION' && !invoice \? \(/);
   const doc = read('components/print/EstimatePrintDocument.tsx');
   assert.match(doc, /data-testid="proforma-notice"[\s\S]*?Proforma: not a tax invoice\./);
   assert.match(doc, /\{proforma \? null : minimumDeposit > 0 \?/, 'no deposit box on the proforma');
@@ -427,6 +432,20 @@ test('the warranty line on the invoice is a setting, off by default', () => {
   assert.equal(invoiceOf({ paid: 0, warrantyText: 'Workmanship warranty: 30 days.' }).warrantyText, 'Workmanship warranty: 30 days.');
   assert.match(read('app/print/invoices/[id]/page.tsx'), /\{warranty \? <div data-testid="invoice-warranty"/);
   assert.match(readRepo('apps/website/app/customer-portal/dashboard/services/jc/[id]/invoice/page.tsx'), /\{warranty \? <p[^>]*data-testid="invoice-warranty">/);
+});
+
+test('the warranty wording is frozen on the invoice when it is issued; every copy shows only that', () => {
+  const schema = readRepo('packages/database/prisma/schema.prisma');
+  assert.match(schema, /model Invoice \{[\s\S]*?\n  warrantyText      String\?\n[\s\S]*?\n\}/, 'an optional column (additive)');
+  const inv = read('lib/invoices.ts');
+  assert.match(inv, /warrantyText: warrantyLineOf\(settings\),/, 'set at issue from the setting as it stood');
+  assert.match(inv, /invoiceWarrantyOn: true, invoiceWarrantyText: true \} \} \} \} \} \},/);
+  assert.match(inv, /warrantyText: inv\.warrantyText,\n  \}\)\)\);/, 'the PDF reads the frozen wording');
+  assert.doesNotMatch(inv, /warrantyLineOf\(inv\.organisation\)/);
+  assert.match(read('app/print/invoices/[id]/page.tsx'), /const warranty = inv\.warrantyText;/);
+  const web = readRepo('apps/website/app/customer-portal/dashboard/services/jc/[id]/invoice/page.tsx');
+  assert.match(web, /const warranty = inv\.warrantyText;/);
+  assert.doesNotMatch(web, /invoiceWarrantyOn/);
 });
 
 // ── Footer and heading ───────────────────────────────────────────────

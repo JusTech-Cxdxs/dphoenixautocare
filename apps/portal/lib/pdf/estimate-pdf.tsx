@@ -122,7 +122,7 @@ export function EstimatePdf(props: EstimatePdfProps) {
             ) : null}
           </View>
           <View style={styles.docTitleWrap}>
-            <Text style={styles.docTitle}>Estimate</Text>
+            <Text style={styles.docTitle}>{props.documentTitle ?? 'Estimate'}</Text>
             <Text style={styles.docRef}>{jobNumber}</Text>
           </View>
         </View>
@@ -255,7 +255,12 @@ export function EstimatePdf(props: EstimatePdfProps) {
           </View>
         </View>
 
-        {minimumDepositAmount ? (
+        {props.approvalBox ? (
+          <View style={styles.depositBox}>
+            <Text style={styles.depositEyebrow}>{props.approvalBox.eyebrow}</Text>
+            <Text style={styles.depositNote}>{props.approvalBox.note}</Text>
+          </View>
+        ) : minimumDepositAmount ? (
           <View style={styles.depositBox}>
             <Text style={styles.depositEyebrow}>{depositPercent ? `DEPOSIT BEFORE WORK STARTS (${depositPercent}%)` : 'DEPOSIT BEFORE WORK STARTS'}</Text>
             <Text style={styles.depositAmount}>{minimumDepositAmount}</Text>

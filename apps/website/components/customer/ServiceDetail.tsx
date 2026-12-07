@@ -227,9 +227,10 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
                   <span className="text-sm text-[var(--ejo-text-muted)]">Paid so far</span>
                   <span className="text-lg font-bold text-[var(--ejo-text)]">{naira(m.netPaid)}</span>
                 </div>
-                <div className="mt-2"><Meter value={m.netPaid} max={m.estimateTotal} label="Share of the estimate paid" /></div>
+                <div className="mt-2"><Meter value={m.netPaid} max={Math.max(0, m.estimateTotal - m.credited)} label="Share of the estimate paid" /></div>
                 <dl className="mt-3 space-y-1.5 text-sm">
-                  <div className="flex justify-between gap-3"><dt className="text-[var(--ejo-text-muted)]">Estimate</dt><dd className="shrink-0 text-right tabular-nums text-[var(--ejo-text)]">{naira(m.estimateTotal)}</dd></div>
+                  <div className="flex justify-between gap-3"><dt className="text-[var(--ejo-text-muted)]">{item.invoice ? 'Invoice total' : 'Estimate'}</dt><dd className="shrink-0 text-right tabular-nums text-[var(--ejo-text)]">{naira(item.invoice ? item.invoice.total : m.estimateTotal)}</dd></div>
+                  {m.credited > 0 ? <div className="flex justify-between gap-3" data-testid="payments-credit-note"><dt className="text-[var(--ejo-text-muted)]">Credit note{item.invoice && item.invoice.credits.length > 1 ? 's' : ''}{item.invoice?.credits.length ? ` (${item.invoice.credits.map((c) => c.number).join(', ')})` : ''}</dt><dd className="shrink-0 text-right tabular-nums text-[var(--ejo-text)]">−{naira(m.credited)}</dd></div> : null}
                   {item.phase === 'active' && (m.depositDue ?? 0) > 0 ? <div className="flex justify-between gap-3"><dt className="text-[var(--ejo-text-muted)]">Deposit before work starts ({m.depositPercent}%)</dt><dd className="shrink-0 text-right tabular-nums text-[var(--ejo-text)]">{naira(m.minDeposit ?? 0)}</dd></div> : null}
                   {m.refunded > 0 ? <div className="flex justify-between gap-3"><dt className="text-[var(--ejo-text-muted)]">Refunded</dt><dd className="shrink-0 text-right tabular-nums text-[var(--ejo-text)]">{naira(m.refunded)}</dd></div> : null}
                   <div className="flex justify-between gap-3 border-t border-[var(--ejo-border)] pt-1.5 font-semibold"><dt className="text-[var(--ejo-text)]">Balance</dt><dd className={owe > 0 ? 'text-[var(--ejo-warning-text)]' : 'text-[var(--ejo-success)]'}>{owe > 0 ? naira(owe) : 'Nothing to pay'}</dd></div>

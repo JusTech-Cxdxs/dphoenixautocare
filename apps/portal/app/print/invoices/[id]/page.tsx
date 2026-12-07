@@ -2,7 +2,7 @@ import { Fragment } from 'react';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { getInvoice } from '@/lib/actions/invoices';
-import { billToName, creditedOn, invoiceBalance, invoiceDate, invoiceLines, paidTowards, warrantyLineOf } from '@/lib/invoices';
+import { billToName, creditedOn, invoiceBalance, invoiceDate, invoiceLines, paidTowards } from '@/lib/invoices';
 import { customerSubtotalRows } from '@/lib/estimate-line-types';
 import { CUSTOMER_COVER_LABEL, isCustomerLine, type BillTo } from '@/lib/estimate-billing';
 import { vatLabel } from '@/lib/pdf/document-props';
@@ -47,7 +47,8 @@ export default async function PrintInvoicePage({ params }: { params: Promise<{ i
   const paid = paidTowards(inv);
   const balance = invoiceBalance(inv);
   const credited = creditedOn(inv);
-  const warranty = warrantyLineOf(inv.organisation);
+  // Frozen at issue: the setting changing later does not change an issued invoice.
+  const warranty = inv.warrantyText;
   const vatRate = Number(inv.vatRate);
   const discounts = r2(Number(inv.lineDiscounts) + Number(inv.discountAmount));
   const bank = await bankDetailsFor(inv.branch.id);

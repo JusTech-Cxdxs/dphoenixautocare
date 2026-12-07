@@ -11,6 +11,8 @@ import { LoadingLink } from '@/components/LoadingLink';
 import { EditIcon, BuildingIcon } from '@/components/icons';
 import { EmptyState, PageTitle, SubNav } from '@/components/ui';
 import { ORGANISATION_TABS } from './tabs';
+import { branchDetailsPath } from '@/lib/branch-links';
+import { featureOn } from '@/lib/modules';
 
 /**
  * The organisation's printed identity (name, legal name, hotlines, address,
@@ -51,6 +53,11 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
       {status === 'billing-updated' ? (
         <div className="mb-6 max-w-3xl">
           <FormFeedbackBanner kind="success" message="Billing and tax settings updated." />
+        </div>
+      ) : null}
+      {status === 'workshop-updated' ? (
+        <div className="mb-6 max-w-3xl">
+          <FormFeedbackBanner kind="success" message="Workshop details saved. Estimates, invoices and payment requests show them from now on." />
         </div>
       ) : null}
       {status === 'rules-updated' ? (
@@ -325,14 +332,17 @@ async function WhereCustomersPay({ organisationId }: { organisationId: string })
   const branches = await prisma.branch.findMany({
     where: { businessUnit: { organisationId }, isActive: true },
     orderBy: { name: 'asc' },
-    select: { id: true, name: true, bankName: true, bankAccountName: true, bankAccountNumber: true },
+    select: { id: true, name: true, address: true, hotlines: true, email: true, bankName: true, bankAccountName: true, bankAccountNumber: true },
   });
   if (!branches.length) return null;
+  const oneWorkshop = !featureOn('multiBranch');
   return (
     <section className="mt-8 max-w-3xl" aria-labelledby="where-customers-pay">
       <h2 id="where-customers-pay" className="text-base font-semibold text-[var(--ejo-text)]">Where customers pay</h2>
       <p className="mb-3 mt-1 text-sm text-[var(--ejo-text-muted)]">
-        The bank account printed on estimates, invoices and payment requests, set for each branch.
+        {oneWorkshop
+          ? 'The workshop’s address, hotlines, email and the bank account printed on estimates, invoices and payment requests.'
+          : 'The bank account printed on estimates, invoices and payment requests, set for each branch.'}
       </p>
       <ul className="divide-y divide-[var(--ejo-border)] rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]">
         {branches.map((b) => {
@@ -341,12 +351,17 @@ async function WhereCustomersPay({ organisationId }: { organisationId: string })
             <li key={b.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4" data-testid="branch-bank">
               <div className="min-w-0">
                 <p className="text-sm font-medium text-[var(--ejo-text)]">{b.name}</p>
-                <p className="mt-0.5 text-sm text-[var(--ejo-text-muted)]">
+                <p className="mt-0.5 break-words text-sm text-[var(--ejo-text-muted)]">
                   {set ? `${b.bankName} · ${b.bankAccountName} · ${b.bankAccountNumber}` : 'Not set yet: customers will not see where to pay.'}
                 </p>
+                {oneWorkshop ? (
+                  <p className="mt-0.5 break-words text-xs text-[var(--ejo-text-muted)]">
+                    {[b.address, b.hotlines.join(', '), b.email].filter(Boolean).join(' · ') || 'No address, hotline or email yet.'}
+                  </p>
+                ) : null}
               </div>
-              <LoadingLink href={`/branches/${b.id}?edit=true`} className="text-sm font-medium text-[var(--ejo-primary)] hover:underline">
-                {set ? 'Edit' : 'Add bank details'}
+              <LoadingLink href={branchDetailsPath(b.id, { edit: true })} className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--ejo-primary)] hover:underline" data-testid="branch-bank-edit">
+                {set ? (oneWorkshop ? 'Edit workshop details' : 'Edit') : 'Add bank details'}
               </LoadingLink>
             </li>
           );
@@ -381,8 +396,8 @@ function HowTheWorkshopRuns({ organisation, mayChange }: { organisation: { id: s
     },
     {
       name: 'customerHearsInternalSteps', on: organisation.customerHearsInternalSteps === true, label: 'Tell customers about internal steps',
-      off: 'Off: customers hear about check-in, the estimate, extra work, work started, ready for collection, the invoice and receipts, and collection. The quality check, road test, rework and parts arriving stay inside the workshop.',
-      onText: 'On: customers are also told when the vehicle goes into the quality check (with its road test), passes it, goes back for more work, or work resumes after parts arrive.',
+      off: 'Off: customers hear about check-in, the estimate, extra work, work started, ready for collection, the invoice and receipts, and collection. The quality check, road test, rework, parts arriving and closing the job card stay inside the workshop.',
+      onText: 'On: customers are also told when the vehicle goes into the quality check (with its road test), passes it, goes back for more work, work resumes after parts arrive, or the job card is closed.',
     },
   ];
   return (

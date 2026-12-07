@@ -21,7 +21,7 @@ const TYPE_LABEL: Record<string, string> = {
 /**
  * Printable Job Card estimate. Customer copy with ?variant=client. Available
  * after Manager approval. ?variant=proforma: the fleet (company) customer's
- * proforma invoice from the approved estimate, the customer copy marked
+ * proforma invoice from the estimate the customer approved, the customer copy marked
  * "Proforma: not a tax invoice", until the tax invoice is issued.
  */
 export default async function PrintJobCardEstimatePage({
@@ -45,7 +45,8 @@ export default async function PrintJobCardEstimatePage({
   if (!jobCard || !estimate || !organisation) notFound();
   if (estimate.status !== 'MANAGER_APPROVED') notFound();
   const proforma = variant === 'proforma';
-  if (proforma && (jobCard.customer.customerType !== 'ORGANIZATION' || (await getJobCardInvoice(id).catch(() => null)))) notFound();
+  // The proforma is drawn from the approved estimate: only once the customer approved it, and until the tax invoice is issued.
+  if (proforma && (jobCard.customer.customerType !== 'ORGANIZATION' || !estimate.customerApprovedAt || (await getJobCardInvoice(id).catch(() => null)))) notFound();
 
   const vehicleDescription = [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle';
   const portalUrl = portalBaseUrl();
