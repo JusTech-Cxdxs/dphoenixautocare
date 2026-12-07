@@ -432,10 +432,13 @@ test('the customer’s views show no cost, profit or Purchase Request', async ({
   const NEVER = [/cost/i, /profit/i, /Purchase Request/i, /Purchase Slip/i, /EPR-/, /Outside job/i, /\bStore\b/, /\bExternal\b/, /\bInternal\b/, /42,000/, /45,000/, /32,000/, /30,000/, /46,000/];
   const clean = (where: string, text: string) => { for (const w of NEVER) expect(text, `${where} shows ${w}`).not.toMatch(w); };
 
-  // The customer's printed copies and the invoice, as staff print them.
+  // The vehicle is collected (the collection record prints only then; Stage 3 covers the release steps).
+  await db().jobCard.update({ where: { id: J.id }, data: { status: 'CHECKED_OUT', checkedOutAt: new Date(), collectedByName: PORTAL_CUSTOMER.name } });
+  // The customer's printed copies and the invoice, as staff print them: each one really prints.
   await as(page, SOLO_DESK);
   for (const path of [`/print/job-cards/${J.id}?variant=client`, `/print/job-cards/${J.id}/estimate?variant=client`, `/print/invoices/${J.invoiceId}`]) {
     await open(page, path);
+    await expect(page.locator('body'), `${path} prints`).toContainText(J.number);
     clean(path, await page.locator('body').innerText());
   }
   // The staff copy does carry the references.
