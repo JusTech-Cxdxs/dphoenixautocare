@@ -33,6 +33,7 @@ import { unstable_cache } from 'next/cache';
  */
 
 import { notifyGateOfRelease } from '@/lib/security-notify';
+import { readQcAnswers } from '@/lib/workshop/qc-checklist';
 import { isCustomerLine, coveredLabel, vatSettingFor, BILLING_SETTINGS_SELECT, jobCardTotals, billingOf, paidInFull, balanceDue, depositDueOn, depositFractionFor, paymentApproves, discountNeedsManager, discountPercent, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT, type BillingTotals } from '@/lib/estimate-billing';
 import { ensureInvoice, sendInvoiceEmail, setInvoiceDueDate } from '@/lib/invoices';
 import { creditStanding } from '@/lib/credit';
@@ -1209,7 +1210,18 @@ export async function createJobCard(input: CreateJobCardInput) {
   return created;
 }
 
-export async function updateJobCardStatus(id: string, status: JobCardStatus, collectedByName?: string, reworkReason?: string, skipReason?: string) {
+/** Has this job passed QC, with nothing Not OK now (Stage 3)? */
+async function qcPassedNow(jobCardId: string): Promise<boolean> {
+  const q = await prisma.jobCardQualityCheck.findUnique({ where: { jobCardId }, select: { passedAt: true, answers: true } });
+  if (!q?.passedAt) return false;
+  return !Object.values(readQcAnswers(q.answers)).some((a) => a.answer === 'NOT_OK');
+}
+
+/**
+ * `releasing`: called from the MD's release (lib/actions/release.ts), which
+ * keeps the release record. A plain move to CHECKED_OUT is refused.
+ */
+export async function updateJobCardStatus(id: string, status: JobCardStatus, collectedByName?: string, reworkReason?: string, skipReason?: string, releasing = false) {
   const user = await requireUser();
   const jobCard = await prisma.jobCard.findUnique({
     where: { id },
@@ -1290,6 +1302,24 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
     }
   }
   const priorStatus = jobCard.status;
+  // Stage 3: the work is checked before it is finished. Completing the job or
+  // making it ready for collection needs QC passed, with every Not OK fixed and
+  // rechecked OK (a job already completed before QC existed keeps going).
+  const reworking = isReworkMove(priorStatus, status);
+  if (!reworking && priorStatus !== JobCardStatus.CANCELLED && (status === JobCardStatus.COMPLETED || (status === JobCardStatus.READY_FOR_COLLECTION && !jobCard.completedAt))) {
+    if (!(await qcPassedNow(id))) {
+      throw new WorkshopActionError('QC has not passed yet: the vehicle goes through the QC checklist first, and any Not OK is fixed and rechecked.');
+    }
+  }
+  // Releasing the vehicle is the MD's alone, from the release page (it keeps
+  // who and when). Handing back a cancelled job is not a release.
+  if (status === JobCardStatus.CHECKED_OUT && priorStatus !== JobCardStatus.CANCELLED) {
+    if (!(await allows('workshop.vehicle.release', { branchId: jobCard.branchId, assigneeIds: [jobCard.supervisorId, jobCard.assignedTechnicianId], ownerIds: [jobCard.createdById] }))) {
+      return refuse('workshop.vehicle.release', 'workshop.updateJobCardStatus', 'Releasing the vehicle is the MD’s.');
+    }
+    if (!releasing) throw new WorkshopActionError('Release the vehicle from its Release page: it checks QC and payment and keeps the Authority to Release.');
+    if (!(await qcPassedNow(id))) throw new WorkshopActionError('QC has not passed yet: fix and recheck every Not OK first.');
+  }
   // The collector's name is required on checkout, as on a parts release.
   if (status === JobCardStatus.CHECKED_OUT && priorStatus !== JobCardStatus.CHECKED_OUT && !collectedByName?.trim()) {
     throw new WorkshopActionError('The name of whoever is collecting the vehicle is required to check it out.');
@@ -1356,6 +1386,8 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
     },
   }));
   const result = (await prisma.jobCard.findUnique({ where: { id } }))!;
+  // Rework: the vehicle goes through QC again.
+  if (isReworkTransition) await prisma.jobCardQualityCheck.updateMany({ where: { jobCardId: id }, data: { passedAt: null } });
 
   // Completing the work issues the customer's invoice in the same step
   // (once: a second completion, e.g. after rework, finds the one already
@@ -1533,7 +1565,11 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
       const portalLogoUrl = `${portalUrl}/images/logo/email-logo.png`;
       const realCollectedByName = result.collectedByName ?? collectedByName?.trim() ?? 'the customer';
       // A Job Card opened as a service (not a cancelled hand-back): tell the customer when the next service is due.
-      const nextService = jobCard.isService && priorStatus !== JobCardStatus.CANCELLED ? await serviceJobCardCycle(id).catch(() => null) : null;
+      // The next service the MD gave at release (Stage 3) comes first.
+      const given = priorStatus !== JobCardStatus.CANCELLED ? await prisma.jobCardRelease.findUnique({ where: { jobCardId: id }, select: { nextServiceDate: true, nextServiceKm: true } }) : null;
+      const nextService = given && (given.nextServiceDate || given.nextServiceKm != null)
+        ? { nextServiceDueDate: given.nextServiceDate, nextServiceDueOdometer: given.nextServiceKm }
+        : jobCard.isService && priorStatus !== JobCardStatus.CANCELLED ? await serviceJobCardCycle(id).catch(() => null) : null;
       const longDate = (d: Date) => d.toLocaleDateString('en-NG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Africa/Lagos' });
 
       const dueKm = nextService?.nextServiceDueOdometer != null ? `${nextService.nextServiceDueOdometer.toLocaleString('en-NG')} km` : null;

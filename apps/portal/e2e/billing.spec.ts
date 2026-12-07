@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { CUSTOMER, SUPERMANAGER } from './people';
 import { as, open, expectNoUrlError, latestMail } from './helpers';
 import { db, freshVehicle } from './db';
-import { jobCardInProgress, nextStep, recordPayment } from './workflows';
+import { jobCardInProgress, nextStep, recordPayment, passQc } from './workflows';
 
 /**
  * D'Phoenix phase 3 — money and documents. A Job Card taken to completion
@@ -39,6 +39,7 @@ test.describe('Invoices and receipts', () => {
     await open(page, S.url);
     await nextStep(page, 'Work done — send to quality check', 'Quality Check');
     await as(page, SUPERMANAGER);
+    await passQc(page, S.id);
     await open(page, S.url);
     await nextStep(page, 'Passed quality check — mark Completed', 'Completed');
     const invoices = await db().invoice.findMany({ where: { jobCardId: S.id }, select: { id: true, invoiceNumber: true, total: true } });

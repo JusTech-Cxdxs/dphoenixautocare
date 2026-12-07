@@ -67,6 +67,10 @@ import { TechnicianBox, technicianLine } from '@/components/TechnicianBox';
 import { isVerifiedStaff } from '@/lib/staff-status';
 import { jobFlowSteps } from '@/lib/job-flow';
 import { listJobStaff } from '@/lib/actions/job-flow';
+import { getExamination } from '@/lib/actions/examination';
+import { listRepairs } from '@/lib/actions/repairs';
+import { getQualityCheck } from '@/lib/actions/quality-check';
+import { JobWorkCards } from '@/components/JobWorkCards';
 import { WhatsAppLink } from '@/components/WhatsAppLink';
 import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
 import { SendEstimatePanel } from '@/components/SendEstimatePanel';
@@ -537,6 +541,17 @@ export default async function JobCardDetailPage({
     allows('workshop.close.approve'),
   ]);
   const isAssignedTechnician = isMasterAdmin || jobCard.assignedTechnician?.id === viewerId;
+  // Stage 3: the examination's findings, the repairs and old parts, QC and the MD's release.
+  const [examination, repairData, qcView, mayReleaseHere] = await Promise.all([
+    getExamination(id).catch(() => null),
+    listRepairs(id).catch(() => ({ repairs: [], mayRecord: false })),
+    getQualityCheck(id).catch(() => null),
+    allows('workshop.vehicle.release', { branchId: jobCard.branchId }),
+  ]);
+  const qcPassedNow = Boolean(qcView?.passedAt) && (qcView?.result.notOk.length ?? 0) === 0;
+  const qcNotOkNow = qcView?.result.notOk.length ?? 0;
+  const workPhotoCounts: Record<string, number> = {};
+  for (const p of photoData.photos as { stage?: string | null; slot?: string | null }[]) if (p.slot) workPhotoCounts[p.slot] = (workPhotoCounts[p.slot] ?? 0) + 1;
   const isCreator = isMasterAdmin || jobCard.createdBy.id === viewerId;
   const isEstimateContributor = isMasterAdmin || jobCard.supervisor?.id === viewerId || jobCard.assignedTechnician?.id === viewerId;
   const isEligibleManager = isMasterAdmin || eligibleManagers.supervisors.some((m: { id: string }) => m.id === viewerId);
@@ -653,7 +668,7 @@ export default async function JobCardDetailPage({
         isSupervisor: isApprover,
         isAssignedTechnician,
         isEligibleManager,
-      }).filter((s) => s !== 'CHECKED_OUT' || isPaidInFull || mayLeaveOnCredit);
+      }).filter((s) => s !== 'CHECKED_OUT');
 
   const canRoadTest = await canRequestRoadTestOn('JOB_CARD', jobCard.id);
   return (
@@ -788,15 +803,34 @@ export default async function JobCardDetailPage({
         <JobFlowPanel
           jobCardId={jobCard.id}
           status={jobCard.status}
-          steps={jobFlowSteps({ ...jobCard, estimate: estimate ? { status: estimate.status, managerApprovedAt: estimate.managerApprovedAt, customerNotifiedAt: estimate.customerNotifiedAt, customerApprovedAt: estimate.customerApprovedAt } : null })}
+          steps={jobFlowSteps({ ...jobCard, qcPassedAt: qcPassedNow ? qcView?.passedAt ?? null : null, estimate: estimate ? { status: estimate.status, managerApprovedAt: estimate.managerApprovedAt, customerNotifiedAt: estimate.customerNotifiedAt, customerApprovedAt: estimate.customerApprovedAt } : null })}
           runsAlone={runsAlone}
           staff={flowStaff}
           needsSignOff={jobCard.needsSignOff}
           supervisorStaffId={jobCard.supervisorStaffId}
           hasTechnician={Boolean(jobCard.assignedTechnicianId)}
-          onCredit={Boolean(credit?.onCredit)}
+          maySendToQc={runsAlone || jobCard.assignedTechnician?.id === viewerId}
+          qcBy={qcView?.qcBy ?? 'MD'}
+          mayDoQc={Boolean(qcView?.mayDo)}
+          qcNotOk={qcNotOkNow}
+          qcPassed={qcPassedNow}
+          mayRelease={mayReleaseHere}
         />
       </div>
+
+      {jobCard.status !== 'CANCELLED' ? (
+        <JobWorkCards
+          jobCardId={jobCard.id}
+          examination={examination}
+          repairs={repairData.repairs}
+          mayRecordRepairs={repairData.mayRecord && !isCheckedOut}
+          photosOn={photoData.canAdd && photoData.storageReady}
+          photoCounts={workPhotoCounts}
+          qc={qcView ? { open: qcView.open, passed: qcPassedNow, notOk: qcNotOkNow, started: Boolean(qcView.submittedAt), mayDo: qcView.mayDo, qcBy: qcView.qcBy } : null}
+          mayRelease={mayReleaseHere}
+          released={isCheckedOut}
+        />
+      ) : null}
 
       {checkIn ? (
         <div className="mb-6" data-testid="check-in-card">
@@ -1863,10 +1897,10 @@ export default async function JobCardDetailPage({
               <p className="mt-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-xs text-[var(--ejo-text)]">
                 {runsAlone
                   ? isPaidInFull
-                    ? 'Next: release the vehicle in the Job timeline at the top.'
+                    ? (mayReleaseHere ? 'Next: release the vehicle in the Job timeline at the top.' : 'Paid. The MD releases the vehicle.')
                     : credit?.onCredit
-                      ? `On credit: ${formatNaira(outstanding)} goes on the invoice${credit.paymentTermsDays ? ` (due in ${credit.paymentTermsDays} days)` : ''}. Release the vehicle in the Job timeline at the top.`
-                      : `Next: record the balance (${formatNaira(outstanding)}) under Payments, then release the vehicle in the Job timeline.`
+                      ? `On credit: ${formatNaira(outstanding)} goes on the invoice${credit.paymentTermsDays ? ` (due in ${credit.paymentTermsDays} days)` : ''}. ${mayReleaseHere ? 'Release the vehicle in the Job timeline at the top.' : 'The MD releases the vehicle.'}`
+                      : `Next: record the balance (${formatNaira(outstanding)}) under Payments${mayReleaseHere ? ', then release the vehicle in the Job timeline.' : '. The MD then releases the vehicle.'}`
                   : isPaidInFull
                   ? 'Next: request the close below — a Manager approves it, then the vehicle can be checked out.'
                   : credit?.onCredit
@@ -1900,7 +1934,13 @@ export default async function JobCardDetailPage({
                     </form>
                   ))}
 
-                {nextSteps.includes('CHECKED_OUT') && (!runsAlone || isCancelled) ? (
+                {/* Releasing a finished job is the MD's, on the release page (QC, payment, who and when). Only a cancelled job is handed back here. */}
+                {!isCancelled && ['READY_FOR_COLLECTION', 'CLOSED'].includes(jobCard.status) && !runsAlone ? (
+                  mayReleaseHere
+                    ? <LoadingLink href={`/workshop/job-cards/${jobCard.id}/release`} className="block w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-4 py-2 text-center text-sm font-medium text-white" data-testid="status-release-link">Release the vehicle</LoadingLink>
+                    : <p className="text-xs text-[var(--ejo-text-muted)]" data-testid="status-md-releases">The MD releases the vehicle.</p>
+                ) : null}
+                {nextSteps.includes('CHECKED_OUT') && isCancelled ? (
                   isCancelled && paymentsTotal - refundedTotal > 0.004 ? (
                     <p className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/40 bg-[var(--ejo-warning)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]">
                       {formatNaira(paymentsTotal - refundedTotal)} must be refunded (see Refunds) before the vehicle can be handed back.

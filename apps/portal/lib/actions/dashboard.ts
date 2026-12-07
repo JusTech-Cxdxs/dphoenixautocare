@@ -1,4 +1,5 @@
 'use server';
+import { getQcReleaseDashboardItems } from './quality-check';
 import { getDataExchangeDashboardItems } from '@/lib/actions/data-exchange';
 import { separateVehicleServiceOn } from '@/lib/service-entry';
 import { logFailure } from '@/lib/log';
@@ -252,6 +253,8 @@ async function getDashboardNotificationsInner(): Promise<DashboardNotification[]
   // Scheduling: today's appointments (host or participant) still to come.
   for (const w of await workflowP) notifications.push({ ...w, kind: 'WORKFLOW' });
   for (const w of await myWorkP) notifications.push({ ...w, kind: 'WORKFLOW' });
+  // Stage 3: QC waiting (for the person who does QC) and vehicles ready to release (the MD's).
+  for (const w of await getQcReleaseDashboardItems().catch(() => [])) notifications.push({ ...w, kind: 'WORKFLOW' });
   // Data Exchange: imports waiting for this approver (never their own), and their own approved or sent back.
   for (const w of await getDataExchangeDashboardItems().catch(() => [])) notifications.push({ ...w, kind: 'WORKFLOW' });
   // Assembly plant (only where that module is on): PDIs waiting for this approver (never one they inspected), and their own PDIs sent back to rework.

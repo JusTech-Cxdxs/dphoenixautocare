@@ -15,7 +15,7 @@ import { prisma, type VehicleServiceStatus } from '@ejo/database';
 import { featureOn } from '@/lib/modules';
 import { requireUser, createJobCard, currentUserIsMasterAdmin, requireJobCardApprover, listEligibleManagersForBranch, requireEligibleManager } from './workshop';
 import { writeAuditLog, getWorkshopBranchId, getWorkshopDepartmentForVehicleType, isEligibleSupervisor, getWorkshopOrgContext } from '@/lib/workshop-core';
-import { computeServiceCycle, historyAnchorId, jobCardAnchorId, serviceAnchorHref, SERVICE_JOB_CARD_WHERE, loadServiceTracking, assertServiceNotEscalated, ESCALATION_CLAIM_MS, type WorkshopVisit } from '@/lib/vehicle-service-cycle';
+import { computeServiceCycle, historyAnchorId, jobCardAnchorId, serviceAnchorHref, TRACKED_JOB_CARD_WHERE, loadServiceTracking, assertServiceNotEscalated, ESCALATION_CLAIM_MS, type WorkshopVisit } from '@/lib/vehicle-service-cycle';
 import { custodyReminderState, notDueYetMessage } from '@/lib/custody-reminders';
 import { pluralize } from '@/lib/utils/pluralize';
 import { READY_FOR_COLLECTION_GRACE_WORKING_DAYS } from '@/lib/workshop-constants';
@@ -824,7 +824,7 @@ export async function attendToOverdueVehicle(serviceId: string): Promise<void> {
   const jcId = jobCardAnchorId(serviceId);
   if (jcId) {
     await authorizeOnJobCard('workshop.customer.manage', jcId, 'attendToOverdueVehicle');
-    const jc = await prisma.jobCard.findFirst({ where: { id: jcId, ...SERVICE_JOB_CARD_WHERE }, select: { id: true, jobNumber: true, serviceAttendedAt: true } });
+    const jc = await prisma.jobCard.findFirst({ where: { id: jcId, ...TRACKED_JOB_CARD_WHERE }, select: { id: true, jobNumber: true, serviceAttendedAt: true } });
     if (!jc) throw new VehicleServiceActionError('That Job Card is not tracked for service.');
     if (jc.serviceAttendedAt) throw new VehicleServiceActionError('This overdue prediction has already been attended to.');
     await prisma.jobCard.update({ where: { id: jc.id }, data: { serviceAttendedAt: new Date() } });

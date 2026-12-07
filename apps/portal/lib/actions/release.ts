@@ -1,0 +1,207 @@
+'use server';
+
+import { randomBytes } from 'node:crypto';
+import { revalidatePath } from 'next/cache';
+import { prisma, JobCardStatus } from '@ejo/database';
+import { allows, refuse, refuseDuringAssist, seeJobCard, NOT_AVAILABLE } from '@/lib/authz/server';
+import { writeAuditLog } from '@/lib/workshop-core';
+import { closeJobAlone, requireUser, updateJobCardStatus } from './workshop';
+import { creditStanding } from '@/lib/credit';
+import { BILLING_SETTINGS_SELECT, ESTIMATE_TOTALS_SELECT, billingOf, jobCardTotals, balanceDue, paidInFull } from '@/lib/estimate-billing';
+import { computeServiceCycle } from '@/lib/vehicle-service-cycle';
+import { readQcAnswers, readQcFinal, releaseBlockers } from '@/lib/workshop/qc-checklist';
+import { dispositionLabel, feedbackDueAt, inventoryDifferences } from '@/lib/workshop/examination';
+import { inventoryItem } from '@/lib/check-in/job-order';
+
+/**
+ * Releasing the vehicle (Stage 3): the MD's alone (Front Desk never sees
+ * it). Blocked until QC has passed, every Not OK is rechecked OK, the
+ * vehicle is ready for collection and the payment rule is met. It records
+ * who released it and when, the next-service reminder, the customer's
+ * on-screen signature on the Authority to Release (optional), and sets up
+ * the feedback request a day later.
+ */
+
+class ReleaseError extends Error {}
+
+/** The job, for the MD. */
+async function releasing(jobCardId: string, where: string) {
+  await refuseDuringAssist(where);
+  const user = await requireUser();
+  const j = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { id: true, jobNumber: true, status: true, branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true } });
+  if (!j) throw new ReleaseError(NOT_AVAILABLE);
+  const rec = { branchId: j.branchId, assigneeIds: [j.supervisorId, j.assignedTechnicianId], ownerIds: [j.createdById] };
+  if (!(await allows('workshop.vehicle.release', rec))) await refuse('workshop.vehicle.release', where, 'Releasing the vehicle is the MD’s.');
+  return { job: j, user };
+}
+
+const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+export type ReleaseView = {
+  jobCardId: string; jobNumber: string; status: string;
+  customer: { fullName: string; phone: string | null };
+  vehicle: { description: string; plateNumber: string | null; chassisNumber: string | null };
+  technician: string | null; examinedBy: string | null;
+  mileageIn: number | null; mileageOut: number | null; roadTestKm: number | null;
+  complaints: string[];
+  work: { description: string; oldPart: string | null; disposition: string }[];
+  qc: { passed: boolean; by: string | null; at: Date | null; notOk: number; rechecks: number; final: Record<string, string> };
+  inventory: { checked: boolean; differences: string[] };
+  newDamage: { found: boolean | null; note: string | null };
+  money: { total: number; paid: number; balance: number; onCredit: boolean; withinLimit: boolean; companyName: string | null; ruleMet: boolean; text: string };
+  blockers: string[];
+  mayRelease: boolean;
+  suggestedNextService: { date: Date | null; km: number | null };
+  released: null | { by: string; at: Date; collectedByName: string; customerSignature: string | null; customerSignedName: string | null; customerSignedAt: Date | null; nextServiceDate: Date | null; nextServiceKm: number | null; feedbackRating: number | null; feedbackComment: string | null };
+};
+
+const pngUrl = (b: Uint8Array | null | undefined): string | null => (b && b.length ? `data:image/png;base64,${Buffer.from(b).toString('base64')}` : null);
+
+/** Everything the release page and the Authority to Release printout show. Anyone who may open the Job Card reads it; only the MD releases. */
+export async function getReleaseView(jobCardId: string): Promise<ReleaseView | null> {
+  await requireUser();
+  await seeJobCard(jobCardId, 'getReleaseView');
+  const j = await prisma.jobCard.findUnique({
+    where: { id: jobCardId },
+    select: {
+      id: true, jobNumber: true, status: true, branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true, mileageAtCheckIn: true, complaint: true,
+      inspectedByName: true, technicianName: true,
+      assignedTechnician: { select: { fullName: true } },
+      customer: { select: { fullName: true, phone: true } },
+      vehicle: { select: { make: true, model: true, plateNumber: true, chassisNumber: true, serviceIntervalKm: true, serviceIntervalDays: true } },
+      complaints: { select: { description: true } },
+      repairs: { orderBy: { createdAt: 'asc' }, select: { description: true, oldPart: true, oldPartDisposition: true } },
+      qualityCheck: true,
+      inventoryItems: { select: { phase: true, code: true, state: true } },
+      release: true,
+      payments: { select: { amount: true } },
+      refunds: { select: { amount: true } },
+      estimate: { select: ESTIMATE_TOTALS_SELECT },
+      // The billing settings and the service interval, both from the organisation.
+      branch: { select: { businessUnit: { select: { organisation: { select: { ...BILLING_SETTINGS_SELECT, primaryServiceIntervalKm: true, primaryServiceIntervalDays: true } } } } } },
+    },
+  });
+  if (!j) return null;
+  const rec = { branchId: j.branchId, assigneeIds: [j.supervisorId, j.assignedTechnicianId], ownerIds: [j.createdById] };
+  const q = j.qualityCheck;
+  const answers = readQcAnswers(q?.answers);
+  const notOk = Object.values(answers).filter((a) => a.answer === 'NOT_OK').length;
+  const qcPassed = Boolean(q?.passedAt) && notOk === 0;
+  const checkIn = j.inventoryItems.filter((i) => i.phase === 'CHECK_IN');
+  const back = j.inventoryItems.filter((i) => i.phase === 'RETURN');
+  const total = jobCardTotals(j.estimate, billingOf(j)).total;
+  const paid = Math.max(0, j.payments.reduce((s, p) => s + Number(p.amount), 0) - j.refunds.reduce((s, r) => s + Number(r.amount), 0));
+  const balance = balanceDue(total, paid);
+  const full = paidInFull(paid, total);
+  const credit = full ? null : await creditStanding(j.id, balance);
+  // Today's payment rule (Stage 5 changes it): paid in full, or an organisation on credit within its limit (or closed over it by the MD).
+  const ruleMet = full || Boolean(credit?.onCredit && (credit.withinLimit || j.status === 'CLOSED'));
+  const moneyText = full ? `Paid in full (${naira(paid)})` : credit?.onCredit ? `${naira(balance)} on credit to ${credit.companyName ?? 'the organisation'}${credit.withinLimit ? '' : ' (over its credit limit)'}` : `${naira(balance)} still to pay`;
+  const blockers = releaseBlockers({ status: j.status, qcPassed, qcNotOk: notOk, paymentRuleMet: ruleMet, paymentDetail: ruleMet ? null : `Payment: ${naira(balance)} still to pay. Record the payment first.`, alreadyReleased: Boolean(j.release) });
+  const mileageOut = q?.mileageOut ?? null;
+  const cycle = computeServiceCycle(mileageOut ?? j.mileageAtCheckIn, new Date(), j);
+  const rel = j.release;
+  return {
+    jobCardId: j.id, jobNumber: j.jobNumber, status: j.status,
+    customer: { fullName: j.customer.fullName, phone: j.customer.phone },
+    vehicle: { description: [j.vehicle.make, j.vehicle.model].filter(Boolean).join(' ') || 'Vehicle', plateNumber: j.vehicle.plateNumber, chassisNumber: j.vehicle.chassisNumber },
+    technician: j.assignedTechnician?.fullName ?? j.technicianName ?? null, examinedBy: j.inspectedByName,
+    mileageIn: j.mileageAtCheckIn, mileageOut, roadTestKm: q?.roadTestKm ?? null,
+    complaints: j.complaints.length ? j.complaints.map((c) => c.description) : j.complaint ? [j.complaint] : [],
+    work: j.repairs.map((r) => ({ description: r.description, oldPart: r.oldPart, disposition: r.oldPart ? dispositionLabel(r.oldPartDisposition) : '' })),
+    qc: { passed: qcPassed, by: q?.checkedByName ?? null, at: q?.passedAt ?? q?.submittedAt ?? null, notOk, rechecks: q?.rechecks ?? 0, final: readQcFinal(q?.finalAnswers) },
+    inventory: {
+      checked: checkIn.length > 0 && back.length >= checkIn.length,
+      differences: inventoryDifferences(Object.fromEntries(checkIn.map((i) => [i.code, i.state])), Object.fromEntries(back.map((i) => [i.code, i.state]))).map((c) => inventoryItem(c)?.label ?? c),
+    },
+    newDamage: { found: q?.newDamage ?? null, note: q?.newDamageNote ?? null },
+    money: { total, paid, balance, onCredit: Boolean(credit?.onCredit), withinLimit: credit?.withinLimit ?? true, companyName: credit?.companyName ?? null, ruleMet, text: moneyText },
+    blockers,
+    mayRelease: blockers.length === 0 && (await allows('workshop.vehicle.release', rec)),
+    suggestedNextService: { date: cycle.nextServiceDueDate ?? null, km: cycle.nextServiceDueOdometer ?? null },
+    released: rel ? {
+      by: rel.releasedByName, at: rel.releasedAt, collectedByName: rel.collectedByName, customerSignature: pngUrl(rel.customerSignature), customerSignedName: rel.customerSignedName,
+      customerSignedAt: rel.customerSignedAt, nextServiceDate: rel.nextServiceDate, nextServiceKm: rel.nextServiceKm, feedbackRating: rel.feedbackRating, feedbackComment: rel.feedbackComment,
+    } : null,
+  };
+}
+
+/** A drawn signature (data:image/png;base64,…), checked to be a small real PNG. */
+function signatureBytes(dataUrl: string | null | undefined): Uint8Array | null {
+  const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec((dataUrl ?? '').trim());
+  if (!m) return null;
+  const bytes = new Uint8Array(Buffer.from(m[1]!, 'base64'));
+  if (bytes.length < 100 || bytes.length > 300_000) return null;
+  if (!(bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)) return null;
+  return bytes;
+}
+
+export type ReleaseInput = {
+  collectedByName: string;
+  customerSignature?: string | null;
+  customerSignedName?: string | null;
+  nextServiceDate?: string | null;
+  nextServiceKm?: number | null;
+  overCreditLimit?: boolean;
+};
+
+/**
+ * Release the vehicle (the MD): the gate is checked again here, the job is
+ * closed (the money rules) and checked out to the person collecting it. The
+ * release keeps who and when, the next-service reminder, the customer's
+ * signature, and the feedback request due a day later.
+ */
+export async function releaseVehicle(jobCardId: string, input: ReleaseInput): Promise<void> {
+  await refuseDuringAssist('release.releaseVehicle');
+  const { job, user } = await releasing(jobCardId, 'release.releaseVehicle');
+  const who = (input.collectedByName ?? '').trim().replace(/\s+/g, ' ').slice(0, 120);
+  if (who.length < 2) throw new ReleaseError('Write the name of the person collecting the vehicle.');
+  const view = await getReleaseView(job.id);
+  if (!view) throw new ReleaseError(NOT_AVAILABLE);
+  // The payment rule is checked by the close and the checkout themselves (with "over the credit limit" the MD's call).
+  const blockers = view.blockers.filter((b) => !(input.overCreditLimit && view.money.onCredit && b.startsWith('Payment')));
+  if (blockers.length) throw new ReleaseError(blockers.join(' '));
+  const signature = input.customerSignature ? signatureBytes(input.customerSignature) : null;
+  if (input.customerSignature && !signature) throw new ReleaseError('The signature could not be read. Clear it and sign again.');
+  const date = input.nextServiceDate ? new Date(`${input.nextServiceDate}T09:00:00+01:00`) : null;
+  if (date && (Number.isNaN(date.getTime()) || date.getTime() < Date.now() - 86400_000)) throw new ReleaseError('The next service date must be a date from today on.');
+  const km = input.nextServiceKm == null || Number.isNaN(Number(input.nextServiceKm)) ? null : Math.round(Number(input.nextServiceKm));
+  if (km != null && (km <= 0 || (view.mileageOut != null && km <= view.mileageOut))) throw new ReleaseError(`The next service mileage must be more than the mileage out${view.mileageOut != null ? ` (${view.mileageOut.toLocaleString('en-NG')} km)` : ''}.`);
+  const me = await prisma.user.findUnique({ where: { id: user.id }, select: { fullName: true } });
+  const now = new Date();
+  const created = await prisma.jobCardRelease.create({
+    data: {
+      jobCardId: job.id, releasedById: user.id, releasedByName: me?.fullName ?? 'The MD', releasedAt: now, collectedByName: who,
+      customerSignature: signature ? Buffer.from(signature) : null, customerSignedName: signature ? ((input.customerSignedName ?? '').trim().slice(0, 120) || who) : null, customerSignedAt: signature ? now : null,
+      nextServiceDate: date, nextServiceKm: km,
+      feedbackToken: randomBytes(24).toString('base64url'), feedbackDueAt: feedbackDueAt(now),
+    },
+    select: { id: true },
+  }).catch((err: { code?: string }) => {
+    if (err?.code === 'P2002') throw new ReleaseError('This vehicle has already been released.');
+    throw err;
+  });
+  try {
+    if (view.status === 'READY_FOR_COLLECTION') await closeJobAlone(job.id, Boolean(input.overCreditLimit));
+    await updateJobCardStatus(job.id, JobCardStatus.CHECKED_OUT, who, undefined, undefined, true);
+  } catch (err) {
+    await prisma.jobCardRelease.delete({ where: { id: created.id } }).catch(() => undefined);
+    throw err;
+  }
+  await writeAuditLog({ userId: user.id, action: 'job_card.released', entityType: 'JobCard', entityId: job.id, metadata: { collectedBy: who, signed: Boolean(signature), nextServiceDate: date?.toISOString().slice(0, 10) ?? null, nextServiceKm: km } });
+  revalidatePath(`/workshop/job-cards/${job.id}`);
+  revalidatePath(`/workshop/job-cards/${job.id}/release`);
+}
+
+/** The customer signs the Authority to Release on the screen after the release (e.g. the paper copy was signed first). */
+export async function signRelease(jobCardId: string, input: { customerSignature: string; customerSignedName: string }): Promise<void> {
+  const { job, user } = await releasing(jobCardId, 'release.signRelease');
+  const signature = signatureBytes(input.customerSignature);
+  if (!signature) throw new ReleaseError('Sign in the box first.');
+  const name = (input.customerSignedName ?? '').trim().slice(0, 120);
+  if (name.length < 2) throw new ReleaseError('Write the name of the person signing.');
+  const r = await prisma.jobCardRelease.updateMany({ where: { jobCardId: job.id }, data: { customerSignature: Buffer.from(signature), customerSignedName: name, customerSignedAt: new Date() } });
+  if (!r.count) throw new ReleaseError('Release the vehicle first.');
+  await writeAuditLog({ userId: user.id, action: 'job_card.release_signed', entityType: 'JobCard', entityId: job.id, metadata: { name } });
+  revalidatePath(`/workshop/job-cards/${job.id}/release`);
+}

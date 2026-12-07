@@ -2,7 +2,7 @@ import { test, expect, request as playwrightRequest } from '@playwright/test';
 import { CUSTOMER, SUPERMANAGER } from './people';
 import { as, open } from './helpers';
 import { db, freshVehicle } from './db';
-import { jobCardInProgress, nextStep } from './workflows';
+import { jobCardInProgress, nextStep, passQc } from './workflows';
 
 /**
  * D'Phoenix phase 6A — documents on WhatsApp. Finance presses "Send on
@@ -24,6 +24,7 @@ test.describe('Documents on WhatsApp', () => {
     await open(page, S.url);
     await nextStep(page, 'Work done — send to quality check', 'Quality Check');
     await as(page, SUPERMANAGER);
+    await passQc(page, S.id);
     await open(page, S.url);
     await nextStep(page, 'Passed quality check — mark Completed', 'Completed');
     expect(await db().invoice.count({ where: { jobCardId: S.id } })).toBe(1);

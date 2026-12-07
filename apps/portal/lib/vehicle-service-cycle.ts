@@ -325,6 +325,21 @@ export const SERVICE_JOB_CARD_WHERE = {
   escalatedFromVehicleService: { is: null },
 } satisfies Prisma.JobCardWhereInput;
 
+/**
+ * Job Cards the service tracker follows: those opened as a service, and any
+ * job the MD released with a next service given (a date or km at release).
+ */
+export const TRACKED_JOB_CARD_WHERE = {
+  OR: [
+    SERVICE_JOB_CARD_WHERE,
+    {
+      status: { in: ['CHECKED_OUT', 'CLOSED'] },
+      checkedOutAt: { not: null },
+      release: { is: { OR: [{ nextServiceDate: { not: null } }, { nextServiceKm: { not: null } }] } },
+    },
+  ],
+} satisfies Prisma.JobCardWhereInput;
+
 /** The id of a service anchor that is a service Job Card: "jc:<id>" → the JobCard id, else null. */
 export const jobCardAnchorId = (serviceId: string): string | null => (serviceId.startsWith('jc:') ? serviceId.slice(3) : null);
 
@@ -360,13 +375,14 @@ async function jobCardAnchors(scope: ServiceScope) {
       ...(scope.branchId ? { branchId: scope.branchId } : {}),
       ...(scope.vehicleId ? { vehicleId: scope.vehicleId } : {}),
       ...(scope.vehicleIds ? { vehicleId: { in: scope.vehicleIds } } : {}),
-      ...SERVICE_JOB_CARD_WHERE,
+      ...TRACKED_JOB_CARD_WHERE,
     },
     orderBy: { checkedOutAt: 'desc' },
     select: {
       id: true,
       vehicleId: true,
       jobNumber: true,
+      release: { select: { nextServiceDate: true, nextServiceKm: true } },
       mileageAtCheckIn: true,
       checkedOutAt: true,
       serviceAttendedAt: true,
@@ -380,7 +396,10 @@ async function jobCardAnchors(scope: ServiceScope) {
   for (const j of cards) {
     if (seen.has(j.vehicleId) || !j.checkedOutAt) continue;
     seen.add(j.vehicleId);
-    const cycle = computeServiceCycle(j.mileageAtCheckIn, j.checkedOutAt, j);
+    const computed = computeServiceCycle(j.mileageAtCheckIn, j.checkedOutAt, j);
+    // The next service the MD gave at release comes first.
+    const given = j.release && (j.release.nextServiceDate || j.release.nextServiceKm != null) ? j.release : null;
+    const cycle = given ? { ...computed, nextServiceDueOdometer: given.nextServiceKm, nextServiceDueDate: given.nextServiceDate } : computed;
     if (cycle.nextServiceDueOdometer === null && cycle.nextServiceDueDate === null) continue;
     const v = j.vehicle;
     out.push({

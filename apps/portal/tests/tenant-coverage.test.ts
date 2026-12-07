@@ -89,6 +89,8 @@ const READ_FENCES = [
   'runningThe(',
   // Staff records (lib/actions/users-admin.ts): the person found inside the administrator's own organisation.
   'manageableStaff(',
+  // Stage 3 (examination, repairs, QC, release): the job card (or the finding / repair through its job card) loaded, then allows() at its branch with the record.
+  'examiningThe(', 'workingOnThe(', 'qcOn(', 'releasing(',
 ];
 
 /** Reads that need no record fence, with the reason. */

@@ -60,6 +60,8 @@ export const PERMISSIONS = {
   'workshop.estimate.approve': { module: 'Workshop', label: 'Approve estimates — as the assigned supervisor of the job' },
   'workshop.estimate.final_approve': { module: 'Workshop', label: 'Give final approval to estimates (Manager)' },
   'workshop.close.approve': { module: 'Workshop', label: 'Approve closing and cancelling jobs (Manager)' },
+  'workshop.qc.perform': { module: 'Workshop', label: 'Do the quality check (QC) before release: who does it is a setting (Organisation, How the workshop runs)' },
+  'workshop.vehicle.release': { module: 'Workshop', label: 'Release the vehicle to the customer (the MD alone)' },
   'workshop.customer.notify': { module: 'Workshop', label: 'Notify customers of approved estimates and send reminders (front desk)' },
   'workshop.technician.assign': { module: 'Workshop', label: 'Assign technicians — on jobs they supervise' },
   'workshop.inspection.perform': { module: 'Workshop', label: 'Carry out vehicle inspections — on jobs assigned to them' },
@@ -175,6 +177,8 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
   'workshop-manager': {
     ...VIEW_WORKSHOP, 'store.view': B, 'warranty.view': B, 'vehicles.label.print': B,
     'workshop.estimate.final_approve': B, 'workshop.close.approve': B, 'store.prs.approve_hod': B, 'procurement.epr.approve': B,
+    // The Manager closes (EJO 100): the quality check and the release are theirs where the role is used.
+    'workshop.qc.perform': B, 'workshop.vehicle.release': B,
     'warranty.manage': B, 'warranty.claim.approve': B, 'security.pass.approve': B,
     'analytics.business.view': B, 'analytics.inventory.view': B, 'analytics.warranty.view': B, 'schedule.view': 'OWN',
     'crm.view': B, 'crm.manage': B, 'support.tickets.manage': B,
@@ -376,6 +380,8 @@ export const ADMIN_HELD_BACK: readonly PermissionKey[] = [...new Set(ACCESS_GRAN
  */
 export const MD_ONLY_KEYS: readonly PermissionKey[] = [
   'admin.users.manage', 'admin.roles.manage', 'admin.recycle_bin.manage',
+  // Releasing the vehicle is the MD's alone (Stage 3): Front Desk never sees it.
+  'workshop.vehicle.release',
   'dataexchange.import.run', 'dataexchange.import.approve', 'dataexchange.export.run', 'dataexchange.export.sensitive',
 ];
 
@@ -538,7 +544,7 @@ export const ROLE_DESCRIPTIONS: Record<string, string> = {
 /** Permissions that DECIDE something (approve, authorise, release, pay) —
  * listed separately on the Roles page and used for the Approvals menu. */
 export const APPROVAL_PERMISSIONS: PermissionKey[] = [
-  'workshop.job.supervise', 'workshop.estimate.approve', 'workshop.estimate.final_approve', 'workshop.close.approve', 'store.prs.approve_hod',
+  'workshop.job.supervise', 'workshop.estimate.approve', 'workshop.estimate.final_approve', 'workshop.close.approve', 'workshop.vehicle.release', 'store.prs.approve_hod',
   'store.prs.release', 'procurement.epr.review', 'procurement.epr.approve', 'procurement.epr.disburse', 'warranty.claim.approve', 'security.pass.approve',
   'plant.pdi.approve', 'plant.kit.release', 'plant.quality.gate',
 ];

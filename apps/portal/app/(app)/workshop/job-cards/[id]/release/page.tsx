@@ -1,0 +1,138 @@
+import { notFound } from 'next/navigation';
+import { allows, guardAnyPage } from '@/lib/authz/server';
+import { getJobCard } from '@/lib/actions/workshop';
+import { getReleaseView } from '@/lib/actions/release';
+import { releaseVehicleFormAction, signReleaseFormAction } from '@/lib/actions/stage3-form-handlers';
+import { SignaturePad } from '@/components/SignaturePad';
+import { SubmitButton } from '@/components/SubmitButton';
+import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
+import { BackLink, PageTitle } from '@/components/ui';
+import { nextServiceText, RELEASE_STATEMENT } from '@/lib/workshop/examination';
+
+const input = 'min-h-11 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
+const card = 'rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-4 sm:p-5';
+const lbl = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]';
+const stamp = (d: Date) => d.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const ymd = (d: Date | null) => (d ? new Date(d.getTime() + 3600_000).toISOString().slice(0, 10) : '');
+
+function Row({ k, v, bad = false }: { k: string; v: React.ReactNode; bad?: boolean }) {
+  return (
+    <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:justify-between sm:gap-4">
+      <dt className="text-sm text-[var(--ejo-text-muted)]">{k}</dt>
+      <dd className={`text-sm font-medium sm:text-right ${bad ? 'text-[var(--ejo-error)]' : 'text-[var(--ejo-text)]'}`}>{v}</dd>
+    </div>
+  );
+}
+
+/**
+ * Releasing the vehicle: the MD's alone. Shows what the Authority to Release
+ * shows (job, QC, payment, inventory) and what still blocks the release; the
+ * customer can sign on the screen; the next-service reminder is given here.
+ */
+export default async function ReleasePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; status?: string }> }) {
+  await guardAnyPage(['workshop.view'], '/workshop');
+  const { id } = await params;
+  const sp = await searchParams;
+  const jobCard = await getJobCard(id);
+  if (!jobCard) notFound();
+  // The MD's page alone: Front Desk never sees the release.
+  if (!(await allows('workshop.vehicle.release', { branchId: jobCard.branchId }))) notFound();
+  const v = await getReleaseView(id);
+  if (!v) notFound();
+  const finalYes = (code: string) => (v.qc.final[code] === 'YES' ? 'Yes' : v.qc.final[code] === 'NO' ? 'No' : v.qc.final[code] === 'NA' ? 'N/A' : 'Not answered');
+
+  return (
+    <div className="mx-auto max-w-3xl px-4 py-6 sm:px-8">
+      <BackLink href={`/workshop/job-cards/${id}`} label={<>Back to Job Card {jobCard.jobNumber}</>} className="mb-4" />
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+        <PageTitle icon="car">Release the vehicle</PageTitle>
+        <a href={`/print/job-cards/${id}/release`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center rounded-full border border-[var(--ejo-border)] px-4 text-sm font-medium text-[var(--ejo-text)]" data-testid="release-print">Print the Authority to Release</a>
+      </div>
+      <p className="mb-5 text-sm text-[var(--ejo-text-muted)]">Job Card {v.jobNumber} · {v.vehicle.description}{v.vehicle.plateNumber ? ` · ${v.vehicle.plateNumber}` : ''} · {v.customer.fullName}</p>
+
+      {sp.error ? <div className="mb-4"><FormFeedbackBanner kind="error" message={sp.error} /></div> : null}
+      {sp.status === 'release-signed' ? <div className="mb-4"><FormFeedbackBanner kind="success" message="Signature saved." /></div> : null}
+
+      <section className={`${card} mb-5`} data-testid="release-summary">
+        <dl className="divide-y divide-[var(--ejo-border)]">
+          <Row k="QC" v={v.qc.passed ? `Passed${v.qc.by ? `, by ${v.qc.by}` : ''}${v.qc.at ? `, ${stamp(v.qc.at)}` : ''}${v.qc.rechecks ? ` (${v.qc.rechecks} rechecked)` : ''}` : v.qc.notOk ? `${v.qc.notOk} Not OK` : 'Not passed yet'} bad={!v.qc.passed} />
+          <Row k="Work matches the job card" v={finalYes('f-work-matches')} />
+          <Row k="Customer complaint resolved" v={finalYes('f-complaint-resolved')} />
+          <Row k="Old parts returned" v={finalYes('f-old-parts-returned')} />
+          <Row k="Inventory returned as at check-in" v={!v.inventory.checked ? 'Not checked' : v.inventory.differences.length ? `No: ${v.inventory.differences.join(', ')}` : 'Yes'} bad={v.inventory.differences.length > 0} />
+          <Row k="New damage" v={v.newDamage.found === null ? 'Not answered' : v.newDamage.found ? `Yes: ${v.newDamage.note ?? ''}` : 'None'} bad={Boolean(v.newDamage.found)} />
+          <Row k="Mileage in / out" v={`${v.mileageIn != null ? v.mileageIn.toLocaleString('en-NG') : '—'} / ${v.mileageOut != null ? v.mileageOut.toLocaleString('en-NG') : '—'} km${v.roadTestKm != null ? ` (road test ${v.roadTestKm} km)` : ''}`} />
+          <Row k="Payment" v={v.money.text} bad={!v.money.ruleMet} />
+        </dl>
+      </section>
+
+      {v.released ? (
+        <section className={`${card} mb-5`} data-testid="release-done">
+          <h2 className="text-base font-semibold text-[var(--ejo-success)]">Released</h2>
+          <p className="mt-1 text-sm text-[var(--ejo-text)]">By {v.released.by}, {stamp(v.released.at)}, collected by {v.released.collectedByName}.</p>
+          {nextServiceText({ date: v.released.nextServiceDate, km: v.released.nextServiceKm }) ? <p className="mt-1 text-sm text-[var(--ejo-text-muted)]">{nextServiceText({ date: v.released.nextServiceDate, km: v.released.nextServiceKm })}</p> : null}
+          {v.released.feedbackRating ? <p className="mt-1 text-sm text-[var(--ejo-text-muted)]" data-testid="release-feedback">Customer feedback: {'★'.repeat(v.released.feedbackRating)}{'☆'.repeat(5 - v.released.feedbackRating)}{v.released.feedbackComment ? `: “${v.released.feedbackComment}”` : ''}</p> : null}
+          {v.released.customerSignature ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={v.released.customerSignature} alt={`Signature of ${v.released.customerSignedName ?? 'the customer'}`} className="mt-3 h-20 w-auto rounded border border-[var(--ejo-border)] bg-white" />
+          ) : (
+            <form action={signReleaseFormAction} className="mt-4 space-y-3" data-testid="release-sign-later">
+              <input type="hidden" name="jobCardId" value={id} />
+              <p className="text-sm text-[var(--ejo-text-muted)]">The customer has not signed on the screen. They can sign here (or on the printed sheet).</p>
+              <div>
+                <label htmlFor="sign-later-name" className={lbl}>Name of the person signing</label>
+                <input id="sign-later-name" name="customerSignedName" required minLength={2} defaultValue={v.released.collectedByName} className={input} />
+              </div>
+              <SignaturePad name="customerSignature" label="Customer signature" required />
+              <SubmitButton label="Save the signature" pendingLabel="Saving…" className="min-h-11 rounded-full border border-[var(--ejo-border)] px-4 text-sm font-semibold" />
+            </form>
+          )}
+        </section>
+      ) : v.blockers.length ? (
+        <section className={`${card} mb-5 border-[var(--ejo-error)]/40 bg-[var(--ejo-error)]/5`} data-testid="release-blocked">
+          <h2 className="text-base font-semibold text-[var(--ejo-text)]">Not ready to release</h2>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[var(--ejo-text)]">
+            {v.blockers.map((b) => <li key={b}>{b}</li>)}
+          </ul>
+          {v.qc.notOk || !v.qc.passed ? <a href={`/workshop/job-cards/${id}/qc`} className="mt-3 inline-block text-sm font-medium text-[var(--ejo-primary)] underline">Open the QC checklist</a> : null}
+        </section>
+      ) : null}
+
+      {!v.released && v.mayRelease ? (
+        <form action={releaseVehicleFormAction} className={`${card} space-y-4`} data-testid="release-form">
+          <input type="hidden" name="jobCardId" value={id} />
+          <div>
+            <label htmlFor="release-collected-by" className={lbl}>Name of the person collecting the vehicle</label>
+            <input id="release-collected-by" name="collectedByName" required minLength={2} maxLength={120} defaultValue={v.customer.fullName} className={input} />
+          </div>
+          <fieldset className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] p-3">
+            <legend className="px-1 text-sm font-semibold text-[var(--ejo-text)]">Next service reminder</legend>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="release-next-date" className={lbl}>Date</label>
+                <input id="release-next-date" name="nextServiceDate" type="date" defaultValue={ymd(v.suggestedNextService.date)} className={input} />
+              </div>
+              <div>
+                <label htmlFor="release-next-km" className={lbl}>Or at (km)</label>
+                <input id="release-next-km" name="nextServiceKm" inputMode="numeric" defaultValue={v.suggestedNextService.km != null ? String(v.suggestedNextService.km) : ''} className={input} />
+              </div>
+            </div>
+            <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">The customer is told now, and reminded when it is due. A day after release they are asked for feedback.</p>
+          </fieldset>
+          <div>
+            <p className="text-sm font-medium text-[var(--ejo-text)]" data-testid="release-statement">{RELEASE_STATEMENT}</p>
+            <div className="mt-2">
+              <label htmlFor="release-signed-name" className={lbl}>Customer signing (optional: they can sign the printed sheet instead)</label>
+              <input id="release-signed-name" name="customerSignedName" maxLength={120} defaultValue={v.customer.fullName} className={input} />
+            </div>
+            <div className="mt-2"><SignaturePad name="customerSignature" label="Customer signature (optional)" /></div>
+          </div>
+          {v.money.onCredit && !v.money.withinLimit ? (
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="overCreditLimit" className="h-5 w-5" /> Let it go over the credit limit</label>
+          ) : null}
+          <SubmitButton label="Release the vehicle" pendingLabel="Releasing…" className="min-h-12 w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-5 text-sm font-semibold text-white sm:w-auto" />
+        </form>
+      ) : null}
+    </div>
+  );
+}

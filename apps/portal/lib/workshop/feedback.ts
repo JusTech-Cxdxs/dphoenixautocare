@@ -1,0 +1,65 @@
+import 'server-only';
+import { prisma } from '@ejo/database';
+import { sendEmail } from '@/lib/email';
+import { hasEmail } from '@/lib/customer-email';
+import { websiteBaseUrl } from '@/lib/portal-url';
+import { logFailure } from '@/lib/log';
+import { whatsAppToCustomer } from '@/lib/whatsapp/send';
+import { jobRecord, vehicleText } from '@/lib/whatsapp/words';
+import { getWorkshopOrgContext } from '@/lib/workshop-core';
+import { renderCustomerFeedbackRequestEmail } from '@/lib/email-templates/customer-feedback-request';
+
+/** The customer's feedback page on the website (the token is the permission). */
+export const feedbackUrl = (website: string, token: string) => `${website.replace(/\/$/, '')}/feedback/${token}`;
+
+/**
+ * The daily run: a day after release, each customer is asked how we did
+ * (email, and WhatsApp for those who chose it). Each request is claimed
+ * before it is sent, so it is sent once even if two runs overlap.
+ */
+export async function sendDueFeedbackRequests(now = new Date()): Promise<{ sent: number; failed: number }> {
+  const due = await prisma.jobCardRelease.findMany({
+    where: { feedbackDueAt: { lte: now }, feedbackSentAt: null, feedbackToken: { not: null }, feedbackAt: null, jobCard: { status: { in: ['CHECKED_OUT', 'CLOSED'] } } },
+    orderBy: { feedbackDueAt: 'asc' },
+    take: 50,
+    select: {
+      id: true, feedbackToken: true,
+      jobCard: { select: { id: true, jobNumber: true, customerId: true, customer: { select: { fullName: true, email: true } }, vehicle: { select: { make: true, model: true, plateNumber: true } } } },
+    },
+  });
+  let sent = 0;
+  let failed = 0;
+  const website = websiteBaseUrl();
+  for (const r of due) {
+    if (!r.feedbackToken) continue;
+    const claimed = await prisma.jobCardRelease.updateMany({ where: { id: r.id, feedbackSentAt: null }, data: { feedbackSentAt: now } });
+    if (!claimed.count) continue;
+    const j = r.jobCard;
+    const link = feedbackUrl(website, r.feedbackToken);
+    try {
+      await whatsAppToCustomer({ customerId: j.customerId, key: 'feedback_request', related: { type: 'JobCard', id: j.id }, values: { vehicle: vehicleText(j.vehicle), record: jobRecord(j.jobNumber), link } });
+      if (hasEmail(j.customer.email)) {
+        const org = await getWorkshopOrgContext();
+        await sendEmail(
+          j.customer.email,
+          `How did we do? Job Card ${j.jobNumber}${j.vehicle.plateNumber ? ` (${j.vehicle.plateNumber})` : ''}`,
+          renderCustomerFeedbackRequestEmail({
+            customerName: j.customer.fullName,
+            jobNumber: j.jobNumber,
+            vehicleDescription: [j.vehicle.make, j.vehicle.model].filter(Boolean).join(' ') || 'vehicle',
+            plateNumber: j.vehicle.plateNumber ?? 'no plate',
+            feedbackUrl: link,
+            logoUrl: `${website}/images/logo/email-logo.png`,
+            companyName: org.companyName,
+            branchName: org.branchName,
+          }),
+        );
+      }
+      sent++;
+    } catch (err) {
+      failed++;
+      logFailure('Failed to send the feedback request for Job Card', j.jobNumber, err);
+    }
+  }
+  return { sent, failed };
+}

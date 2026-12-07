@@ -133,6 +133,9 @@ model Organisation {
   // Front Desk acts as the workshop supervisor: assigns technicians, accepts
   // or declines for them, records their steps. Off: only the MD does.
   frontDeskActsAsSupervisor Boolean @default(true)
+  // Who does the quality check (QC) before release: MD (the MD only) or
+  // FRONT_DESK (Front Desk or the MD). Jobs waiting for QC are in their queue.
+  qcBy String @default("MD")
   // Roles switched on beyond the edition's own two (Owner / MD and Front
   // Desk (Admin)): their slugs. A role not listed is hidden from the role
   // pickers; people who already hold it keep it.
@@ -1024,6 +1027,12 @@ model JobCard {
   checkIn        JobCardCheckIn?
   inventoryItems JobCardInventoryItem[]
   photos         JobCardPhoto[]
+  // Stage 3: the examination's findings, the repairs (work photos and old
+  // parts), the quality-control checklist and the release.
+  findings       JobCardFinding[]
+  repairs        JobCardRepair[]
+  qualityCheck   JobCardQualityCheck?
+  release        JobCardRelease?
 }
 
 // One row per reported issue on a Job Card (e.g. "Fan not working",
@@ -5630,4 +5639,118 @@ model JobCardPhoto {
 
   @@index([jobCardId, stage])
   @@map("job_card_photos")
+}
+
+/// Stage 3: one finding of the vehicle examination, graded GREEN (OK), AMBER
+/// (attention soon) or RED (urgent), with a remark. Its photo is a
+/// JobCardPhoto (stage EXAMINATION, slot "finding-<id>"). It goes to the
+/// estimate in one tap; one the customer declines is shown again at the
+/// vehicle's next visit.
+model JobCardFinding {
+  id               String    @id @default(cuid())
+  jobCardId        String
+  jobCard          JobCard   @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
+  /// The vehicle, so a declined finding is found again at its next visit.
+  vehicleId        String
+  /// GREEN | AMBER | RED (lib/workshop/examination.ts)
+  grade            String
+  title            String
+  remark           String?
+  /// The estimate line it became, and when.
+  estimateLineId   String?
+  sentToEstimateAt DateTime?
+  /// DECLINED when the customer said no to it.
+  decision         String?
+  decidedAt        DateTime?
+  decidedById      String?
+  /// A finding declined at an earlier visit, brought onto this job.
+  fromFindingId    String?
+  createdById      String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([jobCardId])
+  @@index([vehicleId, decision])
+  @@map("job_card_findings")
+}
+
+/// Stage 3: one repair on the job. Its photos are JobCardPhotos (stage WORK,
+/// slots "repair-<id>-before", "-after", "-old" and "-new"). The old part
+/// removed is returned to the customer, kept or disposed.
+model JobCardRepair {
+  id                 String    @id @default(cuid())
+  jobCardId          String
+  jobCard            JobCard   @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
+  description        String
+  /// The old part removed (tyre, glass, pads...), when there is one.
+  oldPart            String?
+  /// RETURNED | KEPT | DISPOSED
+  oldPartDisposition String?
+  dispositionAt      DateTime?
+  dispositionById    String?
+  createdById        String
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([jobCardId])
+  @@map("job_card_repairs")
+}
+
+/// Stage 3: the Vehicle Quality Control Checklist (lib/workshop/qc-checklist.ts).
+/// answers: { itemCode: { answer: OK|NOT_OK|NA, note?, at, byId, was? } }.
+/// final: { code: YES|NO|NA }. The inventory is checked again as
+/// JobCardInventoryItem rows with phase RETURN.
+model JobCardQualityCheck {
+  id            String    @id @default(cuid())
+  jobCardId     String    @unique
+  jobCard       JobCard   @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
+  answers       Json      @default("{}")
+  finalAnswers  Json      @default("{}")
+  roadTestKm    Int?
+  mileageOut    Int?
+  /// Compared with the check-in photos: was new damage found, and what.
+  newDamage     Boolean?
+  newDamageNote String?
+  /// QC by (a staff record) and when it was last submitted.
+  checkedById   String?
+  checkedByName String?
+  submittedAt   DateTime?
+  /// Set when every item is answered and nothing is Not OK; cleared by rework.
+  passedAt      DateTime?
+  /// How many Not OK items were fixed and rechecked OK.
+  rechecks      Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@map("job_card_quality_checks")
+}
+
+/// Stage 3: the release of the vehicle by the MD (the Authority to Release),
+/// the next-service reminder given at release, and the customer's feedback
+/// asked for a day later.
+model JobCardRelease {
+  id                 String    @id @default(cuid())
+  jobCardId          String    @unique
+  jobCard            JobCard   @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
+  releasedById       String
+  releasedByName     String
+  releasedAt         DateTime  @default(now())
+  collectedByName    String
+  /// The customer's on-screen signature on the Authority to Release (optional).
+  customerSignature  Bytes?
+  customerSignedName String?
+  customerSignedAt   DateTime?
+  nextServiceDate    DateTime?
+  nextServiceKm      Int?
+  /// The feedback request: a private link, due a day after release.
+  feedbackToken      String?   @unique
+  feedbackDueAt      DateTime?
+  feedbackSentAt     DateTime?
+  feedbackRating     Int?
+  feedbackComment    String?
+  feedbackAt         DateTime?
+  createdAt          DateTime  @default(now())
+
+  @@index([feedbackDueAt])
+  @@map("job_card_releases")
 }

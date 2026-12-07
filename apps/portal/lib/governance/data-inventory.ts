@@ -120,6 +120,14 @@ export const DATA_INVENTORY: Record<string, DataEntry> = {
   JobCardInventoryItem: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['INTERNAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   // Photos of the vehicle (the image itself is in the private storage bucket; this row says who took it, when and at which stage).
   JobCardPhoto: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['PERSONAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'NEVER' },
+  // Stage 3: the examination's findings (graded Green/Amber/Red; declined ones are shown again at the next visit).
+  JobCardFinding: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['INTERNAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
+  // Stage 3: each repair and its old part (returned, kept or disposed of); its photos are JobCardPhoto rows.
+  JobCardRepair: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['INTERNAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
+  // Stage 3: the QC checklist as the paper form, who did it and when.
+  JobCardQualityCheck: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['INTERNAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
+  // Stage 3: the MD's release: who and when, who collected, the customer's drawn signature, the next service and the customer's feedback (the feedback link's token is a secret). Never given to AI.
+  JobCardRelease: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['PERSONAL', 'SECRET'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'NEVER' },
   Estimate: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['FINANCIAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   // D'Phoenix phase 4: the customer's approval link — only the token's SHA-256, usable once within 7 days.
   EstimateApprovalLink: { tenancy: 'VIA_PARENT', owner: 'estimateId', classification: ['SECRET'], lifecycle: 'CASCADE', retention: 'Kept with the estimate (usable once, within 7 days)', ai: 'NEVER' },

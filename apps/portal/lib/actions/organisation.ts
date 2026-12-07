@@ -130,7 +130,7 @@ export async function updateBillingSettings(organisationId: string, input: Updat
   });
 }
 
-export type WorkshopRulesInput = { estimateNeedsMdApproval: boolean; frontDeskSeesMoney: boolean; frontDeskActsAsSupervisor?: boolean };
+export type WorkshopRulesInput = { estimateNeedsMdApproval: boolean; frontDeskSeesMoney: boolean; frontDeskActsAsSupervisor?: boolean; qcBy?: string };
 
 /**
  * How the workshop runs, for a two-person business: whether an estimate
@@ -144,10 +144,10 @@ export async function updateWorkshopRules(organisationId: string, input: Worksho
   const principal = await getPrincipal();
   if (!(await inMyOrganisation(organisationId))) throw new OrganisationActionError('Organisation not found.');
   if (!principal.isSuperAdmin && !principal.roleSlugs.includes('owner')) throw new OrganisationActionError('Only the Owner / MD can change these settings.');
-  const before = await prisma.organisation.findUnique({ where: { id: organisationId }, select: { estimateNeedsMdApproval: true, frontDeskSeesMoney: true, frontDeskActsAsSupervisor: true } });
+  const before = await prisma.organisation.findUnique({ where: { id: organisationId }, select: { estimateNeedsMdApproval: true, frontDeskSeesMoney: true, frontDeskActsAsSupervisor: true, qcBy: true } });
   if (!before) throw new OrganisationActionError('Organisation not found.');
-  const to = { estimateNeedsMdApproval: input.estimateNeedsMdApproval === true, frontDeskSeesMoney: input.frontDeskSeesMoney === true, frontDeskActsAsSupervisor: input.frontDeskActsAsSupervisor ?? before.frontDeskActsAsSupervisor };
-  if (before.estimateNeedsMdApproval === to.estimateNeedsMdApproval && before.frontDeskSeesMoney === to.frontDeskSeesMoney && before.frontDeskActsAsSupervisor === to.frontDeskActsAsSupervisor) return;
+  const to = { estimateNeedsMdApproval: input.estimateNeedsMdApproval === true, frontDeskSeesMoney: input.frontDeskSeesMoney === true, frontDeskActsAsSupervisor: input.frontDeskActsAsSupervisor ?? before.frontDeskActsAsSupervisor, qcBy: input.qcBy === 'FRONT_DESK' || input.qcBy === 'MD' ? input.qcBy : before.qcBy };
+  if (before.estimateNeedsMdApproval === to.estimateNeedsMdApproval && before.frontDeskSeesMoney === to.frontDeskSeesMoney && before.frontDeskActsAsSupervisor === to.frontDeskActsAsSupervisor && before.qcBy === to.qcBy) return;
   await prisma.organisation.update({ where: { id: organisationId }, data: to });
   await writeAuditLog({ userId: user.id, action: 'organisation.workshop_rules_updated', entityType: 'Organisation', entityId: organisationId, metadata: { from: before, to } });
 }

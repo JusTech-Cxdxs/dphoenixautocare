@@ -26,6 +26,7 @@ const MORE_PAGES: (SearchHit & { needs?: PermissionKey[]; module?: string; featu
   { label: 'Customers', href: '/workshop/customers', needs: ['workshop.view'] },
   { label: 'Import from Zoho or Excel', href: '/data-exchange', needs: ['dataexchange.import.run'] },
   { label: 'In custody', href: '/workshop/custody', needs: ['workshop.view'] },
+  { label: 'QC queue', href: '/workshop/qc', needs: ['workshop.qc.perform'] },
   { label: 'Parts', href: '/inventory/parts', needs: ['store.view'], module: 'inventory' },
   { label: 'Goods receipts (GRN)', href: '/inventory/goods-receipts', needs: STORE_COST_PERMISSIONS, module: 'inventory' },
   { label: 'Inventory analytics', href: '/inventory/analytics', needs: ['analytics.inventory.view'], module: 'inventory' },
