@@ -109,7 +109,7 @@ export type Money = {
  * (@ejo/utils depositFractionFor): 0 when the deposit is off and always 0
  * for an organisation customer.
  */
-export function moneyFor(o: { notified: boolean; lines: { amount: unknown; discountAmount?: unknown }[]; discountAmount?: unknown; vat?: VatSetting | null; depositFraction?: number; payments: { amount: unknown }[]; refunds: { amount: unknown }[] }): Money {
+export function moneyFor(o: { notified: boolean; lines: { amount: unknown; discountAmount?: unknown }[]; discountAmount?: unknown; vat?: VatSetting | null; depositFraction?: number; payments: { amount: unknown }[]; refunds: { amount: unknown }[]; /** Stage 4: approved credit notes on the invoice, which lower what is owed. */ credited?: number }): Money {
   const paid = round2(o.payments.reduce((s, p) => s + num(p.amount), 0));
   const refunded = round2(o.refunds.reduce((s, r) => s + num(r.amount), 0));
   const netPaid = round2(paid - refunded);
@@ -123,7 +123,7 @@ export function moneyFor(o: { notified: boolean; lines: { amount: unknown; disco
     paid,
     refunded,
     netPaid,
-    balance: Math.max(0, round2(total - netPaid)),
+    balance: Math.max(0, round2(total - (o.credited ?? 0) - netPaid)),
     minDeposit,
     depositDue: Math.max(0, round2(minDeposit - netPaid)),
     depositPercent: minDeposit > 0 ? Math.round(fraction * 100) : 0,

@@ -15,6 +15,7 @@ import { APPROVED_VIA_LABEL } from '@/lib/customer-approval';
 import { ApprovalLinkPanel } from '@/components/ApprovalLinkPanel';
 import { recordCustomerApprovalByPhoneFormAction } from '@/lib/actions/customer-approval-form-handlers';
 import { canIssueInvoices, getJobCardInvoice } from '@/lib/actions/invoices';
+import { creditedOnJobCard } from '@/lib/invoices';
 import { emailInvoiceFormAction, issueInvoiceFormAction } from '@/lib/actions/invoices-form-handlers';
 import { listCreditNotes } from '@/lib/actions/credit-notes';
 import { CreditNotesPanel } from '@/components/CreditNotesPanel';
@@ -591,6 +592,9 @@ export default async function JobCardDetailPage({
   // The deposit before work starts: the one rule (none when switched off, never for an organisation).
   const deposit = depositDueOn(estimateTotal, jobCard.branch.businessUnit.organisation, jobCard.customer.customerType);
   const minimumDeposit = deposit.amount;
+  // Stage 4: approved credit notes lower what is owed (the invoice itself never changes),
+  // as in the payment check, the release and the close.
+  const owedTotal = Math.max(0, Math.round((estimateTotal - (await creditedOnJobCard(id))) * 100) / 100);
   const depositPct = Math.round(deposit.fraction * 100);
   // The same figures on the lines as shown (a draft Store Part line follows its part's price).
   const liveTotals = jobCardTotals(estimate ? { discountAmount: estimate.discountAmount, vatRate: estimate.vatRate, lineItems: estimateLineItems.map((li: (typeof estimateLineItems)[number]) => ({ amount: getLiveLineAmount(li), billTo: li.billTo, discountAmount: li.discountAmount })) } : null, billingSettings);
@@ -608,7 +612,7 @@ export default async function JobCardDetailPage({
         : 'REFUND_DUE'
       : paymentsTotal <= 0
       ? 'AWAITING_PAYMENT'
-      : estimateTotal > 0 && paidInFull(paymentsTotal, estimateTotal)
+      : estimateTotal > 0 && paidInFull(paymentsTotal, owedTotal)
         ? 'PAID_IN_FULL'
         : estimateTotal > 0 && minimumDeposit > 0 && paidInFull(paymentsTotal, minimumDeposit)
           ? 'DEPOSIT_MET'
@@ -621,8 +625,8 @@ export default async function JobCardDetailPage({
   // Check-out is only offered once payments cover the total (the same rule
   // the server enforces). A Job Card with nothing owed counts as paid.
   // CLOSED is never offered here; it goes through the close request flow.
-  const isPaidInFull = paidInFull(paymentsTotal, estimateTotal);
-  const outstanding = Math.max(0, Math.round((estimateTotal - paymentsTotal) * 100) / 100);
+  const isPaidInFull = paidInFull(paymentsTotal, owedTotal);
+  const outstanding = Math.max(0, Math.round((owedTotal - paymentsTotal) * 100) / 100);
   // An organisation on credit leaves with a balance once invoiced, within its
   // credit limit; a Job Card a Manager has closed has had that decision.
   const credit = !isPaidInFull && !isCancelled && jobCard.customer.customerType === 'ORGANIZATION' ? await creditStanding(id, outstanding) : null;

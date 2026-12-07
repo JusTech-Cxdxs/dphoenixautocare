@@ -1,4 +1,4 @@
-import { renderEmailLayout, html, greeting, para, details, highlight, primaryButton, vehicleLabel } from './layout';
+import { renderEmailLayout, html, greeting, para, details, highlight, moneyTable, primaryButton, sectionTitle, vehicleLabel } from './layout';
 
 export type CustomerEstimateRevisionEmailOptions = {
   customerName: string;
@@ -11,6 +11,8 @@ export type CustomerEstimateRevisionEmailOptions = {
   reason: string;
   /** "₦45,000.00": what the extra work adds. */
   added: string;
+  /** The new items, in the customer's three groups (Parts & Services, Labour, Sundry); amounts formatted. */
+  items?: { description: string; group: string; amount: string }[];
   /** What comes off the estimate, when the revision removes approved lines. */
   removed?: string | null;
   /** The secure link (works once, for 7 days). */
@@ -32,6 +34,7 @@ export function renderCustomerEstimateRevisionEmail(o: CustomerEstimateRevisionE
     ${greeting(o.customerName)}
     ${para(`While working on your ${vehicle}, we found something else that needs attention: ${reason}.`)}
     ${para('Please look at the extra work and approve it or decline it. You are only approving the new items. The work you approved before is not affected.')}
+    ${o.items?.length ? html`${sectionTitle('The extra work')}${moneyTable(o.items.map((i) => ({ label: i.description, meta: i.group, amount: i.amount })), [{ label: 'Extra work', amount: o.added, emphasis: true }])}` : ''}
     ${primaryButton('See and approve the extra work', o.approvalUrl)}
     ${highlight('Extra work', o.added, `The link works once and stops working on ${o.expiresOn}.`, 'warning')}
     ${details([

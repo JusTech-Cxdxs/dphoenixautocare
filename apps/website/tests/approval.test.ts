@@ -29,6 +29,13 @@ test('the deposit on the customer’s page: none by default, the organisation’
   assert.equal(organisation.minDeposit, 0);
 });
 
+test('an approved credit note lowers the balance on the customer’s page', () => {
+  const m = moneyFor({ notified: true, lines, payments: [{ amount: 60000 }], refunds: [], credited: 2500 });
+  assert.equal(m.estimateTotal, 100000);
+  assert.equal(m.balance, 37500);
+  assert.equal(moneyFor({ notified: true, lines, payments: [{ amount: 97500 }], refunds: [], credited: 2500 }).balance, 0);
+});
+
 test('the customer’s words: approve the estimate (link, portal or phone); no hard-coded deposit', () => {
   assert.match(JOB_CARD_STATUS.AWAITING_CUSTOMER_APPROVAL!.explain, /Approve it/);
   assert.doesNotMatch(JOB_CARD_STATUS.AWAITING_CUSTOMER_APPROVAL!.explain, /deposit approves/i);

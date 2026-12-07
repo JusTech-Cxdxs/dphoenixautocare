@@ -1311,7 +1311,8 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
     status === JobCardStatus.CHECKED_OUT
     && jobCard.status !== JobCardStatus.CANCELLED
   ) {
-    const totalEstimate = jobCardTotals(jobCard.estimate, billingOf(jobCard)).total;
+    // Stage 4: approved credit notes lower what is owed.
+    const totalEstimate = Math.max(0, Math.round((jobCardTotals(jobCard.estimate, billingOf(jobCard)).total - (await creditedOnJobCard(id))) * 100) / 100);
     const totalPaid = jobCard.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
     if (!paidInFull(totalPaid, totalEstimate)) {
       await leaveOnCredit(id, balanceDue(totalEstimate, totalPaid), user.id, {
@@ -4373,7 +4374,8 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
   // never be approved isn't sent to a Manager. An organisation on credit:
   // its invoice is issued now, and the Manager deciding sees whether it fits
   // the credit limit (only a Manager can close over it).
-  const totalEstimate = jobCardTotals(jobCard.estimate, billingOf(jobCard)).total;
+  // Stage 4: approved credit notes lower what is owed.
+  const totalEstimate = Math.max(0, Math.round((jobCardTotals(jobCard.estimate, billingOf(jobCard)).total - (await creditedOnJobCard(jobCardId))) * 100) / 100);
   const totalPaid = jobCard.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
   if (!paidInFull(totalPaid, totalEstimate)) {
     await leaveOnCredit(jobCardId, balanceDue(totalEstimate, totalPaid), user.id, {
@@ -4488,7 +4490,8 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
   // on credit (invoiced). Over its credit limit only the Manager's explicit
   // tick closes it, and that is recorded.
   const money = await prisma.jobCard.findUnique({ where: { id: request.jobCardId }, select: { estimate: { select: ESTIMATE_TOTALS_SELECT }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true } } } });
-  const owedTotal = money ? jobCardTotals(money.estimate, billingOf(money)).total : 0;
+  // Stage 4: approved credit notes lower what is owed.
+  const owedTotal = money ? Math.max(0, Math.round((jobCardTotals(money.estimate, billingOf(money)).total - (await creditedOnJobCard(request.jobCardId))) * 100) / 100) : 0;
   const owedPaid = (money?.payments ?? []).reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
   const credit = paidInFull(owedPaid, owedTotal)
     ? null

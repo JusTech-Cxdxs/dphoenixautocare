@@ -54,7 +54,7 @@ async function jobFor(jobCardId: string) {
 type Job = NonNullable<Awaited<ReturnType<typeof jobFor>>>;
 
 async function revisionWithJob(revisionId: string) {
-  const r = await prisma.estimateRevision.findUnique({ where: { id: String(revisionId ?? '') }, select: { id: true, number: true, status: true, reason: true, removals: true, estimate: { select: { jobCardId: true } }, lines: { select: { amount: true, type: true, unitPrice: true } } } });
+  const r = await prisma.estimateRevision.findUnique({ where: { id: String(revisionId ?? '') }, select: { id: true, number: true, status: true, reason: true, removals: true, estimate: { select: { jobCardId: true } }, lines: { select: { amount: true, type: true, unitPrice: true, description: true }, orderBy: { createdAt: 'asc' } } } });
   if (!r) throw new RevisionError(NOT_AVAILABLE);
   const job = await jobFor(r.estimate.jobCardId);
   if (!job) throw new RevisionError(NOT_AVAILABLE);
@@ -399,6 +399,7 @@ export async function sendEstimateRevisionToCustomer(revisionId: string): Promis
         customerName: job.customer.fullName, organisation, companyName: workshop.name, jobNumber: job.jobNumber,
         vehicleDescription: [job.vehicle.make, job.vehicle.model].filter(Boolean).join(' ') || 'your vehicle', plateNumber: job.vehicle.plateNumber,
         reason: rev.reason, added: nairaText(change.added), removed: change.removed ? nairaText(change.removed) : null,
+        items: rev.lines.map((l) => ({ description: l.description, group: customerGroupLabel(l.type), amount: nairaText(Number(l.amount)) })),
         approvalUrl: url, expiresOn, portalUrl: customerLinks(website).jobCard(job.id), logoUrl: `${website}/images/logo/email-logo.png`,
       });
       await sendEmail(job.customer.email, m.subject, m.html);

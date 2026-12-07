@@ -174,7 +174,8 @@ test('extra work found: a revision with the new line only; the MD approves, then
   await add.locator('#rl-price').fill('30000');
   await add.getByRole('button', { name: 'Add', exact: true }).click();
   await waitOutcome(page, /status=line-added/);
-  await expect(page.getByTestId('revision-line')).toHaveCount(1);
+  // The open revision (the same lines are listed again under "All versions").
+  await expect(page.getByTestId('revision-open').getByTestId('revision-line')).toHaveCount(1);
   // Front Desk cannot approve it: it goes to the MD.
   await page.getByRole('button', { name: 'Send to the MD for approval' }).click();
   await waitOutcome(page, /status=submitted/);

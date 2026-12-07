@@ -224,6 +224,10 @@ test('the revision message: what was found, what it adds, only the new items, on
   const e = renderCustomerEstimateRevisionEmail({ customerName: 'Ada Example', companyName: 'Lagos Fleet Services', jobNumber: 'JC-2026-000123', vehicleDescription: 'Toyota Hilux', reason: 'Front brake discs worn.', added: '₦45,000.00', approvalUrl: 'https://www.example.com/a', expiresOn: 'Friday, 16 October 2026', portalUrl: 'https://www.example.com/p', logoUrl: 'https://www.example.com/l.png' });
   assert.equal(e.subject, 'Extra work found on your vehicle: job card JC-2026-000123');
   assert.doesNotMatch(htmlToText(e.html), /worn\.\./);
+  // The email lists the new items, in the customer's groups.
+  const listed = htmlToText(renderCustomerEstimateRevisionEmail({ customerName: 'Ada Example', companyName: 'Lagos Fleet Services', jobNumber: 'JC-2026-000123', vehicleDescription: 'Toyota Hilux', reason: 'Front brake discs worn.', added: '₦45,000.00', items: [{ description: 'Front brake discs (pair)', group: 'Parts & Services', amount: '₦30,000.00' }, { description: 'Fit the discs', group: 'Labour', amount: '₦15,000.00' }], approvalUrl: 'https://www.example.com/a', expiresOn: 'Friday, 16 October 2026', portalUrl: 'https://www.example.com/p', logoUrl: 'https://www.example.com/l.png' }).html);
+  assert.match(listed, /Front brake discs \(pair\)[\s\S]*Parts & Services[\s\S]*₦30,000\.00[\s\S]*Fit the discs[\s\S]*Labour[\s\S]*₦15,000\.00/);
+  assert.match(read('lib/actions/estimate-revisions.ts'), /items: rev\.lines\.map\(\(l\) => \(\{ description: l\.description, group: customerGroupLabel\(l\.type\), amount: nairaText\(Number\(l\.amount\)\) \}\)\)/);
 });
 
 // ── Approve and pay ──────────────────────────────────────────────────
@@ -330,6 +334,22 @@ test('a correction is a credit note, approved by the MD only, and counted only o
   assert.match(readRepo('apps/website/app/customer-portal/dashboard/services/jc/[id]/invoice/page.tsx'), /creditNotes: \{ where: \{ status: 'APPROVED' \}/);
   // A payment is capped at what is still owed after credit notes.
   assert.match(read('lib/actions/workshop.ts'), /creditedOnJobCard\(/);
+});
+
+test('an approved credit note lowers what must be paid everywhere: the release, check-out, the close and the Job Card page', () => {
+  const ws = read('lib/actions/workshop.ts');
+  const lowered = /Math\.max\(0, Math\.round\(\(jobCardTotals\([^)]*\)[^;]*\.total - \(await creditedOnJobCard\([^)]*\)\)\) \* 100\) \/ 100\)/;
+  assert.match(body(ws, 'updateJobCardStatus'), lowered, 'check-out');
+  assert.match(body(ws, 'requestJobCardClose'), lowered, 'the close request');
+  assert.match(ws, /const owedTotal = money \? Math\.max\(0, Math\.round\(\(jobCardTotals\(money\.estimate, billingOf\(money\)\)\.total - \(await creditedOnJobCard\(request\.jobCardId\)\)\)/, 'the close decision');
+  assert.match(read('lib/actions/release.ts'), /const total = Math\.max\(0, Math\.round\(\(jobCardTotals\(j\.estimate, billingOf\(j\)\)\.total - \(await creditedOnJobCard\(j\.id\)\)\)/, 'the release');
+  const page = read('app/(app)/workshop/job-cards/[id]/page.tsx');
+  assert.match(page, /const owedTotal = Math\.max\(0, Math\.round\(\(estimateTotal - \(await creditedOnJobCard\(id\)\)\) \* 100\) \/ 100\);/);
+  assert.match(page, /const isPaidInFull = paidInFull\(paymentsTotal, owedTotal\);/);
+  assert.match(page, /const outstanding = Math\.max\(0, Math\.round\(\(owedTotal - paymentsTotal\) \* 100\) \/ 100\);/);
+  // The Client Portal's balance on the job card follows it too.
+  assert.match(readRepo('apps/website/lib/customer-portal/format.ts'), /balance: Math\.max\(0, round2\(total - \(o\.credited \?\? 0\) - netPaid\)\)/);
+  assert.match(readRepo('apps/website/lib/customer-portal/data.ts'), /credited: round2\(\(jc\.invoice\?\.creditNotes \?\? \[\]\)/);
 });
 
 test('part-payments get receipts: one per payment, marked part payment until paid in full', () => {
