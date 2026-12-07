@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@ejo/database';
-import { authorizeOnJobCard, seeJobCard } from '@/lib/authz/server';
+import { allows, authorizeOnJobCard, seeJobCard } from '@/lib/authz/server';
 import { requireUser } from './workshop';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { checkInventory, cleanWarningLights, isFuelLevel, type InventoryAnswer, type InventoryState } from '@/lib/check-in/job-order';
@@ -22,6 +22,8 @@ class CheckInError extends Error {}
 const clean = (v: unknown, max: number): string | null => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '') || null;
 const cleanBlock = (v: unknown, max: number): string | null => (typeof v === 'string' ? v.replace(/\r\n/g, '\n').trim().slice(0, max) : '') || null;
 
+const pngUrl = (b: Uint8Array | null | undefined): string | null => (b && b.length ? `data:image/png;base64,${Buffer.from(b).toString('base64')}` : null);
+
 export type CheckInView = {
   jobCardId: string;
   jobNumber: string;
@@ -39,6 +41,9 @@ export type CheckInView = {
   customerSignedName: string | null;
   customerSignedAt: Date | null;
   hasCustomerSignature: boolean;
+  /** The drawn signatures as images (data URLs), for the screen and the printed sheet. */
+  customerSignature: string | null;
+  consultantSignature: string | null;
   consultant: { id: string; fullName: string } | null;
   consultantSignedAt: Date | null;
   hasConsultantSignature: boolean;
@@ -76,13 +81,14 @@ export async function getCheckIn(jobCardId: string): Promise<CheckInView | null>
     inventory: Object.fromEntries(j.inventoryItems.map((i) => [i.code, { state: i.state as InventoryState, note: i.note }])),
     customerSignedName: c?.customerSignedName ?? null, customerSignedAt: c?.customerSignedAt ?? null, hasCustomerSignature: Boolean(signed?.customerSignature),
     consultant: c?.consultant ?? null, consultantSignedAt: c?.consultantSignedAt ?? null, hasConsultantSignature: Boolean(signed?.consultantSignature),
+    customerSignature: pngUrl(signed?.customerSignature), consultantSignature: pngUrl(signed?.consultantSignature),
     completedAt: c?.completedAt ?? null, summarySentAt: c?.summarySentAt ?? null,
   };
 }
 
 export type CheckInInput = {
   customer: { address?: string; email?: string; phone?: string; altPhone?: string };
-  vehicle: { year?: string; chassisNumber?: string; colour?: string; engineCapacity?: string };
+  vehicle: { year?: string; chassisNumber?: string; colour?: string; engineCapacity?: string; odometer?: string };
   fuelLevel?: string;
   warningLights: string[];
   warningOther?: string;
@@ -92,9 +98,8 @@ export type CheckInInput = {
 };
 
 /** Who fills in the Job Order: Front Desk (who opens Job Cards) or the MD, on this job's branch. */
-async function mayCheckIn(jobCardId: string, where: string) {
+async function checkInJob(jobCardId: string) {
   const user = await requireUser();
-  await authorizeOnJobCard('workshop.job_card.create', jobCardId, where);
   const job = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { id: true, status: true, customerId: true, vehicleId: true, jobNumber: true } });
   if (!job) throw new CheckInError('This Job Card no longer exists.');
   if (['CHECKED_OUT', 'CANCELLED'].includes(job.status)) throw new CheckInError('This Job Card is finished: its check-in can no longer change.');
@@ -103,7 +108,8 @@ async function mayCheckIn(jobCardId: string, where: string) {
 
 /** Saves the Job Order (everything but the signatures). Every inventory item is answered. */
 export async function saveCheckIn(jobCardId: string, input: CheckInInput): Promise<void> {
-  const { user, job } = await mayCheckIn(jobCardId, 'checkIn.save');
+  await authorizeOnJobCard('workshop.job_card.create', jobCardId, 'checkIn.save');
+  const { user, job } = await checkInJob(jobCardId);
   const inv = checkInventory(input.inventory);
   if (!inv.ok) throw new CheckInError(inv.message);
   if (input.fuelLevel && !isFuelLevel(input.fuelLevel)) throw new CheckInError('Choose the fuel level: Full, ¾, ½, ¼ or Empty.');
@@ -117,6 +123,10 @@ export async function saveCheckIn(jobCardId: string, input: CheckInInput): Promi
     const clash = await prisma.customerVehicle.findFirst({ where: { chassisNumber: vin, NOT: { id: job.vehicleId } }, select: { id: true } });
     if (clash) throw new CheckInError('Another vehicle already has that VIN. Check the number on the plate.');
   }
+  // The odometer as read on the dashboard (km): kept on the Job Card, and on the vehicle as its latest reading.
+  const odoRaw = clean(input.vehicle.odometer, 9)?.replace(/[,\s]/g, '') ?? null;
+  const odometer = odoRaw ? Number(odoRaw) : null;
+  if (odoRaw && (!Number.isInteger(odometer) || odometer! < 0 || odometer! > 2_000_000)) throw new CheckInError('Enter the odometer reading in kilometres, digits only.');
   // The customer's details: a missing email can be added here; an existing one is changed on the customer's page.
   const email = clean(input.customer.email, 200)?.toLowerCase() ?? null;
   const current = await prisma.customer.findUniqueOrThrow({ where: { id: job.customerId }, select: { email: true } });
@@ -145,8 +155,10 @@ export async function saveCheckIn(jobCardId: string, input: CheckInInput): Promi
         chassisNumber: vin,
         colour: input.vehicle.colour ? cleanColour(input.vehicle.colour) : null,
         engineCapacity: clean(input.vehicle.engineCapacity, 20),
+        ...(odometer !== null ? { mileage: odometer } : {}),
       },
     });
+    if (odometer !== null) await tx.jobCard.update({ where: { id: jobCardId }, data: { mileageAtCheckIn: odometer } });
     const data = {
       fuelLevel: input.fuelLevel || null,
       warningLights: cleanWarningLights(input.warningLights),
@@ -181,7 +193,8 @@ async function signatureBytes(dataUrl: string | null | undefined): Promise<Uint8
  * check-in. The consultant is picked from the staff records.
  */
 export async function signCheckIn(jobCardId: string, input: { customerName: string; customerSignature: string; consultantId: string; consultantSignature?: string }): Promise<{ completed: boolean }> {
-  const { user, job } = await mayCheckIn(jobCardId, 'checkIn.sign');
+  await authorizeOnJobCard('workshop.job_card.create', jobCardId, 'checkIn.sign');
+  const { user, job } = await checkInJob(jobCardId);
   const existing = await prisma.jobCardCheckIn.findUnique({ where: { jobCardId }, select: { id: true, completedAt: true } });
   const answered = await prisma.jobCardInventoryItem.count({ where: { jobCardId, phase: 'CHECK_IN' } });
   if (!existing || answered === 0) throw new CheckInError('Save the Job Order first: the inventory and the fuel level.');
@@ -208,4 +221,33 @@ export async function signCheckIn(jobCardId: string, input: { customerName: stri
   revalidatePath(`/workshop/job-cards/${jobCardId}`);
   revalidatePath(`/workshop/job-cards/${jobCardId}/check-in`);
   return { completed: !existing.completedAt };
+}
+
+/** The staff who can be named as the service consultant (anyone on the staff list), the person signing in first. */
+export async function listCheckInConsultants(jobCardId: string): Promise<{ id: string; fullName: string }[]> {
+  const user = await requireUser();
+  await seeJobCard(jobCardId, 'listCheckInConsultants');
+  const org = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branch: { select: { businessUnit: { select: { organisationId: true } } } } } });
+  if (!org) return [];
+  const rows = await prisma.user.findMany({
+    where: { organisationId: org.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null },
+    orderBy: { fullName: 'asc' },
+    select: { id: true, fullName: true },
+    take: 500,
+  });
+  return [...rows.filter((r) => r.id === user.id), ...rows.filter((r) => r.id !== user.id)];
+}
+
+/** Where the check-in stands, for the Job Card page: not started, saved, or signed. */
+export async function checkInStatus(jobCardId: string): Promise<{ saved: boolean; completedAt: Date | null; mayFill: boolean }> {
+  await requireUser();
+  await seeJobCard(jobCardId, 'checkInStatus');
+  const [c, answered, job] = await Promise.all([
+    prisma.jobCardCheckIn.findUnique({ where: { jobCardId }, select: { completedAt: true } }),
+    prisma.jobCardInventoryItem.count({ where: { jobCardId, phase: 'CHECK_IN' } }),
+    prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { status: true, branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true } }),
+  ]);
+  const mayFill = Boolean(job) && !['CHECKED_OUT', 'CANCELLED'].includes(job!.status)
+    && (await allows('workshop.job_card.create', { branchId: job!.branchId, assigneeIds: [job!.supervisorId, job!.assignedTechnicianId], ownerIds: [job!.createdById] }));
+  return { saved: Boolean(c) && answered > 0, completedAt: c?.completedAt ?? null, mayFill };
 }

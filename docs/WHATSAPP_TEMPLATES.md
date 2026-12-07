@@ -10,11 +10,12 @@ Every automatic WhatsApp message the portal and the customer portal send. WhatsA
 - **Category:** UTILITY for messages about the customer’s own vehicle, job, money or request; MARKETING for announcements (Meta’s rule). Meta may change a category when it reviews a template; that is fine.
 - **Replies:** the portal does not read WhatsApp replies; the footer asks people to call. If the business number is also on the WhatsApp Business app (coexistence), replies arrive there.
 
-## The 27 templates
+## The 28 templates
 
 | Name in Meta | Category | Header | For | When it is sent |
 | --- | --- | --- | --- | --- |
 | `dpa_job_checked_in` | UTILITY | None | Customers | The vehicle is checked in: a new Job Card (also a service that continues as a Job Card). |
+| `dpa_check_in_record` | UTILITY | None | Customers | The customer signs the check-in Job Order: their copy (fuel, warning lights, items noted, photos) is in the portal. |
 | `dpa_job_work_started` | UTILITY | None | Customers | Work starts on the vehicle (the Job Card moves to In progress). |
 | `dpa_job_work_update` | UTILITY | None | Customers | Work resumes after waiting for parts, or the vehicle goes back for more work after its final checks. |
 | `dpa_job_quality_check` | UTILITY | None | Customers | The work is done and the vehicle is in final quality checks. |
@@ -68,6 +69,30 @@ Thank you.
 | `{{3}}` | Your organisation’s name | D'Phoenix Autocare |
 | `{{4}}` | record | Job Card JC-2026-000123 |
 | `{{5}}` | link | https://www.example.com/customer-portal/dashboard/services/jc/abc123 |
+
+### `dpa_check_in_record`
+
+- **Category:** UTILITY
+- **Language:** English (`en`)
+- **Header:** None
+- **Sent:** The customer signs the check-in Job Order: their copy (fuel, warning lights, items noted, photos) is in the portal.
+
+**Body**
+
+```text
+Hello {{1}}, the check-in for your {{2}} under {{3}} is signed. The fuel level, warning lights, the items we noted and the photos are in your customer portal: {{4}}
+
+Thank you.
+```
+
+**Footer:** Automatic message. Please call the workshop to reach us.
+
+| Variable | What it is | Sample |
+| --- | --- | --- |
+| `{{1}}` | Greeting name (a person’s first name, or the organisation’s name) | Tolani |
+| `{{2}}` | vehicle | Toyota Camry (EKY 482 KJ) |
+| `{{3}}` | record | Job Card JC-2026-000123 |
+| `{{4}}` | link | https://www.example.com/customer-portal/dashboard/services/jc/abc123 |
 
 ### `dpa_job_work_started`
 

@@ -70,6 +70,8 @@ jobs:
       # e2e/exports.spec.ts proves each part carries on exactly where the last stopped. Test-only.
       EXPORT_BLOCK_ROWS: '2'
       EXPORT_PART_MAX_ROWS: '5'
+      # Job Card photos go to a local folder in this job (never on Vercel): the check-in test takes real photos.
+      PHOTO_STORAGE_DIR: '/tmp/e2e-photos'
       # Enyo talks to a stand-in model server in CI (packages/enyo/testing/mock-llm.mjs):
       # tests drive it with markers, so permissions and hand-overs are checked end to end.
       ENYO_LLM_BASE_URL: 'http://localhost:4010/v1'

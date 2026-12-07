@@ -60,6 +60,9 @@ import { featureOn, moduleIsOn, oldSystemName } from '@/lib/modules';
 import { serviceJobCardCycle } from '@/lib/vehicle-service-cycle';
 import { ServiceJobCardBadge } from '@/components/ServiceJobCardBadge';
 import { JobFlowPanel, FLOW_STATUS_MESSAGE } from '@/components/JobFlowPanel';
+import { JobCardPhotos } from '@/components/JobCardPhotos';
+import { listJobCardPhotos } from '@/lib/actions/job-card-photos';
+import { checkInStatus } from '@/lib/actions/check-in';
 import { TechnicianBox, technicianLine } from '@/components/TechnicianBox';
 import { isVerifiedStaff } from '@/lib/staff-status';
 import { jobFlowSteps } from '@/lib/job-flow';
@@ -527,6 +530,12 @@ export default async function JobCardDetailPage({
   // Who picks, changes and answers for the technician: the job's supervisor, Front Desk (acting supervisor) or the MD.
   // The staff list comes back only for someone who may run the assignment here (the supervisor, Front Desk acting for any role, or the MD).
   const mayRunTechnician = assignableStaff.length > 0;
+  // The check-in Job Order and the photos (photos stay off until the storage is set up).
+  const [checkIn, photoData, mayRemoveAnyPhoto] = await Promise.all([
+    checkInStatus(id).catch(() => null),
+    listJobCardPhotos(id).catch(() => ({ photos: [], canAdd: false, storageReady: false })),
+    allows('workshop.close.approve'),
+  ]);
   const isAssignedTechnician = isMasterAdmin || jobCard.assignedTechnician?.id === viewerId;
   const isCreator = isMasterAdmin || jobCard.createdBy.id === viewerId;
   const isEstimateContributor = isMasterAdmin || jobCard.supervisor?.id === viewerId || jobCard.assignedTechnician?.id === viewerId;
@@ -788,6 +797,27 @@ export default async function JobCardDetailPage({
           onCredit={Boolean(credit?.onCredit)}
         />
       </div>
+
+      {checkIn ? (
+        <div className="mb-6" data-testid="check-in-card">
+          <div className={`flex flex-col gap-3 rounded-[var(--ejo-radius-lg)] border p-4 sm:flex-row sm:items-center sm:justify-between ${checkIn.completedAt ? 'border-[var(--ejo-border)] bg-[var(--ejo-surface)]' : 'border-[var(--ejo-warning)]/40 bg-[var(--ejo-warning)]/10'}`}>
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Check-in: Job Order</h2>
+              <p className="mt-0.5 text-sm text-[var(--ejo-text-muted)]">
+                {checkIn.completedAt
+                  ? `Signed by the customer on ${checkIn.completedAt.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.`
+                  : checkIn.saved ? 'Saved. Waiting for the customer’s signature.' : 'Not filled in yet: warning lights, fuel, inventory, photos and the customer’s signature.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <LoadingLink href={`/workshop/job-cards/${jobCard.id}/check-in`} className={`inline-flex min-h-11 items-center justify-center rounded-full px-4 text-sm font-semibold ${!checkIn.completedAt && checkIn.mayFill ? 'bg-[var(--ejo-primary)] text-white' : 'border border-[var(--ejo-border)] text-[var(--ejo-text)]'}`} data-testid="check-in-open">
+                {checkIn.completedAt || !checkIn.mayFill ? 'See the check-in' : checkIn.saved ? 'Finish the check-in' : 'Fill in the check-in'}
+              </LoadingLink>
+              <a href={`/print/job-cards/${jobCard.id}/check-in`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center rounded-full border border-[var(--ejo-border)] px-4 text-sm font-medium text-[var(--ejo-text)]">Print</a>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* While the estimate is being written it gets the page's full width up to a wide screen, so its table has room. */}
       <div className={useEstimateEditor ? 'grid gap-6 2xl:grid-cols-[minmax(0,1fr)_320px]' : 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]'}>
@@ -1980,6 +2010,8 @@ export default async function JobCardDetailPage({
             changing={technicianParam === 'change'}
             finished={isCancelled || isCheckedOut}
           />
+
+          <JobCardPhotos jobCardId={jobCard.id} photos={photoData.photos} canAdd={photoData.canAdd && !isCancelled && !isCheckedOut} storageReady={photoData.storageReady} myUserId={viewerId ?? null} mayRemoveAny={mayRemoveAnyPhoto} />
 
           {pendingCancellationRequest && isEligibleManager && !isCheckedOut ? (
             <div id="cancellation-request" className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-error)]/30 bg-[var(--ejo-error)]/5 p-5">

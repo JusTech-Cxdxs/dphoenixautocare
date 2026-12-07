@@ -3,7 +3,7 @@
 import { redirect } from 'next/navigation';
 import { friendlyError } from '@/lib/errors';
 import { saveCheckIn, signCheckIn, type CheckInInput } from './check-in';
-import { sendCheckInSummary } from './check-in-summary';
+import { sendCheckInSummary } from '@/lib/check-in/summary';
 
 export type CheckInFormState = { error: string | null; saved: boolean };
 

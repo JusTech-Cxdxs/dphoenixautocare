@@ -37,6 +37,8 @@ export const FLOW_STATUS_MESSAGE: Record<string, string> = {
   'technician-saved': 'Technician saved.',
   'technician-accepted': 'Accepted. It is in the job history.',
   'technician-declined': 'Declined. The job has no technician now: choose another.',
+  'check-in-done': 'Check-in signed. The customer can see it in their portal.',
+  'check-in-done-sent': 'Check-in signed. The customer has their copy by email and in their portal.',
 };
 
 /**

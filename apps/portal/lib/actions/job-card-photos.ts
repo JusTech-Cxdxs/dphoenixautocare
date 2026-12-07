@@ -77,7 +77,7 @@ export async function uploadJobCardPhoto(f: FormData): Promise<{ ok: true; id: s
     const storage = photoStorage();
     if (!storage) throw new PhotoError(PHOTOS_OFF);
     const r = await photoRecord(jobCardId);
-    if (!r || !(await mayAdd(jobCardId))) throw new PhotoError('You can look at these photos, but adding them is for Front Desk and the people working on this job.');
+    if (!r || !(await Promise.all(ADD_PHOTOS.map((k) => allows(k, r.rec)))).some(Boolean)) throw new PhotoError('You can look at these photos, but adding them is for Front Desk and the people working on this job.');
     const stage = String(f.get('stage') ?? 'CHECK_IN');
     if (!isPhotoStage(stage)) throw new PhotoError('Choose when the photo was taken.');
     const file = f.get('photo');
