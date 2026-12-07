@@ -41,7 +41,7 @@ export function renderCustomerRefundReceiptEmail(o: CustomerRefundReceiptEmailOp
     status: { label: o.remaining ? 'Part refund' : 'Refund complete', tone: 'success' },
     heading: 'Your refund receipt',
     bodyHtml,
-    ctaLabel: 'View in customer portal',
+    ctaLabel: 'Open your client portal',
     ctaUrl: o.dashboardUrl,
     audience: 'customer',
   });

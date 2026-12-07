@@ -32,6 +32,7 @@ export function renderSupportTicketStaffEmail(o: Brand & {
   return {
     subject: `New support request ${o.ticketNumber} from ${o.contactName}`,
     html: renderEmailLayout({
+      noReply: false,
       previewText: `${o.contactName}: ${o.subject}`.slice(0, 140),
       companyName: o.companyName,
       logoUrl: o.logoUrl,
@@ -55,11 +56,12 @@ export function renderSupportTicketConfirmEmail(o: Brand & { fullName: string; t
     ${para(html`Thank you for getting in touch. Our customer care team has your request and will reply as soon as they can. Your reference is ${strong(o.ticketNumber)}.`)}
     ${details([['Reference', o.ticketNumber], ['About', o.subject], ['Status', 'Received — waiting for our team']])}
     ${para(inPortal
-      ? 'You can follow it, read the reply and answer it under Help & support in your customer portal. We will also email you when there is a reply.'
-      : 'You can follow it and answer the team on your request page (the button below). We will also email you when there is a reply. If you have a customer portal account with this email address, it also appears under Help & support there.', 'small')}`;
+      ? 'You can follow it, read the reply and answer it under Help & support in your client portal. We will also email you when there is a reply.'
+      : 'You can follow it and answer the team on your request page (the button below). We will also email you when there is a reply. If you have a client portal account with this email address, it also appears under Help & support there.', 'small')}`;
   return {
     subject: `We have your request (${o.ticketNumber})`,
     html: renderEmailLayout({
+      noReply: false,
       previewText: `Your reference is ${o.ticketNumber}. Our team will reply soon.`,
       companyName: o.companyName,
       logoUrl: o.logoUrl,
@@ -83,6 +85,7 @@ export function renderSupportCustomerReplyEmail(o: Brand & { recipientName?: str
   return {
     subject: `${o.contactName} replied on ${o.ticketNumber}`,
     html: renderEmailLayout({
+      noReply: false,
       previewText: o.body.slice(0, 140),
       companyName: o.companyName,
       logoUrl: o.logoUrl,

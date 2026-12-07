@@ -9,10 +9,10 @@
  * never the internal line types. On a Job Card, lines covered by warranty,
  * goodwill or the business are never charged, and show what covers them.
  */
-import { lineTypeWord, subtotalRows, subtotalsByType } from '../estimate-line-types';
+import { customerGroupLabel, customerSubtotalRows } from '../estimate-line-types';
 import { lineQuantity } from '@ejo/utils/billing';
 import { groupBySection, hasSections } from '@ejo/utils/estimate-sections';
-import { BILL_TO_LABEL, balanceDue, billingTotals, coveredLabel, depositOf, depositPercentOf, isCustomerLine, type BillTo, type VatSetting } from '../estimate-billing';
+import { CUSTOMER_COVER_LABEL, balanceDue, billingTotals, coveredLabel, depositOf, depositPercentOf, isCustomerLine, type BillTo, type VatSetting } from '../estimate-billing';
 import { pluralizeWord } from '../utils/pluralize';
 import type { EstimatePdfProps, InspectionPdfProps, InvoicePdfProps, ReceiptPdfProps } from './document-types';
 
@@ -91,12 +91,13 @@ export function jobEstimatePdfProps(p: { letterhead: Letterhead; bank: Bank; job
       // The line amount is quantity × unit price, so one unit is the amount over the quantity.
       unitPrice: isCustomerLine(li) && li.amount != null && lineQuantity(li) > 0 ? nairaForPdf(Math.round((Number(li.amount) / lineQuantity(li)) * 100) / 100) : '',
       amount: isCustomerLine(li) ? nairaForPdf(Number(li.amount ?? 0)) : coveredLabel(li.billTo, li.coveringWarranty?.warrantyNumber),
-      typeLabel: lineTypeWord(li.type),
+      // The customer's group (Parts & Services, Labour, Sundry): never an internal kind.
+      typeLabel: customerGroupLabel(li.type),
     })),
     // Headings (Engine, Brakes…) with what the customer pays under each; none when the estimate has no headings.
     sections: estimateSections(p.lineItems),
-    // Parts, Labour and External (what the customer pays for), above the discount and VAT.
-    subtotalsByType: subtotalRows(subtotalsByType(p.lineItems.filter((li) => isCustomerLine(li)))).map((r) => ({ label: r.label, amount: nairaForPdf(r.amount) })),
+    // The customer's three groups (what they pay for), above the discount and VAT.
+    subtotalsByType: customerSubtotalRows(p.lineItems.filter((li) => isCustomerLine(li))).map((r) => ({ label: r.label, amount: nairaForPdf(r.amount) })),
     servicesSubtotal: t.services > 0 ? nairaForPdf(t.services) : null,
     labourSubtotal: t.labour > 0 ? nairaForPdf(t.labour) : null,
     sundrySubtotal: t.sundry > 0 ? nairaForPdf(t.sundry) : null,
@@ -223,14 +224,30 @@ export function invoicePdfProps(p: {
   lines: InvoiceLine[];
   figures: InvoiceFigures;
   amountPaid: number;
+  /** Stage 4: approved credit notes against the invoice. */
+  credits?: { number: string; amount: number }[];
+  /** Stage 4: the workmanship warranty line, when the setting is on. */
+  warrantyText?: string | null;
+  /** Stage 4: a proforma (fleet customers, from the approved estimate): marked "Proforma: not a tax invoice". */
+  proforma?: boolean;
 }): InvoicePdfProps {
   const total = money(p.figures.total);
   const vatRate = Number(p.figures.vatRate ?? 0);
   const discounts = money(p.figures.lineDiscounts) + money(p.figures.discountAmount);
   const vehicleDescription = [p.vehicle.make, p.vehicle.model].filter(Boolean).join(' ') || 'Vehicle';
-  const balance = Math.max(0, Math.round((total - p.amountPaid) * 100) / 100);
+  const credited = (p.credits ?? []).reduce((sum, c) => sum + Math.round(c.amount * 100), 0) / 100;
+  const balance = Math.max(0, Math.round((total - credited - p.amountPaid) * 100) / 100);
+  // Fully paid (before or after issue): PAID, balance ₦0, and no bank account or payment instructions.
+  const paid = !p.proforma && balance <= 0;
   return {
     ...p.letterhead,
+    title: p.proforma ? 'Proforma invoice' : 'Invoice',
+    notice: p.proforma ? 'Proforma: not a tax invoice' : null,
+    paid,
+    showPayment: balance > 0,
+    credits: (p.credits ?? []).map((c) => ({ label: `Credit note ${c.number}`, amount: `−${nairaForPdf(c.amount)}` })),
+    groupRows: customerSubtotalRows(p.lines.filter((l) => isCustomerLine(l)).map((l) => ({ type: l.type, amount: Math.round((l.amount - l.lineDiscount) * 100) / 100 }))).map((r) => ({ label: r.label, amount: nairaForPdf(r.amount) })),
+    warrantyText: p.proforma ? null : p.warrantyText ?? null,
     invoiceNumber: p.invoiceNumber,
     issuedOnLabel: p.issuedOnLabel,
     dueOnLabel: p.dueOnLabel ?? null,
@@ -247,7 +264,7 @@ export function invoicePdfProps(p: {
       unitLabel: l.unitOfMeasure ? pluralizeWord(l.quantity, l.unitOfMeasure) : null,
       unitPrice: isCustomerLine(l) && l.unitPrice !== null ? nairaForPdf(l.unitPrice) : '',
       discount: isCustomerLine(l) && l.lineDiscount > 0 ? `−${nairaForPdf(l.lineDiscount)}` : '',
-      amount: isCustomerLine(l) ? nairaForPdf(Math.round((l.amount - l.lineDiscount) * 100) / 100) : `${BILL_TO_LABEL[l.billTo as BillTo] ?? l.billTo} — not charged`,
+      amount: isCustomerLine(l) ? nairaForPdf(Math.round((l.amount - l.lineDiscount) * 100) / 100) : `${CUSTOMER_COVER_LABEL[l.billTo as BillTo] || 'Covered by us'} (no charge)`,
     })),
     subtotalAmount: nairaForPdf(money(p.figures.subtotal) + money(p.figures.lineDiscounts)),
     discountAmount: discounts > 0 ? `−${nairaForPdf(Math.round(discounts * 100) / 100)}` : null,

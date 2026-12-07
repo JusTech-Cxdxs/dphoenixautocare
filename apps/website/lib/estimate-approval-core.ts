@@ -31,8 +31,11 @@ import { whatsAppToStaff } from '@/lib/whatsapp';
 
 export type EstimateAnswer = 'approve' | 'decline';
 export type AnswerVia = 'LINK' | 'PORTAL';
+/** Stage 4 "Approve and pay": what to pay and where, shown once the estimate is approved. */
+export type PayDetails = { amount: number; isDeposit: boolean; bankName: string; accountName: string; accountNumber: string; reference: string };
+
 export type AnswerOutcome =
-  | { ok: true; answer: EstimateAnswer; workStarted: boolean }
+  | { ok: true; answer: EstimateAnswer; workStarted: boolean; pay: PayDetails | null }
   | { ok: false; reason: 'not-found' | 'used' | 'revoked' | 'expired' | 'not-waiting' | 'answered' };
 
 /** Why a link cannot be used, in the customer's words. */
@@ -49,7 +52,7 @@ const JOB_SELECT = {
   id: true, status: true, jobNumber: true, branchId: true, customerId: true, createdById: true, supervisorId: true, workStartedAt: true,
   customer: { select: { fullName: true, customerType: true } },
   vehicle: { select: { make: true, model: true, year: true, plateNumber: true } },
-  branch: { select: { name: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, vatEnabled: true, vatRate: true, depositRequired: true, depositPercent: true } } } } } },
+  branch: { select: { name: true, bankName: true, bankAccountName: true, bankAccountNumber: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, vatEnabled: true, vatRate: true, depositRequired: true, depositPercent: true } } } } } },
   payments: { select: { amount: true } },
   refunds: { select: { amount: true } },
   estimate: {
@@ -82,7 +85,7 @@ export function awaitingAnswer(jc: Pick<JobRow, 'status' | 'estimate'>): boolean
 }
 
 export type LinkView =
-  | { state: 'open' | 'answered'; organisationName: string; branchName: string; jobNumber: string; vehicle: string; plate: string | null; figures: ReturnType<typeof estimateFigures> }
+  | { state: 'open' | 'answered'; organisationName: string; branchName: string; jobNumber: string; vehicle: string; plate: string | null; figures: ReturnType<typeof estimateFigures>; /** Fleet (company) customers approve without paying: no "Approve and pay". */ mayPay: boolean }
   | { state: Exclude<Exclude<AnswerOutcome, { ok: true }>['reason'], 'answered'>; answered?: { answer: 'approved' | 'declined'; at: Date } };
 
 /**
@@ -112,7 +115,27 @@ export async function viewApprovalLink(token: string, now = new Date()): Promise
     vehicle: [jc.vehicle.year, jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ') || 'Your vehicle',
     plate: jc.vehicle.plateNumber,
     figures: estimateFigures(jc),
+    mayPay: mayPayFirst(jc),
   };
+}
+
+/** Individual customers may approve and pay at once; fleet (company) customers approve only. */
+export function mayPayFirst(jc: Pick<JobRow, 'customer'>): boolean {
+  return String(jc.customer.customerType) !== 'ORGANIZATION';
+}
+
+/**
+ * What to pay and where, after "Approve and pay": the deposit still due when
+ * one applies, otherwise what is left on the estimate. Null when nothing is
+ * owed or the branch has no bank account on file (the customer is then told
+ * to ask the branch).
+ */
+export function payDetailsFor(jc: JobRow, f: ReturnType<typeof estimateFigures>): PayDetails | null {
+  const left = Math.max(0, Math.round((f.totals.total - f.paid) * 100) / 100);
+  const amount = f.depositDue > 0 ? f.depositDue : left;
+  const b = jc.branch;
+  if (amount <= 0 || !b.bankName || !b.bankAccountName || !b.bankAccountNumber) return null;
+  return { amount, isDeposit: f.depositDue > 0, bankName: b.bankName, accountName: b.bankAccountName, accountNumber: b.bankAccountNumber, reference: [jc.jobNumber, jc.vehicle.plateNumber].filter(Boolean).join(' ') };
 }
 
 class Refused extends Error {
@@ -182,7 +205,7 @@ export async function recordEstimateAnswer(o: { via: AnswerVia; answer: Estimate
       return { jc, workStarted, figures: f };
     });
     tellStaff(done.jc, o, done.workStarted, done.figures.depositDue);
-    return { ok: true, answer: o.answer, workStarted: done.workStarted };
+    return { ok: true, answer: o.answer, workStarted: done.workStarted, pay: o.answer === 'approve' && mayPayFirst(done.jc) ? payDetailsFor(done.jc, done.figures) : null };
   } catch (err) {
     if (err instanceof Refused) return { ok: false, reason: err.reason };
     throw err;

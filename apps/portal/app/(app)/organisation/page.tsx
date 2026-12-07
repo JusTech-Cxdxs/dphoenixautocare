@@ -1,4 +1,5 @@
 import { getPrincipal, guardPage } from '@/lib/authz/server';
+import { DEFAULT_WARRANTY_TEXT } from '@/lib/invoices';
 import { prisma } from '@ejo/database';
 import { getOrganisation } from '@/lib/actions/organisation';
 import { updateBillingSettingsFormAction, updateOrganisationFormAction, updateWorkshopRulesFormAction } from '@/lib/actions/organisation-form-handlers';
@@ -218,7 +219,7 @@ const inputClass = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--e
  * printed on invoices, and when a discount on an estimate needs the Manager.
  * Saved on its own, so changing a rate never touches the printed identity.
  */
-function BillingAndTax({ organisation, isEditing }: { organisation: { id: string; vatEnabled: boolean; vatRate: unknown; vatNumber: string | null; discountApprovalPercent: number | null; depositRequired: boolean; depositPercent: number }; isEditing: boolean }) {
+function BillingAndTax({ organisation, isEditing }: { organisation: { id: string; vatEnabled: boolean; vatRate: unknown; vatNumber: string | null; discountApprovalPercent: number | null; depositRequired: boolean; depositPercent: number; invoiceWarrantyOn: boolean; invoiceWarrantyText: string | null }; isEditing: boolean }) {
   const rate = Number(organisation.vatRate);
   return (
     <section className="mt-8 max-w-3xl" aria-labelledby="billing-and-tax">
@@ -260,6 +261,17 @@ function BillingAndTax({ organisation, isEditing }: { organisation: { id: string
             </div>
             <p className="text-xs text-[var(--ejo-text-muted)]">Off: the customer&apos;s approval (by link, in the portal or by phone) starts the work. On: an individual customer also pays this share of the estimate first. Organisations (company and fleet customers) never pay a deposit.</p>
           </div>
+          <div className="space-y-2 border-t border-[var(--ejo-border)] pt-4">
+            <label className="flex items-center gap-2 text-sm text-[var(--ejo-text)]">
+              <input type="checkbox" name="invoiceWarrantyOn" defaultChecked={organisation.invoiceWarrantyOn} />
+              Print a workmanship warranty line on invoices
+            </label>
+            <div>
+              <label htmlFor="invoiceWarrantyText" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Warranty wording</label>
+              <textarea id="invoiceWarrantyText" name="invoiceWarrantyText" rows={2} maxLength={400} defaultValue={organisation.invoiceWarrantyText ?? ''} placeholder={DEFAULT_WARRANTY_TEXT} className={inputClass} />
+              <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">Leave it blank to use the wording shown.</p>
+            </div>
+          </div>
           <div className="flex gap-2">
             <SubmitButton label="Save Billing & Tax" pendingLabel="Saving…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white hover:opacity-90" />
             <LoadingLink href="/organisation" className="inline-flex items-center rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-4 py-2 text-sm font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]">
@@ -285,6 +297,10 @@ function BillingAndTax({ organisation, isEditing }: { organisation: { id: string
             <div className="sm:col-span-2">
               <dt className="text-xs font-medium text-[var(--ejo-text-muted)]">Require a deposit before work starts (individual customers only)</dt>
               <dd className="mt-0.5 text-sm text-[var(--ejo-text)]">{organisation.depositRequired ? `Yes, ${organisation.depositPercent}% of the estimate` : 'No — the customer’s approval starts the work'}</dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-xs font-medium text-[var(--ejo-text-muted)]">Workmanship warranty line on invoices</dt>
+              <dd className="mt-0.5 text-sm text-[var(--ejo-text)]" data-testid="warranty-setting">{organisation.invoiceWarrantyOn ? `Yes: “${organisation.invoiceWarrantyText || DEFAULT_WARRANTY_TEXT}”` : 'No'}</dd>
             </div>
           </dl>
           <LoadingLink

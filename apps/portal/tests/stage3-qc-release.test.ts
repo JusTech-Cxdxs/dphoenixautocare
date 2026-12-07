@@ -254,7 +254,7 @@ test('the feedback request goes on the free one-tap WhatsApp too: the MD sends i
   const { feedbackRequestMessage } = await import('../lib/whatsapp-messages');
   const text = feedbackRequestMessage({ customerName: 'Ada Okafor', vehicle: { make: 'Toyota', model: 'Camry', plateNumber: 'EKY 482 KJ' }, jobNumber: 'JC-2026-000123', feedbackUrl: 'https://my.example.com/feedback/abc', workshop: { name: 'D\'Phoenix Autocare', phone: null } });
   assert.match(text, /^Hello Ada,/);
-  assert.match(text, /How did we do on Job Card JC-2026-000123\?/);
+  assert.match(text, /How did we do on job card JC-2026-000123\?/);
   assert.match(text, /from 1 to 5 stars; it takes less than a minute: https:\/\/my\.example\.com\/feedback\/abc/);
   const src = read('lib/actions/release.ts');
   const fn = src.slice(src.indexOf('export async function feedbackWhatsApp'));

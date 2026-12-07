@@ -12,13 +12,14 @@ export const JOB_CARD_STATUS: Record<string, StatusInfo> = {
   CHECKED_IN: { label: 'Checked in', tone: 'info', explain: 'Your vehicle is with us. Our team is inspecting it and preparing your estimate.' },
   AWAITING_CUSTOMER_APPROVAL: { label: 'Waiting for your approval', tone: 'attention', explain: 'Your estimate is ready. Approve it here, with the link in our email, or by calling us, and we can start.' },
   IN_PROGRESS: { label: 'Work in progress', tone: 'progress', explain: 'Our technicians are working on your vehicle right now.' },
-  AWAITING_PARTS: { label: 'Waiting for parts', tone: 'progress', explain: 'We’re waiting for a part to arrive. Work carries on the moment it’s here — nothing is needed from you.' },
-  QUALITY_CHECK: { label: 'Final checks', tone: 'progress', explain: 'The work is done and we’re checking everything carefully before handing it back.' },
+  // Stage 4: the internal steps (waiting for parts, quality checks, road tests) read as work in progress.
+  AWAITING_PARTS: { label: 'Work in progress', tone: 'progress', explain: 'Our technicians are working on your vehicle right now.' },
+  QUALITY_CHECK: { label: 'Work in progress', tone: 'progress', explain: 'Our technicians are working on your vehicle right now.' },
   COMPLETED: { label: 'Work completed', tone: 'success', explain: 'All the work is finished. We’ll let you know as soon as it’s ready to collect.' },
   READY_FOR_COLLECTION: { label: 'Ready for collection', tone: 'success', explain: 'Your vehicle is ready. Settle any balance and come and pick it up.' },
-  CLOSED: { label: 'Signed off', tone: 'success', explain: 'Everything is settled and signed off. Your vehicle is ready to leave with you.' },
+  CLOSED: { label: 'Ready to leave', tone: 'success', explain: 'Everything is settled. Your vehicle is ready to leave with you.' },
   CHECKED_OUT: { label: 'Collected', tone: 'neutral', explain: 'Your vehicle has left the workshop. Thank you for choosing us!' },
-  CANCELLED: { label: 'Cancelled', tone: 'danger', explain: 'This Job Card was cancelled. If you paid anything, our team will talk to you about a refund.' },
+  CANCELLED: { label: 'Cancelled', tone: 'danger', explain: 'This job card was cancelled. If you paid anything, our team will talk to you about a refund.' },
 };
 
 export const SERVICE_STATUS: Record<string, StatusInfo> = {
@@ -27,10 +28,10 @@ export const SERVICE_STATUS: Record<string, StatusInfo> = {
   IN_SERVICE: { label: 'Being serviced', tone: 'progress', explain: 'Our technicians are servicing your vehicle right now.' },
   COMPLETED: { label: 'Service completed', tone: 'success', explain: 'The service is finished. We’ll let you know as soon as it’s ready to collect.' },
   READY_FOR_COLLECTION: { label: 'Ready for collection', tone: 'success', explain: 'Your vehicle is ready. Settle any balance and come and pick it up.' },
-  CLOSED: { label: 'Signed off', tone: 'success', explain: 'Everything is settled and signed off. Your vehicle is ready to leave with you.' },
+  CLOSED: { label: 'Ready to leave', tone: 'success', explain: 'Everything is settled. Your vehicle is ready to leave with you.' },
   COLLECTED: { label: 'Collected', tone: 'neutral', explain: 'Your vehicle has left the workshop. Thank you for choosing us!' },
   CANCELLED: { label: 'Cancelled', tone: 'danger', explain: 'This service was cancelled. If you paid anything, our team will talk to you about a refund.' },
-  ESCALATED: { label: 'Moved to a Job Card', tone: 'info', explain: 'We found something that needs a fuller repair, so this visit continues as a Job Card.' },
+  ESCALATED: { label: 'Moved to a job card', tone: 'info', explain: 'We found something that needs a fuller repair, so this visit continues as a job card.' },
 };
 
 export function jobCardStatus(s: string): StatusInfo {
@@ -59,7 +60,8 @@ export function servicePhase(status: string): Phase {
 }
 
 /** The progress stepper — the steps every Job Card / service goes through. */
-export const JOB_CARD_STEPS = ['Checked in', 'Approval', 'Repair', 'Final checks', 'Ready', 'Collected'] as const;
+// Stage 4: no "Final checks" step: quality checks and road tests are internal.
+export const JOB_CARD_STEPS = ['Checked in', 'Approval', 'Repair', 'Ready', 'Collected'] as const;
 export const SERVICE_STEPS = ['Booked', 'Checked in', 'Servicing', 'Ready', 'Collected'] as const;
 
 /** Index of the current step (all earlier steps are done). -1 = cancelled. */
@@ -68,12 +70,12 @@ export function jobCardStep(status: string): number {
     case 'CHECKED_IN': return 0;
     case 'AWAITING_CUSTOMER_APPROVAL': return 1;
     case 'IN_PROGRESS':
-    case 'AWAITING_PARTS': return 2;
-    case 'QUALITY_CHECK': return 3;
+    case 'AWAITING_PARTS':
+    case 'QUALITY_CHECK': return 2;
     case 'COMPLETED':
     case 'READY_FOR_COLLECTION':
-    case 'CLOSED': return 4;
-    case 'CHECKED_OUT': return 6; // every step done
+    case 'CLOSED': return 3;
+    case 'CHECKED_OUT': return 5; // every step done
     default: return -1;
   }
 }

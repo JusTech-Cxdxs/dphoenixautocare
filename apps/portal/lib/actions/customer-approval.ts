@@ -75,7 +75,10 @@ function assertAwaitingAnswer(jc: WaitingJobCard): asserts jc is WaitingJobCard 
  * the person they spoke with. Work starts at once when no deposit applies
  * (or it is already paid); otherwise it waits for the deposit.
  */
-export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith: string, note?: string): Promise<{ workStarted: boolean }> {
+export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith: string, note?: string, viaRaw: 'PHONE' | 'WHATSAPP' = 'PHONE'): Promise<{ workStarted: boolean }> {
+  // Stage 4: the approval came by phone, or as a WhatsApp message to the workshop.
+  const via = viaRaw === 'WHATSAPP' ? 'WHATSAPP' : 'PHONE';
+  const how = via === 'WHATSAPP' ? 'on WhatsApp' : 'by phone';
   // Recorded as the person who took the call — never by an assistant.
   await refuseDuringAssist('recordCustomerApprovalByPhone');
   await authorizeOnJobCard('workshop.job_card.view', jobCardId, 'recordCustomerApprovalByPhone');
@@ -94,7 +97,7 @@ export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith
     claimed(await tx.estimate.updateMany({
       where: { id: estimateId, status: 'MANAGER_APPROVED', customerApprovedAt: null },
       data: {
-        customerApprovedAt: new Date(), customerApprovedVia: 'PHONE', customerApprovedByStaffId: user.id,
+        customerApprovedAt: new Date(), customerApprovedVia: via, customerApprovedByStaffId: user.id,
         customerApprovalNote: [`Spoke with ${who}.`, extra].filter(Boolean).join(' '),
         customerDeclinedAt: null, customerDeclineNote: null,
       },
@@ -103,8 +106,8 @@ export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith
     return startWorkIfReady(tx, jobCardId);
   });
 
-  await writeAuditLog({ userId: user.id, action: 'estimate.customer_approved', entityType: 'JobCard', entityId: jobCardId, metadata: { via: 'PHONE', spokeWith: who, note: extra ?? undefined, workStarted } });
-  if (workStarted) await writeAuditLog({ userId: user.id, action: 'job_card.status_updated', entityType: 'JobCard', entityId: jobCardId, metadata: { from: 'AWAITING_CUSTOMER_APPROVAL', to: 'IN_PROGRESS', reason: 'The customer approved by phone' } });
+  await writeAuditLog({ userId: user.id, action: 'estimate.customer_approved', entityType: 'JobCard', entityId: jobCardId, metadata: { via, spokeWith: who, note: extra ?? undefined, workStarted } });
+  if (workStarted) await writeAuditLog({ userId: user.id, action: 'job_card.status_updated', entityType: 'JobCard', entityId: jobCardId, metadata: { from: 'AWAITING_CUSTOMER_APPROVAL', to: 'IN_PROGRESS', reason: `The customer approved ${how}` } });
   emailColleaguesLater({
     branchId: jc.branchId,
     userIds: [jc.createdById, jc.supervisorId, jc.assignedTechnicianId],
@@ -114,7 +117,7 @@ export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith
     notice: {
       subject: `Customer approved the estimate — Job Card ${jc.jobNumber}`,
       heading: 'The customer approved the estimate',
-      intro: `${jc.customer.fullName} approved the estimate on Job Card ${jc.jobNumber} by phone.`,
+      intro: `${jc.customer.fullName} approved the estimate on Job Card ${jc.jobNumber} ${how}.`,
       facts: [['Job Card', jc.jobNumber], ['Spoke with', who]],
       next: workStarted ? 'The Job Card is In Progress: the work can start.' : 'The work starts once the deposit is recorded under Payments.',
       status: { label: 'Approved', tone: 'success' },
@@ -157,7 +160,7 @@ export async function sendEstimateApprovalLink(jobCardId: string): Promise<Appro
     try {
       await sendEmail(
         jc.customer.email,
-        `Approve your estimate online — Job Card ${jc.jobNumber}`,
+        `Approve your estimate online: job card ${jc.jobNumber}`,
         renderCustomerEstimateApprovalLinkEmail({
           customerName: jc.customer.fullName,
           jobNumber: jc.jobNumber,

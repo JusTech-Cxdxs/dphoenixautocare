@@ -25,13 +25,13 @@ export type CustomerInvoiceEmailOptions = {
 export function renderCustomerInvoiceEmail(o: CustomerInvoiceEmailOptions): string {
   const bodyHtml = html`
     ${greeting(o.customerName)}
-    ${para(`The work on your ${o.vehicleDescription} (Job Card ${o.jobNumber}) is complete. Your invoice is attached to this email.`)}
+    ${para(`Here is your invoice for the work on your ${o.vehicleDescription} (job card ${o.jobNumber}). The invoice is attached to this email as a PDF.`)}
     ${highlight(o.balanceDue ? 'Balance due' : 'Invoice total', o.balanceDue ?? o.totalAmount, o.balanceDue ? (o.dueOn ? `Payment due by ${o.dueOn}.` : 'Please pay the balance before collecting your vehicle.') : 'Thank you. This invoice is paid in full.', o.balanceDue ? 'warning' : 'success')}
     ${details([
       ['Invoice', o.invoiceNumber],
       ['Date', o.issuedOn],
       o.dueOn ? ['Payment due by', o.dueOn] : null,
-      ['Job Card', o.jobNumber],
+      ['Job card', o.jobNumber],
       ['Invoice total', o.totalAmount],
       ['Paid so far', o.amountPaid],
       ['Balance due', o.balanceDue ?? 'None (paid in full)'],
@@ -45,14 +45,14 @@ export function renderCustomerInvoiceEmail(o: CustomerInvoiceEmailOptions): stri
     ]) : ''}
     ${para(`Thank you for choosing ${o.companyName}. Keep this email and the attached invoice for your records.`, 'small')}`;
   return renderEmailLayout({
-    previewText: `Invoice ${o.invoiceNumber} for Job Card ${o.jobNumber}: ${o.totalAmount}.`,
+    previewText: `Invoice ${o.invoiceNumber} for job card ${o.jobNumber}: ${o.totalAmount}.`,
     companyName: o.companyName,
     logoUrl: o.logoUrl,
     orgContext: [o.branchName],
     status: { label: o.balanceDue ? 'Balance due' : 'Paid in full', tone: o.balanceDue ? 'warning' : 'success' },
     heading: 'Your invoice',
     bodyHtml,
-    ctaLabel: 'View in customer portal',
+    ctaLabel: 'Open your client portal',
     ctaUrl: o.dashboardUrl,
     audience: 'customer',
   });

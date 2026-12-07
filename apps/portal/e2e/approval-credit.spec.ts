@@ -58,9 +58,9 @@ async function awaitingApproval(page: import('@playwright/test').Page, plate: st
 test('an organisation pays no deposit: approval by phone moves the Job Card to In Progress', async ({ page }) => {
   const url = await awaitingApproval(page, S.fleetPlate, FLEET.name);
   await expect(statusPanel(page).getByText(/as soon as the customer approves/)).toBeVisible();
-  await page.getByText('Customer approved by phone').click();
+  await page.getByText('Customer approved by phone or WhatsApp').click();
   await page.locator('input[name="spokeWith"]').fill('Fleet manager on the phone');
-  await page.getByRole('button', { name: 'Record approval by phone' }).click();
+  await page.getByRole('button', { name: 'Record the approval' }).click();
   await expectStatus(page, 'In Progress');
   await expect(page.getByTestId('customer-approval')).toContainText('Approved by the customer');
   await expect(page.getByTestId('customer-approval')).toContainText('by phone');
@@ -69,13 +69,13 @@ test('an organisation pays no deposit: approval by phone moves the Job Card to I
 
 test('the link in the estimate email approves once and refuses a second time', async ({ page, request }) => {
   const url = await awaitingApproval(page, S.individualPlate);
-  const mail = await latestMail(request, CUSTOMER.email, new RegExp(`^Estimate ready for .*\\(${S.individualPlate}\\)`));
+  const mail = await latestMail(request, CUSTOMER.email, new RegExp(`^Your estimate is ready: .*\\(${S.individualPlate}\\)`));
   const link = linkIn(mail.html, /\/estimate\/approve\/[A-Za-z0-9_-]{43}$/);
   const path = new URL(link).pathname;
 
   await test.step('opening the link changes nothing', async () => {
     await page.goto(`${WEB}${path}`);
-    await expect(page.getByRole('heading', { name: /Your estimate — Job Card/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Your estimate: job card/ })).toBeVisible();
     await as(page, 'receptionist');
     await open(page, url);
     await expectStatus(page, 'Awaiting Customer Approval');

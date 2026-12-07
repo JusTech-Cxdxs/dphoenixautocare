@@ -54,7 +54,7 @@ export function ContactForm({ phone, altPhone, address }: { phone: string; altPh
           <input id="altPhone" name="altPhone" type="tel" inputMode="tel" autoComplete="tel" maxLength={20} defaultValue={altPhone} aria-invalid={Boolean(fe.altPhone) || undefined} aria-describedby={fe.altPhone ? 'altPhone-error' : undefined} className={cls(fe.altPhone)} placeholder="Another number we can reach you on" />
         </Field>
       </div>
-      <Field id="address" label="Main address" error={fe.address} hint={<span className="flex justify-between gap-2"><span>Short — it’s printed on your Job Cards.</span><span className={addr.length > 80 ? 'text-[var(--ejo-error)]' : ''}>{addr.length}/80</span></span>}>
+      <Field id="address" label="Main address" error={fe.address} hint={<span className="flex justify-between gap-2"><span>Short — it’s printed on your job cards.</span><span className={addr.length > 80 ? 'text-[var(--ejo-error)]' : ''}>{addr.length}/80</span></span>}>
         <input id="address" name="address" required maxLength={120} value={addr} onChange={(e) => setAddr(e.target.value)} autoComplete="street-address" aria-invalid={Boolean(fe.address) || undefined} aria-describedby={fe.address ? 'address-error' : undefined} className={cls(fe.address)} placeholder="e.g. 12 Adeola Odeku St, Victoria Island" />
       </Field>
       <Banner key={state.at ?? state.error} state={state} />

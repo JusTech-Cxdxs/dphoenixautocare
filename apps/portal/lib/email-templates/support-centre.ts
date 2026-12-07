@@ -47,6 +47,7 @@ export function renderSupportAcknowledgement(o: Common & { promise: string; open
   return {
     subject: `[#${o.number}] We've received your message`,
     html: renderEmailLayout({
+      noReply: false,
       previewText: `Reference ${o.number}. A colleague will answer ${o.promise}.`,
       companyName: o.companyName,
       logoUrl: o.logoUrl,
@@ -77,6 +78,7 @@ export function renderSupportReply(o: Common & { body: string; by: 'agent' | 'ai
   return {
     subject: `[#${o.number}] ${o.subject.replace(/^\s*(re|fw|fwd)\s*:\s*/i, '')}`.slice(0, 300),
     html: renderEmailLayout({
+      noReply: false,
       previewText: o.body.replace(/\s+/g, ' ').slice(0, 140),
       companyName: o.companyName,
       logoUrl: o.logoUrl,
@@ -103,6 +105,7 @@ export function renderSupportNudge(o: Common & { closesInDays: number; last: boo
   return {
     subject: `[#${o.number}] Do you still need help?`,
     html: renderEmailLayout({
+      noReply: false,
       previewText: `We are waiting for your reply on ${o.number}.`,
       companyName: o.companyName,
       logoUrl: o.logoUrl,
@@ -131,6 +134,7 @@ export function renderSupportSatisfaction(o: Common): { subject: string; html: s
   return {
     subject: `[#${o.number}] How did we do?`,
     html: renderEmailLayout({
+      noReply: false,
       previewText: `Your request ${o.number} is resolved. How did we do?`,
       companyName: o.companyName,
       logoUrl: o.logoUrl,

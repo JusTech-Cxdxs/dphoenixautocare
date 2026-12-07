@@ -19,18 +19,18 @@ export type CustomerPaymentReceivedEmailOptions = {
 export function renderCustomerPaymentReceivedEmail(o: CustomerPaymentReceivedEmailOptions): string {
   const bodyHtml = html`
     ${greeting(o.customerName)}
-    ${para(`Thank you. We have received your payment towards Job Card ${o.jobNumber}.`)}
-    ${highlight('Amount received', o.amountReceived, o.balanceRemaining ? `Balance still due: ${o.balanceRemaining}` : 'This Job Card is now paid in full.', 'success')}
+    ${para(`Thank you. We have received your payment towards job card ${o.jobNumber}.`)}
+    ${highlight('Amount received', o.amountReceived, o.balanceRemaining ? `Balance still due: ${o.balanceRemaining}` : 'This job card is now paid in full.', 'success')}
     ${details([
       ['Receipt number', o.receiptNumber ?? null],
-      ['Job Card', o.jobNumber],
+      ['Job card', o.jobNumber],
       ['Estimate total', o.totalEstimate],
       ['Paid so far', o.totalPaidSoFar],
       ['Balance due', o.balanceRemaining ?? 'None (paid in full)'],
     ])}
-    ${para(`${o.receiptNumber ? `Keep this email as your receipt (${o.receiptNumber}).` : 'Keep this email as your confirmation.'} Your full payment history is in your customer portal.`, 'small')}`;
+    ${para(`${o.receiptNumber ? `Keep this email as your receipt (${o.receiptNumber}).` : 'Keep this email as your confirmation.'} Your full payment history is in your client portal.`, 'small')}`;
   return renderEmailLayout({
-    previewText: `Payment of ${o.amountReceived} received for Job Card ${o.jobNumber}.`,
+    previewText: `Payment of ${o.amountReceived} received for job card ${o.jobNumber}.`,
     companyName: o.companyName,
     logoUrl: o.logoUrl,
     orgContext: [o.branchName],

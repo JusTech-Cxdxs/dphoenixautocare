@@ -25,7 +25,7 @@ export function renderCustomerServicePaymentReceivedEmail(o: CustomerServicePaym
       ['Paid so far', o.totalPaidSoFar],
       ['Balance due', o.balanceRemaining ?? 'None (paid in full)'],
     ])}
-    ${para('Keep this email as your confirmation. Your full payment history is in your customer portal.', 'small')}`;
+    ${para('Keep this email as your confirmation. Your full payment history is in your client portal.', 'small')}`;
   return renderEmailLayout({
     previewText: `Payment of ${o.amountReceived} received for Vehicle Service ${o.serviceNumber}.`,
     companyName: o.companyName,

@@ -99,20 +99,20 @@ export function DocumentHeader({
       </table>
       <div style={{ borderTop: `2px solid ${accentColor}`, marginTop: '12px', paddingTop: '10px' }}>
         <div style={{ fontSize: '10px', fontWeight: 700, color: '#94A3B8', letterSpacing: '0.03em' }}>
-          {organisation.legalName ? 'LEGAL OPERATIONAL LEDGER / CORPORATE HQ' : null}
+          {organisation.legalName ? 'HEAD OFFICE' : null}
         </div>
         {organisation.legalName ? <div style={{ fontSize: '13px', fontWeight: 600, color: '#0F172A', marginTop: '2px' }}>{organisation.legalName}</div> : null}
         {organisation.hqAddress ? <div style={{ fontSize: '11px', color: '#475569', marginTop: '1px' }}>{organisation.hqAddress}</div> : null}
         {registrationLine ? <div style={{ fontSize: '10px', color: '#94A3B8', marginTop: '1px' }}>{registrationLine}</div> : null}
-        {orgHotlinesText ? <div style={{ fontSize: '11px', color: '#475569', marginTop: '4px' }}>General Hotlines: {orgHotlinesText}</div> : null}
+        {orgHotlinesText ? <div style={{ fontSize: '11px', color: '#475569', marginTop: '4px' }}>Phone: {orgHotlinesText}</div> : null}
         {organisation.website ? <div style={{ fontSize: '11px', color: '#475569', marginTop: '1px' }}>Website: {organisation.website}</div> : null}
         {organisation.email ? <div style={{ fontSize: '11px', color: '#475569', marginTop: '1px' }}>Email: {organisation.email}</div> : null}
       </div>
       <div style={{ borderTop: '1px solid #E2E8F0', marginTop: '10px', paddingTop: '10px' }}>
-        <div style={{ fontSize: '10px', fontWeight: 700, color: '#94A3B8', letterSpacing: '0.03em' }}>EXECUTING FACILITY / BRANCH</div>
+        <div style={{ fontSize: '10px', fontWeight: 700, color: '#94A3B8', letterSpacing: '0.03em' }}>BRANCH</div>
         <div style={{ fontSize: '13px', fontWeight: 600, color: '#0F172A', marginTop: '2px' }}>{branch.name}</div>
         {branch.address ? <div style={{ fontSize: '11px', color: '#475569', marginTop: '1px' }}>{branch.address}</div> : null}
-        {branchHotlinesText ? <div style={{ fontSize: '11px', color: '#475569', marginTop: '4px' }}>Facility Hotlines: {branchHotlinesText}</div> : null}
+        {branchHotlinesText ? <div style={{ fontSize: '11px', color: '#475569', marginTop: '4px' }}>Phone: {branchHotlinesText}</div> : null}
         {branch.email ? <div style={{ fontSize: '11px', color: '#475569', marginTop: '1px' }}>Email: {branch.email}</div> : null}
       </div>
     </div>

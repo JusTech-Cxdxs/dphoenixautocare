@@ -1,6 +1,6 @@
 'use server';
 import { actorLabel } from '@/lib/assist/rules';
-import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
+import { portalBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
 import { emailColleaguesLater } from '@/lib/workflow-notify';
 
@@ -27,17 +27,13 @@ import { depositSettingsOfBranch } from '@/lib/customer-approval';
 import { replayQuantityFifo, planQuantityRelease } from '@/lib/inventory/quantity-fifo';
 import { loadQuantityTraces, sourcesForReleases } from '@/lib/inventory/quantity-trace';
 import { requireUser, requireEligibleManager, listEligibleFinanceOfficersForBranch, listEligibleManagersForBranch } from './workshop';
-import { writeAuditLog, getWorkshopOrgContext } from '@/lib/workshop-core';
-import { renderCustomerJobWorkUpdateEmail } from '@/lib/email-templates/customer-job-work-update';
+import { writeAuditLog } from '@/lib/workshop-core';
 import { requireStoreStaff, listEligibleStoreOfficersForBranch, listEligibleStoreManagersForBranch } from './store';
 import { sendEmail } from '@/lib/email';
 import { renderPartRequestApprovalNeededEmail, renderPartRequestStatusEmail, PART_REQUEST_STATUS } from '@/lib/email-templates/part-request-status';
 import { renderExternalProcurementApprovalNeededEmail, renderExternalProcurementStatusEmail, EXTERNAL_PROCUREMENT_STATUS } from '@/lib/email-templates/external-procurement-status';
 import { renderServiceEstimatePartRequestApprovalNeededEmail, renderServiceEstimatePartRequestStatusEmail } from '@/lib/email-templates/service-estimate-part-request-status';
 import { lagosYear } from '@/lib/utils/format-date';
-import { customerLinks } from '@/lib/customer-links-core';
-import { whatsAppToCustomer } from '@/lib/whatsapp/send';
-import { jobRecord, vehicleText } from '@/lib/whatsapp/words';
 
 /** Like getStoreOrgContext(), but by branch: these emails go to both
  * Workshop and Store staff, so the department name is passed in. */
@@ -370,31 +366,8 @@ async function syncJobCardSourcingStatus(jobCardId: string): Promise<void> {
       reason: to === 'AWAITING_PARTS' ? 'Parts requested and not yet received' : 'All requested parts received',
     },
   });
-  // Parts arrived: send the "work resumed" email a manual resume sends, not
-  // "work has started" again.
-  if (to === 'IN_PROGRESS') {
-    try {
-      const orgContext = await getWorkshopOrgContext(jobCard.department?.name);
-      const websiteUrl = websiteBaseUrl();
-      await whatsAppToCustomer({ customerId: jobCard.customerId, key: 'job_work_update', related: { type: 'JobCard', id: jobCardId }, values: { vehicle: vehicleText(jobCard.vehicle), record: jobRecord(jobCard.jobNumber), update: 'the parts we were waiting for have arrived, and work has started again.', link: customerLinks(websiteUrl).jobCard(jobCardId) } });
-      await sendEmail(
-        jobCard.customer.email,
-        `Work has resumed — Job Card ${jobCard.jobNumber}`,
-        renderCustomerJobWorkUpdateEmail({
-          kind: 'RESUMED',
-          customerName: jobCard.customer.fullName,
-          jobNumber: jobCard.jobNumber,
-          vehicleDescription: [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
-          dashboardUrl: `${customerLinks(websiteUrl).jobCard(jobCardId)}`,
-          logoUrl: `${websiteUrl}/images/logo/email-logo.png`,
-          companyName: orgContext.companyName,
-          branchName: orgContext.branchName,
-        }),
-      );
-    } catch (err) {
-      logFailure('Failed to send work-resumed email', jobCardId, err);
-    }
-  }
+  // Parts arrived: nothing goes to the customer (Stage 4: waiting for parts
+  // is an internal step; the customer heard "work started" once).
 }
 
 export async function getPartRequestSlip(id: string) {

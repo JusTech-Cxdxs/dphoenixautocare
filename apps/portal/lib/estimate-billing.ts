@@ -17,6 +17,14 @@ export const BILL_TO_LABEL: Record<BillTo, string> = {
   INTERNAL: 'Internal',
 };
 
+/** Stage 4: what a customer reads for a line they do not pay for (invoice, PDFs, printed copies). */
+export const CUSTOMER_COVER_LABEL: Record<BillTo, string> = {
+  CUSTOMER: '',
+  WARRANTY: 'Covered by warranty',
+  GOODWILL: 'Goodwill',
+  INTERNAL: 'Covered by us',
+};
+
 export function isCustomerLine(li: { billTo?: string | null }): boolean {
   return !li.billTo || li.billTo === 'CUSTOMER';
 }
@@ -65,9 +73,10 @@ export function billingSplit(lines: { amount: unknown; billTo?: string | null }[
 
 /** Text shown in place of a price for a covered line. */
 export function coveredLabel(billTo: string | null | undefined, warrantyNumber?: string | null): string {
-  if (billTo === 'WARRANTY') return `Covered by warranty${warrantyNumber ? ` ${warrantyNumber}` : ''} — not charged`;
-  if (billTo === 'GOODWILL') return 'Goodwill — not charged';
-  if (billTo === 'INTERNAL') return 'Internal — not charged';
+  // Stage 4: the customer's words (never "Internal"), the same as the client portal's.
+  if (billTo === 'WARRANTY') return `Covered by warranty${warrantyNumber ? ` ${warrantyNumber}` : ''} (no charge)`;
+  if (billTo === 'GOODWILL') return 'Goodwill (no charge)';
+  if (billTo === 'INTERNAL') return 'Covered by us (no charge)';
   return '';
 }
 

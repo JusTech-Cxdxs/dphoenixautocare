@@ -29,7 +29,7 @@ import {
   hashDocumentToken, isDocumentKind, isDocumentToken, newDocumentToken,
 } from '../lib/document-links-core';
 import {
-  custodyReminderMessage, customerCanWhatsApp, customerWhatsAppUrl, estimateMessage, invoiceMessage, jobCardNoticeMessage, receiptMessage, refundMessage, supportReplyMessage, welcomeMessage,
+  JOB_CARD_NOTICES, custodyReminderMessage, customerCanWhatsApp, customerWhatsAppUrl, estimateMessage, invoiceMessage, jobCardNoticeMessage, receiptMessage, refundMessage, supportReplyMessage, welcomeMessage,
 } from '../lib/whatsapp-messages';
 import { letterhead, receiptPdfProps } from '../lib/pdf/document-props';
 import { ReceiptPdf } from '../lib/pdf/receipt-pdf';
@@ -228,17 +228,17 @@ test('against PostgreSQL: a good link opens and is counted; unknown, expired and
 test('the invoice and the receipt carry their PDF link, their numbers and the right figures', () => {
   const inv = invoiceMessage({ customerName: 'Tolu Example', invoiceNumber: 'INV-2026-000012', jobNumber: 'JC-2026-000123', total: 403_125, balance: 103_125.5, dueOn: new Date('2026-12-20T10:00:00Z'), portalUrl: 'https://my.example.com/customer-portal/dashboard/services/jc/abc/invoice', pdfUrl: PDF, workshop });
   assert.match(inv, /^Hello Tolu,/);
-  assert.match(inv, /invoice INV-2026-000012 for Job Card JC-2026-000123 is ₦403,125\.00/);
+  assert.match(inv, /invoice INV-2026-000012 for job card JC-2026-000123 is ₦403,125\.00/);
   assert.match(inv, /Balance to pay: ₦103,125\.50, by 20 December 2026\./);
   assert.ok(inv.includes(`Your invoice (PDF): ${PDF}`));
   assert.match(inv, /The link works for 30 days\./);
-  assert.match(inv, /customer portal: https:\/\/my\.example\.com\//);
+  assert.match(inv, /client portal: https:\/\/my\.example\.com\//);
   assert.match(inv, /Demo Autocare\nCall or WhatsApp us: 0800 000 0001$/);
   // Without a PDF link (a message drafted before phase 6A): unchanged.
   assert.doesNotMatch(invoiceMessage({ customerName: 'A', invoiceNumber: 'INV-1', jobNumber: 'JC-1', total: 1, balance: 0, dueOn: null, portalUrl: null, workshop }), /PDF/);
   const rct = receiptMessage({ customerName: 'Example Fleet Limited', organisation: true, receiptNumber: 'RCT-2026-000077', amount: 50_000, jobNumber: 'JC-2026-000123', paidAt: new Date('2026-11-20T10:00:00Z'), balance: 12_500, pdfUrl: PDF, workshop });
   assert.match(rct, /^Hello Example Fleet Limited,/);
-  assert.match(rct, /received ₦50,000\.00 on 20 November 2026 for Job Card JC-2026-000123\. Your receipt number is RCT-2026-000077\./);
+  assert.match(rct, /received ₦50,000\.00 on 20 November 2026 for job card JC-2026-000123\. Your receipt number is RCT-2026-000077\./);
   assert.match(rct, /Balance still to pay: ₦12,500\.00\./);
   assert.ok(rct.includes(`Your receipt (PDF): ${PDF}`));
   // The whole message, link and ₦ included, survives the wa.me address.
@@ -248,7 +248,7 @@ test('the invoice and the receipt carry their PDF link, their numbers and the ri
 test('the estimate carries both links — the PDF and the approval — with the total, the deposit and the replacement', () => {
   const approval = 'https://my.example.com/estimate/approve/ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543210_-abcde';
   const m = estimateMessage({ customerName: 'Tolu Example', vehicle: { make: 'Toyota', model: 'Camry', plateNumber: 'EKY 482 KJ' }, jobNumber: 'JC-2026-000123', total: 116_000, deposit: 81_200, approvalUrl: approval, approvalExpiresOn: new Date('2026-11-28T10:00:00Z'), pdfUrl: PDF, portalUrl: 'https://my.example.com/customer-portal/dashboard/services/jc/abc', workshop });
-  assert.match(m, /estimate for your Toyota Camry \(EKY 482 KJ\) is ready: Job Card JC-2026-000123, total ₦116,000\.00, deposit to start the work ₦81,200\.00\./);
+  assert.match(m, /estimate for your Toyota Camry \(EKY 482 KJ\) is ready: job card JC-2026-000123, total ₦116,000\.00, deposit to start the work ₦81,200\.00\./);
   assert.ok(m.includes(`Your estimate (PDF): ${PDF}`));
   assert.ok(m.includes(`Approve or decline it here: ${approval}`));
   assert.match(m, /works once, until 28 November 2026\. It replaces any approval link we sent you before\./);
@@ -277,14 +277,15 @@ test('the refund, the last Job Card notices and the custody reminders say what t
   assert.match(supportReplyMessage({ customerName: 'Tolu Example', ticketNumber: 'SUP-000012', subject: 'Brake noise', reply: '  Your car is ready.  ', workshop }), /^Hello Tolu,\nAbout your request SUP-000012 \(Brake noise\):\nYour car is ready\.\n/);
   assert.doesNotMatch(r, /PDF|\/d\//, 'there is no refund PDF, so no document link');
   const v = { make: 'Toyota', model: 'Camry', plateNumber: 'EKY 482 KJ' };
-  assert.match(jobCardNoticeMessage({ notice: 'CHECKED_OUT', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', collectedByName: 'C D', portalUrl: null, workshop }), /has been collected \(Job Card JC-1\), by C D\./);
-  assert.match(jobCardNoticeMessage({ notice: 'CANCELLED', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', portalUrl: null, workshop }), /Job Card JC-1 for your Toyota Camry \(EKY 482 KJ\) has been cancelled/);
-  assert.match(jobCardNoticeMessage({ notice: 'CLOSED', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', portalUrl: 'https://x', workshop }), /is now closed[\s\S]*customer portal: https:\/\/x/);
-  assert.match(jobCardNoticeMessage({ notice: 'CHECKED_IN', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', portalUrl: null, workshop }), /checked it in under Job Card JC-1/);
-  assert.match(jobCardNoticeMessage({ notice: 'IN_PROGRESS', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', portalUrl: null, workshop }), /started work on your Toyota Camry/);
-  assert.match(jobCardNoticeMessage({ notice: 'QUALITY_CHECK', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', portalUrl: null, workshop }), /final checks, including a road test/);
-  assert.match(jobCardNoticeMessage({ notice: 'COMPLETED', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', portalUrl: null, workshop }), /passed our final quality inspection/);
-  assert.match(custodyReminderMessage({ kind: 'READY', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', collectBy: new Date('2026-11-25T10:00:00Z'), workshop }), /A reminder that your Toyota Camry \(EKY 482 KJ\) is ready for collection \(Job Card JC-1\)\. Please collect it by 25 November 2026/);
+  assert.match(jobCardNoticeMessage({ notice: 'CHECKED_OUT', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', collectedByName: 'C D', portalUrl: null, workshop }), /has been collected \(job card JC-1\), by C D\./);
+  assert.match(jobCardNoticeMessage({ notice: 'CANCELLED', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', portalUrl: null, workshop }), /job card JC-1 for your Toyota Camry \(EKY 482 KJ\) has been cancelled/);
+  assert.match(jobCardNoticeMessage({ notice: 'CLOSED', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', portalUrl: 'https://x', workshop }), /is now closed[\s\S]*client portal: https:\/\/x/);
+  assert.match(jobCardNoticeMessage({ notice: 'CHECKED_IN', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', portalUrl: null, workshop }), /checked it in under job card JC-1/);
+  assert.match(jobCardNoticeMessage({ notice: 'IN_PROGRESS', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', portalUrl: null, workshop }), /Work on your Toyota Camry \(EKY 482 KJ\) has started/);
+  // Stage 4: no customer notice for the internal steps.
+  for (const k of ['QUALITY_CHECK', 'COMPLETED']) assert.ok(!(JOB_CARD_NOTICES as readonly string[]).includes(k), k);
+  for (const n of JOB_CARD_NOTICES) assert.doesNotMatch(jobCardNoticeMessage({ notice: n, customerName: 'A B', vehicle: v, jobNumber: 'JC-1', portalUrl: null, workshop }), /quality|road test|technician|parts/i, n);
+  assert.match(custodyReminderMessage({ kind: 'READY', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', collectBy: new Date('2026-11-25T10:00:00Z'), workshop }), /A reminder that your Toyota Camry \(EKY 482 KJ\) is ready for collection \(job card JC-1\)\. Please collect it by 25 November 2026/);
   assert.match(custodyReminderMessage({ kind: 'CANCELLED', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', collectBy: null, workshop }), /was cancelled, and the vehicle is still with us/);
 });
 

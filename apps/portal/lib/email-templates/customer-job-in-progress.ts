@@ -14,13 +14,13 @@ export type CustomerJobInProgressEmailOptions = {
 export function renderCustomerJobInProgressEmail(o: CustomerJobInProgressEmailOptions): string {
   const bodyHtml = html`
     ${greeting(o.customerName)}
-    ${para(`Our technicians have started work on your ${o.vehicleDescription}. We will email you again when the work has passed our quality checks and when the vehicle is ready for collection.`)}
+    ${para(`Work on your ${o.vehicleDescription} has started. We will tell you when it is ready for collection. If we find anything else that needs attention, we will ask you before doing it.`)}
     ${details([
-      ['Job Card', o.jobNumber],
+      ['Job card', o.jobNumber],
       ['Vehicle', o.vehicleDescription],
       ['Status', 'Work in progress'],
     ])}
-    ${para('There is nothing you need to do for now. You can follow each step in your customer portal.', 'small')}`;
+    ${para('There is nothing you need to do for now. You can follow each step in your client portal.', 'small')}`;
   return renderEmailLayout({
     previewText: `Our technicians have started work on your ${o.vehicleDescription}.`,
     companyName: o.companyName,

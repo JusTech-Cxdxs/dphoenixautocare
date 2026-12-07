@@ -1,4 +1,5 @@
 'use server';
+import { completionBlockedByRevision } from '@/lib/workshop/revisions';
 import { NO_CUSTOMER_EMAIL } from '@/lib/customer-email';
 import { cleanColour, colourSuggestions } from '@/lib/vehicle-colours';
 import { parseSourceFilter, sourceWhere, type SOURCE_PARAMS } from '@/lib/source-filter';
@@ -35,7 +36,7 @@ import { unstable_cache } from 'next/cache';
 import { notifyGateOfRelease } from '@/lib/security-notify';
 import { readQcAnswers } from '@/lib/workshop/qc-checklist';
 import { isCustomerLine, coveredLabel, vatSettingFor, BILLING_SETTINGS_SELECT, jobCardTotals, billingOf, paidInFull, balanceDue, depositDueOn, depositFractionFor, paymentApproves, discountNeedsManager, discountPercent, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT, type BillingTotals } from '@/lib/estimate-billing';
-import { ensureInvoice, sendInvoiceEmail, setInvoiceDueDate } from '@/lib/invoices';
+import { creditedOnJobCard, ensureInvoice, sendInvoiceEmail, setInvoiceDueDate } from '@/lib/invoices';
 import { creditStanding } from '@/lib/credit';
 import { CLEARED_CUSTOMER_ANSWER, issueApprovalLink, revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
 import { approvalLinkUrl } from '@ejo/utils/approval-link';
@@ -86,10 +87,7 @@ import { renderCustomerVehicleCheckedOutEmail } from '@/lib/email-templates/cust
 import { renderJobCardClosedStaffEmail } from '@/lib/email-templates/job-card-closed-staff';
 import { renderVehicleCheckedOutStaffEmail } from '@/lib/email-templates/vehicle-checked-out-staff';
 import { renderCustomerCollectionOverdueEmail } from '@/lib/email-templates/customer-collection-overdue';
-import { renderCustomerJobWorkUpdateEmail } from '@/lib/email-templates/customer-job-work-update';
 import { renderCustomerJobInProgressEmail } from '@/lib/email-templates/customer-job-in-progress';
-import { renderCustomerQualityCheckEmail } from '@/lib/email-templates/customer-quality-check';
-import { renderCustomerJobCompletedEmail } from '@/lib/email-templates/customer-job-completed';
 import { renderCustomerReadyForCollectionEmail } from '@/lib/email-templates/customer-ready-for-collection';
 import { lagosYear } from '@/lib/utils/format-date';
 import { schedulePrediction, scheduleResolution } from '@/lib/enyo/predict/lines';
@@ -1157,8 +1155,8 @@ export async function createJobCard(input: CreateJobCardInput) {
     await sendEmail(
       created.customer.email,
       input.escalatedFromServiceNumber
-        ? `Your service continues as Job Card ${created.jobNumber}`
-        : `Your vehicle is checked in — Job Card ${created.jobNumber}`,
+        ? `Your service continues as job card ${created.jobNumber}`
+        : `Your vehicle is checked in: job card ${created.jobNumber}`,
       renderCustomerJobCardAcknowledgmentEmail({
         customerName: created.customer.fullName,
         jobNumber: created.jobNumber,
@@ -1257,6 +1255,12 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
   // clock, no overwritten collector, no audit entry.
   if (jobCard.status === status) {
     return (await prisma.jobCard.findUnique({ where: { id } }))!;
+  }
+  // Stage 4: the work is not complete while extra work waits for the MD or the customer.
+  if (status === JobCardStatus.QUALITY_CHECK || status === JobCardStatus.COMPLETED || status === JobCardStatus.READY_FOR_COLLECTION) {
+    const waiting = await prisma.estimateRevision.findMany({ where: { estimate: { jobCardId: id }, status: { in: ['SUBMITTED', 'MD_APPROVED'] } }, select: { status: true } });
+    const blocked = completionBlockedByRevision(waiting.map((r) => r.status));
+    if (blocked) throw new WorkshopActionError(blocked);
   }
   // CLOSED and CANCELLED are only set by the Manager approval flows
   // (approveCloseRequest, approveCancellationRequest), never here.
@@ -1420,23 +1424,20 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
 
   // Customer emails on an actual transition into these statuses only.
   // AWAITING_PARTS is internal and sends no customer email.
-  if (priorStatus !== status && (
-    status === JobCardStatus.IN_PROGRESS
-    || status === JobCardStatus.QUALITY_CHECK
-    || status === JobCardStatus.COMPLETED
-    || status === JobCardStatus.READY_FOR_COLLECTION
-  )) {
+  // Stage 4: the customer hears only about the steps that matter to them:
+  // work started (the first time only) and ready for collection. Internal
+  // steps never go to the customer: quality checks and road tests, rework
+  // after a failed check, waiting for parts and their arrival. When the work
+  // is complete the invoice email (issued above) tells them.
+  const firstStart = status === JobCardStatus.IN_PROGRESS && !isReworkTransition && priorStatus !== JobCardStatus.AWAITING_PARTS
+    && !(await prisma.auditLog.count({ where: { entityType: 'JobCard', entityId: id, action: { in: ['job_card.status_updated', 'job_card.step_skipped'] }, metadata: { path: ['to'], equals: 'IN_PROGRESS' } } }).catch(() => 0));
+  if (priorStatus !== status && (firstStart || status === JobCardStatus.READY_FOR_COLLECTION)) {
     try {
       const orgContext = await getWorkshopOrgContext(jobCard.department?.name);
       const websiteUrl = websiteBaseUrl();
       const vehicleDescription = [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle';
       const dashboardUrl = `${customerLinks(websiteUrl).jobCard(id)}`;
       const logoUrl = `${websiteUrl}/images/logo/email-logo.png`;
-      // Has this Job Card been sent back for rework before? (This move isn't
-      // counted; its audit entry is written after these emails.)
-      const reworkedBefore =
-        isReworkTransition ||
-        (await prisma.auditLog.count({ where: { entityType: 'JobCard', entityId: id, action: 'job_card.rework_requested' } })) > 0;
       const shared = {
         customerName: jobCard.customer.fullName,
         jobNumber: jobCard.jobNumber,
@@ -1451,56 +1452,22 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
       const wa = { customerId: jobCard.customerId, related: { type: 'JobCard', id }, vehicle: vehicleText(jobCard.vehicle), record: jobRecord(jobCard.jobNumber), link: dashboardUrl };
       const waBase = { customerId: wa.customerId, related: wa.related };
 
-      // After a rework, tell the customer it's a rework, not "work has started" again.
-      if (status === JobCardStatus.IN_PROGRESS && isReworkTransition) {
-        await whatsAppToCustomer({ ...waBase, key: 'job_work_update', values: { vehicle: wa.vehicle, record: wa.record, link: wa.link, update: 'during our final checks we found something we want to put right before we hand the vehicle back, so it has gone back into the workshop for that work.' } });
-        await sendEmail(
-          jobCard.customer.email,
-          `An update on your vehicle — Job Card ${jobCard.jobNumber}`,
-          renderCustomerJobWorkUpdateEmail({ ...shared, kind: 'REWORK' }),
-        );
-      } else if (status === JobCardStatus.IN_PROGRESS && priorStatus === JobCardStatus.AWAITING_PARTS) {
-        await whatsAppToCustomer({ ...waBase, key: 'job_work_update', values: { vehicle: wa.vehicle, record: wa.record, link: wa.link, update: 'the parts we were waiting for have arrived, and work has started again.' } });
-        await sendEmail(
-          jobCard.customer.email,
-          `Work on your vehicle has resumed — Job Card ${jobCard.jobNumber}`,
-          renderCustomerJobWorkUpdateEmail({ ...shared, kind: 'RESUMED' }),
-        );
-      } else if (status === JobCardStatus.IN_PROGRESS) {
+      if (firstStart) {
         await whatsAppToCustomer({ ...waBase, key: 'job_work_started', values: { vehicle: wa.vehicle, record: wa.record, link: wa.link } });
         await sendEmail(
           jobCard.customer.email,
-          `Work on your vehicle has started — Job Card ${jobCard.jobNumber}`,
+          `Work on your vehicle has started: job card ${jobCard.jobNumber}`,
           renderCustomerJobInProgressEmail(shared),
-        );
-      } else if (status === JobCardStatus.QUALITY_CHECK) {
-        // After a rework the customer already knows checks are under way; no
-        // duplicate quality-check email.
-        if (!reworkedBefore) {
-          await whatsAppToCustomer({ ...waBase, key: 'job_quality_check', values: { vehicle: wa.vehicle, record: wa.record, link: wa.link } });
-          await sendEmail(
-            jobCard.customer.email,
-            `Your vehicle is in final quality checks — Job Card ${jobCard.jobNumber}`,
-            renderCustomerQualityCheckEmail(shared),
-          );
-        }
-      } else if (status === JobCardStatus.COMPLETED) {
-        await whatsAppToCustomer({ ...waBase, key: 'job_completed', values: { vehicle: wa.vehicle, record: wa.record, link: wa.link } });
-        await sendEmail(
-          jobCard.customer.email,
-          `Your vehicle passed its quality inspection — Job Card ${jobCard.jobNumber}`,
-          renderCustomerJobCompletedEmail({ ...shared, afterRework: reworkedBefore }),
         );
       } else {
         const dueDate = addWorkingDays(new Date(), READY_FOR_COLLECTION_GRACE_WORKING_DAYS);
         await whatsAppToCustomer({ ...waBase, key: 'ready_for_collection', values: { vehicle: wa.vehicle, record: wa.record, branch: orgContext.branchName || 'the branch', collectBy: waLongDate(dueDate) } });
         await sendEmail(
           jobCard.customer.email,
-          `Your vehicle is ready for collection — Job Card ${jobCard.jobNumber}`,
+          `Your vehicle is ready for collection: job card ${jobCard.jobNumber}`,
           renderCustomerReadyForCollectionEmail({
             ...shared,
             dueDate: dueDate.toLocaleDateString('en-NG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Africa/Lagos' }),
-            afterRework: reworkedBefore,
           }),
         );
       }
@@ -1583,7 +1550,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
       });
       await sendEmail(
         jobCard.customer.email,
-        `Your vehicle has been collected — Job Card ${jobCard.jobNumber}`,
+        `Your vehicle has been collected: job card ${jobCard.jobNumber}`,
         renderCustomerVehicleCheckedOutEmail({
           customerName: jobCard.customer.fullName,
           jobNumber: jobCard.jobNumber,
@@ -2269,6 +2236,8 @@ export async function getJobCardEstimate(jobCardId: string) {
       managerApprovedBy: { select: { fullName: true } },
       matchingRequestedBy: { select: { fullName: true } },
       customerApprovedByStaff: { select: { fullName: true } },
+      // Stage 4: the revisions (extra work found), newest first, for the Job Card's estimate box.
+      revisions: { select: { id: true, number: true, status: true, reason: true }, orderBy: { number: 'desc' } },
     },
   });
 }
@@ -3479,7 +3448,7 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
     });
     await sendEmail(
       estimate.jobCard.customer.email,
-      `Estimate ready for ${estimate.jobCard.jobNumber} — ${[vehicleDescription, estimate.jobCard.vehicle.plateNumber ? `(${estimate.jobCard.vehicle.plateNumber})` : ''].filter(Boolean).join(' ')}`,
+      `Your estimate is ready: job card ${estimate.jobCard.jobNumber}, ${[vehicleDescription, estimate.jobCard.vehicle.plateNumber ? `(${estimate.jobCard.vehicle.plateNumber})` : ''].filter(Boolean).join(' ')}`,
       renderCustomerEstimateApprovedEmail({
         customerName: estimate.jobCard.customer.fullName,
         jobNumber: estimate.jobCard.jobNumber,
@@ -3675,7 +3644,9 @@ export async function recordPayment(
   }
 
   // The total after discounts and VAT: the one shared calculation, as on every screen and document.
-  const total = jobCardTotals(jobCard.estimate, billingOf(jobCard)).total;
+  // Stage 4: approved credit notes lower what is owed on the invoice.
+  const credited = await creditedOnJobCard(jobCardId);
+  const total = Math.max(0, Math.round((jobCardTotals(jobCard.estimate, billingOf(jobCard)).total - credited) * 100) / 100);
   const alreadyPaid = jobCard.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount ?? 0), 0);
   const formatNaira = (value: number) => `₦${value.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -3708,7 +3679,7 @@ export async function recordPayment(
     if (!now || !payable(now.status, Boolean(now.invoice))) {
       throw new WorkshopActionError('This Job Card changed while you were recording the payment — refresh the page.');
     }
-    const totalNow = jobCardTotals(now.estimate, billingOf(now)).total;
+    const totalNow = Math.max(0, Math.round((jobCardTotals(now.estimate, billingOf(now)).total - credited) * 100) / 100);
     const paidNow = now.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount ?? 0), 0);
     if (exceedsBalance(paidNow, roundedAmount, totalNow)) {
       const remaining = balanceDue(totalNow, paidNow);
@@ -3910,7 +3881,7 @@ export async function recordPayment(
     await whatsAppPaymentReceipt(settled.paymentId, user.id);
     await sendEmail(
       jobCard.customer.email,
-      `Payment received — Job Card ${jobCard.jobNumber}`,
+      `Payment received: job card ${jobCard.jobNumber}`,
       renderCustomerPaymentReceivedEmail({
         customerName: jobCard.customer.fullName,
         jobNumber: jobCard.jobNumber,
@@ -4200,7 +4171,7 @@ export async function approveCancellationRequest(requestId: string, decisionNote
     await whatsAppToCustomer({ customerId: request.jobCard.customerId, key: 'job_cancelled', related: { type: 'JobCard', id: request.jobCardId }, values: { record: jobRecord(request.jobCard.jobNumber), vehicle: vehicleText(request.jobCard.vehicle) } });
     await sendEmail(
       request.jobCard.customer.email,
-      `Your Job Card ${request.jobCard.jobNumber} has been cancelled`,
+      `Your job card ${request.jobCard.jobNumber} has been cancelled`,
       renderCustomerJobCardCancelledEmail({
         customerName: request.jobCard.customer.fullName,
         jobNumber: request.jobCard.jobNumber,
@@ -4514,7 +4485,7 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
     await whatsAppToCustomer({ customerId: request.jobCard.customerId, key: 'job_closed', related: { type: 'JobCard', id: request.jobCardId }, values: { record: jobRecord(request.jobCard.jobNumber), vehicle: vehicleText(request.jobCard.vehicle), link: `${websiteUrl}/customer-portal/dashboard` } });
     await sendEmail(
       request.jobCard.customer.email,
-      `Your Job Card ${request.jobCard.jobNumber} is closed`,
+      `Your job card ${request.jobCard.jobNumber} is closed`,
       renderCustomerJobCardClosedEmail({
         customerName: request.jobCard.customer.fullName,
         jobNumber: request.jobCard.jobNumber,
@@ -4945,7 +4916,7 @@ export async function sendApprovalReminder(jobCardId: string): Promise<void> {
   });
   await sendEmail(
     jobCard.customer.email,
-    `Reminder: your estimate is waiting — Job Card ${jobCard.jobNumber}`,
+    `Reminder: your estimate is waiting: job card ${jobCard.jobNumber}`,
     renderCustomerApprovalReminderEmail({
       customerName: jobCard.customer.fullName,
       jobNumber: jobCard.jobNumber,
@@ -5062,7 +5033,7 @@ export async function notifyOverdueCancelledVehicle(jobCardId: string, notes?: s
   await whatsAppToCustomer({ customerId: jobCard.customerId, key: 'cancelled_vehicle_waiting', related: { type: 'JobCard', id: jobCardId }, values: { vehicle: vehicleText(jobCard.vehicle), branch: orgContext.branchName || 'the branch', record: jobRecord(jobCard.jobNumber) } });
   await sendEmail(
     jobCard.customer.email,
-    `Please collect your vehicle — Job Card ${jobCard.jobNumber}`,
+    `Please collect your vehicle: job card ${jobCard.jobNumber}`,
     renderCustomerCollectionOverdueEmail({
       customerName: jobCard.customer.fullName,
       jobNumber: jobCard.jobNumber,
@@ -5128,7 +5099,7 @@ export async function sendReadyForCollectionReminder(jobCardId: string): Promise
   await whatsAppToCustomer({ customerId: jobCard.customerId, key: 'ready_for_collection', related: { type: 'JobCard', id: jobCardId }, values: { vehicle: vehicleText(jobCard.vehicle), branch: orgContext.branchName || 'the branch', record: jobRecord(jobCard.jobNumber), collectBy: waLongDate(dueDate) } });
   await sendEmail(
     jobCard.customer.email,
-    `Reminder: your vehicle is ready for collection — Job Card ${jobCard.jobNumber}`,
+    `Reminder: your vehicle is ready for collection: job card ${jobCard.jobNumber}`,
     renderCustomerReadyForCollectionEmail({
       customerName: jobCard.customer.fullName,
       jobNumber: jobCard.jobNumber,

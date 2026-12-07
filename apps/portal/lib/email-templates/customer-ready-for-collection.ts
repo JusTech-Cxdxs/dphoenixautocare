@@ -1,4 +1,4 @@
-import { renderEmailLayout, html, greeting, para, details, highlight, callout } from './layout';
+import { renderEmailLayout, html, greeting, para, details, highlight } from './layout';
 import { ordinal } from '../utils/ordinal';
 
 export type CustomerReadyForCollectionEmailOptions = {
@@ -12,7 +12,6 @@ export type CustomerReadyForCollectionEmailOptions = {
   logoUrl: string;
   companyName: string;
   branchName: string;
-  afterRework?: boolean;
 };
 
 export function renderCustomerReadyForCollectionEmail(o: CustomerReadyForCollectionEmailOptions): string {
@@ -20,10 +19,9 @@ export function renderCustomerReadyForCollectionEmail(o: CustomerReadyForCollect
   const bodyHtml = html`
     ${greeting(o.customerName)}
     ${para(`${reminder ? 'A reminder that your' : 'Your'} ${o.vehicleDescription} is ready for collection at ${o.branchName || 'the branch'}. You can collect it any time from now.`)}
-    ${o.afterRework ? callout('The additional work we told you about is complete.', 'success') : ''}
     ${highlight('Please collect by', o.dueDate, 'Storage charges may apply if the vehicle stays with us after this date.', 'warning')}
     ${details([
-      ['Job Card', o.jobNumber],
+      ['Job card', o.jobNumber],
       ['Vehicle', o.vehicleDescription],
       ['Reminder', reminder],
     ])}
@@ -36,7 +34,7 @@ export function renderCustomerReadyForCollectionEmail(o: CustomerReadyForCollect
     status: { label: 'Ready for collection', tone: 'success' },
     heading: 'Your vehicle is ready for collection',
     bodyHtml,
-    ctaLabel: 'View in customer portal',
+    ctaLabel: 'Open your client portal',
     ctaUrl: o.dashboardUrl,
     audience: 'customer',
   });

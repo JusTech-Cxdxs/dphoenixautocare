@@ -290,7 +290,7 @@ test('every template: a dpa_ name, its placeholders {{1}}…{{n}} matching its p
 test('body parameters in order, with the sender’s name and workshop; a missing one is “-”, never empty', () => {
   const t = templateFor('invoice')!;
   const out = bodyParameters(t, { name: 'Tolani', invoiceNumber: 'INV-2026-000012', record: jobRecord('JC-2026-000123'), total: '₦403,125.00', balance: balanceSentence(103_125.5, new Date('2026-12-20T10:00:00Z')), link: 'https://www.example.com/x', workshop: "D'Phoenix Autocare" });
-  assert.deepEqual(out, ['Tolani', 'INV-2026-000012', 'Job Card JC-2026-000123', '₦403,125.00', '₦103,125.50 still to pay, by 20 December 2026.', 'https://www.example.com/x', "D'Phoenix Autocare"]);
+  assert.deepEqual(out, ['Tolani', 'INV-2026-000012', 'job card JC-2026-000123', '₦403,125.00', '₦103,125.50 still to pay, by 20 December 2026.', 'https://www.example.com/x', "D'Phoenix Autocare"]);
   assert.equal(bodyParameters(t, {})[0], '-');
   assert.equal(templateFor('nothing'), null);
   assert.equal(balanceSentence(0), 'nothing more is owed. Thank you.');
@@ -406,7 +406,7 @@ test('wiring: the PDFs go with the WhatsApp message — the estimate, the invoic
   assert.ok(inv.indexOf('await whatsAppInvoice(invoiceId, null);') < inv.indexOf('if (!inv?.customer.email) return false;'), 'on WhatsApp even with no email on file');
   const w = read('lib/actions/workshop.ts');
   const pay = w.slice(w.indexOf('export async function recordPayment('), w.indexOf('async function requireJobCardCreatorOrSupervisor('));
-  assert.ok(pay.indexOf('await whatsAppPaymentReceipt(settled.paymentId, user.id);') < pay.indexOf('`Payment received — Job Card ${jobCard.jobNumber}`'));
+  assert.ok(pay.indexOf('await whatsAppPaymentReceipt(settled.paymentId, user.id);') < pay.indexOf('`Payment received: job card ${jobCard.jobNumber}`'));
   const est = body(w, 'notifyCustomerOfApprovedEstimate');
   assert.match(est, /key: 'estimate_ready'[\s\S]*document: \{ kind: 'ESTIMATE', recordId: jobCardId, number: estimate\.jobCard\.jobNumber, createdById: user\.id \}/);
   assert.ok(est.indexOf("key: 'estimate_ready'") < est.indexOf('renderCustomerEstimateApprovedEmail('), 'before the email, so a customer with no email still gets it');
@@ -425,7 +425,9 @@ test('wiring: the PDFs go with the WhatsApp message — the estimate, the invoic
 test('wiring: the customer’s Job Card journey, reminders, refunds, the welcome and support each send their template', () => {
   const w = read('lib/actions/workshop.ts');
   const status = w.slice(w.indexOf('export async function updateJobCardStatus('), w.indexOf('export async function approveJobCard('));
-  for (const k of ['job_work_update', 'job_work_started', 'job_quality_check', 'job_completed', 'ready_for_collection', 'vehicle_collected']) assert.match(status, new RegExp(`key: '${k}'`), k);
+  for (const k of ['job_work_started', 'ready_for_collection', 'vehicle_collected']) assert.match(status, new RegExp(`key: '${k}'`), k);
+  // Stage 4: internal steps (quality check, rework, parts) never reach the customer.
+  for (const k of ['job_work_update', 'job_quality_check', 'job_completed']) assert.doesNotMatch(status, new RegExp(`key: '${k}'`), k);
   assert.match(body(w, 'createJobCard'), /key: 'job_checked_in'/);
   assert.match(body(w, 'sendApprovalReminder'), /key: 'estimate_reminder'/);
   assert.match(body(w, 'notifyOverdueCancelledVehicle'), /key: 'cancelled_vehicle_waiting'/);

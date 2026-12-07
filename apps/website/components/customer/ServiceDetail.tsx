@@ -13,7 +13,7 @@ export type BranchInfo = { name: string; address: string | null; hotlines: strin
 export type LinkedWarranty = { id: string; number: string; subject: string; endsAt: Date; status: string };
 
 const LINE_GROUP: Record<string, string> = {
-  STORE_PART: 'Parts & services', EXTERNAL_PART: 'Parts & services', EXTERNAL_JOB: 'Parts & services', INTERNAL_JOB: 'Parts & services',
+  STORE_PART: 'Parts & Services', EXTERNAL_PART: 'Parts & Services', EXTERNAL_JOB: 'Parts & Services', INTERNAL_JOB: 'Parts & Services',
   LABOUR: 'Labour', SUNDRY: 'Sundry',
 };
 
@@ -32,14 +32,14 @@ function timelineFor(i: ServiceItem): TimelineEntry[] {
     return inTimeOrder(e);
   }
   if (i.linked?.relation === 'continued-as') {
-    e.push({ label: `Moved to Job Card ${i.linked.number}`, at: i.escalatedAt, icon: 'route', text: 'We found something that needs a fuller repair, so the work continues on a Job Card.' });
+    e.push({ label: `Moved to job card ${i.linked.number}`, at: i.escalatedAt, icon: 'route', text: 'We found something that needs a fuller repair, so the work continues on a job card.' });
     return inTimeOrder(e);
   }
   const working = i.status === 'IN_PROGRESS' || i.status === 'AWAITING_PARTS' || i.status === 'QUALITY_CHECK' || i.status === 'IN_SERVICE';
-  e.push({ label: i.status === 'AWAITING_PARTS' ? 'Work started — now waiting for parts' : 'Work started', at: i.workStartedAt, icon: 'wrench', tone: current(working && !i.completedAt), text: i.status === 'AWAITING_PARTS' ? i.info.explain : undefined });
+  e.push({ label: 'Work started', at: i.workStartedAt, icon: 'wrench', tone: current(working && !i.completedAt) });
   e.push({ label: 'Work completed', at: i.completedAt, icon: 'checkCircle', tone: current(i.status === 'COMPLETED') });
   e.push({ label: 'Ready for collection', at: i.readyAt, icon: 'parking', tone: current(i.waitingForCollection && !i.closedAt) });
-  if (i.closedAt) e.push({ label: 'Signed off', at: i.closedAt, icon: 'checkCircle', tone: current(i.waitingForCollection) });
+  if (i.closedAt) e.push({ label: 'Settled, ready to leave', at: i.closedAt, icon: 'checkCircle', tone: current(i.waitingForCollection) });
   e.push({ label: 'Collected', at: i.collectedAt, icon: 'thumb' });
   for (const r of i.refunds) e.push({ label: `Refund recorded — ${naira(r.amount)}`, at: r.recordedAt, icon: 'refund', text: `Reference ${r.reference}` });
   return inTimeOrder(e);
@@ -59,8 +59,10 @@ function inTimeOrder(e: TimelineEntry[]): TimelineEntry[] {
  * the estimate (once sent to the customer), payments and balance, how to
  * pay, collection details and who to call.
  */
-export function ServiceDetail({ item, complaints, lines, branch, mileage, warranties }: {
+export function ServiceDetail({ item, complaints, lines, branch, mileage, warranties, mayPay = false }: {
   item: ServiceItem;
+  /** "Approve and pay" for individual customers (fleet customers approve without paying). */
+  mayPay?: boolean;
   complaints: string[];
   lines: EstimateLine[] | null;
   branch: BranchInfo | null;
@@ -102,7 +104,7 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
             <>
               <strong>Your approval is needed.</strong> Please look over the estimate below and approve it{item.approvalDeadline ? <> by <strong>{fmtDate(item.approvalDeadline)}</strong></> : null}
               {(m.depositDue ?? 0) > 0 ? <>, and pay the deposit of <strong>{naira(m.depositDue ?? 0)}</strong> ({m.depositPercent}% of the estimate) — details on how to pay are below. We start as soon as both are in.</> : <> and we’ll start straight away.</>}
-              <div className="mt-4"><EstimateAnswerForm jobCardId={item.id} declined={Boolean(item.answer?.declinedAt)} /></div>
+              <div className="mt-4"><EstimateAnswerForm jobCardId={item.id} declined={Boolean(item.answer?.declinedAt)} mayPay={mayPay} /></div>
             </>
           )}
         </Notice>
@@ -129,8 +131,8 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
       ) : null}
       {item.linked ? (
         <Notice tone="info" icon="route">
-          {item.linked.relation === 'continued-as' ? <>This service continues as <Link className="font-semibold text-[var(--ejo-primary)] underline" href={`/customer-portal/dashboard/services/jc/${item.linked.id}`}>Job Card {item.linked.number}</Link> — all work, payments and collection happen there.</>
-            : <>This Job Card started as <Link className="font-semibold text-[var(--ejo-primary)] underline" href={`/customer-portal/dashboard/services/vs/${item.linked.id}`}>service {item.linked.number}</Link>.</>}
+          {item.linked.relation === 'continued-as' ? <>This service continues as <Link className="font-semibold text-[var(--ejo-primary)] underline" href={`/customer-portal/dashboard/services/jc/${item.linked.id}`}>job card {item.linked.number}</Link> — all work, payments and collection happen there.</>
+            : <>This job card started as <Link className="font-semibold text-[var(--ejo-primary)] underline" href={`/customer-portal/dashboard/services/vs/${item.linked.id}`}>service {item.linked.number}</Link>.</>}
         </Notice>
       ) : null}
 
@@ -158,7 +160,7 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
           </Card>
 
           {/* Estimate */}
-          <Card className="p-5 sm:p-6" delay={120}>
+          <Card id="estimate" className="scroll-mt-24 p-5 sm:p-6" delay={120}>
             <SectionTitle icon="receipt" title="Estimate" />
             {lines && m.estimateTotal !== null ? (
               <div data-testid="customer-estimate" className="@container">
@@ -231,7 +233,7 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
                 {item.payments.map((p) => (
                   <li key={p.id} className="flex items-center justify-between gap-2 text-sm">
                     <span className="flex items-center gap-2 text-[var(--ejo-text)]"><span className="text-[var(--ejo-success)]"><Icon name="checkCircle" size={15} /></span>{METHOD[p.method] ?? p.method}</span>
-                    <span className="text-right"><span className="block font-medium text-[var(--ejo-text)]">{naira(p.amount)}</span><span className="block text-xs text-[var(--ejo-text-muted)]">{p.receipt ? `Receipt ${p.receipt} · ` : ''}{fmtDateTime(p.recordedAt)}</span></span>
+                    <span className="text-right"><span className="block font-medium text-[var(--ejo-text)]">{naira(p.amount)}</span><span className="block text-xs text-[var(--ejo-text-muted)]">{p.receipt && item.kind === 'jc' ? <><Link href={`/customer-portal/dashboard/services/jc/${item.id}/receipt/${p.id}`} className="font-semibold text-[var(--ejo-primary)] underline" data-testid="customer-receipt-link">Receipt {p.receipt}</Link>{' · '}</> : p.receipt ? `Receipt ${p.receipt} · ` : ''}{fmtDateTime(p.recordedAt)}</span></span>
                   </li>
                 ))}
                 {item.refunds.map((r) => (

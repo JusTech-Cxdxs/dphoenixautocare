@@ -34,7 +34,7 @@ const FEED_LIMIT = 80;
 function servicesEvents(items: ServiceItem[]): Omit<NoticeItem, 'read'>[] {
   const out: Omit<NoticeItem, 'read'>[] = [];
   for (const i of items) {
-    const name = `${i.kind === 'jc' && !i.isServiceJobCard ? 'Job Card' : 'Service'} ${i.number}`;
+    const name = `${i.kind === 'jc' && !i.isServiceJobCard ? 'Job card' : 'Service'} ${i.number}`;
     const car = i.vehicle.plate ? `${i.vehicle.label} (${i.vehicle.plate})` : i.vehicle.label;
     const add = (event: string, at: Date | null, title: string, body: string, icon: string, tone: Tone) => {
       if (at) out.push({ key: `${i.kind}:${i.id}:${event}`, title, body, at, href: i.href, icon, tone });
@@ -46,10 +46,10 @@ function servicesEvents(items: ServiceItem[]): Omit<NoticeItem, 'read'>[] {
     add('started', i.workStartedAt, `Work started on ${i.number}`, `Our technicians are working on your ${car}.`, 'wrench', 'progress');
     add('completed', i.completedAt, `Work completed on ${i.number}`, 'All done — we’re getting it ready for you.', 'checkCircle', 'success');
     add('ready', i.readyAt, `${i.vehicle.label} is ready for collection`, `${name} is ready. Settle any balance and come and pick it up.`, 'parking', 'success');
-    add('closed', i.closedAt, `${name} signed off`, 'Everything is settled and signed off.', 'checkCircle', 'success');
+    add('closed', i.closedAt, `${name} is ready to leave`, 'Everything is settled.', 'checkCircle', 'success');
     add('collected', i.collectedAt, `${i.vehicle.label} collected`, `Thank you for choosing us! ${name} is complete.`, 'thumb', 'neutral');
     add('cancelled', i.cancelledAt, `${name} was cancelled`, i.money.netPaid > 0 ? 'Our team will talk to you about a refund of what you paid.' : 'This visit was cancelled.', 'ban', 'danger');
-    if (i.linked?.relation === 'continued-as') add('escalated', i.escalatedAt, `${name} moved to a Job Card`, `It continues as ${i.linked.number} for a fuller repair.`, 'route', 'info');
+    if (i.linked?.relation === 'continued-as') add('escalated', i.escalatedAt, `${name} moved to a job card`, `It continues as ${i.linked.number} for a fuller repair.`, 'route', 'info');
     for (const p of i.payments) {
       out.push({ key: `pay:${p.id}:recorded`, title: `Payment received — ${naira(p.amount)}`, body: `Thank you! Recorded against ${i.number}.`, at: p.recordedAt, href: '/customer-portal/dashboard/payments', icon: 'wallet', tone: 'success' });
     }

@@ -51,6 +51,8 @@ export async function updateBillingSettingsFormAction(formData: FormData) {
       discountApprovalPercent: threshold === '' ? null : Number(threshold),
       depositRequired: formData.get('depositRequired') === 'on',
       depositPercent: Number(str(formData, 'depositPercent') || '70'),
+      invoiceWarrantyOn: formData.get('invoiceWarrantyOn') === 'on',
+      invoiceWarrantyText: str(formData, 'invoiceWarrantyText'),
     });
   } catch (err) {
     const message = friendlyError(err, 'Could not update billing and tax settings.', 'organisation-form-handlers');

@@ -42,7 +42,7 @@ export async function sendDueFeedbackRequests(now = new Date()): Promise<{ sent:
         const org = await getWorkshopOrgContext();
         await sendEmail(
           j.customer.email,
-          `How did we do? Job Card ${j.jobNumber}${j.vehicle.plateNumber ? ` (${j.vehicle.plateNumber})` : ''}`,
+          `How did we do? Job card ${j.jobNumber}${j.vehicle.plateNumber ? ` (${j.vehicle.plateNumber})` : ''}`,
           renderCustomerFeedbackRequestEmail({
             customerName: j.customer.fullName,
             jobNumber: j.jobNumber,

@@ -143,13 +143,31 @@ export const INVOICE_DOCUMENT_SELECT = {
   },
   customer: { select: { fullName: true, phone: true, email: true, address: true, customerType: true, customerCompany: { select: { companyName: true } } } },
   branch: { select: { id: true, name: true, address: true, hotlines: true, email: true } },
-  organisation: { select: { name: true, legalName: true, hqAddress: true, poBox: true, rcNumber: true, hotlines: true, website: true, email: true } },
+  organisation: { select: { name: true, legalName: true, hqAddress: true, poBox: true, rcNumber: true, hotlines: true, website: true, email: true, invoiceWarrantyOn: true, invoiceWarrantyText: true } },
+  // Stage 4: approved credit notes lower what is owed on the invoice (the invoice itself never changes).
+  creditNotes: { where: { status: 'APPROVED' }, orderBy: { decidedAt: 'asc' }, select: { creditNoteNumber: true, amount: true, reason: true, decidedAt: true } },
 } satisfies Prisma.InvoiceSelect;
 
 export type InvoiceDocument = Prisma.InvoiceGetPayload<{ select: typeof INVOICE_DOCUMENT_SELECT }>;
 
 /** What the customer has paid towards the invoice now (payments less refunds). */
 export const paidTowards = (inv: InvoiceDocument) => Math.max(0, Math.round((net(inv.jobCard.payments) - net(inv.jobCard.refunds)) * 100) / 100);
+
+/** Stage 4: approved credit notes on a Job Card's invoice, added up (0 when none): what payments may not go beyond. Server only, not an action. */
+export async function creditedOnJobCard(jobCardId: string): Promise<number> {
+  const rows = await prisma.creditNote.findMany({ where: { status: 'APPROVED', invoice: { jobCardId } }, select: { amount: true } });
+  return Math.round(net(rows) * 100) / 100;
+}
+
+/** Stage 4: approved credit notes on the invoice, added up. */
+export const creditedOn = (inv: { creditNotes: { amount: unknown }[] }) => Math.round(net(inv.creditNotes) * 100) / 100;
+
+/** Stage 4: what is still owed on the invoice: total, less credit notes, less what was paid (never below ₦0). */
+export const invoiceBalance = (inv: InvoiceDocument) => Math.max(0, Math.round((Number(inv.total) - creditedOn(inv) - paidTowards(inv)) * 100) / 100);
+
+/** Stage 4: the workmanship warranty line, when the organisation switched it on (default off). */
+export const DEFAULT_WARRANTY_TEXT = 'Workmanship warranty: our labour on this job is guaranteed for 30 days or 1,000 km, whichever comes first. Parts carry the maker’s own warranty.';
+export const warrantyLineOf = (org: { invoiceWarrantyOn: boolean; invoiceWarrantyText: string | null }) => (org.invoiceWarrantyOn ? (org.invoiceWarrantyText?.trim() || DEFAULT_WARRANTY_TEXT) : null);
 
 /** The name an invoice is addressed to: the organisation for a company customer, else the person. */
 export function billToName(c: InvoiceDocument['customer']): string {
@@ -173,6 +191,8 @@ export async function invoicePdfBuffer(inv: InvoiceDocument): Promise<Buffer> {
     lines: invoiceLines(inv),
     figures: inv,
     amountPaid: paidTowards(inv),
+    credits: inv.creditNotes.map((c) => ({ number: c.creditNoteNumber ?? 'pending', amount: Number(c.amount) })),
+    warrantyText: warrantyLineOf(inv.organisation),
   })));
 }
 
@@ -190,7 +210,7 @@ export async function sendInvoiceEmail(invoiceId: string): Promise<boolean> {
     const websiteUrl = websiteBaseUrl();
     const paid = paidTowards(inv);
     const total = Number(inv.total);
-    const balance = Math.max(0, Math.round((total - paid) * 100) / 100);
+    const balance = invoiceBalance(inv);
     const attachments = await invoicePdfBuffer(inv)
       .then((content) => [{ filename: `Invoice-${inv.invoiceNumber}.pdf`, content, contentType: 'application/pdf' }])
       .catch((err) => {
@@ -200,7 +220,7 @@ export async function sendInvoiceEmail(invoiceId: string): Promise<boolean> {
       });
     await sendEmail(
       inv.customer.email,
-      `Invoice ${inv.invoiceNumber} — Job Card ${inv.jobCard.jobNumber}`,
+      balance > 0 ? `Your invoice ${inv.invoiceNumber}: job card ${inv.jobCard.jobNumber}` : `Your invoice ${inv.invoiceNumber} (paid): job card ${inv.jobCard.jobNumber}`,
       renderCustomerInvoiceEmail({
         customerName: inv.customer.fullName,
         invoiceNumber: inv.invoiceNumber,

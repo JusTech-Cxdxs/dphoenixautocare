@@ -845,7 +845,7 @@ export async function notifyCustomerOfApprovedServiceEstimate(estimateId: string
     await whatsAppToCustomer({ customerId: await prisma.vehicleService.findUnique({ where: { id: estimate.vehicleService.id }, select: { customerId: true } }).then((r) => r?.customerId ?? null), key: 'estimate_ready', related: { type: 'VehicleService', id: estimate.vehicleService.id }, values: { vehicle: vehicleText(estimate.vehicleService.vehicle), record: serviceRecord(estimate.vehicleService.serviceNumber), total: formatNaira(total), deposit: depositSentence(minimumDepositForEmail), link: customerLinks(websiteUrl).service(estimate.vehicleService.id) }, document: { kind: 'SERVICE_ESTIMATE', recordId: estimate.vehicleService.id, number: estimate.vehicleService.serviceNumber, createdById: user.id } });
     await sendEmail(
       estimate.vehicleService.customer.email,
-      `Estimate ready for ${estimate.vehicleService.serviceNumber} — ${[vehicleDescription, estimate.vehicleService.vehicle.plateNumber ? `(${estimate.vehicleService.vehicle.plateNumber})` : ''].filter(Boolean).join(' ')}`,
+      `Your estimate is ready: ${estimate.vehicleService.serviceNumber}, ${[vehicleDescription, estimate.vehicleService.vehicle.plateNumber ? `(${estimate.vehicleService.vehicle.plateNumber})` : ''].filter(Boolean).join(' ')}`,
       renderCustomerServiceEstimateApprovedEmail({
         customerName: estimate.vehicleService.customer.fullName,
         serviceNumber: estimate.vehicleService.serviceNumber,

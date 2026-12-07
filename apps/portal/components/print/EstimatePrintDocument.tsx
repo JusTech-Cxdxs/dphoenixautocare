@@ -206,6 +206,7 @@ export function EstimatePrintDocument({
   minimumDepositFraction,
   paymentReference,
   billing,
+  proforma = false,
 }: {
   isOrgCopy: boolean;
   organisation: OrganisationInfo;
@@ -236,6 +237,8 @@ export function EstimatePrintDocument({
   minimumDepositFraction: number;
   paymentReference: string;
   billing?: EstimatePrintBilling;
+  /** Stage 4: the fleet customer's proforma invoice, from the approved estimate (customer copy only). */
+  proforma?: boolean;
 }) {
   const charged = (l: EstimatePrintLine) => !l.billTo || l.billTo === 'CUSTOMER';
   const total = billing ? billing.total : lines.reduce((sum, l) => sum + (l.amount ?? 0), 0);
@@ -287,12 +290,17 @@ export function EstimatePrintDocument({
         organisation={organisation}
         branch={branch}
         logoUrl={logoUrl}
-        documentTitle={isOrgCopy ? `${kindLabel} Estimate — Organisation Copy` : 'Customer Estimate'}
+        documentTitle={proforma ? 'Proforma Invoice' : isOrgCopy ? `${kindLabel} Estimate — Organisation Copy` : 'Customer Estimate'}
         referenceNumber={referenceNumber}
-        statusLabel="Approved"
+        statusLabel={proforma ? 'Not a tax invoice' : 'Approved'}
         accentColor="#D6890B"
       />
 
+      {proforma ? (
+        <div data-testid="proforma-notice" style={{ marginTop: '14px', border: '1.5px solid #B45309', borderRadius: '8px', padding: '8px 12px', fontSize: '12px', fontWeight: 700, color: '#B45309' }}>
+          Proforma: not a tax invoice. It is drawn from the approved estimate; the tax invoice is issued when the work is complete.
+        </div>
+      ) : null}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 24px', marginTop: '20px' }}>
         <Field label={kindLabel.toUpperCase()} value={referenceNumber} />
         <Field label="CUSTOMER" value={customer.name} />
@@ -398,7 +406,7 @@ export function EstimatePrintDocument({
             </tr>
           ) : null}
           <tr style={{ borderTop: '1.5px solid #0F172A' }}>
-            <td style={{ padding: '6px 0', fontSize: '14px', fontWeight: 700 }}>Total Estimate</td>
+            <td style={{ padding: '6px 0', fontSize: '14px', fontWeight: 700 }}>{proforma ? 'Total' : 'Total Estimate'}</td>
             <td style={{ padding: '6px 0', fontSize: '14px', fontWeight: 700, textAlign: 'right' }}>{formatNaira(total)}</td>
           </tr>
           {isOrgCopy ? (
@@ -416,7 +424,7 @@ export function EstimatePrintDocument({
         </tbody>
       </table>
 
-      {minimumDeposit > 0 ? (
+      {proforma ? null : minimumDeposit > 0 ? (
         <div style={{ marginTop: '16px', backgroundColor: '#FEF3C7', border: '1px solid #FDE68A', borderRadius: '8px', padding: '12px 16px' }}>
           <div style={{ fontSize: '10px', fontWeight: 700, color: '#B45309', letterSpacing: '0.04em' }}>
             DEPOSIT BEFORE WORK STARTS ({Math.round(minimumDepositFraction * 100)}%)

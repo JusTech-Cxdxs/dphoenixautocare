@@ -9,7 +9,7 @@ import { nairaText } from '../whatsapp-messages';
 export { nairaText, vehicleText } from '../whatsapp-messages';
 
 /** "Job Card JC-2026-000123" */
-export const jobRecord = (jobNumber: string) => `Job Card ${jobNumber}`;
+export const jobRecord = (jobNumber: string) => `job card ${jobNumber}`;
 /** "Vehicle Service VS-2026-000045" */
 export const serviceRecord = (serviceNumber: string) => `Vehicle Service ${serviceNumber}`;
 

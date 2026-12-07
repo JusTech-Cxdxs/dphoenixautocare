@@ -343,7 +343,7 @@ export async function recordRefund(input: RecordRefundInput): Promise<{ id: stri
     });
     await sendEmail(
       t.customer.email,
-      `Refund receipt ${referenceNumber} — ${t.label} ${t.number}`,
+      `Refund receipt ${referenceNumber}: ${t.label.toLowerCase()} ${t.number}`,
       renderCustomerRefundReceiptEmail({
         customerName: t.customer.fullName,
         referenceNumber,

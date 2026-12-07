@@ -31,15 +31,15 @@ export function renderCustomerApprovalReminderEmail(o: CustomerApprovalReminderE
     ${highlight(deposit ? 'Please approve and pay the deposit by' : 'Please approve by', o.dueDate, 'If something is holding you up, contact the branch and we will work it out with you.', 'warning')}
     ${o.approvalUrl ? primaryButton('Approve or decline online', o.approvalUrl) : ''}
     ${details([
-      ['Job Card', o.jobNumber],
+      ['Job card', o.jobNumber],
       ['Vehicle', o.vehicleDescription],
       ['Estimate total', o.totalEstimate],
       deposit ? [o.depositPercent ? `Deposit to start (${o.depositPercent}%)` : 'Deposit to start', deposit] : null,
       ['Reminder', `${ordinal(Math.max(1, o.reminderNumber))} reminder`],
     ])}
-    ${para(deposit ? 'The bank details and payment reference are in the estimate email we sent you, and in your customer portal.' : 'You can also approve it in your customer portal, or call the branch.', 'small')}`;
+    ${para(deposit ? 'The bank details and payment reference are in the estimate email we sent you, and in your client portal.' : 'You can also approve it in your client portal, or call the branch.', 'small')}`;
   return renderEmailLayout({
-    previewText: deposit ? `Your estimate for Job Card ${o.jobNumber} is waiting. Please approve it and pay the deposit by ${o.dueDate}.` : `Your estimate for Job Card ${o.jobNumber} is waiting. Please approve it by ${o.dueDate}.`,
+    previewText: deposit ? `Your estimate for job card ${o.jobNumber} is waiting. Please approve it and pay the deposit by ${o.dueDate}.` : `Your estimate for job card ${o.jobNumber} is waiting. Please approve it by ${o.dueDate}.`,
     companyName: o.companyName,
     logoUrl: o.logoUrl,
     orgContext: [o.branchName],

@@ -29,13 +29,13 @@ export function renderCustomerEstimateApprovalLinkEmail(o: CustomerEstimateAppro
     ${primaryButton('Approve or decline online', o.approvalUrl)}
     ${highlight('Estimate total', o.totalAmount, `The link works once and stops working on ${o.expiresOn}. Any earlier link no longer works.`, 'warning')}
     ${details([
-      ['Job Card', o.jobNumber],
+      ['Job card', o.jobNumber],
       ['Vehicle', vehicle],
       deposit ? [o.depositPercent ? `Deposit to start (${o.depositPercent}%)` : 'Deposit to start', deposit] : null,
     ])}
-    ${para('You can also see the full estimate in your customer portal, or call the branch.', 'small')}`;
+    ${para('You can also see the full estimate in your client portal, or call the branch.', 'small')}`;
   return renderEmailLayout({
-    previewText: `Approve or decline the estimate for Job Card ${o.jobNumber} online. The link works until ${o.expiresOn}.`,
+    previewText: `Approve or decline the estimate for job card ${o.jobNumber} online. The link works until ${o.expiresOn}.`,
     companyName: o.companyName,
     logoUrl: o.logoUrl,
     orgContext: [o.branchName],

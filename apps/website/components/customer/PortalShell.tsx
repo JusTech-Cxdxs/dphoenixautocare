@@ -133,11 +133,11 @@ export function PortalShell({ who, initialUnread, children }: { who: Who; initia
       <a href="#portal-main" className="sr-only z-[60] rounded bg-[var(--ejo-primary)] px-3 py-2 text-white focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Skip to content</a>
 
       {/* Sidebar — desktop */}
-      <aside className="sticky top-0 hidden h-[100dvh] w-[268px] shrink-0 flex-col border-r border-[var(--ejo-border)] bg-[var(--ejo-surface)] lg:flex" aria-label="Customer portal">
+      <aside className="sticky top-0 hidden h-[100dvh] w-[268px] shrink-0 flex-col border-r border-[var(--ejo-border)] bg-[var(--ejo-surface)] lg:flex" aria-label="Client portal">
         <div className="px-5 pb-4 pt-6">
           <Link href={BASE}><Wordmark name={siteConfig.companyShortName} /><span className="sr-only"> — overview</span></Link>
           <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--ejo-primary)]/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ejo-primary)]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[var(--ejo-primary)]" />Customer portal
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--ejo-primary)]" />CLIENT PORTAL
           </p>
         </div>
         <nav className="flex-1 overflow-y-auto px-3 pb-4" aria-label="Main">{navList()}</nav>
@@ -165,14 +165,14 @@ export function PortalShell({ who, initialUnread, children }: { who: Who; initia
               <Icon name="menu" size={20} />
             </button>
             {/* Phones and tablets have no sidebar, so the header carries the full wordmark. */}
-            <Link href={BASE} aria-label={`${siteConfig.companyShortName} customer portal home`} className="min-w-0 shrink lg:hidden" data-testid="portal-wordmark">
+            <Link href={BASE} aria-label={`${siteConfig.companyShortName} client portal home`} className="min-w-0 shrink lg:hidden" data-testid="portal-wordmark">
               <span className="block sm:hidden"><Wordmark name={siteConfig.companyShortName} size="sm" /></span>
               <span className="hidden sm:block"><Wordmark name={siteConfig.companyShortName} /></span>
             </Link>
             <div className="min-w-0 flex-1">
               <div className="hidden min-w-0 md:block md:border-l md:border-[var(--ejo-border)] md:pl-4 lg:border-l-0 lg:pl-0">
                 <p className="truncate text-sm font-semibold text-[var(--ejo-text)] lg:text-base">{who.greeting}, {who.firstName}</p>
-                <p className="truncate text-xs text-[var(--ejo-text-muted)]">{siteConfig.companyShortName} · Customer portal</p>
+                <p className="truncate text-xs text-[var(--ejo-text-muted)]">{siteConfig.companyShortName} · CLIENT PORTAL</p>
               </div>
             </div>
             <NotificationBell initialUnread={initialUnread} onUnreadChange={setUnread} />
@@ -182,7 +182,11 @@ export function PortalShell({ who, initialUnread, children }: { who: Who; initia
         </header>
 
         <main id="portal-main" className="flex-1 px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-12 lg:pt-8">
-          <div className="mx-auto w-full max-w-6xl">{children}</div>
+          <div className="mx-auto w-full max-w-6xl">
+            {/* Phones and tablets have no sidebar: the heading sits above the page. */}
+            <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--ejo-primary)] lg:hidden" data-testid="portal-heading">CLIENT PORTAL</p>
+            {children}
+          </div>
         </main>
       </div>
 

@@ -236,7 +236,7 @@ const howToPay: WebTool = {
       data: {
         branch: contact?.name ?? null,
         bankTransfer: usable ? { bank: b!.bankName, accountName: b!.accountName, accountNumber: b!.accountNumber } : null,
-        reference: job ? job.number : 'Your Job Card or service number',
+        reference: job ? job.number : 'Your job card or service number',
         ifNoBankDetails: usable ? null : 'Please call your branch for the bank details.',
         branchPhones: phones,
         inPerson: 'Or pay in person at the office; the cashier confirms it on the spot.',

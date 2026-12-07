@@ -37,6 +37,11 @@ const GUARDS = [
   // Stage 3 (lib/actions/examination.ts, repairs.ts, quality-check.ts, release.ts): allows() on the job card's record
   // (run_alone, inspection.perform or job.work; qc.perform with the QC setting; vehicle.release, the MD's), else refuse().
   'examiningThe(', 'deskOn(', 'workingOnThe(', 'qcOn(', 'releasing(',
+  // Stage 4 (lib/actions/estimate-revisions.ts): authorizeOnJobCard('workshop.estimate.edit') on the job (revisionWriter, revisionDraft),
+  // or allows('workshop.customer.notify' / 'workshop.estimate.revision_approve') at its branch, else refuse() (revisionDesk).
+  'revisionWriter(', 'revisionDraft(', 'revisionDesk(',
+  // Stage 4 credit notes (lib/actions/credit-notes.ts): allows() payment.record / customer.notify / credit_note.approve, else refuse().
+  'creditNoteAsker(',
 ];
 /** Acting only on the person's OWN data (their read marks, their passes) — checked inside by user id. */
 const SELF_SCOPED = new Set(['markNotificationsRead', 'markNotificationsUnread', 'markAllRead', 'setNotificationsMuted', 'cancelExitPass', 'createExitPass', 'getJobCardSourcingNeeds',

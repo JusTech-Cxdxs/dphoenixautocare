@@ -148,6 +148,20 @@ export type InvoicePdfProps = {
   paymentRemarkSuggestion: string;
   /** "Thank you for choosing <the organisation>." */
   closing: string;
+  /** Stage 4: "Invoice" or "Proforma invoice". */
+  title?: string;
+  /** Stage 4: a notice printed under the title ("Proforma: not a tax invoice"). */
+  notice?: string | null;
+  /** Stage 4: fully paid: a PAID stamp, balance ₦0, and no bank account or payment instructions. */
+  paid?: boolean;
+  /** Stage 4: the bank details and how to pay show only when a balance is due. */
+  showPayment?: boolean;
+  /** Stage 4: approved credit notes against the invoice ("Credit note CN-2026-000001", "−₦5,000.00"). */
+  credits?: { label: string; amount: string }[];
+  /** Stage 4: the customer's three groups (Parts & Services, Labour, Sundry) above the total. */
+  groupRows?: { label: string; amount: string }[];
+  /** Stage 4: the optional workmanship warranty line (a setting, off by default). */
+  warrantyText?: string | null;
 };
 
 export type ReceiptPdfProps = {

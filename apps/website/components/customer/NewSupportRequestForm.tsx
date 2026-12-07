@@ -46,7 +46,7 @@ export function NewSupportRequestForm() {
       <div>
         <label htmlFor="req-body" className="block text-sm font-medium text-[var(--ejo-text)]">Tell us more</label>
         <textarea id="req-body" name="body" required rows={5} maxLength={2200} aria-invalid={Boolean(err.body) || undefined} className={`${field} mt-1 ${err.body ? 'border-[var(--ejo-error)]' : 'border-[var(--ejo-border)]'}`}
-          placeholder="Your Job Card or service number if you have it, what happened, and what you would like us to do." />
+          placeholder="Your job card or service number if you have it, what happened, and what you would like us to do." />
         {err.body ? <p className="mt-1 text-xs text-[var(--ejo-error)]">{err.body}</p> : null}
       </div>
       {state.error || state.message ? (

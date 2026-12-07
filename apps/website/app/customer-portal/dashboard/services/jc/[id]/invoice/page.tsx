@@ -7,7 +7,7 @@ import { PrintButton } from '@/components/customer/PrintButton';
 
 export const metadata = { title: 'Invoice' };
 
-type FrozenLine = { description: string; quantity: number; unitOfMeasure: string | null; unitPrice: number | null; lineDiscount: number; amount: number; billTo: string };
+type FrozenLine = { description: string; type?: string; quantity: number; unitOfMeasure: string | null; unitPrice: number | null; lineDiscount: number; amount: number; billTo: string };
 const NOT_CHARGED: Record<string, string> = { WARRANTY: 'Covered by warranty', GOODWILL: 'Goodwill', INTERNAL: 'Covered by us' };
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -29,7 +29,9 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
     select: {
       invoiceNumber: true, issuedAt: true, dueDate: true, subtotal: true, lineDiscounts: true, discountAmount: true, discountReason: true,
       vatRate: true, vatAmount: true, vatNumber: true, total: true, lines: true,
-      organisation: { select: { name: true, legalName: true, hqAddress: true, rcNumber: true, hotlines: true, email: true } },
+      organisation: { select: { name: true, legalName: true, hqAddress: true, rcNumber: true, hotlines: true, email: true, invoiceWarrantyOn: true, invoiceWarrantyText: true } },
+      // Stage 4: approved credit notes lower what is owed (the invoice itself never changes).
+      creditNotes: { where: { status: 'APPROVED' }, orderBy: { decidedAt: 'asc' }, select: { creditNoteNumber: true, amount: true } },
       branch: { select: { name: true, address: true, hotlines: true, bankName: true, bankAccountName: true, bankAccountNumber: true } },
       jobCard: { select: { jobNumber: true, mileageAtCheckIn: true, vehicle: { select: { make: true, model: true, year: true, plateNumber: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } },
     },
@@ -38,7 +40,12 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
   const lines = (Array.isArray(inv.lines) ? inv.lines : []) as FrozenLine[];
   const paid = Math.max(0, r2(inv.jobCard.payments.reduce((s, p) => s + num(p.amount), 0) - inv.jobCard.refunds.reduce((s, r) => s + num(r.amount), 0)));
   const total = num(inv.total);
-  const balance = Math.max(0, r2(total - paid));
+  const credited = r2(inv.creditNotes.reduce((s, c) => s + num(c.amount), 0));
+  const balance = Math.max(0, r2(total - credited - paid));
+  // The customer's three groups (Parts & Services, Labour, Sundry).
+  const groups = { 'Parts & Services': 0, Labour: 0, Sundry: 0 } as Record<string, number>;
+  for (const l of lines) if (!l.billTo || l.billTo === 'CUSTOMER') groups[l.type === 'LABOUR' ? 'Labour' : l.type === 'SUNDRY' ? 'Sundry' : 'Parts & Services']! += r2(l.amount - l.lineDiscount);
+  const warranty = inv.organisation.invoiceWarrantyOn ? (inv.organisation.invoiceWarrantyText?.trim() || 'Workmanship warranty: our labour on this job is guaranteed for 30 days or 1,000 km, whichever comes first. Parts carry the maker’s own warranty.') : null;
   const vatRate = num(inv.vatRate);
   const discounts = r2(num(inv.lineDiscounts) + num(inv.discountAmount));
   const v = inv.jobCard.vehicle;
@@ -49,7 +56,7 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
     <div className="space-y-4">
       <style>{PRINT_ONLY_INVOICE}</style>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <BackLink href={`/customer-portal/dashboard/services/jc/${id}`}>Back to the Job Card</BackLink>
+        <BackLink href={`/customer-portal/dashboard/services/jc/${id}`}>Back to your job</BackLink>
         <PrintButton />
       </div>
       <article id="customer-invoice" className="mx-auto max-w-3xl rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-white p-6 text-[#0F172A] sm:p-10">
@@ -92,7 +99,7 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
                   <td className="py-1.5 text-right tabular-nums">{l.quantity}{l.unitOfMeasure ? ` ${l.unitOfMeasure}` : ''}</td>
                   <td className="py-1.5 text-right tabular-nums">{charged && l.unitPrice !== null ? naira(l.unitPrice) : '—'}</td>
                   <td className="py-1.5 text-right tabular-nums">{charged && l.lineDiscount > 0 ? `−${naira(l.lineDiscount)}` : '—'}</td>
-                  <td className="py-1.5 text-right tabular-nums">{charged ? naira(r2(l.amount - l.lineDiscount)) : `${NOT_CHARGED[l.billTo] ?? 'Not charged'} — not charged`}</td>
+                  <td className="py-1.5 text-right tabular-nums">{charged ? naira(r2(l.amount - l.lineDiscount)) : `${NOT_CHARGED[l.billTo] ?? 'Covered by us'} (no charge)`}</td>
                 </tr>
               );
             })}
@@ -100,13 +107,16 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
         </table>
 
         <dl className="ml-auto mt-4 max-w-xs text-sm">
+          {Object.entries(groups).filter(([g, a]) => g === 'Parts & Services' || a !== 0).map(([g, a]) => <div key={g} className={row}><dt className="text-[#475569]">{g}</dt><dd className="tabular-nums">{naira(r2(a))}</dd></div>)}
           <div className={row}><dt className="text-[#475569]">Subtotal</dt><dd className="tabular-nums">{naira(r2(num(inv.subtotal) + num(inv.lineDiscounts)))}</dd></div>
           {discounts > 0 ? <div className={row}><dt className="text-[#475569]">Discount{num(inv.discountAmount) > 0 && inv.discountReason ? ` — ${inv.discountReason}` : ''}</dt><dd className="tabular-nums">−{naira(discounts)}</dd></div> : null}
           {vatRate > 0 ? <div className={row}><dt className="text-[#475569]">VAT ({vatRate}%)</dt><dd className="tabular-nums">{naira(num(inv.vatAmount))}</dd></div> : null}
           <div className={`${row} border-t-2 border-[#0F172A] font-bold`}><dt>Total</dt><dd className="tabular-nums">{naira(total)}</dd></div>
+          {inv.creditNotes.map((c) => <div key={c.creditNoteNumber ?? String(c.amount)} className={row}><dt className="text-[#475569]">Credit note {c.creditNoteNumber}</dt><dd className="tabular-nums">−{naira(num(c.amount))}</dd></div>)}
           <div className={row}><dt className="text-[#475569]">Amount paid</dt><dd className="tabular-nums">{naira(paid)}</dd></div>
           <div className={`${row} border-t border-[#E2E8F0] font-bold`}><dt>Balance due</dt><dd className="tabular-nums">{naira(balance)}</dd></div>
         </dl>
+        {balance <= 0 ? <p className="mt-3 text-right text-2xl font-extrabold tracking-[0.3em] text-[#15803D]" data-testid="invoice-paid">PAID</p> : null}
 
         {balance > 0 && inv.branch.bankAccountNumber ? (
           <div className="mt-6 rounded-[var(--ejo-radius-md)] border border-[#E2E8F0] p-4 text-sm">
@@ -117,6 +127,8 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
             <p>Payment reference: {[inv.invoiceNumber, inv.jobCard.jobNumber].join(' ')}</p>
           </div>
         ) : null}
+
+        {warranty ? <p className="mt-4 text-xs text-[#475569]" data-testid="invoice-warranty">{warranty}</p> : null}
 
         <footer className="mt-8 text-center">
           <p className="font-bold text-[#0A1628]">Thank you for choosing {inv.organisation.name}.</p>

@@ -147,5 +147,5 @@ export function initials(fullName: string): string {
 
 /** What the customer sees a visit called: a Job Card opened as a service is a "Service". */
 export function itemKindLabel(i: { kind: 'jc' | 'vs'; isServiceJobCard: boolean }): string {
-  return i.kind === 'vs' ? 'Vehicle service' : i.isServiceJobCard ? 'Service' : 'Job Card';
+  return i.kind === 'vs' ? 'Vehicle service' : i.isServiceJobCard ? 'Service' : 'Job card';
 }

@@ -91,6 +91,9 @@ const READ_FENCES = [
   'manageableStaff(',
   // Stage 3 (examination, repairs, QC, release): the job card (or the finding / repair through its job card) loaded, then allows() at its branch with the record.
   'examiningThe(', 'workingOnThe(', 'qcOn(', 'releasing(',
+  // Stage 4 revisions: the job card loaded (by id, or the revision through its estimate), then
+  // authorizeOnJobCard(…, job id) or seeJobCard(job id) + allows() at its branch.
+  'revisionWriter(', 'revisionDraft(', 'revisionDesk(',
 ];
 
 /** Reads that need no record fence, with the reason. */

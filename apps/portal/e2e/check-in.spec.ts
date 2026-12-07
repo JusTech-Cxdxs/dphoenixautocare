@@ -158,7 +158,7 @@ test('the customer signs on the screen; the check-in is finished and their copy 
   await expect(page.getByTestId('check-in-card')).toContainText('Signed by the customer');
   expectNoUrlError(page);
 
-  const mail = await latestMail(request, PORTAL_CUSTOMER.email, /^Your check-in record: Job Card/, { since });
+  const mail = await latestMail(request, PORTAL_CUSTOMER.email, /^Your check-in record: job card/, { since });
   expect(mail.html).toContain('Jack: missing (Not in the boot)');
   expect(mail.html).toContain('Side mirror (LHS): damaged (Cracked glass)');
   expect(mail.html).toContain('84,210 km');

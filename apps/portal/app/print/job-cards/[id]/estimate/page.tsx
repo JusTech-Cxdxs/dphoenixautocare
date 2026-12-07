@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { jobCardVisible } from '@/lib/authz/server';
 import { getJobCard, getJobCardEstimate, getJobCardPayments, getJobCardAuditTrail } from '@/lib/actions/workshop';
 import { getOrganisation } from '@/lib/actions/organisation';
+import { getJobCardInvoice } from '@/lib/actions/invoices';
 import { EstimatePrintDocument, isEstimateAuditAction } from '@/components/print/EstimatePrintDocument';
 import { bankDetailsFor } from '@/lib/workshop-core';
 import { billingOf, depositFractionFor, jobCardTotals } from '@/lib/estimate-billing';
@@ -17,7 +18,12 @@ const TYPE_LABEL: Record<string, string> = {
   SUNDRY: 'Sundry',
 };
 
-/** Printable Job Card estimate. Customer copy with ?variant=client. Available after Manager approval. */
+/**
+ * Printable Job Card estimate. Customer copy with ?variant=client. Available
+ * after Manager approval. ?variant=proforma: the fleet (company) customer's
+ * proforma invoice from the approved estimate, the customer copy marked
+ * "Proforma: not a tax invoice", until the tax invoice is issued.
+ */
 export default async function PrintJobCardEstimatePage({
   params,
   searchParams,
@@ -38,6 +44,8 @@ export default async function PrintJobCardEstimatePage({
   ]);
   if (!jobCard || !estimate || !organisation) notFound();
   if (estimate.status !== 'MANAGER_APPROVED') notFound();
+  const proforma = variant === 'proforma';
+  if (proforma && (jobCard.customer.customerType !== 'ORGANIZATION' || (await getJobCardInvoice(id).catch(() => null)))) notFound();
 
   const vehicleDescription = [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle';
   const portalUrl = portalBaseUrl();
@@ -46,7 +54,8 @@ export default async function PrintJobCardEstimatePage({
 
   return (
     <EstimatePrintDocument
-      isOrgCopy={variant !== 'client'}
+      isOrgCopy={variant !== 'client' && !proforma}
+      proforma={proforma}
       organisation={organisation}
       branch={jobCard.branch}
       logoUrl={`${portalUrl}/images/logo/logo.png`}

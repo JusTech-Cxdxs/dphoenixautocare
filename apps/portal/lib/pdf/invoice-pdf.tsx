@@ -48,6 +48,7 @@ const styles = StyleSheet.create({
   totalValue: { fontSize: 11, ...bold },
   balanceRow: { flexDirection: 'row', justifyContent: 'space-between', width: 240, marginTop: 4, paddingTop: 4, borderTopWidth: 0.5, borderTopColor: '#E2E8F0' },
   note: { fontSize: 8, color: '#64748B', marginTop: 4, width: 240, textAlign: 'right' },
+  paidStamp: { fontSize: 22, fontWeight: 700, color: '#15803D', marginTop: 6, width: 240, textAlign: 'right', letterSpacing: 4 },
   paymentTitle: { fontSize: 10, ...bold, marginTop: 16, marginBottom: 6 },
   paymentBox: { backgroundColor: '#F8FAFC', borderWidth: 0.5, borderColor: '#E2E8F0', borderRadius: 6, padding: 12 },
   paymentLine: { fontSize: 9, marginBottom: 2 },
@@ -91,8 +92,9 @@ export function InvoicePdf(props: InvoicePdfProps) {
             ) : null}
           </View>
           <View style={styles.docTitleWrap}>
-            <Text style={styles.docTitle}>Invoice</Text>
+            <Text style={styles.docTitle}>{props.title ?? 'Invoice'}</Text>
             <Text style={styles.docRef}>{props.invoiceNumber}</Text>
+            {props.notice ? <Text style={styles.docDate}>{props.notice}</Text> : null}
             <Text style={styles.docDate}>{props.issuedOnLabel}</Text>
             {props.dueOnLabel ? <Text style={styles.docDate}>Payment due by {props.dueOnLabel}</Text> : null}
           </View>
@@ -102,7 +104,7 @@ export function InvoicePdf(props: InvoicePdfProps) {
           {organisation.legalName ? <Text style={styles.legalName}>{organisation.legalName}</Text> : null}
           {organisation.hqAddress ? <Text style={styles.smallMuted}>{organisation.hqAddress}</Text> : null}
           {registrationLine ? <Text style={styles.smallMuted}>{registrationLine}</Text> : null}
-          {organisation.hotlines.length > 0 ? <Text style={styles.smallMuted}>General Hotlines: {organisation.hotlines.join('  |  ')}</Text> : null}
+          {organisation.hotlines.length > 0 ? <Text style={styles.smallMuted}>Phone: {organisation.hotlines.join('  |  ')}</Text> : null}
           {organisation.email ? <Text style={styles.smallMuted}>Email: {organisation.email}</Text> : null}
           {props.vatNumber ? <Text style={styles.smallMuted}>Tax ID (TIN): {props.vatNumber}</Text> : null}
         </View>
@@ -111,7 +113,7 @@ export function InvoicePdf(props: InvoicePdfProps) {
           <Text style={styles.eyebrow}>BRANCH</Text>
           <Text style={styles.legalName}>{branch.name}</Text>
           {branch.address ? <Text style={styles.smallMuted}>{branch.address}</Text> : null}
-          {branch.hotlines.length > 0 ? <Text style={styles.smallMuted}>Hotlines: {branch.hotlines.join('  |  ')}</Text> : null}
+          {branch.hotlines.length > 0 ? <Text style={styles.smallMuted}>Phone: {branch.hotlines.join('  |  ')}</Text> : null}
           {branch.email ? <Text style={styles.smallMuted}>Email: {branch.email}</Text> : null}
         </View>
 
@@ -159,6 +161,12 @@ export function InvoicePdf(props: InvoicePdfProps) {
         </View>
 
         <View style={styles.totalsBox}>
+          {(props.groupRows ?? []).map((g) => (
+            <View style={styles.row} key={g.label}>
+              <Text style={styles.rowLabel}>{g.label}</Text>
+              <Text style={styles.rowValue}>{g.amount}</Text>
+            </View>
+          ))}
           <View style={styles.row}>
             <Text style={styles.rowLabel}>Subtotal</Text>
             <Text style={styles.rowValue}>{props.subtotalAmount}</Text>
@@ -179,6 +187,12 @@ export function InvoicePdf(props: InvoicePdfProps) {
             <Text style={styles.totalLabel}>Total</Text>
             <Text style={styles.totalValue}>{props.totalAmount}</Text>
           </View>
+          {(props.credits ?? []).map((c) => (
+            <View style={styles.row} key={c.label}>
+              <Text style={styles.rowLabel}>{c.label}</Text>
+              <Text style={styles.rowValue}>{c.amount}</Text>
+            </View>
+          ))}
           <View style={styles.row}>
             <Text style={styles.rowLabel}>Amount paid</Text>
             <Text style={styles.rowValue}>{props.amountPaid}</Text>
@@ -187,18 +201,24 @@ export function InvoicePdf(props: InvoicePdfProps) {
             <Text style={styles.totalLabel}>Balance due</Text>
             <Text style={styles.totalValue}>{props.balanceDue}</Text>
           </View>
-          {props.dueOnLabel ? <Text style={styles.note}>Payment due by {props.dueOnLabel}.</Text> : null}
+          {props.paid ? <Text style={styles.paidStamp}>PAID</Text> : null}
+          {props.dueOnLabel && !props.paid ? <Text style={styles.note}>Payment due by {props.dueOnLabel}.</Text> : null}
           {props.discountReason ? <Text style={styles.note}>Discount: {props.discountReason}</Text> : null}
         </View>
 
-        <Text style={styles.paymentTitle}>How to pay</Text>
-        <View style={styles.paymentBox}>
-          <Text style={styles.paymentLine}>Bank: {props.bankName}</Text>
-          <Text style={styles.paymentLine}>Account Name: {props.accountName}</Text>
-          <Text style={styles.paymentLine}>Account Number: {props.accountNumber}</Text>
-          <Text style={styles.paymentLine}>Payment Reference: {props.paymentRemarkSuggestion}</Text>
-          <Text style={styles.paymentNote}>Or pay the cashier at our {branch.name} office.</Text>
-        </View>
+        {props.showPayment ?? true ? (
+          <>
+            <Text style={styles.paymentTitle}>How to pay</Text>
+            <View style={styles.paymentBox}>
+              <Text style={styles.paymentLine}>Bank: {props.bankName}</Text>
+              <Text style={styles.paymentLine}>Account name: {props.accountName}</Text>
+              <Text style={styles.paymentLine}>Account number: {props.accountNumber}</Text>
+              <Text style={styles.paymentLine}>Payment reference: {props.paymentRemarkSuggestion}</Text>
+              <Text style={styles.paymentNote}>Or pay at our {branch.name} office.</Text>
+            </View>
+          </>
+        ) : null}
+        {props.warrantyText ? <Text style={styles.note}>{props.warrantyText}</Text> : null}
 
         <Text style={styles.closing}>{props.closing}</Text>
         <View style={styles.closingRule} />

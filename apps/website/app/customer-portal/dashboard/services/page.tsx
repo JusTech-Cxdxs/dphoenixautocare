@@ -30,7 +30,7 @@ export default async function ServicesPage({ searchParams }: { searchParams: Pro
 
   return (
     <div className="space-y-6">
-      <PageHero eyebrow="My services" icon="wrench" title="Every visit, every step" subtitle="Your Job Cards (repairs) and vehicle services in one place. Open any of them to see its full timeline, estimate and payments." />
+      <PageHero eyebrow="My services" icon="wrench" title="Every visit, every step" subtitle="Your job cards (repairs) and vehicle services in one place. Open any of them to see its full timeline, estimate and payments." />
 
       <nav aria-label="Filter services">
         {/* Two by two on a phone so every filter is in view; one row from tablet up. */}
@@ -61,7 +61,7 @@ export default async function ServicesPage({ searchParams }: { searchParams: Pro
         <EmptyState
           icon="wrench"
           title={show === 'all' ? 'No visits yet' : `No ${show} visits`}
-          text={show === 'all' ? 'Your Job Cards and services will appear here from your first visit to the workshop.' : 'Try another filter to see the rest of your history.'}
+          text={show === 'all' ? 'Your job cards and services will appear here from your first visit to the workshop.' : 'Try another filter to see the rest of your history.'}
         />
       )}
     </div>

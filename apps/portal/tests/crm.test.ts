@@ -168,7 +168,7 @@ test('welcome email: a set-password link and what the portal is for — never a 
   assert.doesNotMatch(html, /temporary password|Temporary password/i);
   assert.ok(!html.includes('<b>Obi</b>'), 'names are escaped');
   const again = renderCustomerWelcomeEmail({ kind: 'access', customerName: 'Ada', email: 'a@b.co', setPasswordUrl: 'https://x/y?token=t', setPasswordHours: 72, signInUrl: 'https://x/customer-portal', logoUrl: 'https://x/l.png', companyName: 'K', branchName: '' });
-  assert.match(again.subject, /set your customer portal password/);
+  assert.match(again.subject, /set your client portal password/);
   assert.ok(again.html.includes('Any earlier link no longer works'));
   const bc = renderCustomerBroadcastEmail({ customerName: 'Ada', title: 'Closed <Monday>', message: 'Line one\n\nLine two', categoryLabel: 'Announcement', portalUrl: 'https://x/customer-portal', logoUrl: 'https://x/l.png', companyName: 'K' });
   assert.ok(bc.html.includes('Line one') && bc.html.includes('Line two'));

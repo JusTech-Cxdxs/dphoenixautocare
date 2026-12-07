@@ -13,8 +13,8 @@ export const metadata = { title: 'Help & support' };
 
 const FAQS: { q: string; a: string }[] = [
   { q: 'How do I approve my estimate?', a: `When your estimate is ready we’ll email you and it appears under My services. Open it and press “Approve the estimate”, use the secure link in our email, or call your branch. If a deposit is shown on your estimate, the work starts once it is paid too. Please approve within ${APPROVAL_DEADLINE_WORKING_DAYS} working days so we can keep your slot.` },
-  { q: 'How do I pay?', a: 'By bank transfer to the account shown on your estimate (use your Job Card or service number as the reference), or in person at our office. Payments show here as soon as our cashier records them.' },
-  { q: 'What does “Waiting for parts” mean?', a: 'We’re waiting for a part to arrive. Nothing is needed from you — work carries on the moment it’s here, and you’ll see the status change.' },
+  { q: 'How do I pay?', a: 'By bank transfer to the account shown on your estimate (use your job card or service number as the reference), or in person at our office. Payments show here as soon as our cashier records them.' },
+  { q: 'What does “Work in progress” mean?', a: 'Our technicians are working on your vehicle. Nothing is needed from you. If we find anything else that needs attention, we ask you before doing it, and we tell you when the vehicle is ready to collect.' },
   { q: 'When should I collect my vehicle?', a: `As soon as it’s ready. Please collect within ${READY_FOR_COLLECTION_GRACE_WORKING_DAYS} working days of the ready-for-collection notice — after that, storage charges may apply. Any balance must be settled before collection.` },
   { q: 'Someone else is collecting my vehicle — is that OK?', a: 'Yes. Let your branch know their name in advance; they’ll need to show ID at the gate.' },
   // Only while the warranty module is on (lib/edition.ts); filtered out below otherwise.
@@ -115,10 +115,10 @@ export default async function SupportPage() {
                     <li key={e}><a href={`mailto:${e}`} className="flex items-center gap-3 break-all rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2.5 text-sm font-medium text-[var(--ejo-text)] hover:border-[var(--ejo-primary)]/40"><span className="shrink-0 text-[var(--ejo-primary)]"><Icon name="mail" size={16} /></span>{e}</a></li>
                   ))}
                 </ul>
-                {!lines.length && !emails.length ? <p className="mt-3 text-sm text-[var(--ejo-text-muted)]">Visit or call the branch that serviced your vehicle — their details are on your Job Card.</p> : null}
+                {!lines.length && !emails.length ? <p className="mt-3 text-sm text-[var(--ejo-text-muted)]">Visit or call the branch that serviced your vehicle — their details are on your job card.</p> : null}
               </>
             ) : (
-              <p className="text-sm text-[var(--ejo-text-muted)]">Visit or call the branch that serviced your vehicle — their details are on your Job Card.</p>
+              <p className="text-sm text-[var(--ejo-text-muted)]">Visit or call the branch that serviced your vehicle — their details are on your job card.</p>
             )}
           </Card>
           <Card className="p-5" delay={140}>
