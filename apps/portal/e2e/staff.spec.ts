@@ -56,19 +56,26 @@ test('a duplicate email is refused and what was typed stays', async ({ page }) =
   await expect(form.getByLabel('Full name')).toHaveValue('Duplicate Person');
 });
 
-test('a staff record without a login: no email, no sign-in, a "No login" chip, and a login given later', async ({ page, request }) => {
+test('a staff record without a login: Not verified, no email, then an email added later sends the invite and setting the password makes them Verified', async ({ page, request }) => {
   const name = `Ola Nologin${Date.now().toString(36)}`;
   await signIn(page, who('administrator').email, E2E_PASSWORD);
   await page.goto('/users/new');
   const form = page.locator('#add-staff');
-  await form.getByTestId('give-login').uncheck();
   await form.getByLabel('Full name').fill(name);
+  await form.getByLabel('Role / job title').fill('Panel beater');
+  await form.getByLabel('Phone', { exact: true }).fill('0803 000 0101');
+  await form.getByLabel('Second phone').fill('0803 000 0102');
+  await form.getByLabel('Address').fill('Workshop road, Abuja');
+  // No email: a staff record only.
+  await expect(form.getByRole('button', { name: 'Add staff record' })).toBeVisible();
   await form.getByRole('textbox', { name: 'First role' }).fill('Technician');
   await page.getByRole('option', { name: 'Technician' }).first().click();
   await form.getByRole('button', { name: 'Add staff record' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Staff record added' })).toBeVisible();
   const card = page.getByRole('listitem', { name });
   await expect(card.getByTestId('no-login')).toBeVisible();
+  await expect(card.getByTestId('staff-verification')).toHaveText('Not verified');
+  await expect(card).toContainText('Panel beater');
 
   // A login later: the welcome email goes to the address given then.
   const email = `later.${Date.now()}@e2e.test`;
@@ -78,6 +85,23 @@ test('a staff record without a login: no email, no sign-in, a "No login" chip, a
   await expect(page.getByRole('status').filter({ hasText: 'Login given' })).toBeVisible();
   const mail = await latestMail(request, email, /Welcome to EJO 100/);
   expect(mail.html).toContain('reset-password');
+  // Invited, not yet proved: still Not verified.
+  await page.goto(`/users?q=${encodeURIComponent(email)}`);
+  await expect(page.getByRole('listitem', { name }).getByTestId('staff-verification')).toHaveText('Not verified');
+
+  // They set their password from the link: Verified, same record (same name, same job title).
+  await signOut(page);
+  await page.goto(linkIn(mail.html, /reset-password/));
+  const pw = 'Later-Pass-2026!';
+  await page.getByLabel('New password').fill(pw);
+  await page.getByLabel('Type it again').fill(pw);
+  await page.getByRole('button', { name: 'Set password' }).click();
+  await page.waitForURL(/\/login\?reset=done/);
+  await signIn(page, who('administrator').email, E2E_PASSWORD);
+  await page.goto(`/users?q=${encodeURIComponent(email)}`);
+  const verified = page.getByRole('listitem', { name });
+  await expect(verified.getByTestId('staff-verification')).toHaveText('Verified');
+  await expect(verified).toContainText('Panel beater');
 });
 
 test('a technician cannot add staff, even by calling the page directly', async ({ page }) => {

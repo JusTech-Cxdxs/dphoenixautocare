@@ -7,6 +7,7 @@ import { renderWarrantyStaffNoticeEmail } from '@/lib/email-templates/warranty-s
 import { splitLines, durationLabel } from '@/lib/warranty-state';
 import { PLATFORM } from '@/lib/brand';
 import { whatsAppToStaff } from '@/lib/whatsapp/send';
+import { VERIFIED_STAFF_WHERE } from '@/lib/staff-status';
 
 /**
  * Tells the warranty department (Warranty HOD + Warranty Officers at the
@@ -30,7 +31,7 @@ export async function notifyWarrantyDepartmentOfPartWarranty(opts: { partId: str
       opts.previousPolicyId ? prisma.warrantyPolicy.findUnique({ where: { id: opts.previousPolicyId }, select: { code: true, name: true } }) : Promise.resolve(null),
       prisma.user.findUnique({ where: { id: opts.actorId }, select: { fullName: true } }),
       prisma.user.findMany({
-        where: { isActive: true, hasLogin: true, organisationId: owner?.businessUnit.organisationId ?? '__none__', roles: { some: { role: { slug: { in: ['warranty-hod', 'warranty-officer'] } } } } },
+        where: { isActive: true, ...VERIFIED_STAFF_WHERE, organisationId: owner?.businessUnit.organisationId ?? '__none__', roles: { some: { role: { slug: { in: ['warranty-hod', 'warranty-officer'] } } } } },
         select: { fullName: true, email: true },
       }),
     ]);

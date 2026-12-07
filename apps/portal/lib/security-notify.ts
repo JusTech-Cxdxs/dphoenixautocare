@@ -7,6 +7,7 @@ import { sendEmail } from '@/lib/email';
 import { renderWarrantyStaffNoticeEmail } from '@/lib/email-templates/warranty-staff-notice';
 import { PLATFORM } from '@/lib/brand';
 import { whatsAppToStaff } from '@/lib/whatsapp/send';
+import { VERIFIED_STAFF_WHERE } from '@/lib/staff-status';
 
 /**
  * Tells Security (every Security Officer and the Chief Security Officer)
@@ -25,7 +26,7 @@ export async function notifyGateOfRelease(kind: 'JOB_CARD' | 'VEHICLE_SERVICE', 
             .then((v) => v && { number: v.serviceNumber, handBack: v.status === 'CANCELLED', collector: v.collectedByName, vehicle: v.vehicle, customer: v.customer.fullName, branch: v.branch });
     if (!rec) return;
     // The gate of THIS record's organisation only.
-    const officers = await prisma.user.findMany({ where: { isActive: true, hasLogin: true, organisationId: rec.branch.businessUnit.organisationId, roles: { some: { role: { slug: { in: ['security-officer', 'chief-security-officer'] } } } } }, select: { fullName: true, email: true } });
+    const officers = await prisma.user.findMany({ where: { isActive: true, ...VERIFIED_STAFF_WHERE, organisationId: rec.branch.businessUnit.organisationId, roles: { some: { role: { slug: { in: ['security-officer', 'chief-security-officer'] } } } } }, select: { fullName: true, email: true } });
     // Nobody at the gate yet: the master administrator is told (lib/master-fallback.ts).
     const gate = await orMasterAdmins(officers, rec.branch.businessUnit.organisationId);
     if (gate.length === 0) return;

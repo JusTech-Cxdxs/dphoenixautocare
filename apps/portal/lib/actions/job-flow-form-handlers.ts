@@ -14,13 +14,13 @@ async function run(f: FormData, work: (id: string) => Promise<unknown>, fallback
 }
 
 export async function recordInspectionFormAction(f: FormData) {
-  await run(f, (id) => recordInspection(id, { byName: str(f, 'byName'), notes: str(f, 'notes') }), 'Could not record the inspection.', 'flow-inspection');
+  await run(f, (id) => recordInspection(id, { byStaffId: str(f, 'byStaffId'), notes: str(f, 'notes') }), 'Could not record the examination.', 'flow-inspection');
 }
 export async function skipInspectionFormAction(f: FormData) {
   await run(f, (id) => skipInspection(id, str(f, 'reason')), 'Could not skip the inspection.', 'flow-inspection-skipped');
 }
 export async function setJobPeopleFormAction(f: FormData) {
-  await run(f, (id) => setJobPeople(id, { needsSignOff: f.get('needsSignOff') === 'on', supervisorStaffId: str(f, 'supervisorStaffId') || null, technicianStaffId: str(f, 'technicianStaffId') || null }), 'Could not save the people on this job.', 'flow-people');
+  await run(f, (id) => setJobPeople(id, { needsSignOff: f.get('needsSignOff') === 'on', supervisorStaffId: str(f, 'supervisorStaffId') || null }), 'Could not save the supervisor sign-off.', 'flow-people');
 }
 export async function signOffOnBehalfFormAction(f: FormData) {
   await run(f, (id) => signOffOnBehalf(id, str(f, 'who') === 'technician' ? 'technician' : 'supervisor', str(f, 'reason')), 'Could not record it.', 'flow-signed');

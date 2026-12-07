@@ -83,7 +83,9 @@ test('a skipped step needs a short reason; the usual next step and rework do not
 test('the skip is checked on the server, fenced to the job\'s branch, and kept in the job\'s history', () => {
   const w = src('lib/actions/workshop.ts');
   // Who runs a job alone: the platform team, or the permission held AT THE JOB'S BRANCH (never with no branch).
-  assert.match(w, /return branchId \? allows\('workshop\.job\.run_alone', \{ branchId \}\) : false;/);
+  assert.match(w, /if \(!branchId \|\| !\(await allows\('workshop\.job\.run_alone', \{ branchId \}\)\)\) return false;/);
+  // Front Desk acts as the supervisor only while the MD leaves that setting on.
+  assert.match(w, /frontDeskActsAsSupervisor !== false/);
   const status = fn('lib/actions/workshop.ts', 'updateJobCardStatus');
   assert.match(status, /skippedStep = skipsAStep\(priorStatus, status\);/);
   assert.match(status, /const problem = skipReasonProblem\(priorStatus, status, skipReason\);\s*if \(problem\) throw new WorkshopActionError\(problem\);/);

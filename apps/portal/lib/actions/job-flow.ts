@@ -31,14 +31,24 @@ function done(jobCardId: string) {
   revalidatePath('/workshop/job-cards');
 }
 
-/** Inspection: recorded (who looked, what they found). */
-export async function recordInspection(jobCardId: string, input: { byName?: string; notes?: string }): Promise<void> {
+/** The organisation's staff record by id (any staff record: a login is not needed), or an error. */
+async function staffOf(branchId: string, id: string | null | undefined): Promise<{ id: string; fullName: string } | null> {
+  if (!id) return null;
+  const org = await prisma.branch.findUnique({ where: { id: branchId }, select: { businessUnit: { select: { organisationId: true } } } });
+  const s = await prisma.user.findFirst({ where: { id, organisationId: org?.businessUnit.organisationId ?? '__none__', accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null }, select: { id: true, fullName: true } });
+  if (!s) throw new JobFlowError('Choose someone from the staff list.');
+  return s;
+}
+
+/** Examination: recorded (who examined it, from the staff records; what they found). */
+export async function recordInspection(jobCardId: string, input: { byStaffId?: string; notes?: string }): Promise<void> {
   const { job, user } = await runningThe(jobCardId, 'jobFlow.recordInspection');
   if (['CHECKED_OUT', 'CANCELLED'].includes(job.status)) throw new JobFlowError('This job is finished.');
-  const byName = (input.byName ?? '').trim().slice(0, 120) || null;
+  const by = await staffOf(job.branchId, input.byStaffId);
+  if (!by) throw new JobFlowError('Choose who examined the vehicle from the staff list.');
   const notes = (input.notes ?? '').trim().slice(0, 2000) || null;
-  await prisma.jobCard.update({ where: { id: job.id }, data: { inspectedAt: new Date(), inspectedByName: byName, inspectionNotes: notes, inspectionSkippedReason: null } });
-  await writeAuditLog({ userId: user.id, action: 'job_card.inspection_recorded', entityType: 'JobCard', entityId: job.id, metadata: { by: byName, notes } });
+  await prisma.jobCard.update({ where: { id: job.id }, data: { inspectedAt: new Date(), inspectedById: by.id, inspectedByName: by.fullName, inspectionNotes: notes, inspectionSkippedReason: null } });
+  await writeAuditLog({ userId: user.id, action: 'job_card.inspection_recorded', entityType: 'JobCard', entityId: job.id, metadata: { by: by.fullName, byId: by.id, notes } });
   done(job.id);
 }
 
@@ -54,27 +64,22 @@ export async function skipInspection(jobCardId: string, reasonRaw: string): Prom
 }
 
 /**
- * The supervisor and technician on this job, picked from the staff records
- * (no login needed), and whether their approval steps are needed. Their
- * names go on the job card, as on paper.
+ * The supervisor on this job (picked from the staff records, no login
+ * needed) and whether the job needs the sign-off steps. The technician is
+ * the one assigned on the job (assigned once, in the Technician box).
  */
-export async function setJobPeople(jobCardId: string, input: { needsSignOff: boolean; supervisorStaffId?: string | null; technicianStaffId?: string | null }): Promise<void> {
+export async function setJobPeople(jobCardId: string, input: { needsSignOff: boolean; supervisorStaffId?: string | null }): Promise<void> {
   const { job, user } = await runningThe(jobCardId, 'jobFlow.setJobPeople');
   if (['CHECKED_OUT', 'CANCELLED'].includes(job.status)) throw new JobFlowError('This job is finished.');
-  const org = await prisma.branch.findUnique({ where: { id: job.branchId }, select: { businessUnit: { select: { organisationId: true } } } });
-  const staff = async (id: string | null | undefined) => {
-    if (!id) return null;
-    const s = await prisma.user.findFirst({ where: { id, organisationId: org?.businessUnit.organisationId ?? '__none__', accountType: 'EMPLOYEE', erasedAt: null, binnedAt: null }, select: { id: true, fullName: true } });
-    if (!s) throw new JobFlowError('Choose someone from the staff list.');
-    return s;
-  };
-  const [sup, tech] = await Promise.all([staff(input.supervisorStaffId), staff(input.technicianStaffId)]);
-  if (input.needsSignOff && (!sup || !tech)) throw new JobFlowError('Choose both the supervisor and the technician for the approval steps.');
+  const sup = await staffOf(job.branchId, input.supervisorStaffId);
+  const j = await prisma.jobCard.findUniqueOrThrow({ where: { id: job.id }, select: { assignedTechnicianId: true } });
+  if (input.needsSignOff && !sup) throw new JobFlowError('Choose the supervisor for the sign-off steps.');
+  if (input.needsSignOff && !j.assignedTechnicianId) throw new JobFlowError('Assign the technician first (the Technician box), then switch on the sign-off steps.');
   await prisma.jobCard.update({
     where: { id: job.id },
-    data: { needsSignOff: input.needsSignOff, supervisorStaffId: sup?.id ?? null, supervisorName: sup?.fullName ?? null, technicianStaffId: tech?.id ?? null, technicianName: tech?.fullName ?? null },
+    data: { needsSignOff: input.needsSignOff, supervisorStaffId: sup?.id ?? null, supervisorName: sup?.fullName ?? null },
   });
-  await writeAuditLog({ userId: user.id, action: 'job_card.people_set', entityType: 'JobCard', entityId: job.id, metadata: { supervisor: sup?.fullName ?? null, technician: tech?.fullName ?? null, needsSignOff: input.needsSignOff } });
+  await writeAuditLog({ userId: user.id, action: 'job_card.people_set', entityType: 'JobCard', entityId: job.id, metadata: { supervisor: sup?.fullName ?? null, needsSignOff: input.needsSignOff } });
   done(job.id);
 }
 

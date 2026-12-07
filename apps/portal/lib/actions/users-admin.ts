@@ -20,8 +20,9 @@ import { portalBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
 import { renderWorkflowNoticeEmail } from '@/lib/email-templates/workflow-notice';
 import { portalConfig } from '@/lib/site-config';
+import { isNoLoginEmail, NO_LOGIN_DOMAIN, staffStatusLabel, VERIFIED_STAFF_WHERE } from '@/lib/staff-status';
 
-export type AdminUserRow = { id: string; fullName: string; email: string; companyEmail: string | null; employeeId: string | null; phone: string | null; isActive: boolean; hasLogin: boolean; accessGrants: string[]; branch: string | null; department: string | null; departmentId: string | null; roles: { id: string; name: string; isPlatform: boolean }[] };
+export type AdminUserRow = { id: string; fullName: string; email: string; companyEmail: string | null; employeeId: string | null; phone: string | null; secondPhone: string | null; address: string | null; jobTitle: string | null; isActive: boolean; hasLogin: boolean; /** Verified or Not verified (lib/staff-status.ts), with the reason. */ verification: { label: 'Verified' | 'Not verified'; hint: string }; accessGrants: string[]; branch: string | null; department: string | null; departmentId: string | null; roles: { id: string; name: string; isPlatform: boolean }[] };
 export type AssignableRole = { id: string; name: string; isPlatform: boolean; slug: string };
 
 async function actorOrg() {
@@ -48,7 +49,7 @@ const ADMIN_ROLE_SLUGS = ['administrator', 'branch-administrator'];
 
 /** Users of the person's organisation (search by name, email or employee ID). */
 export type UserFilters = { status?: string; branchId?: string; roleId?: string; departmentId?: string; /** Every matching person (an export), not the first 300. */ all?: boolean };
-export type UserCounts = { total: number; active: number; off: number; withoutId: number };
+export type UserCounts = { total: number; active: number; off: number; withoutId: number; notVerified: number };
 
 export async function listUsersForAdmin(q?: string, filters: UserFilters = {}): Promise<{ users: AdminUserRow[]; roles: AssignableRole[]; isPlatformTeam: boolean; isMd: boolean; me: string; counts: UserCounts }> {
   await authorize('admin.users.manage', undefined, 'users.list');
@@ -59,23 +60,24 @@ export async function listUsersForAdmin(q?: string, filters: UserFilters = {}): 
   const scope = { binnedAt: null, ...(organisationId ? { organisationId } : {}), ...(branchOnly ? { branchId: branchOnly } : {}), ...(p.isSuperAdmin ? {} : { NOT: { roles: { some: { role: { isSuperAdmin: true } } } } }) };
   const extra = await extraRolesOf(organisationId);
   // Each figure at the top of the Users page opens exactly the people it counts.
-  const status = filters.status === 'active' ? { isActive: true } : filters.status === 'off' ? { isActive: false } : filters.status === 'no-id' ? { employeeId: null, branchId: { not: null } } : {};
+  const status = filters.status === 'active' ? { isActive: true } : filters.status === 'off' ? { isActive: false } : filters.status === 'no-id' ? { employeeId: null, branchId: { not: null } } : filters.status === 'verified' ? { ...VERIFIED_STAFF_WHERE } : filters.status === 'not-verified' ? { NOT: { ...VERIFIED_STAFF_WHERE } } : {};
   // A branch asked for, or the branch lens (headquarters looking at one branch).
   const wanted = filters.branchId || p.lensBranchId || '';
   const branch = wanted && !branchOnly ? { branchId: wanted.slice(0, 40) } : {};
   const role = filters.roleId ? { roles: { some: { roleId: filters.roleId.slice(0, 40) } } } : {};
   const dept = filters.departmentId ? { departmentId: filters.departmentId.slice(0, 40) } : {};
-  const [users, roles, byActive, withoutId] = await Promise.all([
+  const [users, roles, byActive, withoutId, notVerified] = await Promise.all([
     prisma.user.findMany({
       // The platform team is invisible to organisations.
       where: { ...scope, ...status, ...branch, ...role, ...dept, ...(term ? { OR: [{ fullName: { contains: term, mode: 'insensitive' } }, { email: { contains: term, mode: 'insensitive' } }, { employeeId: { contains: term, mode: 'insensitive' } }] } : {}) },
       orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
       take: filters.all ? 20_000 : 300,
-      select: { id: true, fullName: true, email: true, companyEmail: true, employeeId: true, phone: true, isActive: true, hasLogin: true, accessGrants: true, departmentId: true, branch: { select: { name: true } }, department: { select: { name: true } }, roles: { select: { role: { select: { id: true, name: true, isSuperAdmin: true } } } } },
+      select: { id: true, fullName: true, email: true, emailVerified: true, companyEmail: true, employeeId: true, phone: true, isActive: true, hasLogin: true, accessGrants: true, employeeProfile: { select: { jobTitle: true, secondPhone: true, address: true } }, departmentId: true, branch: { select: { name: true } }, department: { select: { name: true } }, roles: { select: { role: { select: { id: true, name: true, isSuperAdmin: true } } } } },
     }),
     prisma.role.findMany({ where: { ...(organisationId ? { organisationId } : {}), ...(branchOnly ? { slug: { notIn: ADMIN_ROLE_SLUGS } } : {}) }, orderBy: { name: 'asc' }, select: { id: true, name: true, slug: true, isSuperAdmin: true } }),
     prisma.user.groupBy({ by: ['isActive'], where: scope, _count: { _all: true } }),
     prisma.user.count({ where: { ...scope, employeeId: null, branchId: { not: null } } }),
+    prisma.user.count({ where: { ...scope, isActive: true, NOT: { ...VERIFIED_STAFF_WHERE } } }),
   ]);
   const active = byActive.find((r: { isActive: boolean }) => r.isActive)?._count._all ?? 0;
   const off = byActive.find((r: { isActive: boolean }) => !r.isActive)?._count._all ?? 0;
@@ -83,8 +85,8 @@ export async function listUsersForAdmin(q?: string, filters: UserFilters = {}): 
     me: p.userId,
     isPlatformTeam: p.isSuperAdmin,
     isMd: p.roleSlugs.includes('owner'),
-    counts: { total: active + off, active, off, withoutId },
-    users: users.map((u: (typeof users)[number]) => ({ id: u.id, fullName: u.fullName, email: u.hasLogin || !isNoLoginEmail(u.email) ? u.email : '', companyEmail: u.companyEmail, employeeId: u.employeeId, phone: u.phone, isActive: u.isActive, hasLogin: u.hasLogin, accessGrants: u.accessGrants, branch: u.branch?.name ?? null, department: u.department?.name ?? null, departmentId: u.departmentId, roles: u.roles.map((r: { role: { id: string; name: string; isSuperAdmin: boolean } }) => ({ id: r.role.id, name: r.role.name, isPlatform: r.role.isSuperAdmin })) })),
+    counts: { total: active + off, active, off, withoutId, notVerified },
+    users: users.map((u: (typeof users)[number]) => ({ id: u.id, fullName: u.fullName, email: u.hasLogin || !isNoLoginEmail(u.email) ? u.email : '', companyEmail: u.companyEmail, employeeId: u.employeeId, phone: u.phone, secondPhone: u.employeeProfile?.secondPhone ?? null, address: u.employeeProfile?.address ?? null, jobTitle: u.employeeProfile?.jobTitle ?? null, isActive: u.isActive, hasLogin: u.hasLogin, verification: staffStatusLabel(u), accessGrants: u.accessGrants, branch: u.branch?.name ?? null, department: u.department?.name ?? null, departmentId: u.departmentId, roles: u.roles.map((r: { role: { id: string; name: string; isSuperAdmin: boolean } }) => ({ id: r.role.id, name: r.role.name, isPlatform: r.role.isSuperAdmin })) })),
     // Organisation administrators never see the platform role as an option.
     // …and, with Store, Warranty or the plant off, never a role that only does that work (holders keep theirs).
     roles: roles.filter((r: { isSuperAdmin: boolean; slug: string }) => (p.isSuperAdmin || !r.isSuperAdmin) && roleShown(r.slug) && (r.isSuperAdmin || offered(r.slug, extra))).map((r: { id: string; name: string; slug: string; isSuperAdmin: boolean }) => ({ id: r.id, name: r.name, slug: r.slug, isPlatform: r.isSuperAdmin })),
@@ -198,16 +200,13 @@ export async function staffPlacementOptions(): Promise<StaffPlacement> {
   return { branches, departments, branchLocked: branchOnly };
 }
 
-export type NewStaffInput = { fullName: string; email?: string; companyEmail?: string; phone?: string; branchId?: string; departmentId?: string; roleId?: string;
+export type NewStaffInput = { fullName: string; email?: string; companyEmail?: string; phone?: string; secondPhone?: string; address?: string; jobTitle?: string; branchId?: string; departmentId?: string; roleId?: string;
   /** Give the person a login now (a welcome email with a set-password link). Off: a staff record only. Default on. */
   giveLogin?: boolean };
 
 /** The placeholder sign-in address of a staff record without a login (never emailed: .invalid is a reserved domain). */
 function noLoginEmail(): string {
-  return `staff-${randomBytes(9).toString('hex')}@no-login.invalid`;
-}
-function isNoLoginEmail(email: string): boolean {
-  return email.toLowerCase().endsWith('@no-login.invalid');
+  return `staff-${randomBytes(9).toString('hex')}@${NO_LOGIN_DOMAIN}`;
 }
 
 /**
@@ -289,6 +288,8 @@ export async function createStaffMember(input: NewStaffInput): Promise<{ id: str
       // A staff record without a login has no sign-in at all (no password, not even an unusable one).
       if (giveLogin) await tx.account.create({ data: { userId: user.id, accountId: user.id, providerId: 'credential', password: unusable } });
       if (role) await tx.userRole.create({ data: { userId: user.id, roleId: role.id } });
+      const profile = staffProfileFields(input);
+      if (Object.values(profile).some(Boolean)) await tx.employeeProfile.create({ data: { userId: user.id, ...profile } });
       return user;
     });
   }).catch((err) => {
@@ -322,7 +323,7 @@ export async function giveStaffLogin(userId: string, emailRaw: string): Promise<
   if (clash && clash.id !== user.id) throw new Error('Someone already has that email address.');
   const unusable = await hashPassword(randomBytes(32).toString('hex'));
   await prisma.$transaction(async (tx) => {
-    await tx.user.update({ where: { id: user.id }, data: { email, hasLogin: true, isActive: true } });
+    await tx.user.update({ where: { id: user.id }, data: { email, emailVerified: false, hasLogin: true, isActive: true } });
     if (!(await tx.account.count({ where: { userId: user.id, providerId: 'credential' } }))) await tx.account.create({ data: { userId: user.id, accountId: user.id, providerId: 'credential', password: unusable } });
   }).catch((err) => {
     if (isUniqueClashOn(err, 'email')) throw new Error('Someone already has that email address.');
@@ -332,6 +333,30 @@ export async function giveStaffLogin(userId: string, emailRaw: string): Promise<
   const emailSent = await sendStaffAccessEmail(user.id, 'welcome');
   revalidatePath('/users');
   return { emailSent };
+}
+
+/** The contact details kept on a staff record (trimmed; blank is none). */
+function staffProfileFields(input: { secondPhone?: string | null; address?: string | null; jobTitle?: string | null }): { secondPhone: string | null; address: string | null; jobTitle: string | null } {
+  const clean = (v: string | null | undefined, max: number) => (v ?? '').replace(/\s+/g, ' ').trim().slice(0, max) || null;
+  return { secondPhone: clean(input.secondPhone, 40), address: clean(input.address, 300), jobTitle: clean(input.jobTitle, 120) };
+}
+
+export type StaffDetailsInput = { fullName?: string; phone?: string; secondPhone?: string; address?: string; jobTitle?: string };
+
+/** A staff record's name, phones, address and job title. Past records keep the person (same id). */
+export async function setStaffDetails(userId: string, input: StaffDetailsInput): Promise<void> {
+  await authorize('admin.users.manage', undefined, 'users.details');
+  const { p, user } = await manageableStaff(userId);
+  const fullName = (input.fullName ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (input.fullName !== undefined && fullName.length < 2) throw new Error('Enter their full name.');
+  const phone = (input.phone ?? '').trim().slice(0, 40) || null;
+  const profile = staffProfileFields(input);
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({ where: { id: user.id }, data: { ...(input.fullName !== undefined ? { fullName } : {}), phone } });
+    await tx.employeeProfile.upsert({ where: { userId: user.id }, create: { userId: user.id, ...profile }, update: profile });
+  });
+  await writeAuditLog({ userId: p.userId, action: 'user.details_set', entityType: 'User', entityId: user.id, metadata: { person: fullName || user.fullName, phone, ...profile } });
+  revalidatePath('/users');
 }
 
 /** Put a staff member in a department (or none). */

@@ -128,18 +128,22 @@ export async function supervisorApproves(page: Page, url: string, supervisor: Pe
     await open(page, url);
     await page.locator('#review-approval').getByRole('button', { name: 'Approve' }).click();
     await expect(page.locator('#review-approval')).toHaveCount(0);
-    await expect(page.getByText(`Approved by ${supervisor.name}`)).toBeVisible();
+    // Once approved, the approval chip goes: nothing left to decide.
+    await expect(page.getByText('Awaiting Supervisor Approval')).toHaveCount(0);
   });
 }
 
 export async function assignTechnician(page: Page, tech: Person = who('technician')) {
   await test.step(`supervisor assigns ${tech.name}`, async () => {
-    const assign = page.locator('form').filter({ has: page.locator('select[name="technicianId"]') });
+    // The one Technician box: picked from the staff list, never typed.
+    const box = page.getByTestId('technician-box');
+    if ((await box.getByTestId('technician-pick').count()) === 0) await box.getByTestId('technician-change').click();
+    const assign = box.getByTestId('technician-pick');
     const select = assign.locator('select[name="technicianId"]');
     const value = await select.locator('option', { hasText: tech.name }).first().getAttribute('value');
     await select.selectOption(value!);
-    await assign.getByRole('button', { name: 'Assign' }).click();
-    await expect(page.getByText(`Currently: ${tech.name}`)).toBeVisible();
+    await assign.getByRole('button', { name: /^(Assign|Save)$/ }).click();
+    await expect(page.getByTestId('technician-line')).toContainText(`${tech.name}, waiting to accept`);
   });
 }
 
@@ -147,8 +151,9 @@ export async function technicianAccepts(page: Page, url: string, tech: Person = 
   await test.step('technician accepts the assignment', async () => {
     await as(page, tech);
     await open(page, url);
-    await page.locator('#technician-response').getByRole('button', { name: 'Accept' }).click();
-    await expect(page.locator('#technician-response')).toHaveCount(0);
+    await page.getByTestId('technician-answer').getByRole('button', { name: 'Accept', exact: true }).click();
+    await expect(page.getByTestId('technician-answer')).toHaveCount(0);
+    await expect(page.getByTestId('technician-line')).toContainText(`${tech.name}, accepted`);
   });
 }
 

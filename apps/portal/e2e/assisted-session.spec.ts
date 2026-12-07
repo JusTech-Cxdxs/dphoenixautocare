@@ -103,10 +103,10 @@ test('while assisting: the technician\'s Job Card is accepted as the technician,
 
   await open(page, S.url);
   await expect(banner(page)).toBeVisible();
-  await page.locator('#technician-response').getByRole('button', { name: 'Accept' }).click();
-  await expect(page.locator('#technician-response')).toHaveCount(0);
-  await expect(page.getByText('Accepted', { exact: true })).toBeVisible();
-  const entry = page.locator('li').filter({ hasText: 'Technician accepted assignment' });
+  await page.getByTestId('technician-answer').getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(page.getByTestId('technician-answer')).toHaveCount(0);
+  await expect(page.getByTestId('technician-line')).toContainText('accepted');
+  const entry = page.locator('li').filter({ hasText: 'Technician accepted' });
   await expect(entry).toContainText(`${TECH.name} (assisted by ${ASSISTANT.name})`);
 
   await test.step('the technician\'s profile and password stay closed', async () => {

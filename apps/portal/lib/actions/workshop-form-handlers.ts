@@ -156,7 +156,7 @@ export async function createJobCardFormAction(formData: FormData) {
       complaints: formData.getAll('complaints').map((v) => String(v)),
       supervisorId: str(formData, 'supervisorId'),
       mileageAtCheckIn: num(formData, 'mileageAtCheckIn'),
-      technicianName: str(formData, 'technicianName') || undefined,
+      technicianId: str(formData, 'technicianId') || undefined,
       // "What is this visit for?" — a routine service starts the next-service count at checkout.
       isService: str(formData, 'visitType') === 'SERVICE',
     });
@@ -212,10 +212,11 @@ export async function acceptTechnicianAssignmentFormAction(formData: FormData) {
   try {
     await acceptTechnicianAssignment(id);
   } catch (err) {
-    const message = friendlyError(err, 'Could not accept assignment.', 'workshop-form-handlers');
-    redirect(`/workshop/job-cards/${id}?error=${encodeURIComponent(message)}`);
+    const message = friendlyError(err, 'Could not accept the assignment.', 'workshop-form-handlers');
+    redirect(`/workshop/job-cards/${id}?error=${encodeURIComponent(message)}#technician`);
   }
   revalidatePath(`/workshop/job-cards/${id}`);
+  redirect(`/workshop/job-cards/${id}?status=technician-accepted#technician`);
 }
 
 export async function rejectTechnicianAssignmentFormAction(formData: FormData) {
@@ -223,10 +224,11 @@ export async function rejectTechnicianAssignmentFormAction(formData: FormData) {
   try {
     await rejectTechnicianAssignment(id, str(formData, 'reason'));
   } catch (err) {
-    const message = friendlyError(err, 'Could not reject assignment.', 'workshop-form-handlers');
-    redirect(`/workshop/job-cards/${id}?error=${encodeURIComponent(message)}`);
+    const message = friendlyError(err, 'Could not decline the assignment.', 'workshop-form-handlers');
+    redirect(`/workshop/job-cards/${id}?error=${encodeURIComponent(message)}#technician`);
   }
   revalidatePath(`/workshop/job-cards/${id}`);
+  redirect(`/workshop/job-cards/${id}?status=technician-declined#technician`);
 }
 
 export async function reassignSupervisorFormAction(formData: FormData) {
@@ -406,16 +408,17 @@ export async function recordPaymentFormAction(formData: FormData) {
 
 export async function assignTechnicianFormAction(formData: FormData) {
   const jobCardId = str(formData, 'jobCardId');
+  // "No technician" is a real choice when changing (the job has nobody for now).
   const technicianId = str(formData, 'technicianId');
-  if (!technicianId) return; // "Unassigned" placeholder selected — nothing to do
   try {
     await assignTechnician(jobCardId, technicianId);
   } catch (err) {
     const message = friendlyError(err, 'Could not assign the technician.', 'workshop-form-handlers');
-    redirect(`/workshop/job-cards/${jobCardId}?error=${encodeURIComponent(message)}`);
+    redirect(`/workshop/job-cards/${jobCardId}?error=${encodeURIComponent(message)}#technician`);
   }
   revalidatePath(`/workshop/job-cards/${jobCardId}`);
   revalidatePath('/workshop/job-cards');
+  redirect(`/workshop/job-cards/${jobCardId}?status=technician-saved#technician`);
 }
 
 export async function requestJobCardCancellationFormAction(formData: FormData) {

@@ -1,13 +1,13 @@
 /**
- * The short job flow: Check in → Inspection (optional) → Estimate → Send to
- * customer → Work in progress → Ready for collection → Collected and closed,
- * with the supervisor's and technician's steps only when a job needs them.
+ * The job timeline: Checked in → Examined (optional) → Estimate → Approved →
+ * Work in progress → QC → Ready → Released, with the supervisor's and
+ * technician's steps only when a job needs them.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { jobFlowSteps, currentFlowStep, flowReason, type FlowJob } from '../lib/job-flow';
+import { jobFlowSteps, currentFlowStep, flowReason, TIMELINE, type FlowJob } from '../lib/job-flow';
 import { skipsAStep } from '../lib/job-card-status-rules';
 
 const t = new Date('2026-12-01T09:00:00Z');
@@ -18,13 +18,31 @@ const base: FlowJob = {
 };
 const states = (j: FlowJob) => jobFlowSteps(j).map((s) => `${s.key}:${s.state}`);
 
-test('seven steps by default; inspection is next after check-in', () => {
-  assert.deepEqual(states(base), ['check-in:done', 'inspection:current', 'estimate:waiting', 'send:waiting', 'work:waiting', 'ready:waiting', 'collected:waiting']);
+test('eight steps by default, in the workshop words; the examination is next after check-in', () => {
+  assert.deepEqual(states(base), ['check-in:done', 'inspection:current', 'estimate:waiting', 'approved:waiting', 'work:waiting', 'qc:waiting', 'ready:waiting', 'collected:waiting']);
+  assert.deepEqual(jobFlowSteps(base).map((s) => s.label), [...TIMELINE]);
+  assert.deepEqual([...TIMELINE], ['Checked in', 'Examined', 'Estimate', 'Approved', 'Work in progress', 'QC', 'Ready', 'Released']);
+});
+
+test('the estimate is done once sent; Approved once the customer says yes; QC once the work is checked', () => {
+  const draft = { status: 'DRAFT', managerApprovedAt: null, customerNotifiedAt: null, customerApprovedAt: null };
+  const inspected = { ...base, inspectedAt: t, inspectedByName: 'Musa Bello' };
+  assert.equal(jobFlowSteps(inspected)[1]!.detail, 'By Musa Bello');
+  assert.equal(jobFlowSteps({ ...inspected, estimate: draft }).find((s) => s.key === 'estimate')?.detail, 'Being written');
+  const ready = { ...draft, status: 'MANAGER_APPROVED', managerApprovedAt: t };
+  assert.equal(jobFlowSteps({ ...inspected, estimate: ready }).find((s) => s.key === 'estimate')?.detail, 'Ready to send to the customer');
+  const sent = { ...ready, customerNotifiedAt: t };
+  assert.equal(currentFlowStep({ ...inspected, status: 'AWAITING_CUSTOMER_APPROVAL', estimate: sent }), 'approved');
+  const yes = { ...sent, customerApprovedAt: t };
+  assert.equal(currentFlowStep({ ...inspected, status: 'IN_PROGRESS', workStartedAt: t, estimate: yes }), 'qc');
+  assert.equal(currentFlowStep({ ...inspected, status: 'IN_PROGRESS', workStartedAt: t, qcPassedAt: t, estimate: yes }), 'ready');
+  assert.equal(currentFlowStep({ ...inspected, status: 'COMPLETED', workStartedAt: t, completedAt: t, estimate: yes }), 'ready');
+  assert.equal(currentFlowStep({ ...inspected, status: 'READY_FOR_COLLECTION', workStartedAt: t, readyForCollectionAt: t, estimate: yes }), 'collected');
 });
 
 test('the approval steps appear only when a job needs them', () => {
   const keys = jobFlowSteps({ ...base, needsSignOff: true, supervisorName: 'Supervisor One' }).map((s) => s.key);
-  assert.deepEqual(keys, ['check-in', 'inspection', 'estimate', 'supervisor', 'send', 'work', 'technician', 'ready', 'collected']);
+  assert.deepEqual(keys, ['check-in', 'inspection', 'estimate', 'supervisor', 'approved', 'work', 'technician', 'qc', 'ready', 'collected']);
   assert.equal(jobFlowSteps({ ...base, needsSignOff: true, supervisorName: 'Supervisor One' }).find((s) => s.key === 'supervisor')?.detail, 'Supervisor: Supervisor One');
 });
 
@@ -39,7 +57,7 @@ test('a skipped inspection shows its reason and the estimate is next', () => {
 test('moving on without recording a step shows it as skipped, never current again', () => {
   const j = { ...base, status: 'IN_PROGRESS', workStartedAt: t };
   const s = jobFlowSteps(j);
-  assert.deepEqual(s.map((x) => x.state), ['done', 'skipped', 'skipped', 'skipped', 'done', 'current', 'waiting']);
+  assert.deepEqual(s.map((x) => x.state), ['done', 'skipped', 'skipped', 'skipped', 'done', 'current', 'waiting', 'waiting']);
   assert.equal(s[1]!.detail, 'Not recorded');
 });
 
