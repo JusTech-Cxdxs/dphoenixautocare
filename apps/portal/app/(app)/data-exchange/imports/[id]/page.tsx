@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { guardAnyPage } from '@/lib/authz/server';
+import { financeConfirmsImports, guardAnyPage } from '@/lib/authz/server';
 import { getImportJob } from '@/lib/actions/data-exchange';
 import { ENTITIES, sourceWords } from '@/lib/data-exchange/fields';
 import { importStatus } from '@/lib/data-exchange/status';
@@ -11,7 +11,8 @@ export const dynamic = 'force-dynamic';
 
 export default async function ImportJobPage({ params }: { params: Promise<{ id: string }> }) {
   // Finance too: they confirm the value of opening-stock imports (the action shows them stock imports only).
-  await guardAnyPage(['dataexchange.import.run', 'dataexchange.import.approve', 'workshop.payment.record'], '/data-exchange/imports');
+  // Never the Front Desk: Data Exchange is the MD's in this edition (financeConfirmsImports).
+  if (!(await financeConfirmsImports())) await guardAnyPage(['dataexchange.import.run', 'dataexchange.import.approve'], '/data-exchange/imports');
   const { id } = await params;
   const job = await getImportJob(id).catch(() => null);
   if (!job) notFound();

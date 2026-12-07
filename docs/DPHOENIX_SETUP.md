@@ -85,9 +85,9 @@ digits). On a computer: `openssl rand -base64 48`.
 | `DATABASE_URL` | transaction pooler string (step 1.2) |
 | `DIRECT_URL` | session pooler string (step 1.2) |
 | `BETTER_AUTH_SECRET` | a random secret — **the same value in both projects** |
-| `BETTER_AUTH_URL` | the staff portal address, e.g. `https://dphoenix-staff.vercel.app` (later `https://portal.DOMAIN`, see [DOMAIN_AND_EMAIL_SETUP.md](DOMAIN_AND_EMAIL_SETUP.md)) |
+| `BETTER_AUTH_URL` | the staff portal address, e.g. `https://dphoenix-staff.vercel.app` (now `https://portal.dphoenixautocare.com`, see [DOMAIN_AND_EMAIL_SETUP.md](DOMAIN_AND_EMAIL_SETUP.md)) |
 | `NEXT_PUBLIC_PORTAL_URL` | the same staff portal address |
-| `NEXT_PUBLIC_WEBSITE_URL` | the customer portal address, e.g. `https://dphoenix-customers.vercel.app` (later `https://my.DOMAIN`) |
+| `NEXT_PUBLIC_WEBSITE_URL` | the customer portal address, e.g. `https://dphoenix-customers.vercel.app` (now `https://my.dphoenixautocare.com`) |
 | `NEXT_PUBLIC_ORGANISATION_NAME` | `D'Phoenix Autocare` |
 | `MASTER_ADMIN_NAME` | your name as it should appear |
 | `MASTER_ADMIN_EMAIL` | `<your email>` — your first sign-in (the platform administrator) |
@@ -447,10 +447,11 @@ model supports tool calling — for example OpenAI (`https://api.openai.com/v1`)
 
 ## 7. Your domain (recommended)
 
-Everything for the move to the company's own domain (`portal.DOMAIN` for staff, `my.DOMAIN` for
-customers, Zoho Mail for the company mailbox and Resend for the system's emails) is in
-[DOMAIN_AND_EMAIL_SETUP.md](DOMAIN_AND_EMAIL_SETUP.md): the DNS records, the Vercel steps, the
-environment variables for both projects and the buttons for the main website.
+Everything for the company's own domain (`portal.dphoenixautocare.com` for staff,
+`my.dphoenixautocare.com` for customers, Zoho Mail for the company mailbox and Resend for the
+system's emails) is in [DOMAIN_AND_EMAIL_SETUP.md](DOMAIN_AND_EMAIL_SETUP.md): the DNS records
+(managed in Vercel), the environment variables for both projects and the one "Client Portal"
+button for the main website.
 
 ## 8. Branding — what is already done
 
