@@ -10,7 +10,7 @@ import { BackLink, PageTitle } from '@/components/ui';
 import { QC_FINAL, QC_SECTIONS, qcAnswerLabel } from '@/lib/workshop/qc-checklist';
 
 const card = 'rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-4 sm:p-5';
-const stamp = (d: Date) => d.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const stamp = (d: Date) => d.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' });
 
 /**
  * The QC checklist for one job: filled in by the person who does QC (the MD,

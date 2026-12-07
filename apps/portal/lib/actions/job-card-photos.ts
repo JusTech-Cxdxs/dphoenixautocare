@@ -81,6 +81,12 @@ export async function uploadJobCardPhoto(f: FormData): Promise<{ ok: true; id: s
     if (!r || !(await Promise.all(ADD_PHOTOS.map((k) => allows(k, r.rec)))).some(Boolean)) throw new PhotoError('You can look at these photos, but adding them is for Front Desk and the people working on this job.');
     const stage = String(f.get('stage') ?? 'CHECK_IN');
     if (!isPhotoStage(stage)) throw new PhotoError('Choose when the photo was taken.');
+    if (stage === 'CHECK_IN') {
+      // Check-in photos belong to the check-in: taken by whoever fills it in, and fixed once the customer has signed.
+      if (!(await allows('workshop.job_card.create', r.rec))) throw new PhotoError('Check-in photos are taken by Front Desk at check-in. Add yours at the step you are working on.');
+      const signed = await prisma.jobCardCheckIn.findUnique({ where: { jobCardId }, select: { completedAt: true } });
+      if (signed?.completedAt) throw new PhotoError('The check-in is signed, so its photos are fixed. Add new photos at the step you are working on.');
+    }
     const file = f.get('photo');
     if (!(file instanceof Blob) || file.size === 0) throw new PhotoError('Choose a photo.');
     if (file.size > MAX_PHOTO_BYTES) throw new PhotoError('That photo is too large. Take it again, or choose a smaller one.');

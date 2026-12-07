@@ -20,7 +20,7 @@ import { customerLinks } from '@/lib/customer-links-core';
 
 const input = 'min-h-11 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
 const card = 'rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5';
-const stamp = (d: Date) => d.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const stamp = (d: Date) => d.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' });
 
 /**
  * The check-in Job Order for one Job Card: the form (tap to answer), the
@@ -69,7 +69,7 @@ export default async function CheckInPage({ params, searchParams }: { params: Pr
   };
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-6 sm:px-8">
+    <div className="mx-auto max-w-4xl px-4 pb-24 pt-6 sm:px-8">
       <BackLink href={`/workshop/job-cards/${id}`} label={<>Back to Job Card {jobCard.jobNumber}</>} className="mb-4" />
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <PageTitle icon="clipboard">Check-in: Job Order</PageTitle>
@@ -85,20 +85,20 @@ export default async function CheckInPage({ params, searchParams }: { params: Pr
         </div>
       </div>
       <p className="mb-5 text-sm text-[var(--ejo-text-muted)]">
-        Job Card {jobCard.jobNumber} · {checkIn.vehicle.plateNumber} · {checkIn.customer.fullName}
+        Job Card {jobCard.jobNumber} · {checkIn.vehicle.plateNumber || 'No plate'} · {checkIn.customer.fullName}
       </p>
 
       {error ? <div className="mb-4"><FormFeedbackBanner kind="error" message={error} /></div> : null}
 
       {editing ? (
-        <CheckInForm jobCardId={id} values={values} photoCounts={photoCounts} photosReady={photoData.canAdd && photoData.storageReady} />
+        <CheckInForm jobCardId={id} values={values} photoCounts={photoCounts} photosReady={photoData.canAdd && photoData.storageReady && !done} />
       ) : (
         <CheckInSummary view={checkIn} />
       )}
 
       <div className="mt-5">
         <JobCardPhotos
-          jobCardId={id} photos={photoData.photos} canAdd={photoData.canAdd && !finished} storageReady={photoData.storageReady}
+          jobCardId={id} photos={photoData.photos} canAdd={photoData.canAdd && editing && !done} storageReady={photoData.storageReady}
           myUserId={me.userId ?? null} mayRemoveAny={mayRemoveAny} stage="CHECK_IN" guided={editing} title="Check-in photos"
         />
       </div>

@@ -264,3 +264,17 @@ test('the feedback request goes on the free one-tap WhatsApp too: the MD sends i
   assert.doesNotMatch(src.slice(src.indexOf('export async function getReleaseView'), src.indexOf('export async function feedbackWhatsApp')), /feedbackToken: rel/, 'the token is not in the view the print page reads');
   assert.match(read('app/(app)/workshop/job-cards/[id]/release/page.tsx'), /testId="release-feedback-whatsapp"/);
 });
+
+test('examination, QC and release times are shown in Lagos time (the server runs on UTC)', () => {
+  for (const f of [
+    'app/(app)/workshop/job-cards/[id]/examination/page.tsx',
+    'app/(app)/workshop/job-cards/[id]/qc/page.tsx',
+    'app/(app)/workshop/job-cards/[id]/release/page.tsx',
+    'app/(app)/workshop/qc/page.tsx',
+    'lib/workshop/examination.ts',
+  ]) {
+    for (const line of read(f).split('\n').filter((l) => /toLocale(Date)?String\('en-GB'/.test(l))) {
+      assert.match(line, /timeZone: 'Africa\/Lagos'/, `${f}: ${line.trim()}`);
+    }
+  }
+});

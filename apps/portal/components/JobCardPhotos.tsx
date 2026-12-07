@@ -8,7 +8,7 @@ import { shrinkPhoto } from '@/lib/workshop/shrink-photo';
 import { CHECK_IN_PHOTO_SLOTS, inventoryItem, photoSlotLabel } from '@/lib/check-in/job-order';
 import { Icon } from '@/components/ui';
 
-const when = (d: Date | string) => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const when = (d: Date | string) => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' });
 const slotName = (slot: string | null) => (slot ? photoSlotLabel(slot) || inventoryItem(slot)?.label || '' : '');
 
 /** Sends one or more photos (each shrunk first). Returns the first error, or null. */
@@ -52,9 +52,9 @@ export function PhotoButton({ jobCardId, stage, slot, label, count = 0 }: { jobC
     startTransition(() => router.refresh());
   }
   return (
-    <span className="inline-flex flex-col">
+    <span className="inline-flex shrink-0 flex-col">
       <button type="button" disabled={Boolean(busy)} onClick={() => input.current?.click()} data-testid={`photo-button-${slot}`}
-        className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 text-xs font-medium text-[var(--ejo-text)] hover:border-[var(--ejo-primary)] disabled:opacity-60">
+        className="inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 text-xs font-medium text-[var(--ejo-text)] hover:border-[var(--ejo-primary)] disabled:opacity-60">
         <Icon name="plus" size={14} /> {busy ?? (count ? `${label} (${count})` : label)}
       </button>
       <input ref={input} type="file" accept="image/*" capture="environment" className="hidden" aria-label={label} onChange={(e) => void upload(e.target.files)} data-testid={`photo-input-${slot}`} />
@@ -134,8 +134,8 @@ export function JobCardPhotos({
               const n = photos.filter((p) => p.stage === 'CHECK_IN' && p.slot === s.slot).length;
               return (
                 <li key={s.slot} className="flex items-center justify-between gap-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-2" data-testid={`guided-${s.slot}`} data-done={n > 0 ? 'yes' : 'no'}>
-                  <span className="flex items-center gap-2 text-sm text-[var(--ejo-text)]">
-                    <span aria-hidden className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${n ? 'bg-[var(--ejo-success)] text-white' : 'border border-[var(--ejo-border)] text-transparent'}`}>✓</span>
+                  <span className="flex min-w-0 items-center gap-2 text-sm text-[var(--ejo-text)]">
+                    <span aria-hidden className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${n ? 'bg-[var(--ejo-success)] text-white' : 'border border-[var(--ejo-border)] text-transparent'}`}>✓</span>
                     {s.label}
                     {n ? <span className="sr-only"> (done)</span> : null}
                   </span>
