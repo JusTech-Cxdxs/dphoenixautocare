@@ -63,3 +63,9 @@ test('no <select> that lists staff is left as a plain list', () => {
   }
   assert.deepEqual(offenders, []);
 });
+
+test('the health check says whether photo storage is set up, never how', () => {
+  const src = read('app/api/health/route.ts');
+  assert.match(src, /photos: photoStorage\(\) \? 'ready' : 'not set up'/);
+  assert.ok(!/SUPABASE|bucket|\.key\b|\.url\b/.test(src.replace(/\/\*[\s\S]*?\*\//g, '')), 'no address, bucket or key in the answer');
+});
