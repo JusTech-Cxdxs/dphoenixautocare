@@ -17,7 +17,7 @@ const input = 'min-h-11 w-full rounded-[var(--ejo-radius-md)] border border-[var
 const card = 'rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-4 sm:p-5';
 const lbl = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]';
 const pill = 'inline-flex min-h-11 items-center justify-center rounded-full px-4 text-sm font-semibold';
-const stamp = (d: Date) => d.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const stamp = (d: Date) => d.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' });
 
 /** Grade colours: green OK, amber soon, red urgent (with the word, never colour alone). */
 const GRADE_STYLE: Record<FindingGrade, { chip: string; on: string; dot: string }> = {

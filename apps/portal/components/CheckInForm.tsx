@@ -26,7 +26,7 @@ const input = 'min-h-11 w-full rounded-[var(--ejo-radius-md)] border border-[var
 const label = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]';
 const card = 'rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5';
 const chip = (on: boolean, tone: 'ok' | 'warn' | 'bad' | 'plain' = 'plain') =>
-  `inline-flex min-h-11 items-center justify-center rounded-full border px-4 text-sm font-medium transition ${
+  `inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full border px-3 text-sm font-medium transition sm:px-4 ${
     on
       ? tone === 'ok' ? 'border-[var(--ejo-success)] bg-[var(--ejo-success)] text-white'
         : tone === 'warn' ? 'border-[var(--ejo-warning,#b45309)] bg-[var(--ejo-warning,#b45309)] text-white'
@@ -82,7 +82,8 @@ export function CheckInForm({ jobCardId, values, photoCounts, photosReady }: { j
       <input type="hidden" name="payload" value={payload} />
 
       <section className={card}>
-        <h2 className="mb-3 text-base font-semibold text-[var(--ejo-text)]">Customer</h2>
+        <h2 className="text-base font-semibold text-[var(--ejo-text)]">Customer</h2>
+        <p className="mb-3 mt-0.5 text-xs text-[var(--ejo-text-muted)]" data-testid="check-in-customer-note">A changed address or phone number here also updates the customer’s record.</p>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <span className={label}>Name</span>

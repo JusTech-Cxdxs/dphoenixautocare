@@ -6,7 +6,7 @@ import {
 const card = 'rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5';
 const dt = 'text-xs text-[var(--ejo-text-muted)]';
 const dd = 'text-sm font-medium text-[var(--ejo-text)] break-words';
-const stamp = (d: Date) => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const stamp = (d: Date) => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' });
 
 /** The check-in Job Order, read only: what was recorded and signed. */
 export function CheckInSummary({ view }: { view: CheckInView }) {

@@ -3,7 +3,7 @@ import { listQcQueue } from '@/lib/actions/quality-check';
 import { PageTitle } from '@/components/ui';
 import { LoadingLink } from '@/components/LoadingLink';
 
-const stamp = (d: Date) => d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const stamp = (d: Date) => d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' });
 
 /** The QC queue: every job waiting for its quality check, for the person who does QC (Organisation → How the workshop runs). */
 export default async function QcQueuePage() {

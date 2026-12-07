@@ -855,7 +855,7 @@ export default async function JobCardDetailPage({
               <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Check-in: Job Order</h2>
               <p className="mt-0.5 text-sm text-[var(--ejo-text-muted)]">
                 {checkIn.completedAt
-                  ? `Signed by the customer on ${checkIn.completedAt.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.`
+                  ? `Signed by the customer on ${checkIn.completedAt.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' })}.`
                   : checkIn.saved ? 'Saved. Waiting for the customer’s signature.' : 'Not filled in yet: warning lights, fuel, inventory, photos and the customer’s signature.'}
               </p>
             </div>
