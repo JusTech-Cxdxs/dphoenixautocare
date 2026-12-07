@@ -78,7 +78,7 @@ import { WhatsAppLink } from '@/components/WhatsAppLink';
 import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
 import { SendEstimatePanel } from '@/components/SendEstimatePanel';
 import { whatsAppConfigured } from '@/lib/whatsapp/send';
-import { JOB_CARD_NOTICES, customerCanWhatsApp, customerWhatsAppUrl, jobCardNoticeMessage, readyForCollectionMessage, refundMessage, type JobCardNotice } from '@/lib/whatsapp-messages';
+import { jobCardNoticesFor, customerCanWhatsApp, customerWhatsAppUrl, jobCardNoticeMessage, readyForCollectionMessage, refundMessage, type JobCardNotice } from '@/lib/whatsapp-messages';
 import { workshopContactFor } from '@/lib/workshop-core';
 import { websiteBaseUrl } from '@/lib/portal-url';
 import { customerLinks } from '@/lib/customer-links-core';
@@ -639,11 +639,12 @@ export default async function JobCardDetailPage({
   // (lib/actions/whatsapp makeWhatsAppMessage). No usable phone, no button.
   const canWhatsApp = customerCanWhatsApp(jobCard.customer);
   // The status notice the customer was emailed for where the Job Card is now (checked in … closed), as WhatsApp.
-  const noticeKind = (JOB_CARD_NOTICES as readonly string[]).includes(jobCard.status) ? (jobCard.status as JobCardNotice) : null;
+  // The internal steps (quality check, passed) only when the organisation tells customers about them (off in this edition).
+  const noticeKind = (jobCardNoticesFor(jobCard.branch.businessUnit.organisation.customerHearsInternalSteps === true) as readonly string[]).includes(jobCard.status) ? (jobCard.status as JobCardNotice) : null;
   const noticeWhatsApp = noticeKind
     ? customerWhatsAppUrl(jobCard.customer, jobCardNoticeMessage({ notice: noticeKind, customerName: jobCard.customer.fullName, organisation: asOrganisation, vehicle: waVehicle, jobNumber: jobCard.jobNumber, collectedByName: jobCard.collectedByName ?? null, portalUrl: customerLinks(websiteBaseUrl()).jobCard(jobCard.id), workshop: workshopContact }))
     : null;
-  const NOTICE_LABEL: Record<JobCardNotice, string> = { CHECKED_IN: 'Checked in', IN_PROGRESS: 'Work started', CHECKED_OUT: 'Collected', CANCELLED: 'Cancelled', CLOSED: 'Closed' };
+  const NOTICE_LABEL: Record<JobCardNotice, string> = { CHECKED_IN: 'Checked in', IN_PROGRESS: 'Work started', QUALITY_CHECK: 'Final checks', COMPLETED: 'Checks passed', CHECKED_OUT: 'Collected', CANCELLED: 'Cancelled', CLOSED: 'Closed' };
   // A refund, as its receipt email (there is no refund PDF): Finance, who records refunds.
   const refundWhatsApp = (r: { referenceNumber: string; amount: unknown; method: string; recordedAt: Date }) => {
     const refundedBy = refunds.filter((x: (typeof refunds)[number]) => new Date(x.recordedAt).getTime() <= new Date(r.recordedAt).getTime()).reduce((sum: number, x: (typeof refunds)[number]) => sum + Number(x.amount ?? 0), 0);
@@ -1479,7 +1480,7 @@ export default async function JobCardDetailPage({
                 {estimate.customerApprovedAt ? (
                   <p className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-success)]/40 bg-[var(--ejo-success)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]">
                     <span className="font-medium">Approved by the customer</span> — {APPROVED_VIA_LABEL[estimate.customerApprovedVia ?? ''] ?? 'recorded'}
-                    {estimate.customerApprovedVia === 'PHONE' && estimate.customerApprovedByStaff ? ` (taken by ${estimate.customerApprovedByStaff.fullName})` : ''} on {formatDateTime(estimate.customerApprovedAt)}.
+                    {(estimate.customerApprovedVia === 'PHONE' || estimate.customerApprovedVia === 'WHATSAPP') && estimate.customerApprovedByStaff ? ` (taken by ${estimate.customerApprovedByStaff.fullName})` : ''} on {formatDateTime(estimate.customerApprovedAt)}.
                     {estimate.customerApprovalNote ? ` ${estimate.customerApprovalNote}` : ''}
                     {jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' && minimumDeposit > 0 ? ` The work starts once the deposit (${formatNaira(minimumDeposit)}) is recorded.` : ''}
                   </p>

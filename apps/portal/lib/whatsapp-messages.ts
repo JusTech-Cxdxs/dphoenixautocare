@@ -161,9 +161,14 @@ export function refundMessage(o: {
 }
 
 /** The Job Card notices the status emails send, in their words. */
-// Stage 4: no notice for the internal steps (quality check, road test, rework, parts).
-export type JobCardNotice = 'CHECKED_IN' | 'IN_PROGRESS' | 'CHECKED_OUT' | 'CANCELLED' | 'CLOSED';
+// Stage 4: the notices for the internal steps (quality check with its road
+// test, passing it) are offered only when the organisation tells customers
+// about internal steps (Organisation.customerHearsInternalSteps, off in this edition).
+export type JobCardNotice = 'CHECKED_IN' | 'IN_PROGRESS' | 'QUALITY_CHECK' | 'COMPLETED' | 'CHECKED_OUT' | 'CANCELLED' | 'CLOSED';
 export const JOB_CARD_NOTICES: readonly JobCardNotice[] = ['CHECKED_IN', 'IN_PROGRESS', 'CHECKED_OUT', 'CANCELLED', 'CLOSED'];
+export const INTERNAL_JOB_CARD_NOTICES: readonly JobCardNotice[] = ['QUALITY_CHECK', 'COMPLETED'];
+/** The notices the Job Card page offers, by the organisation's setting. */
+export const jobCardNoticesFor = (internalSteps: boolean): readonly JobCardNotice[] => (internalSteps ? [...JOB_CARD_NOTICES, ...INTERNAL_JOB_CARD_NOTICES] : JOB_CARD_NOTICES);
 
 /** A Job Card's status notice, as its email: checked in, work started, collected, cancelled, closed. */
 export function jobCardNoticeMessage(o: {
@@ -174,6 +179,9 @@ export function jobCardNoticeMessage(o: {
   const BODY: Record<JobCardNotice, string[]> = {
     CHECKED_IN: [`Thank you for bringing your ${v} to ${o.workshop.name}. We have checked it in under job card ${o.jobNumber}. Our team will look at it shortly.`, 'We will let you know when the estimate is ready.'],
     IN_PROGRESS: [`Work on your ${v} has started (job card ${o.jobNumber}).`, 'There is nothing you need to do for now. We will tell you when it is ready for collection.'],
+    // Only with Organisation.customerHearsInternalSteps on (off in this edition).
+    QUALITY_CHECK: [`The work on your ${v} is finished (job card ${o.jobNumber}). Our quality team is now carrying out final checks, including a road test.`],
+    COMPLETED: [`Your ${v} has passed our final quality inspection (job card ${o.jobNumber}). We are preparing it for collection and will send you the collection details shortly.`],
     CHECKED_OUT: [`This confirms that your ${v} has been collected (job card ${o.jobNumber})${o.collectedByName ? `, by ${o.collectedByName}` : ''}.`, 'If you did not collect it yourself or authorise this person, contact us straight away.'],
     CANCELLED: [`As you asked, job card ${o.jobNumber} for your ${v} has been cancelled. No more work will be done under it.`, 'If your vehicle is still with us, please arrange to collect it. If you paid anything towards this job, we will contact you about it.'],
     CLOSED: [`Job card ${o.jobNumber} for your ${v} is now closed. The work and payment are settled.`],
@@ -208,7 +216,7 @@ export function revisionMessage(o: {
 }): string {
   return [
     greeting(o.customerName, Boolean(o.organisation)),
-    `While working on your ${vehicleText(o.vehicle)} (job card ${o.jobNumber}), we found something else that needs attention: ${o.reason}.`,
+    `While working on your ${vehicleText(o.vehicle)} (job card ${o.jobNumber}), we found something else that needs attention: ${o.reason.trim().replace(/[.!\s]+$/, '')}.`,
     `The extra work comes to ${nairaText(o.added)}.${o.removed > 0 ? ` We are also taking ${nairaText(o.removed)} off the estimate.` : ''} You are only approving the new items; the work you approved before is not affected.`,
     `Please approve or decline it here: ${o.approvalUrl}`,
     signOff(o.workshop),
@@ -222,8 +230,8 @@ export function checkInRecordMessage(o: {
 }): string {
   return [
     greeting(o.customerName, Boolean(o.organisation)),
-    `The check-in for your ${vehicleText(o.vehicle)} under Job Card ${o.jobNumber} is signed. The fuel level, warning lights, the items we noted and the photos are recorded.`,
-    o.portalUrl ? `Your copy is in your customer portal: ${o.portalUrl}` : null,
+    `The check-in for your ${vehicleText(o.vehicle)} under job card ${o.jobNumber} is signed. The fuel level, warning lights, the items we noted and the photos are recorded.`,
+    o.portalUrl ? `Your copy is in your client portal: ${o.portalUrl}` : null,
     signOff(o.workshop),
   ].filter(Boolean).join('\n');
 }

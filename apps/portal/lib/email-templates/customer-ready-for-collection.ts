@@ -1,4 +1,4 @@
-import { renderEmailLayout, html, greeting, para, details, highlight } from './layout';
+import { renderEmailLayout, html, greeting, para, details, highlight, callout } from './layout';
 import { ordinal } from '../utils/ordinal';
 
 export type CustomerReadyForCollectionEmailOptions = {
@@ -12,6 +12,8 @@ export type CustomerReadyForCollectionEmailOptions = {
   logoUrl: string;
   companyName: string;
   branchName: string;
+  /** Only when the organisation tells customers about internal steps (Organisation.customerHearsInternalSteps, off in this edition). */
+  afterRework?: boolean;
 };
 
 export function renderCustomerReadyForCollectionEmail(o: CustomerReadyForCollectionEmailOptions): string {
@@ -19,6 +21,7 @@ export function renderCustomerReadyForCollectionEmail(o: CustomerReadyForCollect
   const bodyHtml = html`
     ${greeting(o.customerName)}
     ${para(`${reminder ? 'A reminder that your' : 'Your'} ${o.vehicleDescription} is ready for collection at ${o.branchName || 'the branch'}. You can collect it any time from now.`)}
+    ${o.afterRework ? callout('The additional work we told you about is complete.', 'success') : ''}
     ${highlight('Please collect by', o.dueDate, 'Storage charges may apply if the vehicle stays with us after this date.', 'warning')}
     ${details([
       ['Job card', o.jobNumber],

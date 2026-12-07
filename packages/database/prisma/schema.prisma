@@ -140,6 +140,12 @@ model Organisation {
   // (off by default), with its wording.
   invoiceWarrantyOn   Boolean @default(false)
   invoiceWarrantyText String?
+  // Stage 4: the customer is told about the workshop's internal steps too
+  // (the quality check and road test, the vehicle passing it, rework after a
+  // check, parts arriving). Off in this edition: the customer hears only
+  // check-in, estimate, extra work, work started, ready, invoice and receipts,
+  // collected, payment reminders and service due.
+  customerHearsInternalSteps Boolean @default(false)
   // Roles switched on beyond the edition's own two (Owner / MD and Front
   // Desk (Admin)): their slugs. A role not listed is hidden from the role
   // pickers; people who already hold it keep it.

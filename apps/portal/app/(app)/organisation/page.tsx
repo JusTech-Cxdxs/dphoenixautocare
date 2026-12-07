@@ -362,7 +362,7 @@ async function WhereCustomersPay({ organisationId }: { organisationId: string })
  * Desk sees the money totals. The Owner / MD changes these; everyone else
  * with this page reads them.
  */
-function HowTheWorkshopRuns({ organisation, mayChange }: { organisation: { id: string; estimateNeedsMdApproval: boolean; frontDeskSeesMoney: boolean; frontDeskActsAsSupervisor: boolean; qcBy?: string | null }; mayChange: boolean }) {
+function HowTheWorkshopRuns({ organisation, mayChange }: { organisation: { id: string; estimateNeedsMdApproval: boolean; frontDeskSeesMoney: boolean; frontDeskActsAsSupervisor: boolean; qcBy?: string | null; customerHearsInternalSteps?: boolean }; mayChange: boolean }) {
   const rows = [
     {
       name: 'estimateNeedsMdApproval', on: organisation.estimateNeedsMdApproval, label: 'The MD approves every estimate',
@@ -378,6 +378,11 @@ function HowTheWorkshopRuns({ organisation, mayChange }: { organisation: { id: s
       name: 'frontDeskActsAsSupervisor', on: organisation.frontDeskActsAsSupervisor, label: 'Front Desk acts as the workshop supervisor',
       off: 'Off: on new jobs, only the MD assigns technicians, accepts or declines for them and records their steps. A job opened while this was on keeps the Front Desk as its supervisor.',
       onText: 'On: the Front Desk assigns technicians, accepts or declines for them in one tap, and records their steps. Releasing a vehicle stays with the MD.',
+    },
+    {
+      name: 'customerHearsInternalSteps', on: organisation.customerHearsInternalSteps === true, label: 'Tell customers about internal steps',
+      off: 'Off: customers hear about check-in, the estimate, extra work, work started, ready for collection, the invoice and receipts, and collection. The quality check, road test, rework and parts arriving stay inside the workshop.',
+      onText: 'On: customers are also told when the vehicle goes into the quality check (with its road test), passes it, goes back for more work, or work resumes after parts arrive.',
     },
   ];
   return (

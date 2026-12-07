@@ -10,14 +10,16 @@ Every automatic WhatsApp message the portal and the client portal send. WhatsApp
 - **Category:** UTILITY for messages about the customer’s own vehicle, job, money or request; MARKETING for announcements (Meta’s rule). Meta may change a category when it reviews a template; that is fine.
 - **Replies:** the portal does not read WhatsApp replies; the footer asks people to call. If the business number is also on the WhatsApp Business app (coexistence), replies arrive there.
 
-## The 28 templates
+## The 30 templates
 
 | Name in Meta | Category | Header | For | When it is sent |
 | --- | --- | --- | --- | --- |
 | `dpa_job_checked_in` | UTILITY | None | Customers | The vehicle is checked in: a new Job Card (also a service that continues as a Job Card). |
 | `dpa_check_in_record` | UTILITY | None | Customers | The customer signs the check-in Job Order: their copy (fuel, warning lights, items noted, photos) is in the portal. |
 | `dpa_job_work_started` | UTILITY | None | Customers | Work starts on the vehicle (the Job Card moves to In progress). |
-| `dpa_job_completed` | UTILITY | None | Customers | A Vehicle Service is completed. (A Job Card sends its invoice instead: the internal checks never go to the customer.) |
+| `dpa_job_work_update` | UTILITY | None | Customers | Work resumes after waiting for parts, or the vehicle goes back for more work after its final checks. Not sent in this edition: only when "Tell customers about internal steps" is switched on (Organisation, How the workshop runs). |
+| `dpa_job_quality_check` | UTILITY | None | Customers | The work is done and the vehicle is in final quality checks. Not sent in this edition: only when "Tell customers about internal steps" is switched on (Organisation, How the workshop runs). |
+| `dpa_job_completed` | UTILITY | None | Customers | A Vehicle Service is completed. A Job Card sends its invoice instead; it sends this only when "Tell customers about internal steps" is switched on (Organisation, How the workshop runs), which is off in this edition. |
 | `dpa_ready_for_collection` | UTILITY | None | Customers | The vehicle is ready for collection; also the collection reminder from Vehicles in custody. |
 | `dpa_cancelled_vehicle_waiting` | UTILITY | None | Customers | A cancelled Job Card (or Vehicle Service) whose vehicle is still at the branch: the collection notice. |
 | `dpa_vehicle_collected` | UTILITY | None | Customers | The vehicle is checked out (collected). |
@@ -120,12 +122,67 @@ Thank you.
 | `{{3}}` | record | Job Card JC-2026-000123 |
 | `{{4}}` | link | https://www.example.com/customer-portal/dashboard/services/jc/abc123 |
 
+### `dpa_job_work_update`
+
+- **Category:** UTILITY
+- **Language:** English (`en`)
+- **Header:** None
+- **Sent:** Work resumes after waiting for parts, or the vehicle goes back for more work after its final checks. Not sent in this edition: only when "Tell customers about internal steps" is switched on (Organisation, How the workshop runs).
+
+**Body**
+
+```text
+Hello {{1}}, here is an update on your {{2}} under {{3}}.
+
+What is happening: {{4}}
+
+There is nothing you need to do. Follow each step in your client portal: {{5}}
+
+Thank you for your patience.
+```
+
+**Footer:** Automatic message. Please call the workshop to reach us.
+
+| Variable | What it is | Sample |
+| --- | --- | --- |
+| `{{1}}` | Greeting name (a person’s first name, or the organisation’s name) | Tolani |
+| `{{2}}` | vehicle | Toyota Camry (EKY 482 KJ) |
+| `{{3}}` | record | Job Card JC-2026-000123 |
+| `{{4}}` | update | the parts we were waiting for have arrived, and work has started again. |
+| `{{5}}` | link | https://www.example.com/customer-portal/dashboard/services/jc/abc123 |
+
+### `dpa_job_quality_check`
+
+- **Category:** UTILITY
+- **Language:** English (`en`)
+- **Header:** None
+- **Sent:** The work is done and the vehicle is in final quality checks. Not sent in this edition: only when "Tell customers about internal steps" is switched on (Organisation, How the workshop runs).
+
+**Body**
+
+```text
+Hello {{1}}, the work on your {{2}} under {{3}} is finished. Our quality team is now carrying out final checks, including a road test.
+
+Follow each step in your client portal: {{4}}
+
+We will let you know when it is ready.
+```
+
+**Footer:** Automatic message. Please call the workshop to reach us.
+
+| Variable | What it is | Sample |
+| --- | --- | --- |
+| `{{1}}` | Greeting name (a person’s first name, or the organisation’s name) | Tolani |
+| `{{2}}` | vehicle | Toyota Camry (EKY 482 KJ) |
+| `{{3}}` | record | Job Card JC-2026-000123 |
+| `{{4}}` | link | https://www.example.com/customer-portal/dashboard/services/jc/abc123 |
+
 ### `dpa_job_completed`
 
 - **Category:** UTILITY
 - **Language:** English (`en`)
 - **Header:** None
-- **Sent:** A Vehicle Service is completed. (A Job Card sends its invoice instead: the internal checks never go to the customer.)
+- **Sent:** A Vehicle Service is completed. A Job Card sends its invoice instead; it sends this only when "Tell customers about internal steps" is switched on (Organisation, How the workshop runs), which is off in this edition.
 
 **Body**
 
@@ -386,7 +443,7 @@ Thank you.
 | `{{1}}` | Greeting name (a person’s first name, or the organisation’s name) | Tolani |
 | `{{2}}` | vehicle | Toyota Camry (EKY 482 KJ) |
 | `{{3}}` | record | Job Card JC-2026-000123 |
-| `{{4}}` | reason | front brake discs worn below the limit |
+| `{{4}}` | reason | front brake discs worn below the limit. |
 | `{{5}}` | added | ₦45,000.00 |
 | `{{6}}` | link | https://www.example.com/approve/AbCdEf123 |
 | `{{7}}` | expiresOn | 28 November 2026 |

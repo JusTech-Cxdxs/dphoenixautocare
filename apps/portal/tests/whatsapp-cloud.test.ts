@@ -426,8 +426,13 @@ test('wiring: the customer’s Job Card journey, reminders, refunds, the welcome
   const w = read('lib/actions/workshop.ts');
   const status = w.slice(w.indexOf('export async function updateJobCardStatus('), w.indexOf('export async function approveJobCard('));
   for (const k of ['job_work_started', 'ready_for_collection', 'vehicle_collected']) assert.match(status, new RegExp(`key: '${k}'`), k);
-  // Stage 4: internal steps (quality check, rework, parts) never reach the customer.
-  for (const k of ['job_work_update', 'job_quality_check', 'job_completed']) assert.doesNotMatch(status, new RegExp(`key: '${k}'`), k);
+  // Stage 4: internal steps (quality check, rework, parts) reach the customer only
+  // through customerStatusMessage, which returns them only with
+  // Organisation.customerHearsInternalSteps on (off in this edition).
+  assert.match(status, /const message = customerStatusMessage\(\{ [^}]*\binternalSteps \}\);/);
+  for (const [m, k] of [['rework', 'job_work_update'], ['work_resumed', 'job_work_update'], ['quality_check', 'job_quality_check'], ['work_completed', 'job_completed']] as const) {
+    assert.match(status, new RegExp(`\\} else if \\(message === '${m}'\\) \\{\\s*// Only with Organisation\\.customerHearsInternalSteps on[^\\n]*\\n\\s*await whatsAppToCustomer\\(\\{ \\.\\.\\.waBase, key: '${k}'`), m);
+  }
   assert.match(body(w, 'createJobCard'), /key: 'job_checked_in'/);
   assert.match(body(w, 'sendApprovalReminder'), /key: 'estimate_reminder'/);
   assert.match(body(w, 'notifyOverdueCancelledVehicle'), /key: 'cancelled_vehicle_waiting'/);

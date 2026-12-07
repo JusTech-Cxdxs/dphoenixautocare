@@ -87,7 +87,11 @@ import { renderCustomerVehicleCheckedOutEmail } from '@/lib/email-templates/cust
 import { renderJobCardClosedStaffEmail } from '@/lib/email-templates/job-card-closed-staff';
 import { renderVehicleCheckedOutStaffEmail } from '@/lib/email-templates/vehicle-checked-out-staff';
 import { renderCustomerCollectionOverdueEmail } from '@/lib/email-templates/customer-collection-overdue';
+import { renderCustomerJobWorkUpdateEmail } from '@/lib/email-templates/customer-job-work-update';
 import { renderCustomerJobInProgressEmail } from '@/lib/email-templates/customer-job-in-progress';
+import { renderCustomerQualityCheckEmail } from '@/lib/email-templates/customer-quality-check';
+import { renderCustomerJobCompletedEmail } from '@/lib/email-templates/customer-job-completed';
+import { INTERNAL_STEP_STATUSES, customerStatusMessage } from '@/lib/workshop/customer-status-messages';
 import { renderCustomerReadyForCollectionEmail } from '@/lib/email-templates/customer-ready-for-collection';
 import { lagosYear } from '@/lib/utils/format-date';
 import { schedulePrediction, scheduleResolution } from '@/lib/enyo/predict/lines';
@@ -883,7 +887,7 @@ async function getJobCardUnscoped(id: string) {
       department: { select: { id: true, name: true } },
       createdBy: { select: { id: true, fullName: true } },
       // The organisation's billing switches travel with the branch (lib/estimate-billing billingOf).
-      branch: { select: { name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisation: { select: BILLING_SETTINGS_SELECT } } } } },
+      branch: { select: { name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisation: { select: { ...BILLING_SETTINGS_SELECT, customerHearsInternalSteps: true } } } } } },
       complaints: { orderBy: { sequenceNumber: 'asc' } },
       // Estimate lines and payments, for the Vehicle Collection Receipt.
       estimate: { include: { lineItems: { orderBy: estimateLineOrder(), include: { coveringWarranty: { select: { id: true, warrantyNumber: true } } } } } },
@@ -1434,15 +1438,25 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
   }
 
   // Customer emails on an actual transition into these statuses only.
-  // AWAITING_PARTS is internal and sends no customer email.
   // Stage 4: the customer hears only about the steps that matter to them:
   // work started (the first time only) and ready for collection. Internal
-  // steps never go to the customer: quality checks and road tests, rework
-  // after a failed check, waiting for parts and their arrival. When the work
-  // is complete the invoice email (issued above) tells them.
+  // steps (quality checks and road tests, passing them, rework after a failed
+  // check, parts arriving) go to the customer only when the organisation
+  // switches on "Tell customers about internal steps"
+  // (Organisation.customerHearsInternalSteps, off in this edition). When the
+  // work is complete the invoice email (issued above) tells them.
   const firstStart = status === JobCardStatus.IN_PROGRESS && !isReworkTransition && priorStatus !== JobCardStatus.AWAITING_PARTS
     && !(await prisma.auditLog.count({ where: { entityType: 'JobCard', entityId: id, action: { in: ['job_card.status_updated', 'job_card.step_skipped'] }, metadata: { path: ['to'], equals: 'IN_PROGRESS' } } }).catch(() => 0));
-  if (priorStatus !== status && (firstStart || status === JobCardStatus.READY_FOR_COLLECTION)) {
+  const internalSteps = priorStatus !== status && INTERNAL_STEP_STATUSES.includes(status)
+    ? (await prisma.branch.findUnique({ where: { id: jobCard.branchId }, select: { businessUnit: { select: { organisation: { select: { customerHearsInternalSteps: true } } } } } }).catch(() => null))?.businessUnit.organisation.customerHearsInternalSteps === true
+    : false;
+  // Has this Job Card been sent back for rework before? (This move isn't
+  // counted; its audit entry is written after these emails.) Asked only when
+  // the internal steps are told.
+  const reworkedBefore = internalSteps && (isReworkTransition
+    || (await prisma.auditLog.count({ where: { entityType: 'JobCard', entityId: id, action: 'job_card.rework_requested' } })) > 0);
+  const message = customerStatusMessage({ status, priorStatus, rework: isReworkTransition, firstStart, reworkedBefore, internalSteps });
+  if (message) {
     try {
       const orgContext = await getWorkshopOrgContext(jobCard.department?.name);
       const websiteUrl = websiteBaseUrl();
@@ -1463,12 +1477,44 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
       const wa = { customerId: jobCard.customerId, related: { type: 'JobCard', id }, vehicle: vehicleText(jobCard.vehicle), record: jobRecord(jobCard.jobNumber), link: dashboardUrl };
       const waBase = { customerId: wa.customerId, related: wa.related };
 
-      if (firstStart) {
+      if (message === 'work_started') {
         await whatsAppToCustomer({ ...waBase, key: 'job_work_started', values: { vehicle: wa.vehicle, record: wa.record, link: wa.link } });
         await sendEmail(
           jobCard.customer.email,
           `Work on your vehicle has started: job card ${jobCard.jobNumber}`,
           renderCustomerJobInProgressEmail(shared),
+        );
+      } else if (message === 'rework') {
+        // Only with Organisation.customerHearsInternalSteps on (off in this edition).
+        await whatsAppToCustomer({ ...waBase, key: 'job_work_update', values: { vehicle: wa.vehicle, record: wa.record, link: wa.link, update: 'during our final checks we found something we want to put right before we hand the vehicle back, so it has gone back into the workshop for that work.' } });
+        await sendEmail(
+          jobCard.customer.email,
+          `An update on your vehicle: job card ${jobCard.jobNumber}`,
+          renderCustomerJobWorkUpdateEmail({ ...shared, kind: 'REWORK' }),
+        );
+      } else if (message === 'work_resumed') {
+        // Only with Organisation.customerHearsInternalSteps on (off in this edition).
+        await whatsAppToCustomer({ ...waBase, key: 'job_work_update', values: { vehicle: wa.vehicle, record: wa.record, link: wa.link, update: 'the parts we were waiting for have arrived, and work has started again.' } });
+        await sendEmail(
+          jobCard.customer.email,
+          `Work on your vehicle has resumed: job card ${jobCard.jobNumber}`,
+          renderCustomerJobWorkUpdateEmail({ ...shared, kind: 'RESUMED' }),
+        );
+      } else if (message === 'quality_check') {
+        // Only with Organisation.customerHearsInternalSteps on (off in this edition).
+        await whatsAppToCustomer({ ...waBase, key: 'job_quality_check', values: { vehicle: wa.vehicle, record: wa.record, link: wa.link } });
+        await sendEmail(
+          jobCard.customer.email,
+          `Your vehicle is in final quality checks: job card ${jobCard.jobNumber}`,
+          renderCustomerQualityCheckEmail(shared),
+        );
+      } else if (message === 'work_completed') {
+        // Only with Organisation.customerHearsInternalSteps on (off in this edition).
+        await whatsAppToCustomer({ ...waBase, key: 'job_completed', values: { vehicle: wa.vehicle, record: wa.record, link: wa.link } });
+        await sendEmail(
+          jobCard.customer.email,
+          `Your vehicle passed its quality inspection: job card ${jobCard.jobNumber}`,
+          renderCustomerJobCompletedEmail({ ...shared, afterRework: reworkedBefore }),
         );
       } else {
         const dueDate = addWorkingDays(new Date(), READY_FOR_COLLECTION_GRACE_WORKING_DAYS);
@@ -1479,6 +1525,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
           renderCustomerReadyForCollectionEmail({
             ...shared,
             dueDate: dueDate.toLocaleDateString('en-NG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Africa/Lagos' }),
+            afterRework: internalSteps && reworkedBefore,
           }),
         );
       }
