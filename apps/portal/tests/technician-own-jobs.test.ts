@@ -62,3 +62,15 @@ test('a technician who declines a job goes back to their list (the job is no lon
   assert.match(h, /if \(await jobsAssignedOnly\(\)\) redirect\('\/workshop\/job-cards\?status=technician-declined'\);/);
   assert.match(read('app/(app)/workshop/job-cards/page.tsx'), /sp\.status === 'technician-declined'/);
 });
+
+test('a technician finds only the vehicles and customers on their jobs (lists, vehicle page and search)', () => {
+  const s = read('lib/authz/server.ts');
+  assert.match(s, /export async function onMyJobsOnly\(\)[\s\S]{0,120}if \(!\(await jobsAssignedOnly\(\)\)\) return null;\s*return \{ jobCards: \{ some: await jobReach\(\{ lens: false \}\) \} \};/);
+  const w = read('lib/actions/workshop.ts');
+  assert.match(w, /export async function listAllVehicles[\s\S]{0,900}const mine = \(await onMyJobsOnly\(\)\) \?\? \{\};[\s\S]{0,120}customer: fence,\s*\.\.\.mine,/);
+  assert.match(w, /export async function listCustomers[\s\S]{0,200}const mine = \(await onMyJobsOnly\(\)\) \?\? \{\};[\s\S]{0,150}\.\.\.mine,[\s\S]{0,400}: \{ \.\.\.\(await orgWhere\(\)\), \.\.\.mine \},/);
+  assert.match(read('lib/actions/vehicle-passport.ts'), /const onMine = await onMyJobsOnly\(\);[\s\S]{0,250}customerVehicle\.count\(\{ where: \{ id: vehicle\.id, \.\.\.onMine \} \}\)\)\) return null;/);
+  const search = read('lib/actions/search.ts');
+  assert.match(search, /find\(canWorkshop && \{ customer: mineOrg, \.\.\.\(onMine \?\? \{\}\) \}, \{ text: \['make', 'model'\]/);
+  assert.match(search, /find\(canCustomers && mineOrg && \{ \.\.\.mineOrg, \.\.\.\(onMine && !allowed\('crm\.view'\) \? onMine : \{\}\) \}/);
+});

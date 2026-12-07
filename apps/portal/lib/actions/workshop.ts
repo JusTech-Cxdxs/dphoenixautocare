@@ -8,7 +8,7 @@ import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
 import { emailColleaguesLater } from '@/lib/workflow-notify';
 
-import { allows, authorize, authorizeOnJobCard, getPrincipal, authorizeOnService, canSeeRecord, inMyOrganisation, jobReach, mayOpenJobCard, myOrganisationId, orgWhere, reachWhere, refuse, seeJobCard, seeVehicle, seePart, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
+import { allows, authorize, authorizeOnJobCard, getPrincipal, authorizeOnService, canSeeRecord, inMyOrganisation, jobReach, mayOpenJobCard, onMyJobsOnly, myOrganisationId, orgWhere, reachWhere, refuse, seeJobCard, seeVehicle, seePart, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
 import { givesFinalEstimateWord } from '@/lib/authz/catalogue';
 import { cleanEmail, cleanName, cleanPhone, cleanPrimaryAddress, normaliseTags } from '@/lib/crm';
 import { sendCustomerAccessEmail } from '@/lib/customer-access';
@@ -353,17 +353,20 @@ export async function listEligibleSupervisorsForJobCard(jobCardId: string): Prom
 
 export async function listCustomers(search?: string) {
   await requireUser();
+  // A technician lists only the customers on the jobs assigned to them.
+  const mine = (await onMyJobsOnly()) ?? {};
   return prisma.customer.findMany({
     where: search
       ? {
           ...(await orgWhere()),
+          ...mine,
           OR: [
             { fullName: { contains: search, mode: 'insensitive' } },
             { email: { contains: search, mode: 'insensitive' } },
             { phone: { contains: search, mode: 'insensitive' } },
           ],
         }
-      : await orgWhere(),
+      : { ...(await orgWhere()), ...mine },
     orderBy: { createdAt: 'desc' },
     take: 100,
     include: {
@@ -530,9 +533,12 @@ export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER'
   // Where each vehicle came from (created here or imported, which import) and when it entered EJO.
   const sf = parseSourceFilter(origin);
   const byOrigin = sourceWhere(sf, await importIdsFor(fence.organisationId ?? (await myOrganisationId()), sf)) as Prisma.CustomerVehicleWhereInput;
+  // A technician lists only the vehicles on the jobs assigned to them.
+  const mine = (await onMyJobsOnly()) ?? {};
   return prisma.customerVehicle.findMany({
     where: {
       customer: fence,
+      ...mine,
       ...byOrigin,
       ...(vehicleType ? { vehicleType } : {}),
       ...(q

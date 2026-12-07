@@ -11,13 +11,16 @@ import { openJobCard, jobNumber } from './workflows';
  */
 test.describe.configure({ mode: 'serial' });
 
-const MINE = { url: '', id: '', number: '' };
-const OTHER = { url: '', id: '', number: '' };
+const MINE = { url: '', id: '', number: '', plate: '', vin: '' };
+const OTHER = { url: '', id: '', number: '', plate: '', vin: '' };
 
 test('Front Desk opens two jobs; only one is assigned to the technician', async ({ page }) => {
   await as(page, 'receptionist');
   for (const [j, tag] of [[MINE, 'TMJ'], [OTHER, 'TOJ']] as const) {
-    const { plate } = await freshVehicle(tag);
+    const { id: vehicleId, plate } = await freshVehicle(tag);
+    j.plate = plate;
+    j.vin = `E2E${tag === 'TMJ' ? 'MNJ' : 'XTJ'}${Date.now().toString().slice(-11)}`;
+    await db().customerVehicle.update({ where: { id: vehicleId }, data: { chassisNumber: j.vin } });
     j.url = await openJobCard(page, { plate, complaint: 'Engine light on' });
     j.id = await jobCardIdFromUrl(j.url);
     j.number = await jobNumber(page);
@@ -52,6 +55,20 @@ test('the technician sees only the job assigned to them, and cannot open the oth
   expect(hits).toMatch(/^200 /);
   expect(hits).not.toContain(OTHER.number);
   expect(await search(MINE.number)).toContain(MINE.number);
+
+  // Vehicles: only the vehicle on their job, in the list, the search and its own page.
+  await open(page, '/workshop/vehicles');
+  await expect(page.getByText(MINE.plate).first()).toBeVisible();
+  await expect(page.getByText(OTHER.plate)).toHaveCount(0);
+  const plateHits = await search(OTHER.plate);
+  expect(plateHits).toMatch(/^200 /);
+  expect(plateHits).not.toContain(OTHER.plate);
+  expect(await search(MINE.plate)).toContain(MINE.plate);
+  await open(page, `/vehicles/${OTHER.vin}`);
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  await expect(page.getByText(OTHER.plate)).toHaveCount(0);
+  await open(page, `/vehicles/${MINE.vin}`);
+  await expect(page.getByText(MINE.plate).first()).toBeVisible();
 });
 
 test('once the other job is assigned to them, it opens', async ({ page }) => {

@@ -19,7 +19,7 @@
  */
 import { modelByCode } from '@/lib/plant/pdi';
 import { prisma } from '@ejo/database';
-import { allows, authorize, getPrincipal, myOrganisationId, orgWhere, jobReach, reachWhere, refuseDuringAssist } from '@/lib/authz/server';
+import { allows, authorize, getPrincipal, myOrganisationId, onMyJobsOnly, orgWhere, jobReach, reachWhere, refuseDuringAssist } from '@/lib/authz/server';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { requireUser } from '@/lib/actions/workshop';
 import { buildLife, currentStage, type LifeStage } from '@/lib/vehicle-life';
@@ -79,6 +79,11 @@ export async function getVehiclePassport(raw: string): Promise<VehiclePassport |
       select: { id: true, kind: true, eventDate: true, stage: true, result: true, inspector: true, reference: true, notes: true, model: true },
     }),
   ]);
+  // A technician (their own jobs only, and no other way in) opens only a vehicle on one of their jobs.
+  const onMine = await onMyJobsOnly();
+  if (onMine && !(await Promise.all(VIEWERS.filter((k) => k !== 'workshop.view').map((k) => allows(k)))).some(Boolean)) {
+    if (!vehicle || !(await prisma.customerVehicle.count({ where: { id: vehicle.id, ...onMine } }))) return null;
+  }
   const plantVehicle = await prisma.plantVehicle.findFirst({
     where: { ...fence, vinKey: vin },
     include: { branch: { select: { name: true } }, pdis: { where: { status: { not: 'CANCELLED' } }, orderBy: { createdAt: 'asc' }, include: { items: { orderBy: { sort: 'asc' }, select: { section: true, label: true, result: true } } } }, stationVisits: { orderBy: { sort: 'asc' }, select: { id: true, code: true, name: true, kind: true, status: true, startedAt: true, finishedAt: true, passedAt: true, _count: { select: { defects: true } } } }, qaAudits: { orderBy: { startedAt: 'asc' }, select: { id: true, number: true, result: true, demerits: true, startedAt: true, finishedAt: true } } },

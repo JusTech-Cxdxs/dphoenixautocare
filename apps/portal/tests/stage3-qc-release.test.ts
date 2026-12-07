@@ -240,6 +240,18 @@ test('a day after release the customer is asked for 1 to 5 stars and a comment, 
   assert.match(tpl, /'portal:customer-feedback-request': \{ whatsapp: \['feedback_request'\] \}/);
 });
 
+test('the daily feedback run sends with nobody signed in, and a failed send is tried again next day', () => {
+  const f = read('lib/workshop/feedback.ts');
+  // The names come from the job's own branch: never the signed-in person's workshop (there is none in the cron).
+  assert.doesNotMatch(f, /getWorkshopOrgContext|whereIWork|getWorkshopBranchId/);
+  assert.match(f, /jobCard: \{ select: \{[^\n]*branch: \{ select: \{ name: true, businessUnit: \{ select: \{ organisation: \{ select: \{ name: true \} \} \} \} \} \}/);
+  assert.match(f, /companyName: j\.branch\.businessUnit\.organisation\.name,\s*branchName: j\.branch\.name,/);
+  // A failed send releases its claim (only its own claim), so it is not marked sent.
+  assert.match(f, /catch \(err\) \{[\s\S]{0,300}updateMany\(\{ where: \{ id: r\.id, feedbackSentAt: now \}, data: \{ feedbackSentAt: null \} \}\)/);
+  // The email goes first; the WhatsApp (which never throws) after it, so a retry never sends the WhatsApp twice.
+  assert.ok(f.indexOf('await sendEmail(') < f.indexOf('await whatsAppToCustomer('));
+});
+
 // ── Additive schema and the data inventory ────────────────────────────
 
 test('the Stage 3 tables are new and declared in the data inventory', () => {

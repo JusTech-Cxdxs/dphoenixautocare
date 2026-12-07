@@ -487,6 +487,16 @@ export async function jobsAssignedOnly(): Promise<boolean> {
   return decide(await getPrincipal(), 'workshop.job_card.view').scope === 'ASSIGNED';
 }
 
+/**
+ * For a person who sees only their own jobs (a technician): the vehicles and
+ * customers on those jobs, as a filter for the Vehicles and Customers lists
+ * and the search. Null for everyone else (no extra filter).
+ */
+export async function onMyJobsOnly(): Promise<{ jobCards: { some: JobReach } } | null> {
+  if (!(await jobsAssignedOnly())) return null;
+  return { jobCards: { some: await jobReach({ lens: false }) } };
+}
+
 export type JobReach = { branchId?: string | { in: string[] }; AND?: { OR: ({ assignedTechnicianId: string } | { supervisorId: string } | { createdById: string })[] }[] };
 export async function jobReach(opts: { lens?: boolean } = {}): Promise<JobReach> {
   const p = await getPrincipal();

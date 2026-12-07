@@ -4,7 +4,7 @@ import { AREA_BRANCH_TYPES } from '@/lib/branch-types';
 import { prisma, type Prisma } from '@ejo/database';
 import { requireUser } from './workshop';
 import { navigationFor } from '@/lib/authz/navigation';
-import { firstReach, getBranchView, getPrincipal, jobOrServiceReach, jobReach as assignedJobReach, myOrganisationId, orgOwned, orgWhere, partsOfMyOrganisation, reachWhere, typedReach } from '@/lib/authz/server';
+import { firstReach, getBranchView, getPrincipal, jobOrServiceReach, jobReach as assignedJobReach, myOrganisationId, onMyJobsOnly, orgOwned, orgWhere, partsOfMyOrganisation, reachWhere, typedReach } from '@/lib/authz/server';
 import { ticketReachWhere } from '@/lib/support-rules';
 import { decide, STORE_COST_PERMISSIONS, type PermissionKey } from '@/lib/authz/catalogue';
 import { getSchedulingAccess } from './scheduling';
@@ -147,6 +147,8 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
     ? { AND: [await partsOfMyOrganisation(), sched.isAdmin ? {} : { OR: [{ ownerId: { in: sched.owners.map((o) => o.id) } }, { createdById: user.id }, { participants: { some: { userId: user.id } } }] }] }
     : null;
   const [mineOrg, owned] = await Promise.all([orgWhere(), orgOwned()]);
+  // A technician finds only the vehicles and customers on the jobs assigned to them.
+  const onMine = await onMyJobsOnly();
   const me = await prisma.user.findUnique({ where: { id: user.id }, select: { organisationId: true } });
   // Staff: same organisation; the platform team is never listed to organisations.
   const staffReach = { ...(me?.organisationId ? { organisationId: me.organisationId } : {}), ...(principal.isSuperAdmin ? {} : { roles: { none: { role: { isSuperAdmin: true } } } }) };
@@ -239,9 +241,9 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
       (w) => prisma.plantDefect.findMany({ where: W<Prisma.PlantDefectWhereInput>(w), take, orderBy: newest, select: { id: true, number: true, plantVehicleId: true, severity: true, status: true, description: true, vehicle: { select: { vin: true } } } })),
     find(plantOn && allowed('plant.view') && { AND: [sameOrg, await plantReach()] }, { numbers: [['QAA', 'number']] },
       (w) => prisma.plantQaAudit.findMany({ where: W<Prisma.PlantQaAuditWhereInput>(w), take, orderBy: newest, select: { id: true, number: true, result: true, demerits: true, vehicle: { select: { vin: true } } } })),
-    find(canWorkshop && { customer: mineOrg }, { text: ['make', 'model'], codes: ['plateNumber', 'chassisNumber', 'engineNumber'] },
+    find(canWorkshop && { customer: mineOrg, ...(onMine ?? {}) }, { text: ['make', 'model'], codes: ['plateNumber', 'chassisNumber', 'engineNumber'] },
       (w) => prisma.customerVehicle.findMany({ where: W<Prisma.CustomerVehicleWhereInput>(w), take, select: { id: true, make: true, model: true, plateNumber: true, chassisNumber: true, customer: { select: { fullName: true } } } })),
-    find(canCustomers && mineOrg, { text: ['fullName', 'email'], phones: ['phone', 'altPhone'] },
+    find(canCustomers && mineOrg && { ...mineOrg, ...(onMine && !allowed('crm.view') ? onMine : {}) }, { text: ['fullName', 'email'], phones: ['phone', 'altPhone'] },
       (w) => prisma.customer.findMany({ where: W<Prisma.CustomerWhereInput>(w), take, select: { id: true, fullName: true, phone: true } })),
     find(storeReach, { text: ['name'], codes: ['partNumber', 'barcode'] },
       (w) => prisma.part.findMany({ where: W<Prisma.PartWhereInput>(w), take, select: { id: true, branchId: true, partNumber: true, name: true } })),
