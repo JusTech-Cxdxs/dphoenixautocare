@@ -60,7 +60,7 @@ export default async function PrintCheckInPage({ params }: { params: Promise<{ i
         <Field label="PHONE (WORK)" value={v.customer.phone ?? ''} />
         <Field label="PHONE (HOME)" value={v.customer.altPhone ?? ''} />
         <Field label="DATE IN" value={formatDateTime(new Date(jobCard.createdAt))} />
-        <Field label="REGISTRATION" value={v.vehicle.plateNumber} />
+        <Field label="REGISTRATION" value={v.vehicle.plateNumber ?? ''} />
         <Field label="MAKE / MODEL" value={[v.vehicle.make, v.vehicle.model].filter(Boolean).join(' ')} />
         <Field label="YEAR" value={v.vehicle.year ? String(v.vehicle.year) : ''} />
         <Field label="VIN" value={v.vehicle.chassisNumber ?? ''} />

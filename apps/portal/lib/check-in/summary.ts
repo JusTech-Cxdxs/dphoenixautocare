@@ -49,12 +49,12 @@ export async function sendCheckInSummary(jobCardId: string): Promise<boolean> {
   try {
     await sendEmail(
       j.customer.email,
-      `Your check-in record: Job Card ${j.jobNumber} (${j.vehicle.plateNumber})`,
+      `Your check-in record: Job Card ${j.jobNumber}${j.vehicle.plateNumber ? ` (${j.vehicle.plateNumber})` : ''}`,
       renderCustomerCheckInSummaryEmail({
         customerName: j.customer.fullName,
         jobNumber: j.jobNumber,
         vehicleDescription: vehicle,
-        plateNumber: j.vehicle.plateNumber,
+        plateNumber: j.vehicle.plateNumber ?? 'no plate',
         odometer: j.mileageAtCheckIn != null ? `${j.mileageAtCheckIn.toLocaleString('en-NG')} km` : null,
         fuel: fuelLabel(c.fuelLevel),
         warningLights: [...c.warningLights.map(warningLightLabel), ...(c.warningOther ? [c.warningOther] : [])],

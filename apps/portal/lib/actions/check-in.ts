@@ -29,7 +29,7 @@ export type CheckInView = {
   jobNumber: string;
   status: string;
   customer: { id: string; fullName: string; address: string | null; email: string | null; phone: string | null; altPhone: string | null };
-  vehicle: { id: string; plateNumber: string; make: string | null; model: string | null; year: number | null; chassisNumber: string | null; colour: string | null; engineCapacity: string | null };
+  vehicle: { id: string; plateNumber: string | null; make: string | null; model: string | null; year: number | null; chassisNumber: string | null; colour: string | null; engineCapacity: string | null };
   mileageAtCheckIn: number | null;
   complaints: string[];
   fuelLevel: string | null;

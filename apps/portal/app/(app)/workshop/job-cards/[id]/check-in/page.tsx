@@ -45,7 +45,7 @@ export default async function CheckInPage({ params, searchParams }: { params: Pr
       emailLocked: hasEmail(checkIn.customer.email), phone: checkIn.customer.phone ?? '', altPhone: checkIn.customer.altPhone ?? '',
     },
     vehicle: {
-      plateNumber: checkIn.vehicle.plateNumber, makeModel: [checkIn.vehicle.make, checkIn.vehicle.model].filter(Boolean).join(' '),
+      plateNumber: checkIn.vehicle.plateNumber ?? '', makeModel: [checkIn.vehicle.make, checkIn.vehicle.model].filter(Boolean).join(' '),
       year: checkIn.vehicle.year ? String(checkIn.vehicle.year) : '', chassisNumber: checkIn.vehicle.chassisNumber ?? '',
       odometer: checkIn.mileageAtCheckIn != null ? String(checkIn.mileageAtCheckIn) : '', colour: checkIn.vehicle.colour ?? '', engineCapacity: checkIn.vehicle.engineCapacity ?? '',
     },
