@@ -1,7 +1,7 @@
 'use server';
 
 import { prisma } from '@ejo/database';
-import { authorize, orgWhere, reachWhere, refuseDuringAssist, seeOrNull } from '@/lib/authz/server';
+import { authorize, jobReach, orgWhere, reachWhere, refuseDuringAssist, seeJobCard, seeOrNull } from '@/lib/authz/server';
 import { writeAuditLog, workshopContactFor, bankDetailsFor } from '@/lib/workshop-core';
 import { friendlyError } from '@/lib/errors';
 import { websiteBaseUrl } from '@/lib/portal-url';
@@ -21,8 +21,9 @@ const KEY = 'finance.receivables.view' as const;
 
 export async function getOwedAndOverdue(opts: { customerId?: string } = {}) {
   await authorize(KEY, undefined, 'getOwedAndOverdue', 'Only the MD sees what is owed and overdue.');
-  const [org, reach] = await Promise.all([orgWhere(), reachWhere(KEY)]);
-  const rows = await receivables({ ...org, ...reach, ...(opts.customerId ? { customerId: opts.customerId } : {}) });
+  // The invoices in reach, and only on Job Cards this person may see (jobReach: a technician's own jobs, were the list ever switched on for one).
+  const [org, reach, jobs] = await Promise.all([orgWhere(), reachWhere(KEY), jobReach()]);
+  const rows = await receivables({ ...org, ...reach, jobCard: jobs, ...(opts.customerId ? { customerId: opts.customerId } : {}) });
   const total = (f: (r: Receivable) => boolean) => Math.round(rows.filter(f).reduce((s, r) => s + r.balance, 0) * 100) / 100;
   return {
     rows,
@@ -43,6 +44,8 @@ async function invoiceInReach(invoiceId: string, where: string) {
   const inv = await prisma.invoice.findUnique({ where: { id: String(invoiceId ?? '') }, select: { id: true, branchId: true, organisationId: true, invoiceNumber: true, jobCardId: true } });
   const org = await orgWhere();
   if (!inv || (org.organisationId && inv.organisationId !== org.organisationId)) return null;
+  // Its Job Card must be one this person may open, as on the list.
+  if (!(await seeJobCard(inv.jobCardId, where).then(() => true, () => false))) return null;
   return seeOrNull(KEY, inv, where);
 }
 

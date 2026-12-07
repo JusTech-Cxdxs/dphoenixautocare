@@ -102,6 +102,12 @@ export function reminderStageLabel(stage: string): string {
   return stage;
 }
 
+/** An address a payment reminder can really go to: present, and not a reserved placeholder (".invalid", which is never sent to), so a reminder is never logged as sent when nothing went. */
+export function reminderEmailable(email: string | null | undefined): email is string {
+  if (typeof email !== 'string' || !email.trim()) return false;
+  return !email.split(',').every((t) => /\.invalid$/i.test(t.trim()));
+}
+
 /** The ages the Owed and overdue list groups by. */
 export function ageBand(days: number): 'Not yet due' | '1–30 days' | '31–60 days' | '61–90 days' | 'Over 90 days' {
   if (days <= 0) return 'Not yet due';

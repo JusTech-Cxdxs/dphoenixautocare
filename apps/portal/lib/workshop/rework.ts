@@ -2,6 +2,7 @@ import 'server-only';
 import { prisma } from '@ejo/database';
 import { allows, orgWhere } from '@/lib/authz/server';
 import { mayBeReworkOf } from '@/lib/money-rules';
+import { ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT, billingOf, jobCardTotals } from '@/lib/estimate-billing';
 import type { CheckedJobCardPrefill } from '@/lib/enyo/prefill-server';
 
 /**
@@ -18,15 +19,20 @@ const net = (rows: { amount: unknown }[]) => rows.reduce((s, r) => s + Number(r.
 
 export type ReworkOriginal = { id: string; jobNumber: string; vehicleId: string; status: string; owed: number };
 
-/** What is still owed on a Job Card: its invoice less credit notes and payments (₦0 with no invoice). */
+/** What is still owed on a Job Card: its invoice less credit notes and payments; with no invoice (an older job), its estimate's total less payments. */
 export async function owedOnJob(jobCardId: string): Promise<number> {
   const j = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
-    select: { payments: { select: { amount: true } }, refunds: { select: { amount: true } }, invoice: { select: { total: true, creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } } } } },
+    select: {
+      payments: { select: { amount: true } }, refunds: { select: { amount: true } },
+      invoice: { select: { total: true, creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } } } },
+      estimate: { select: ESTIMATE_TOTALS_SELECT }, ...JOB_CARD_BILLING_SELECT,
+    },
   });
-  if (!j?.invoice) return 0;
+  if (!j) return 0;
   const paid = Math.max(0, net(j.payments) - net(j.refunds));
-  return Math.max(0, r2(Number(j.invoice.total) - net(j.invoice.creditNotes) - paid));
+  const owed = j.invoice ? Number(j.invoice.total) - net(j.invoice.creditNotes) : jobCardTotals(j.estimate, billingOf(j)).total;
+  return Math.max(0, r2(owed - paid));
 }
 
 /**
@@ -55,8 +61,11 @@ export async function reworkPrefill(originalId: string | undefined): Promise<(Ch
   return { customer: { id: o.customer.id, label: o.customer.fullName }, vehicleId: o.vehicleId, complaints: [`Comeback after job card ${o.jobNumber}: `], mileage: null, reworkOf: o.jobNumber };
 }
 
-/** The MD people of an organisation (the owner and the manager roles), for the "original unpaid" notice. */
+/** The roles told when a rework is opened: the MD's (the rework decision is the MD's alone in this edition). */
+export const REWORK_NOTICE_ROLES = ['owner'] as const;
+
+/** The MD people of an organisation, for the rework notice and its "original unpaid" flag. */
 export async function mdPeopleOf(organisationId: string): Promise<string[]> {
-  const rows = await prisma.user.findMany({ where: { organisationId, isActive: true, accountType: 'EMPLOYEE', roles: { some: { role: { slug: { in: ['owner', 'workshop-manager'] } } } } }, select: { id: true }, take: 25 });
+  const rows = await prisma.user.findMany({ where: { organisationId, isActive: true, accountType: 'EMPLOYEE', roles: { some: { role: { slug: { in: [...REWORK_NOTICE_ROLES] } } } } }, select: { id: true }, take: 25 });
   return rows.map((r) => r.id);
 }

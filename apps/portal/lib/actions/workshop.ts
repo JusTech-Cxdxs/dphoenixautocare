@@ -1368,7 +1368,10 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
     if (!(await allows('workshop.vehicle.release', { branchId: jobCard.branchId, assigneeIds: [jobCard.supervisorId, jobCard.assignedTechnicianId], ownerIds: [jobCard.createdById] }))) {
       return refuse('workshop.vehicle.release', 'workshop.updateJobCardStatus', 'Releasing the vehicle is the MD’s.');
     }
-    if (!releasing) throw new WorkshopActionError('Release the vehicle from its Release page: it checks QC and payment and keeps the Authority to Release.');
+    const released = releasing ? await prisma.jobCardRelease.findUnique({ where: { jobCardId: id }, select: { id: true } }) : null;
+    // Stage 5: the release record must exist (releaseVehicle writes it after its payment rule), so a direct
+    // status change, even one claiming to be the release, never skips the 80% rule.
+    if (!released) throw new WorkshopActionError('Release the vehicle from its Release page: it checks QC and payment and keeps the Authority to Release.');
     if (!(await qcPassedNow(id))) throw new WorkshopActionError('QC has not passed yet: fix and recheck every Not OK first.');
   }
   // The collector's name is required on checkout, as on a parts release.

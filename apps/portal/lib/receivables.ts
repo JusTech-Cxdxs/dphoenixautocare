@@ -1,7 +1,6 @@
 import 'server-only';
 import { prisma, type Prisma } from '@ejo/database';
 import { sendEmail } from '@/lib/email';
-import { hasEmail } from '@/lib/customer-email';
 import { logFailure } from '@/lib/log';
 import { websiteBaseUrl } from '@/lib/portal-url';
 import { customerLinks } from '@/lib/customer-links-core';
@@ -11,7 +10,7 @@ import { invoiceDate } from '@/lib/invoices';
 import { whatsAppToCustomer } from '@/lib/whatsapp/send';
 import { jobRecord } from '@/lib/whatsapp/words';
 import { renderCustomerPaymentReminderEmail, paymentReminderWhen } from '@/lib/email-templates/customer-payment-reminder';
-import { ageBand, daysOverdue, reminderStage } from '@/lib/money-rules';
+import { ageBand, daysOverdue, reminderEmailable, reminderStage } from '@/lib/money-rules';
 
 /**
  * Stage 5: what customers owe on their invoices, how late it is, and the
@@ -126,7 +125,8 @@ export async function emailPaymentReminder(invoiceId: string, opts: { stage: str
   const r = await receivable(invoiceId, now);
   if (!r) return { ok: false, reason: 'Nothing is owed on this invoice.' };
   if (!r.dueDate) return { ok: false, reason: 'This invoice has no due date yet: it is paid before the vehicle is collected.' };
-  if (!hasEmail(r.email)) return { ok: false, reason: 'The customer has no email address. Use WhatsApp.' };
+  // A reserved placeholder (".invalid") is never sent to, so it must never be logged as sent.
+  if (!reminderEmailable(r.email)) return { ok: false, reason: 'The customer has no email address. Use WhatsApp.' };
   const org = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { organisationId: true, organisation: { select: { name: true } }, branch: { select: { name: true } } } });
   if (!org) return { ok: false, reason: 'Invoice not found.' };
   let logId: string | null = null;
@@ -189,11 +189,13 @@ export async function sendDuePaymentReminders(now = new Date()): Promise<{ check
   const from = new Date(now.getTime() + 4 * 86_400_000);
   const rows = await receivables({ dueDate: { not: null, lte: from } }, now);
   let sent = 0;
-  let skipped = 0;
   let failed = 0;
-  for (const r of rows.slice(0, 200)) {
-    if (!r.stage) { skipped++; continue; }
-    if (r.reminders.some((m) => m.channel === 'EMAIL' && m.stage === r.stage)) { skipped++; continue; }
+  // Only the invoices with a stage due today, an address to send to, and not yet emailed at that stage,
+  // so a long list of ones already done (or with no email) never crowds out today's.
+  const due = rows.filter((r) => r.stage && reminderEmailable(r.email) && !r.reminders.some((m) => m.channel === 'EMAIL' && m.stage === r.stage));
+  let skipped = rows.length - due.length;
+  for (const r of due.slice(0, 200)) {
+    if (!r.stage) continue;
     const res = await emailPaymentReminder(r.invoiceId, { stage: r.stage, sentById: null, auto: true, now }).catch((err) => { logFailure('Payment reminder failed', r.invoiceNumber, err); return { ok: false as const, reason: 'error' }; });
     if (res.ok) sent++;
     else if (res.reason === 'error' || res.reason.startsWith('The email could not')) failed++;

@@ -16,11 +16,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   DEFAULT_RELEASE_MIN_PAID_PERCENT, REWORK_CHARGE_LABEL, ageBand, daysOverdue, mayBeReworkOf, releaseMinPercent, releasePayment, releasePaymentText,
-  reminderStage, reminderStageLabel,
+  reminderEmailable, reminderStage, reminderStageLabel,
 } from '../lib/money-rules';
 import { paymentReminderWhen, renderCustomerPaymentReminderEmail } from '../lib/email-templates/customer-payment-reminder';
-import { paymentReminderMessage } from '../lib/whatsapp-messages';
-import { MD_ONLY_KEYS, ROLE_GRANTS, withheldFor } from '../lib/authz/catalogue';
+import { customerWhatsAppUrl, paymentReminderMessage } from '../lib/whatsapp-messages';
+import { MD_ONLY_KEYS, ROLE_GRANTS, decide, withheldFor, type Principal } from '../lib/authz/catalogue';
 
 const ROOT = join(__dirname, '..', '..');
 const REPO = join(ROOT, '..', '..');
@@ -259,4 +259,150 @@ test('rework: linked when opened, the MD told (and told plainly when the origina
   assert.ok(panel.includes('Open a rework (comeback) for this job'));
   const schema = readRepo('packages/database/prisma/schema.prisma');
   assert.match(schema, /reworkOf\s+JobCard\?\s+@relation\("JobCardRework", fields: \[reworkOfId\], references: \[id\], onDelete: SetNull\)/);
+});
+
+// ── Review additions: every path to the gate, who holds what, the daily run ──
+
+test('the 80% rule: individuals only; a fleet on credit leaves whatever is paid, within its limit', () => {
+  // An individual is never "on credit": the share applies even if the flag were set.
+  const flagged = releasePayment({ ...person, onCredit: true, total: 100_000, paid: 50_000 });
+  assert.equal(flagged.kind, 'BLOCKED');
+  assert.equal(flagged.needed, 30_000);
+  // A fleet on credit is not held to the share: nothing paid, 10% paid, 79% paid all leave on credit within the limit.
+  for (const paid of [0, 10_000, 79_000]) {
+    const p = releasePayment({ ...company, total: 100_000, paid, onCredit: true, withinLimit: true });
+    assert.equal(p.kind, 'CREDIT', String(paid));
+    assert.equal(p.met, true);
+    assert.equal(p.needed, 0);
+  }
+  // The share is only ever the setting: 70% set means 70% (the old deposit-before-work figure is not used here).
+  assert.equal(releasePayment({ ...person, minPaidPercent: 70, total: 100_000, paid: 70_000 }).met, true);
+  assert.equal(releasePayment({ ...person, minPaidPercent: 70, total: 100_000, paid: 69_999 }).met, false);
+  // 79.99% is not 80%, and the percentage shown is never rounded up past the line.
+  const nearly = releasePayment({ ...person, total: 100_000, paid: 79_999 });
+  assert.equal(nearly.met, false);
+  assert.equal(nearly.percentPaid, 79);
+});
+
+test('the 80% rule holds on every path to Checked Out: the release page, the release action, the close at release and a plain status change', () => {
+  const rel = read('lib/actions/release.ts');
+  // The release page reads the server's view; the form shows only to the MD, and the override only when the payment is all that is missing.
+  const view = body(rel, 'getReleaseView');
+  assert.match(view, /minPaidPercent: j\.branch\.businessUnit\.organisation\.releaseMinPaidPercent/);
+  assert.match(view, /mayOverridePayment: !ruleMet && blockers\.length === 1 && blockers\[0\]!\.startsWith\('Payment'\) && \(await allows\('workshop\.vehicle\.release', rec\)\)/);
+  const page = read('app/(app)/workshop/job-cards/[id]/release/page.tsx');
+  assert.match(page, /\{!v\.released && \(v\.mayRelease \|\| v\.mayOverridePayment\) \?/);
+  // The action re-reads the view (never trusts the page), drops the payment blocker only for the credit tick or a real reason.
+  const act = body(rel, 'releaseVehicle');
+  assert.match(act, /const \{ job, user \} = await releasing\(jobCardId, 'release\.releaseVehicle'\)/);
+  assert.match(act, /const view = await getReleaseView\(job\.id\)/);
+  assert.match(act, /const overLimitTick = Boolean\(input\.overCreditLimit && view\.money\.onCredit\)/);
+  assert.match(act, /const blockers = view\.blockers\.filter\(\(b\) => !\(\(overLimitTick \|\| overriding\) && b\.startsWith\('Payment'\)\)\)/);
+  assert.match(act, /if \(blockers\.length\) throw new ReleaseError/);
+  // The release record (with how the rule was met) is written BEFORE the close and the checkout, which check the money again.
+  const recordAt = act.indexOf('prisma.jobCardRelease.create(');
+  assert.ok(recordAt > 0 && recordAt < act.indexOf('closeJobAlone(') && recordAt < act.indexOf('updateJobCardStatus('));
+  assert.match(act, /prisma\.jobCardRelease\.delete\(\{ where: \{ id: created\.id \} \}\)/, 'a failed close or checkout undoes the release');
+  const w = read('lib/actions/workshop.ts');
+  // Close at release, the close request and the close approval all go through leaveOnCredit.
+  assert.match(body(w, 'closeJobAlone'), /authorize\(opts\?\.byRelease \? 'workshop\.vehicle\.release' : 'workshop\.job\.run_alone'/);
+  assert.match(body(w, 'requestJobCardClose'), /if \(!paidInFull\(totalPaid, owedEstimate\)\) \{\s*await leaveOnCredit\(/);
+  assert.match(body(w, 'approveCloseRequest'), /: await leaveOnCredit\(request\.jobCardId/);
+  // A plain status change to Checked Out: the money first, then the MD, then the release record itself (the flag alone is not enough).
+  const status = body(w, 'updateJobCardStatus');
+  assert.match(status, /status === JobCardStatus\.CHECKED_OUT\s*&& jobCard\.status !== JobCardStatus\.CANCELLED\s*\) \{[\s\S]{0,600}await leaveOnCredit\(id, balanceDue\(owedEstimate, totalPaid\)/);
+  assert.match(status, /return refuse\('workshop\.vehicle\.release', 'workshop\.updateJobCardStatus'/);
+  assert.match(status, /const released = releasing \? await prisma\.jobCardRelease\.findUnique\(\{ where: \{ jobCardId: id \}, select: \{ id: true \} \}\) : null;[\s\S]{0,300}if \(!released\) throw/);
+  // leaveOnCredit: an individual (never on credit) leaves owing only after the MD's release with the share paid or the MD's reason.
+  const leave = body(w, 'leaveOnCredit');
+  assert.match(leave, /if \(!standing\.onCredit && !releasedOwing\) throw new WorkshopActionError\(o\.refusal\)/);
+  assert.match(leave, /if \(o\.checkLimit && !standing\.withinLimit && !releasedOwing\)/);
+  // The setting is an organisation setting, edited only through Billing & Tax.
+  assert.match(read('lib/actions/organisation-form-handlers.ts'), /releaseMinPaidPercent: str\(formData, 'releaseMinPaidPercent'\) === '' \? undefined/);
+});
+
+test('the MD override is written to the activity history with the reason, the share paid and the share asked', () => {
+  const act = body(read('lib/actions/release.ts'), 'releaseVehicle');
+  assert.match(act, /const overriding = !view\.money\.ruleMet && !overLimitTick && overrideReason\.length > 0/);
+  assert.match(act, /paymentRule === 'MD_OVERRIDE' \? overrideReason : null/);
+  assert.match(act, /action: 'job_card\.release_payment_override', entityType: 'JobCard', entityId: job\.id, metadata: \{ reason: overrideReason, paid: view\.money\.paid, owed: view\.money\.balance, percentPaid: view\.money\.percentPaid, minPercent: view\.money\.minPercent \}/);
+});
+
+test('the owed list and the rework decision are the MD’s alone: no other role holds them by default, the Workshop Manager included', () => {
+  for (const key of ['finance.receivables.view', 'workshop.rework.decide'] as const) {
+    assert.equal(ROLE_GRANTS.owner?.[key], 'ALL', `owner: ${key}`);
+    const holders = Object.entries(ROLE_GRANTS).filter(([, g]) => g?.[key]).map(([r]) => r).sort();
+    // Front Desk (Admin) is given everything, then the MD-only keys are held back from it (withheldFor).
+    assert.deepEqual(holders, ['front-desk-admin', 'owner'], key);
+    assert.ok((withheldFor(['front-desk-admin'], null) ?? []).includes(key), `withheld from Front Desk: ${key}`);
+    assert.ok((withheldFor(['front-desk-admin'], { frontDeskSeesMoney: true }, ['analytics', 'settings', 'it']) ?? []).includes(key), `whatever the MD grants: ${key}`);
+    assert.equal(ROLE_GRANTS['workshop-manager']?.[key], undefined, `not the Workshop Manager: ${key}`);
+  }
+  const who = (roleSlugs: string[], extra: Partial<Principal> = {}): Principal => ({ userId: 'u', isSuperAdmin: false, roleSlugs, branchId: 'b1', departmentId: null, orgBranchIds: ['b1'], ...extra });
+  for (const r of ['technician', 'workshop-manager', 'workshop-supervisor', 'receptionist', 'finance-officer']) {
+    assert.equal(decide(who([r]), 'finance.receivables.view').allowed, false, `${r} does not see the owed list`);
+    assert.equal(decide(who([r]), 'workshop.rework.decide', { branchId: 'b1' }).allowed, false, `${r} does not decide a rework`);
+  }
+  const desk = who(['front-desk-admin'], { withheld: withheldFor(['front-desk-admin'], null) });
+  assert.equal(decide(desk, 'finance.receivables.view').allowed, false, 'Front Desk does not see the owed list');
+  assert.equal(decide(desk, 'workshop.rework.decide', { branchId: 'b1' }).allowed, false, 'Front Desk does not decide a rework');
+  assert.equal(decide(who(['owner']), 'finance.receivables.view').allowed, true);
+  assert.equal(decide(who(['owner']), 'workshop.rework.decide', { branchId: 'b1' }).allowed, true);
+  // Checked on the server: the page, every action, and the rework decision with the job's branch.
+  assert.match(body(read('lib/actions/rework.ts'), 'decideRework'), /await seeJobCard\(j\.id, 'decideRework'\);\s*await authorize\('workshop\.rework\.decide'/);
+  assert.match(body(read('lib/actions/rework.ts'), 'getReworkView'), /mayDecide: [^\n]*await allows\('workshop\.rework\.decide', \{ branchId: j\.branchId \}\)/);
+});
+
+test('the owed list only reaches invoices on Job Cards the person may see (jobReach)', () => {
+  const actions = read('lib/actions/receivables.ts');
+  assert.match(body(actions, 'getOwedAndOverdue'), /jobReach\(\)\]\);[\s\S]{0,40}const rows = await receivables\(\{ \.\.\.org, \.\.\.reach, jobCard: jobs,/);
+  assert.doesNotMatch(actions, /reachWhere\('workshop\.job_card\.view'/);
+  assert.match(body(actions, 'invoiceInReach'), /await seeJobCard\(inv\.jobCardId, where\)/);
+});
+
+test('the daily reminder run works with nobody signed in, and a reminder that fails is never logged as sent', () => {
+  const lib = read('lib/receivables.ts');
+  // Nothing that needs a signed-in person: names come from the invoice's own organisation and branch.
+  for (const bad of ['getWorkshopOrgContext', 'whereIWork', 'requireUser', 'getPrincipal', 'getCurrentUser', "from '@/lib/auth'", 'authorize(']) assert.ok(!lib.includes(bad), bad);
+  const email = body(lib, 'emailPaymentReminder');
+  assert.match(email, /select: \{ organisationId: true, organisation: \{ select: \{ name: true \} \}, branch: \{ select: \{ name: true \} \} \}/);
+  assert.match(email, /companyName: org\.organisation\.name, branchName: org\.branch\.name/);
+  assert.match(email, /if \(!reminderEmailable\(r\.email\)\) return \{ ok: false/, 'no address, or a placeholder: not sent, not logged');
+  // The log row is removed when the send throws, and the result says it failed.
+  assert.match(email, /catch \(err\) \{\s*if \(logId\) await prisma\.invoiceReminder\.delete\(\{ where: \{ id: logId \} \}\)[\s\S]{0,200}return \{ ok: false, reason: 'The email could not be sent/);
+  // The run: today's stage, an address, not yet emailed at that stage; the rest are counted, not sent.
+  const run = body(lib, 'sendDuePaymentReminders');
+  assert.match(run, /rows\.filter\(\(r\) => r\.stage && reminderEmailable\(r\.email\) && !r\.reminders\.some/);
+  assert.match(run, /for \(const r of due\.slice\(0, 200\)\)/);
+  assert.match(run, /sentById: null, auto: true/);
+  // The cron route does no sign-in.
+  const cron = read('app/api/cron/pricing-alerts/route.ts');
+  for (const bad of ['getWorkshopOrgContext', 'whereIWork', 'requireUser']) assert.ok(!cron.includes(bad), `cron: ${bad}`);
+});
+
+test('a reminder goes only to a real address', () => {
+  assert.equal(reminderEmailable('fleet@example.com'), true);
+  assert.equal(reminderEmailable('a@example.com, b@example.com'), true);
+  for (const no of [null, undefined, '', '   ', 'no-email@no-login.invalid', 'x@customer.INVALID', 'a@no-login.invalid, b@no-login.invalid']) assert.equal(reminderEmailable(no), false, String(no));
+  assert.match(read('app/(app)/workshop/owed/page.tsx'), /canEmail=\{reminderEmailable\(r\.email\)\}/);
+});
+
+test('the one-tap WhatsApp reminder is a free wa.me link, logged with who and when before it is handed over', () => {
+  const wa = body(read('lib/actions/receivables.ts'), 'preparePaymentReminderWhatsApp');
+  const logAt = wa.indexOf('prisma.invoiceReminder.create(');
+  assert.ok(logAt > 0 && logAt < wa.indexOf('whatsAppUrl: url'), 'logged before the link is returned');
+  assert.match(wa, /const url = customerWhatsAppUrl\(/);
+  assert.match(customerWhatsAppUrl({ phone: '0803 000 0000' }, 'Payment reminder') ?? '', /^https:\/\/wa\.me\/\d+\?text=Payment%20reminder$/, 'the free wa.me link, no paid API');
+  assert.equal(customerWhatsAppUrl({ phone: null, altPhone: null }, 'x'), null);
+});
+
+test('rework: the MD alone is told, and an unpaid original is flagged even without an invoice', () => {
+  const rw = read('lib/workshop/rework.ts');
+  assert.match(rw, /export const REWORK_NOTICE_ROLES = \['owner'\] as const;/);
+  const owed = body(rw, 'owedOnJob');
+  assert.match(owed, /j\.invoice \? Number\(j\.invoice\.total\) - net\(j\.invoice\.creditNotes\) : jobCardTotals\(j\.estimate, billingOf\(j\)\)\.total/);
+  const create = body(read('lib/actions/workshop.ts'), 'createJobCard');
+  assert.match(create, /userIds: await mdPeopleOf\(org\.businessUnit\.organisationId\)/);
+  assert.match(create, /\['Still owed on the original', nairaText\(reworkOf\.owed\)\]/);
+  assert.match(read('components/workshop/ReworkPanel.tsx'), /v\.original\.owed > 0 \?/);
 });

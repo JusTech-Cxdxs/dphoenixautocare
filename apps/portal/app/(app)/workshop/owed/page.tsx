@@ -2,11 +2,10 @@ import Link from 'next/link';
 import { guardPage } from '@/lib/authz/server';
 import { getOwedAndOverdue } from '@/lib/actions/receivables';
 import { naira, type Tone } from '@/lib/crm';
-import { reminderStageLabel } from '@/lib/money-rules';
+import { reminderEmailable, reminderStageLabel } from '@/lib/money-rules';
 import { formatDateOnly, formatDateTimeCompact } from '@/lib/utils/format-date';
 import { pluralize } from '@/lib/utils/pluralize';
 import { customerCanWhatsApp } from '@/lib/whatsapp-messages';
-import { hasEmail } from '@/lib/customer-email';
 import { PageHeader } from '@/components/ui';
 import { Chip, Empty, Kpi, Section } from '@/components/crm/ui';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
@@ -132,7 +131,7 @@ export default async function OwedAndOverduePage({ searchParams }: { searchParam
                         </ul>
                       )}
                       {r.dueDate ? (
-                        <div className="mt-3"><ReminderButtons invoiceId={r.invoiceId} canEmail={hasEmail(r.email)} canWhatsApp={customerCanWhatsApp({ phone: r.phone, altPhone: r.altPhone })} /></div>
+                        <div className="mt-3"><ReminderButtons invoiceId={r.invoiceId} canEmail={reminderEmailable(r.email)} canWhatsApp={customerCanWhatsApp({ phone: r.phone, altPhone: r.altPhone })} /></div>
                       ) : <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">The vehicle is still with us: this is paid before collection, so no reminder is sent.</p>}
                     </div>
                   </li>
