@@ -15,6 +15,9 @@ export type LinkedWarranty = { id: string; number: string; subject: string; ends
 // The customer's three groups only: any other kind (or one this edition does not know) is Parts & Services.
 const groupOf = (type: string) => (type === 'LABOUR' ? 'Labour' : type === 'SUNDRY' ? 'Sundry' : 'Parts & Services');
 
+/** How long after an approval that started the work at once the thanks stays on the visit page. */
+const JUST_APPROVED_MS = 30 * 60 * 1000;
+
 const METHOD: Record<string, string> = { BANK_TRANSFER: 'Bank transfer', CASH: 'Cash' };
 
 function timelineFor(i: ServiceItem): TimelineEntry[] {
@@ -108,6 +111,12 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
               "Approve and pay", the amount and bank details) stays on screen
               when the page refreshes; on a later visit it shows nothing. */}
           <EstimateAnswerForm jobCardId={item.id} declined={Boolean(item.answer?.declinedAt)} answered={Boolean(item.answer?.approvedAt)} mayPay={mayPay} className="mt-4" />
+        </Notice>
+      ) : item.kind === 'jc' && item.answer?.approvedAt && Date.now() - new Date(item.answer.approvedAt).getTime() < JUST_APPROVED_MS ? (
+        /* Approved with nothing to wait for: the work starts at once and the
+           approval form above is gone, so the thanks stays on screen here. */
+        <Notice tone="success" icon="receipt">
+          <strong data-testid="estimate-just-approved">Thank you — you approved the estimate on {fmtDate(item.answer.approvedAt)}.</strong> We have started the work.{owe > 0 && item.phase === 'active' ? <> Details on how to pay are below.</> : null}
         </Notice>
       ) : item.awaitingApproval ? (
         <Notice tone="attention" icon="receipt">

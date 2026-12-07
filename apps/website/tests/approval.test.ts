@@ -49,3 +49,10 @@ test('the customer’s words: approve the estimate (link, portal or phone); no h
 test('the approval link is never kept in the visit counts', () => {
   assert.equal(cleanPath(`/estimate/approve/${'Ab9_-'.repeat(8)}xyz`), '/estimate/approve/:id');
 });
+
+test('an approval that starts the work at once keeps its thanks on the visit page', () => {
+  const detail = read('components/customer/ServiceDetail.tsx');
+  assert.match(detail, /JUST_APPROVED_MS = 30 \* 60 \* 1000/);
+  assert.match(detail, /data-testid="estimate-just-approved">Thank you — you approved the estimate/);
+  assert.match(detail, /We have started the work\./);
+});
