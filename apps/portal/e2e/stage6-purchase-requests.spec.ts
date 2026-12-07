@@ -187,6 +187,8 @@ test('Front Desk raises a Part request and an Outside job request: the price loc
   await expect(part).toContainText('price locked');
   await expect(part.getByTestId('line-request-link')).toBeVisible();
 
+  // A fresh page, so the next "?status=raised" is this request's own.
+  await open(page, `${J.url}/purchases`);
   const job = page.getByTestId('purchase-line').filter({ hasText: LINES.job });
   await job.getByText('Raise a Purchase Request').click();
   const jf = job.getByTestId('purchase-raise-form');
@@ -195,6 +197,7 @@ test('Front Desk raises a Part request and an Outside job request: the price loc
   await expect(jf.getByTestId('purchase-expected-profit')).toContainText('expected profit ₦10,000.00 (25.0%)');
   await jf.getByRole('button', { name: 'Raise the Purchase Request' }).click();
   await waitOutcome(page, /status=raised/);
+  await expect(job).toContainText('price locked');
 
   const reqs = await db().externalProcurementRequest.findMany({ where: { jobCardId: J.id }, orderBy: { createdAt: 'asc' }, select: { id: true, referenceNumber: true, status: true, purchaseType: true, sellingPrice: true, estimatedAmount: true } });
   expect(reqs.map((r) => [r.purchaseType, r.status, Number(r.sellingPrice), Number(r.estimatedAmount)])).toEqual([['PART', 'PENDING_MANAGER_APPROVAL', 60_000, 45_000], ['OUTSIDE_JOB', 'PENDING_MANAGER_APPROVAL', 40_000, 30_000]]);
