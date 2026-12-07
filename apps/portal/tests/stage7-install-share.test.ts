@@ -151,13 +151,18 @@ test('the Install pages: open to everyone, the steps for this device first, then
   assert.match(web('components/customer/PortalShell.tsx'), /href="\/customer-portal\/install" data-testid="menu-install"/);
 });
 
-test('the banner: after sign-in, gone for good once dismissed, never in the installed app or on the Install page', () => {
-  assert.equal(installBanner({ standalone: false, dismissed: false, path: '/dashboard' }), true);
-  assert.equal(installBanner({ standalone: true, dismissed: false, path: '/dashboard' }), false, 'already installed');
-  assert.equal(installBanner({ standalone: false, dismissed: true, path: '/dashboard' }), false, 'Not now is remembered');
-  assert.equal(installBanner({ standalone: false, dismissed: false, path: '/install' }), false);
-  assert.equal(installBanner({ standalone: false, dismissed: false, path: '/customer-portal/install' }), false);
-  assert.equal(installBanner({ standalone: false, dismissed: false, path: '/dashboard', inApp: true }), false, 'WhatsApp\'s browser cannot install');
+test('the banner: after sign-in on the first page only, gone for good once dismissed, never in the installed app or on the Install page', () => {
+  const home = '/dashboard';
+  assert.equal(installBanner({ standalone: false, dismissed: false, path: '/dashboard', home }), true);
+  assert.equal(installBanner({ standalone: false, dismissed: false, path: '/dashboard/', home }), true);
+  assert.equal(installBanner({ standalone: false, dismissed: false, path: '/customer-portal/dashboard', home: '/customer-portal/dashboard' }), true);
+  assert.equal(installBanner({ standalone: false, dismissed: false, path: '/users/new', home }), false, 'never over a form');
+  assert.equal(installBanner({ standalone: false, dismissed: false, path: '/workshop/job-cards', home }), false);
+  assert.equal(installBanner({ standalone: true, dismissed: false, path: '/dashboard', home }), false, 'already installed');
+  assert.equal(installBanner({ standalone: false, dismissed: true, path: '/dashboard', home }), false, 'Not now is remembered');
+  assert.equal(installBanner({ standalone: false, dismissed: false, path: '/install', home }), false);
+  assert.equal(installBanner({ standalone: false, dismissed: false, path: '/customer-portal/install', home: '/customer-portal/dashboard' }), false);
+  assert.equal(installBanner({ standalone: false, dismissed: false, path: '/dashboard', home, inApp: true }), false, 'WhatsApp\'s browser cannot install');
   assert.equal(INSTALL_BANNER_KEY, 'ejo-install-banner-dismissed');
   const panel = src('components/install/AppInstall.tsx');
   const banner = between(panel, 'export function InstallBanner(', '\nfunction StepList');

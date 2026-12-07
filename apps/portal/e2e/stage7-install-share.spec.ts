@@ -115,6 +115,12 @@ test.describe('after sign-in', () => {
     await expect(banner).toContainText(`Install the ${STAFF_APP} app`);
     // Chrome may offer its own install window ("Install"); otherwise the steps ("How to install").
     await expect(banner.getByTestId('install-banner-install').or(banner.getByTestId('install-banner-how'))).toBeVisible();
+    // Only on the first page: never over another page or a form.
+    await open(page, '/notifications');
+    await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
+    await expect(page.getByTestId('install-banner')).toHaveCount(0);
+    await open(page, '/dashboard');
+    await expect(banner).toBeVisible();
     await banner.getByTestId('install-banner-dismiss').click();
     await expect(banner).toHaveCount(0);
     await page.reload();

@@ -49,7 +49,7 @@ Both apps install on Android, iPhone and iPad, and computers (Chrome, Edge), and
 - **Install pages**: `/install` on the staff portal; `/customer-portal/install` on the website
   (`/install` there redirects to it). Open without signing in; the steps for the device first.
   Every staff and customer email links to them in its footer (`installAppLink`, email layout).
-- **Banner**: after sign-in a slim "Install the app" strip under the header; "Not now" is
+- **Banner**: after sign-in a slim "Install the app" strip under the header, on the first page only (the dashboard; never over a form); "Not now" is
   remembered on that browser; never shown in the installed app or the Install page.
 - **Service worker** (`public/sw.js`, the same file in both apps, checked by a unit test): keeps
   only `/_next/static`, `/icons`, `/images/logo` and `/offline.html`. It never answers anything

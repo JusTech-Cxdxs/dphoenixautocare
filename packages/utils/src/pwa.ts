@@ -167,14 +167,17 @@ export const INSTALL_BANNER_KEY = 'ejo-install-banner-dismissed';
 export const PUSH_PROMPT_KEY = 'ejo-push-prompt-dismissed';
 
 /**
- * Whether the gentle "Install the app" banner shows after sign-in: never in
- * the installed app, never once dismissed on this browser, never on the
- * Install page itself, and never inside another app's browser (it cannot
- * install there).
+ * Whether the gentle "Install the app" banner shows after sign-in: only on
+ * the app's first page (where signing in lands: never over a form or a
+ * page someone is working on), never in the installed app, never once
+ * dismissed on this browser, never on the Install page itself, and never
+ * inside another app's browser (it cannot install there).
  */
-export function installBanner(o: { standalone: boolean; dismissed: boolean; path: string; inApp?: boolean }): boolean {
+export function installBanner(o: { standalone: boolean; dismissed: boolean; path: string; home: string; inApp?: boolean }): boolean {
   if (o.standalone || o.dismissed || o.inApp) return false;
-  return !/(^|\/)install\/?$/.test(o.path);
+  if (/(^|\/)install\/?$/.test(o.path)) return false;
+  const bare = (p: string) => p.replace(/\/+$/, '') || '/';
+  return bare(o.path) === bare(o.home);
 }
 
 export type PushSupport = 'ready' | 'install-first' | 'update-ios' | 'unsupported' | 'off';

@@ -8,6 +8,7 @@
  * themselves are in @ejo/utils/pwa.
  */
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { usePathname } from 'next/navigation';
 import {
   INSTALL_BANNER_KEY, PUSH_PROMPT_KEY, base64UrlToBytes, detectDevice, deviceLabel, installBanner, installSteps, pushSupport,
   type Device, type InstallGuide, type PushSupport,
@@ -160,21 +161,26 @@ const quiet = `${btn} border border-[var(--ejo-border)] text-[var(--ejo-text)] h
 
 /**
  * The gentle banner after sign-in: a slim strip under the header (it never
- * covers the page). In a browser tab it offers to install the app; once
- * installed, it offers notifications (where the server has them set up).
- * "Not now" is remembered on this browser; it never shows in the installed
- * app for installing, nor on the Install page.
+ * covers the page), on the app's first page only, so it never moves a form
+ * or a page someone is working on. In a browser tab it offers to install
+ * the app; once installed, it offers notifications (where the server has
+ * them set up). "Not now" is remembered on this browser; it never shows in
+ * the installed app for installing, nor on the Install page.
  */
 export function InstallBanner({ appName, installHref, publicKey, api, home }: { appName: string; installHref: string; publicKey: string | null; api: string; home: string }) {
   const [mode, setMode] = useState<'none' | 'install' | 'push'>('none');
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const { canInstall, installed, install } = useInstallOffer();
+  const path = usePathname() ?? '';
+  const bare = (p: string) => p.replace(/\/+$/, '') || '/';
+  const onHome = bare(path) === bare(home);
 
   useEffect(() => {
+    if (!onHome) { setMode('none'); return; }
     const d = thisDevice();
     const standalone = isStandalone();
-    if (installBanner({ standalone: standalone || installed, dismissed: remembered(INSTALL_BANNER_KEY), path: window.location.pathname, inApp: d.inApp })) {
+    if (installBanner({ standalone: standalone || installed, dismissed: remembered(INSTALL_BANNER_KEY), path: window.location.pathname, home, inApp: d.inApp })) {
       setMode('install');
       return;
     }
@@ -183,9 +189,10 @@ export function InstallBanner({ appName, installHref, publicKey, api, home }: { 
       return;
     }
     setMode('none');
-  }, [installed, publicKey]);
+  }, [installed, publicKey, onHome, home]);
 
-  if (mode === 'none') return null;
+  // Leaving the first page hides it in the same moment (no jump on the next page).
+  if (mode === 'none' || !onHome) return null;
   const notNow = () => {
     remember(mode === 'install' ? INSTALL_BANNER_KEY : PUSH_PROMPT_KEY);
     setMode('none');
