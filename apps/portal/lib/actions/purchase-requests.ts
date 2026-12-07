@@ -7,6 +7,8 @@ import { photoStorage, putPhoto } from '@ejo/utils/photo-storage';
 import { allows, authorize, authorizeOnJobCard, jobReach, refuse, refuseDuringAssist, seeJobCard, NOT_AVAILABLE } from '@/lib/authz/server';
 import { PURCHASE_REQUEST_KEYS as PURCHASE_KEYS, type PermissionKey } from '@/lib/authz/catalogue';
 import { writeAuditLog } from '@/lib/workshop-core';
+import { syncJobPartsStatus } from '@/lib/job-parts-status';
+import { logError } from '@/lib/errors';
 import { emailColleaguesLater } from '@/lib/workflow-notify';
 import { assertJobStillOpen } from '@/lib/sourcing-lifecycle';
 import { lockExisting } from '@/lib/integrity';
@@ -67,6 +69,11 @@ async function requestWithJob(requestId: string, where: string): Promise<{ r: Pu
 async function mdPeople(organisationId: string): Promise<string[]> {
   const rows = await prisma.user.findMany({ where: { organisationId, isActive: true, accountType: 'EMPLOYEE', roles: { some: { role: { slug: 'owner' } } } }, select: { id: true }, take: 25 });
   return rows.map((r) => r.id);
+}
+
+/** EJO 100's rule: the job reads "Awaiting parts" while a request on it is open (raised, not yet retired). The request is already saved, so a failure here is only logged. */
+async function partsStatus(jobCardId: string): Promise<void> {
+  await syncJobPartsStatus(jobCardId).catch((err) => { logError('purchase_request.job_status', err); });
 }
 
 function done(jobCardId: string, requestId?: string) {
@@ -263,6 +270,7 @@ export async function raisePurchaseRequest(input: { lineItemId: string; purchase
       },
     });
   }
+  await partsStatus(jobCardId);
   done(jobCardId, created.id);
   return created;
 }
@@ -332,6 +340,7 @@ export async function rejectPurchaseRequest(requestId: string, reason: string): 
     path: `/workshop/purchase-requests/${r.id}`, where: 'purchase_request.rejected',
     notice: { subject: `Purchase Request turned down: ${r.referenceNumber}`, heading: 'The MD turned down the Purchase Request', intro: `${r.description} for Job Card ${job.jobNumber}. Reason: ${why}`, facts: [['Request', r.referenceNumber]], status: { label: 'Rejected', tone: 'danger' }, ctaLabel: 'Open the request' },
   });
+  await partsStatus(job.id);
   done(job.id, r.id);
 }
 
@@ -432,6 +441,7 @@ export async function retirePurchase(f: FormData): Promise<RetireResult> {
         },
       });
     }
+    await partsStatus(job.id);
     done(job.id, r.id);
     return { ok: true, needsMd: check.needsMd };
   } catch (err) {

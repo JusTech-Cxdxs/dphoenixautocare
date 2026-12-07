@@ -188,10 +188,10 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
   // not run the gate: no Security desk registers.
   'workshop-manager': {
     ...VIEW_WORKSHOP, 'store.view': B, 'warranty.view': B, 'vehicles.label.print': B,
-    'workshop.estimate.final_approve': B, 'workshop.close.approve': B, 'store.prs.approve_hod': B, 'procurement.epr.approve': B,
+    'workshop.estimate.final_approve': B, 'workshop.close.approve': B, 'store.prs.approve_hod': B,
     // The Manager does the quality check where the role is used. Releasing the vehicle, approving a
-    // revised estimate or a credit note, the owed-and-overdue list and the rework decision stay the
-    // MD's (D'Phoenix): an organisation can add them to this role on the Roles page.
+    // revised estimate, a credit note or a Purchase Request, the owed-and-overdue list and the rework
+    // decision stay the MD's (D'Phoenix): an organisation can add them to this role on the Roles page.
     'workshop.qc.perform': B,
     'warranty.manage': B, 'warranty.claim.approve': B, 'security.pass.approve': B,
     'analytics.business.view': B, 'analytics.inventory.view': B, 'analytics.warranty.view': B, 'schedule.view': 'OWN',
@@ -534,8 +534,8 @@ export const ROLE_DESCRIPTIONS: Record<string, string> = {
   receptionist: 'The front desk. Registers customers and vehicles, opens Job Cards and Vehicle Services, tells customers when estimates are approved, asks for jobs to be closed, and receives visitors.',
   'workshop-supervisor': 'Runs the jobs given to them: accepts supervising a job, assigns the technician, checks and approves the estimate, and marks the work ready for collection.',
   technician: 'Does the work on the jobs assigned to them: accepts or turns down a job, inspects the vehicle, writes the estimate and raises parts requests.',
-  'workshop-manager': 'The branch manager. Gives final approval to estimates, approves closing and cancelling jobs, parts requests, outside purchases, warranty claims, exit passes, road tests and contractor passes. Sees the branch analytics.',
-  'finance-officer': 'Handles money: records payments and refunds, reviews outside purchases and pays out the cash once approved.',
+  'workshop-manager': 'The branch manager. Gives final approval to estimates, approves closing and cancelling jobs, parts requests, warranty claims, exit passes, road tests and contractor passes. Sees the branch analytics.',
+  'finance-officer': 'Handles money: records payments and refunds, gives the cash for an approved Purchase Request (and reviews one first only where that step is switched on).',
   'store-manager': 'Runs the store: parts, prices, stock levels, goods receipts, matching estimate parts and releasing parts. Authorises exit passes for the store team.',
   'store-officer': 'Works in the store: records goods receipts, matches estimate parts to stock, and approves, reserves and releases parts requests.',
   'warranty-hod': 'Heads warranty: registers and verifies warranties, approves warranty claims and manages providers and policies. Authorises exit passes for the warranty team.',

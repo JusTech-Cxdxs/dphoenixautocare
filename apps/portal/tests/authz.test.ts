@@ -59,10 +59,12 @@ test('Whoever opened a job may request its close or cancellation', () => {
 
 test('Workshop Manager approves for their branch, not another', () => {
   const m = who(['workshop-manager']);
-  for (const k of ['workshop.estimate.final_approve', 'workshop.close.approve', 'store.prs.approve_hod', 'procurement.epr.approve', 'warranty.claim.approve'] as PermissionKey[]) {
+  for (const k of ['workshop.estimate.final_approve', 'workshop.close.approve', 'store.prs.approve_hod', 'warranty.claim.approve'] as PermissionKey[]) {
     yes(m, k, { branchId: A });
     no(m, k, { branchId: B });
   }
+  // Stage 6: a Purchase Request is the MD's to approve (one approval), like release, revisions and credit notes.
+  no(m, 'procurement.epr.approve', { branchId: A });
   no(m, 'schedule.manage');
   no(m, 'admin.users.manage');
 });

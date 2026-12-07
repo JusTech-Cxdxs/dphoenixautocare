@@ -30,7 +30,7 @@ import {
   outstandingOf, priceLockRefusal, profitOf, purchaseCost, purchaseStatusLabel, raiseCheck, reconRow, reportPeriod, retireCheck, sumProfits,
 } from '../lib/purchase-requests/rules';
 import { invoiceLinesFrom, jobEstimatePdfProps, letterhead } from '../lib/pdf/document-props';
-import { APPROVAL_PERMISSIONS, MD_ONLY_KEYS, PERMISSIONS, PURCHASE_REQUEST_KEYS, ROLE_GRANTS, withheldFor, type PermissionKey } from '../lib/authz/catalogue';
+import { APPROVAL_PERMISSIONS, MD_ONLY_KEYS, PERMISSIONS, PURCHASE_REQUEST_KEYS, ROLE_GRANTS, decide, withheldFor, type PermissionKey } from '../lib/authz/catalogue';
 
 const ROOT = join(__dirname, '..', '..');
 const REPO = join(ROOT, '..', '..');
@@ -156,6 +156,10 @@ test('MD-only approval: one approval, by the MD; Front Desk and the technician n
     assert.ok(ROLE_GRANTS.owner![k], `the MD holds ${k}`);
     assert.ok(withheldFor(['front-desk-admin'], {})!.includes(k), `Front Desk never gets ${k}`);
     assert.equal(ROLE_GRANTS.technician![k], undefined, `a technician never gets ${k}`);
+    // One approval, by the MD: out of the box no other role holds it (the Workshop Manager included);
+    // an organisation can add it to another role on the Roles page.
+    const holders = Object.keys(ROLE_GRANTS).filter((slug) => decide({ userId: 'x', isSuperAdmin: false, roleSlugs: [slug], branchId: 'b', departmentId: null, withheld: withheldFor([slug], {}) }, k, { branchId: 'b' }).allowed);
+    assert.deepEqual(holders, ['owner'], `only the MD holds ${k}`);
   }
   assert.ok(APPROVAL_PERMISSIONS.includes('procurement.epr.override') && APPROVAL_PERMISSIONS.includes('procurement.epr.excess_approve'));
   // Front Desk raises, gives the cash and retires.
@@ -174,6 +178,19 @@ test('MD-only approval: one approval, by the MD; Front Desk and the technician n
 });
 
 // ── 33. The cash given and the Purchase Slip ───────────────────────────
+
+test('the job waits for parts: raising a request moves an in-progress job to Awaiting parts, the EJO 100 way, until each request is retired or turned down', () => {
+  const rule = read('lib/job-parts-status.ts');
+  // Only a job in progress (or already waiting) moves; a job that has moved on is left alone.
+  assert.match(rule, /status !== 'IN_PROGRESS' && jobCard\.status !== 'AWAITING_PARTS'\) return;/);
+  // A Purchase Request is open until turned down or retired (cash given is not yet the part bought).
+  assert.match(rule, /status: 'DISBURSED', purchaseType: \{ not: null \}, actualCost: null/);
+  assert.match(rule, /status: \{ notIn: \['DISBURSED', 'REJECTED'\] \}/);
+  // The Store parts requests and the older steps use the same rule.
+  assert.match(read('lib/actions/sourcing.ts'), /await syncJobPartsStatus\(jobCardId\)/);
+  const actions = read('lib/actions/purchase-requests.ts');
+  for (const fn of ['raisePurchaseRequest', 'rejectPurchaseRequest', 'retirePurchase']) assert.match(body(actions, fn), /await partsStatus\(/, `${fn} updates the job`);
+});
 
 test('giving the cash records how and who collected it (a member of staff); the slip shows the job, item, amount, collector, approver and signatures', () => {
   const give = body(actions, 'givePurchaseCash');

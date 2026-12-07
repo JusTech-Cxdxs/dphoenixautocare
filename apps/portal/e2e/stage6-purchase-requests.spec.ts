@@ -201,6 +201,8 @@ test('Front Desk raises a Part request and an Outside job request: the price loc
   Object.assign(A, { id: reqs[0]!.id, ref: reqs[0]!.referenceNumber });
   Object.assign(B, { id: reqs[1]!.id, ref: reqs[1]!.referenceNumber });
   expect(A.ref).toMatch(/^EPR-\d{4}-\d{6}$/);
+  // The job now waits for the parts (EJO 100's Awaiting parts), until both are retired.
+  expect((await db().jobCard.findUniqueOrThrow({ where: { id: J.id }, select: { status: true } })).status).toBe('AWAITING_PARTS');
 
   // The labour line is free; the two bought lines show their requests on the job card.
   await expect(page.getByTestId('purchase-line').filter({ hasText: LINES.labour }).getByText('Raise a Purchase Request')).toBeVisible();
@@ -307,6 +309,8 @@ test('retiring: the change and a receipt photo; a cost above the cash waits for 
   await waitOutcome(page, /status=excess-approved/);
   await expect(page.getByTestId('purchase-excess')).toContainText('approved and paid to the collector');
   await expect(page.getByTestId('purchase-movements')).toContainText('Extra paid (cost above the cash)');
+  // Both retired: the job is back in progress.
+  expect((await db().jobCard.findUniqueOrThrow({ where: { id: J.id }, select: { status: true } })).status).toBe('IN_PROGRESS');
 
   // The lines take their cost from the purchases.
   await open(page, `${J.url}/purchases`);

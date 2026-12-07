@@ -16,7 +16,7 @@ import { authorize, authorizeOnJobCard, authorizeOnService, branchWithinReach, s
  * Both start only once the deposit has moved the job to IN_PROGRESS.
  */
 
-import { prisma, getAuditActor } from '@ejo/database';
+import { prisma } from '@ejo/database';
 import { assertJobStillOpen } from '@/lib/sourcing-lifecycle';
 import { claimed as claimedOrStale, lockExisting, lockRows, StaleStateError } from '@/lib/integrity';
 import { retryOnNumberClash } from '@/lib/integrity-core';
@@ -28,6 +28,7 @@ import { replayQuantityFifo, planQuantityRelease } from '@/lib/inventory/quantit
 import { loadQuantityTraces, sourcesForReleases } from '@/lib/inventory/quantity-trace';
 import { requireUser, requireEligibleManager, listEligibleFinanceOfficersForBranch, listEligibleManagersForBranch } from './workshop';
 import { writeAuditLog } from '@/lib/workshop-core';
+import { syncJobPartsStatus } from '@/lib/job-parts-status';
 import { requireStoreStaff, listEligibleStoreOfficersForBranch, listEligibleStoreManagersForBranch } from './store';
 import { sendEmail } from '@/lib/email';
 import { renderPartRequestApprovalNeededEmail, renderPartRequestStatusEmail, PART_REQUEST_STATUS } from '@/lib/email-templates/part-request-status';
@@ -334,51 +335,9 @@ export async function getJobCardSourcingNeeds(jobCardId: string) {
   };
 }
 
-/** Only changes JobCard.status when it is IN_PROGRESS or AWAITING_PARTS;
- * never overrides a status that has moved on (e.g. Quality Check). */
+/** Awaiting parts while a parts request is open (the shared rule, lib/job-parts-status.ts). */
 async function syncJobCardSourcingStatus(jobCardId: string): Promise<void> {
-  const jobCard = await prisma.jobCard.findUnique({
-    where: { id: jobCardId },
-    select: {
-      status: true,
-      jobNumber: true,
-      customerId: true,
-      customer: { select: { fullName: true, email: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true } },
-      department: { select: { name: true } },
-    },
-  });
-  if (!jobCard) return;
-  if (jobCard.status !== 'IN_PROGRESS' && jobCard.status !== 'AWAITING_PARTS') return;
-
-  const [outstandingSlips, outstandingRequests] = await Promise.all([
-    prisma.partRequestSlip.count({ where: { jobCardId, status: { notIn: ['RELEASED', 'REJECTED'] } } }),
-    prisma.externalProcurementRequest.count({ where: { jobCardId, status: { notIn: ['DISBURSED', 'REJECTED'] } } }),
-  ]);
-  const hasOutstanding = outstandingSlips > 0 || outstandingRequests > 0;
-
-  const to = hasOutstanding && jobCard.status !== 'AWAITING_PARTS' ? 'AWAITING_PARTS' : !hasOutstanding && jobCard.status === 'AWAITING_PARTS' ? 'IN_PROGRESS' : null;
-  if (!to) return;
-  // Only if the Job Card is still where we read it; a status someone changed
-  // in the meantime wins.
-  const moved = await prisma.jobCard.updateMany({ where: { id: jobCardId, status: jobCard.status }, data: { status: to } });
-  if (moved.count === 0) return;
-  // Logged on the Job Card, attributed to whoever's action caused it.
-  await writeAuditLog({
-    userId: getAuditActor()?.userId ?? null,
-    action: 'job_card.status_updated',
-    entityType: 'JobCard',
-    entityId: jobCardId,
-    metadata: {
-      jobNumber: jobCard.jobNumber,
-      from: jobCard.status,
-      to,
-      automatic: true,
-      reason: to === 'AWAITING_PARTS' ? 'Parts requested and not yet received' : 'All requested parts received',
-    },
-  });
-  // Parts arrived: nothing goes to the customer (Stage 4: waiting for parts
-  // is an internal step; the customer heard "work started" once).
+  await syncJobPartsStatus(jobCardId);
 }
 
 export async function getPartRequestSlip(id: string) {
