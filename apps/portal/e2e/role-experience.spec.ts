@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { as, expectHealthy, open, waitOutcome } from './helpers';
-import { EXTERNAL_PROCUREMENT_ENABLED, INVENTORY_ENABLED, MULTI_BRANCH, WARRANTY_ENABLED } from './edition';
+import { EXTERNAL_PROCUREMENT_ENABLED, INVENTORY_ENABLED, MULTI_BRANCH, SECURITY_ENABLED, SECURITY_OFF, WARRANTY_ENABLED } from './edition';
 
 /**
  * Each role sees its own job (docs/ROLES_AND_ACCESS.md): a technician gets
@@ -14,6 +14,7 @@ const main = (page: Page) => page.getByRole('navigation', { name: 'Main' });
 const securityTabs = (page: Page) => page.getByRole('navigation', { name: 'Security' });
 
 test('a technician sees only their own exit passes under Security — never the gate', async ({ page }) => {
+  test.skip(!SECURITY_ENABLED, SECURITY_OFF);
   await as(page, 'technician');
   await expect(main(page).getByRole('link', { name: 'My exit passes', exact: true })).toBeVisible();
   await expect(main(page).getByRole('link', { name: 'Security', exact: true })).toHaveCount(0);

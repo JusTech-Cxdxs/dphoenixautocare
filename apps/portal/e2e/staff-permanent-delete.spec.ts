@@ -49,18 +49,21 @@ test('past work: a job card names the technician', async ({ page }) => {
   await expect(page.getByText(P.name).first()).toBeVisible();
 });
 
-test('the Administrator can switch someone off, but never delete', async ({ page }) => {
+test('the Front Desk (Administrator) cannot open Users or the Recycle bin; on Staff records a person with a login is the MD\'s', async ({ page }) => {
   await db().user.updateMany({ where: { email: { in: bosses } }, data: { isActive: true } });
-  for (const boss of [SOLO_DESK]) {
-    await as(page, boss);
-    await open(page, `/users?q=${encodeURIComponent(P.email)}`);
-    await expect(page.getByText(P.name).first()).toBeVisible();
-    await page.getByText('More actions…').first().click();
-    await expect(page.getByRole('button', { name: 'Switch off and sign out' }).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: `Delete ${P.name}` })).toHaveCount(0);
-    await open(page, '/recycle-bin?type=User');
-    await expect(page.getByTestId('delete-staff-permanently')).toHaveCount(0);
-  }
+  await as(page, SOLO_DESK);
+  await page.goto(`/users?q=${encodeURIComponent(P.email)}`);
+  await expect(page.getByRole('heading', { name: "You don't have access to this page" })).toBeVisible();
+  await expect(page.getByText(P.name)).toHaveCount(0);
+  await page.goto('/recycle-bin?type=User');
+  await expect(page.getByRole('heading', { name: "You don't have access to this page" })).toBeVisible();
+  await expect(page.getByTestId('delete-staff-permanently')).toHaveCount(0);
+  // Staff records: the person is listed, but with a login they are the MD's: no details form, no delete, no switch-off.
+  await open(page, `/workshop/staff?q=${encodeURIComponent(P.name)}`);
+  const row = page.getByTestId('staff-record').filter({ hasText: P.name });
+  await expect(row).toContainText('The MD changes their details on Users.');
+  await expect(row.getByTestId('staff-record-details')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Delete|Switch off/ })).toHaveCount(0);
 });
 
 test('the MD moves them to the Recycle bin, then deletes them permanently by typing their email', async ({ page }) => {
