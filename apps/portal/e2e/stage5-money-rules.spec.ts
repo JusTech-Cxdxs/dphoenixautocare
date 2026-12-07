@@ -1,0 +1,391 @@
+import { test, expect, type Page } from '@playwright/test';
+import { CUSTOMER, SOLO_DESK, SOLO_OWNER, ORGANISATION_SLUG } from './people';
+import { as, open, waitOutcome, latestMail } from './helpers';
+import { db, freshVehicle } from './db';
+import { expectStatus, jcForm, recordPayment } from './workflows';
+
+/**
+ * Stage 5, the money rules, as the two people who run D'Phoenix use them:
+ *  - an individual pays at least 80% before release; with less, the MD can
+ *    release giving a reason, which goes into the history;
+ *  - a fleet company's payment days (one tap, or any number) and credit
+ *    limit are set on its fleet page; its vehicle leaves on credit and the
+ *    invoice shows the due date;
+ *  - Owed and overdue (the MD only): by company and by invoice, days
+ *    overdue, a reminder by email and by one-tap WhatsApp, each logged; the
+ *    daily run emails the reminder due today, once;
+ *  - a rework is opened from the finished job, linked both ways, flagged to
+ *    the MD when the original is unpaid; the MD makes it free, and its
+ *    invoice comes out at no charge.
+ * The new screens are checked at phone width.
+ */
+test.describe.configure({ mode: 'serial' });
+
+const J = { url: '', id: '', number: '', plate: '', invoiceId: '', total: 0 }; // released on the MD's say-so
+const K = { url: '', id: '', number: '', plate: '', invoiceId: '', total: 0 }; // released at 80%
+const F = { url: '', id: '', number: '', plate: '', invoiceId: '', total: 0, customerId: '' }; // fleet, on credit
+const R = { url: '', id: '', number: '' }; // the rework of J
+const FLEET = { name: 'E2E Stage5 Haulage Limited', email: 'fleet.stage5@e2e.test', phone: '08031235555' };
+const people = [SOLO_DESK.email, SOLO_OWNER.email];
+const TECH_EMAIL = 'staff-e2e-solo-tech@no-login.invalid';
+const BANK = { bankName: 'E2E Bank', bankAccountName: "D'Phoenix Autocare E2E", bankAccountNumber: '0123456789' };
+const CRON = { authorization: `Bearer ${process.env.CRON_SECRET ?? 'e2e-cron-secret'}` };
+const SHOTS = process.env.STAGE_SHOTS_DIR;
+let techId = '';
+let branchId = '';
+let bankBefore: { bankName: string | null; bankAccountName: string | null; bankAccountNumber: string | null } | null = null;
+let since = 0;
+
+test.beforeAll(async () => {
+  await db().user.updateMany({ where: { email: { in: people } }, data: { isActive: true } });
+  const org = await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { id: true } });
+  techId = (await db().user.upsert({
+    where: { email: TECH_EMAIL },
+    create: { email: TECH_EMAIL, fullName: 'Bayo Bench', organisationId: org.id, accountType: 'EMPLOYEE', hasLogin: false, emailVerified: false, isActive: true },
+    update: { isActive: true },
+    select: { id: true },
+  })).id;
+  await db().organisation.update({ where: { slug: ORGANISATION_SLUG }, data: { estimateNeedsMdApproval: false, frontDeskSeesMoney: true, depositRequired: false, releaseMinPaidPercent: 80, qcBy: 'MD' } });
+  const fleet = await db().customer.upsert({
+    where: { email: FLEET.email },
+    update: { customerType: 'ORGANIZATION', phone: FLEET.phone },
+    create: { organisationId: org.id, customerType: 'ORGANIZATION', fullName: FLEET.name, email: FLEET.email, phone: FLEET.phone, address: '4 Creek Road, Apapa' },
+  });
+  await db().customerCompany.upsert({ where: { customerId: fleet.id }, update: { paymentTermsDays: null, creditLimit: null, creditApprovedAt: null, creditApprovedById: null }, create: { customerId: fleet.id, companyName: FLEET.name } });
+  F.customerId = fleet.id;
+  J.plate = (await freshVehicle('S5J')).plate;
+  K.plate = (await freshVehicle('S5K')).plate;
+  F.plate = (await freshVehicle('S5F', { customerEmail: FLEET.email })).plate;
+  since = Date.now();
+});
+test.afterAll(async () => {
+  if (branchId && bankBefore) await db().branch.update({ where: { id: branchId }, data: bankBefore });
+  await db().user.updateMany({ where: { email: { in: people } }, data: { isActive: false } });
+});
+
+async function phone(page: Page, path: string, shot?: string) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, path);
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(over, `${path} fits a phone`).toBeLessThanOrEqual(1);
+  if (SHOTS && shot) await page.screenshot({ path: `${SHOTS}/${shot}.png`, fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+async function openJob(page: Page, customer: string, plate: string, complaint: string): Promise<string> {
+  await page.goto('/workshop/job-cards');
+  const form = jcForm(page, 'Open Job Card');
+  const reveal = page.getByRole('button', { name: 'Open a new Job Card' });
+  if (await reveal.isVisible().catch(() => false)) {
+    await expect(async () => {
+      if (!(await form.isVisible()) && (await reveal.isVisible())) await reveal.click();
+      await expect(form).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 30_000 });
+  }
+  await form.getByPlaceholder('Search by name, email, or phone…').fill(customer);
+  await page.getByRole('option', { name: new RegExp(customer) }).first().click();
+  const vehicle = form.locator('select[name="vehicleId"]');
+  await expect(vehicle.locator('option', { hasText: plate })).toHaveCount(1);
+  await vehicle.selectOption((await vehicle.locator('option', { hasText: plate }).first().getAttribute('value'))!);
+  await form.locator('select[name="technicianId"]').selectOption(techId);
+  await form.locator('input[name="mileageAtCheckIn"]').fill('72000');
+  await form.locator('input[name="complaints"]').first().fill(complaint);
+  await form.getByRole('button', { name: 'Open Job Card' }).click();
+  await waitOutcome(page, /\/workshop\/job-cards\/[^/?]+\?status=job_card_created/);
+  const url = new URL(page.url()).pathname;
+  await acceptForTech(page);
+  return url;
+}
+
+async function acceptForTech(page: Page) {
+  const accept = page.getByTestId('technician-answer').getByRole('button', { name: /^Accept for / });
+  if (await accept.isVisible().catch(() => false)) { await accept.click(); await waitOutcome(page, /status=technician-accepted/); }
+}
+
+async function writeAndSend(page: Page, description: string, price: number) {
+  const editor = page.getByTestId('estimate-editor');
+  await expect(editor).toBeVisible();
+  await editor.getByLabel('Line 1 description').fill(description);
+  await editor.getByLabel('Line 1 quantity').fill('1');
+  await editor.getByLabel('Line 1 unit price').fill(String(price));
+  await editor.getByRole('button', { name: 'Save estimate' }).click();
+  await expect(editor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Approve estimate', exact: true }).click();
+  await waitOutcome(page, /status=estimate-approved-alone/);
+  await page.getByRole('button', { name: 'Send estimate', exact: true }).click();
+  await expect(page.getByTestId('estimate-sent')).toBeVisible();
+}
+
+/** The work is done and QC passed (Stage 3 covers those screens): ready for collection. */
+async function readyForCollection(jobCardId: string) {
+  await db().jobCard.update({ where: { id: jobCardId }, data: { status: 'READY_FOR_COLLECTION', completedAt: new Date() } });
+  await db().jobCardQualityCheck.upsert({
+    where: { jobCardId },
+    create: { jobCardId, checkedByName: SOLO_OWNER.name, submittedAt: new Date(), passedAt: new Date(), mileageOut: 72010 },
+    update: { passedAt: new Date() },
+  });
+}
+
+async function issueInvoice(page: Page, x: { url: string; id: string; invoiceId: string; total: number }) {
+  await open(page, x.url);
+  await page.getByRole('button', { name: 'Issue invoice' }).click();
+  await waitOutcome(page, /status=invoice-issued/);
+  const inv = await db().invoice.findFirstOrThrow({ where: { jobCardId: x.id }, select: { id: true, total: true } });
+  x.invoiceId = inv.id;
+  x.total = Number(inv.total);
+}
+
+const share = (total: number, pct: number) => Math.ceil(total * pct) / 100;
+
+test('the release rule is a setting: at least 80% of the invoice, for individual customers', async ({ page }) => {
+  await as(page, SOLO_OWNER);
+  await open(page, '/organisation');
+  await expect(page.getByTestId('release-rule-setting')).toContainText('At least 80% of the invoice');
+  await open(page, '/organisation?editBilling=true');
+  await expect(page.locator('input[name="releaseMinPaidPercent"]')).toHaveValue('80');
+  // The 70% deposit before work stays off in this edition.
+  expect((await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { depositRequired: true } })).depositRequired).toBe(false);
+});
+
+test('an individual with 50% paid: blocked; the MD releases with a reason, written to the history', async ({ page }) => {
+  await as(page, SOLO_DESK);
+  J.url = await openJob(page, CUSTOMER.name, J.plate, 'Engine knocking');
+  J.id = J.url.split('/').pop()!;
+  J.number = (await db().jobCard.findUniqueOrThrow({ where: { id: J.id }, select: { jobNumber: true } })).jobNumber;
+  await writeAndSend(page, 'Engine mount replacement', 100000);
+  await readyForCollection(J.id);
+  await issueInvoice(page, J);
+  await recordPayment(page, share(J.total, 50), 'BANK_TRANSFER', 'Half now');
+
+  // Front Desk never releases; the MD sees why it is blocked and may release with a reason.
+  await as(page, SOLO_OWNER);
+  await open(page, `${J.url}/release`);
+  await expect(page.getByTestId('release-blocked')).toContainText('At least 80% is needed before release');
+  const override = page.getByTestId('release-override');
+  await expect(override).toContainText('50% paid');
+  const form = page.getByTestId('release-form');
+  await form.getByLabel('Name of the person collecting the vehicle').fill('Ada Customer');
+  await page.locator('#release-override-reason').fill('Long-standing customer; balance promised by Friday');
+  await form.getByRole('button', { name: 'Release the vehicle' }).click();
+  await waitOutcome(page, /status=released/);
+  await expectStatus(page, 'Checked Out');
+  const rel = await db().jobCardRelease.findUniqueOrThrow({ where: { jobCardId: J.id } });
+  expect(rel.paymentRule).toBe('MD_OVERRIDE');
+  expect(rel.overrideReason).toBe('Long-standing customer; balance promised by Friday');
+  expect(Number(rel.owedAtRelease)).toBeCloseTo(J.total - share(J.total, 50), 2);
+  const log = await db().auditLog.findFirstOrThrow({ where: { action: 'job_card.release_payment_override', entityId: J.id } });
+  expect((log.metadata as { reason: string }).reason).toBe('Long-standing customer; balance promised by Friday');
+  // The balance stays owed on the invoice, due now (so the reminders start).
+  const inv = await db().invoice.findUniqueOrThrow({ where: { id: J.invoiceId }, select: { dueDate: true } });
+  expect(inv.dueDate).toBeTruthy();
+});
+
+test('an individual with exactly 80% paid is released without an override; the rest stays owed', async ({ page }) => {
+  await as(page, SOLO_DESK);
+  K.url = await openJob(page, CUSTOMER.name, K.plate, 'Gearbox noise');
+  K.id = K.url.split('/').pop()!;
+  K.number = (await db().jobCard.findUniqueOrThrow({ where: { id: K.id }, select: { jobNumber: true } })).jobNumber;
+  await writeAndSend(page, 'Gearbox service', 50000);
+  await readyForCollection(K.id);
+  await issueInvoice(page, K);
+  await recordPayment(page, share(K.total, 80), 'CASH', 'Eighty per cent');
+
+  await as(page, SOLO_OWNER);
+  await open(page, `${K.url}/release`);
+  await expect(page.getByTestId('release-blocked')).toHaveCount(0);
+  await expect(page.getByTestId('release-override')).toHaveCount(0);
+  await expect(page.getByTestId('release-min-paid')).toContainText('80% paid');
+  await phone(page, `${K.url}/release`, 'stage5-release-80');
+  const form = page.getByTestId('release-form');
+  await form.getByLabel('Name of the person collecting the vehicle').fill('Ada Customer');
+  await form.getByRole('button', { name: 'Release the vehicle' }).click();
+  await waitOutcome(page, /status=released/);
+  const rel = await db().jobCardRelease.findUniqueOrThrow({ where: { jobCardId: K.id } });
+  expect(rel.paymentRule).toBe('MIN_PAID');
+  expect(rel.overrideReason).toBeNull();
+});
+
+test('fleet credit: payment days by one tap or any number, and a credit limit, on the fleet page', async ({ page }) => {
+  await as(page, SOLO_OWNER);
+  await open(page, `/fleet/${F.customerId}`);
+  await expect(page.getByTestId('fleet-terms-days')).toHaveText('Not on credit');
+  const form = page.getByTestId('credit-terms-form');
+  await form.getByTestId('terms-chip-12').click();
+  await expect(form.getByTestId('terms-days')).toHaveValue('12');
+  await form.getByTestId('terms-limit').fill('500000');
+  await form.getByRole('button', { name: 'Save credit terms' }).click();
+  await waitOutcome(page, /status=credit_saved/);
+  await expect(page.getByTestId('fleet-terms-days')).toHaveText('12 days');
+  await expect(page.getByTestId('fleet-terms-limit')).toHaveText('₦500,000.00');
+  // Any number of days, typed.
+  await page.getByText('Change payment days or credit limit').click();
+  await page.getByTestId('terms-days').fill('31');
+  await page.getByTestId('credit-terms-form').getByRole('button', { name: 'Save credit terms' }).click();
+  await waitOutcome(page, /status=credit_saved/);
+  await expect(page.getByTestId('fleet-terms-days')).toHaveText('31 days');
+  const c = await db().customerCompany.findUniqueOrThrow({ where: { customerId: F.customerId } });
+  expect(c.paymentTermsDays).toBe(31);
+  expect(Number(c.creditLimit)).toBe(500000);
+  expect(await db().auditLog.count({ where: { entityId: F.customerId, action: { contains: 'credit_terms_set' } } })).toBeGreaterThanOrEqual(2);
+  await phone(page, `/fleet/${F.customerId}`, 'stage5-fleet-terms');
+});
+
+test('the fleet vehicle leaves on credit; the invoice shows the due date', async ({ page }) => {
+  await as(page, SOLO_DESK);
+  F.url = await openJob(page, FLEET.name, F.plate, 'Brake judder');
+  F.id = F.url.split('/').pop()!;
+  F.number = (await db().jobCard.findUniqueOrThrow({ where: { id: F.id }, select: { jobNumber: true } })).jobNumber;
+  await writeAndSend(page, 'Front discs and pads', 120000);
+  await readyForCollection(F.id);
+  await issueInvoice(page, F);
+  const inv = await db().invoice.findUniqueOrThrow({ where: { id: F.invoiceId }, select: { dueDate: true, issuedAt: true } });
+  expect(inv.dueDate!.getTime() - inv.issuedAt.getTime()).toBe(31 * 86_400_000);
+
+  await as(page, SOLO_OWNER);
+  await open(page, `${F.url}/release`);
+  await expect(page.getByTestId('release-summary')).toContainText(`on credit to ${FLEET.name}`);
+  const form = page.getByTestId('release-form');
+  await form.getByLabel('Name of the person collecting the vehicle').fill('Fleet Driver');
+  await form.getByRole('button', { name: 'Release the vehicle' }).click();
+  await waitOutcome(page, /status=released/);
+  expect((await db().jobCardRelease.findUniqueOrThrow({ where: { jobCardId: F.id } })).paymentRule).toBe('CREDIT');
+  const res = await page.goto(`/print/invoices/${F.invoiceId}`);
+  expect(res?.status()).toBe(200);
+  await expect(page.getByText(/Payment due by/).first()).toBeVisible();
+});
+
+test('Owed and overdue: the MD only; by company and by invoice; a reminder by email and by WhatsApp, each logged', async ({ page, request }) => {
+  // The fleet invoice is 4 days past its due date; the branch has its bank details.
+  await db().invoice.update({ where: { id: F.invoiceId }, data: { dueDate: new Date(Date.now() - 4 * 86_400_000) } });
+  const branch = await db().jobCard.findUniqueOrThrow({ where: { id: F.id }, select: { branchId: true, branch: { select: { bankName: true, bankAccountName: true, bankAccountNumber: true } } } });
+  branchId = branch.branchId;
+  bankBefore = branch.branch;
+  await db().branch.update({ where: { id: branchId }, data: BANK });
+
+  // Front Desk is turned away.
+  await as(page, SOLO_DESK);
+  await page.goto('/workshop/owed');
+  await expect(page).toHaveURL(/access-denied/);
+  await open(page, '/workshop');
+  await expect(page.getByRole('link', { name: /Owed and overdue/ })).toHaveCount(0);
+
+  await as(page, SOLO_OWNER);
+  await open(page, '/workshop');
+  await page.getByRole('link', { name: /Owed and overdue/ }).first().click();
+  await page.waitForURL(/\/workshop\/owed/);
+  const company = page.getByTestId('owed-company-row').filter({ hasText: FLEET.name });
+  await expect(company).toContainText('31 days');
+  await expect(company).toContainText('4 days overdue');
+  await expect(page.getByTestId('owed-company-row').filter({ hasText: CUSTOMER.name })).toHaveCount(1);
+  await phone(page, '/workshop/owed', 'stage5-owed-by-company');
+
+  await company.getByTestId('owed-company-open').click();
+  await page.waitForURL(/customer=/);
+  const card = page.locator(`[data-testid="owed-invoice"][data-invoice]`).first();
+  await expect(card).toContainText(F.number);
+  await expect(card.getByTestId('owed-late')).toHaveText('4 days overdue');
+  await expect(card.getByTestId('owed-no-reminders')).toBeVisible();
+
+  await card.getByRole('button', { name: 'Email reminder' }).click();
+  await expect(card.getByTestId('reminder-email-result')).toContainText(`Reminder emailed to ${FLEET.email}`);
+  const mail = await latestMail(request, FLEET.email, /Payment reminder: invoice .*4 days overdue/, { since });
+  expect(mail.html).toContain('0123456789');
+  await card.getByRole('button', { name: 'Remind on WhatsApp' }).click();
+  const wa = card.getByTestId('reminder-whatsapp-open');
+  await expect(wa).toBeVisible();
+  const href = (await wa.getAttribute('href'))!;
+  expect(href).toMatch(/^https:\/\/(wa\.me|api\.whatsapp\.com)\//);
+  expect(decodeURIComponent(href)).toContain('4 days overdue');
+
+  const logged = await db().invoiceReminder.findMany({ where: { invoiceId: F.invoiceId }, orderBy: { sentAt: 'asc' } });
+  expect(logged.map((r) => r.channel)).toEqual(['EMAIL', 'WHATSAPP']);
+  expect(logged.every((r) => r.stage === 'AFTER_3' && r.sentById)).toBe(true);
+  await open(page, `/workshop/owed?customer=${F.customerId}`);
+  const history = page.getByTestId('owed-reminder');
+  await expect(history).toHaveCount(2);
+  await expect(history.first()).toContainText(`by ${SOLO_OWNER.name}`);
+  await phone(page, `/workshop/owed?customer=${F.customerId}`, 'stage5-owed-invoice');
+});
+
+test('the daily run emails the reminder due today, once per stage, and logs it', async ({ request }) => {
+  const run = async () => {
+    const res = await request.get('/api/cron/pricing-alerts', { headers: CRON, timeout: 120_000 });
+    expect(res.status()).toBe(200);
+  };
+  await run();
+  for (const x of [J, K]) {
+    const auto = await db().invoiceReminder.findMany({ where: { invoiceId: x.invoiceId, sentById: null } });
+    expect(auto.map((r) => [r.channel, r.stage, r.autoKey])).toEqual([['EMAIL', 'DUE', `${x.invoiceId}:DUE`]]);
+  }
+  // The fleet invoice already had this stage's email from the MD: not sent again.
+  expect(await db().invoiceReminder.count({ where: { invoiceId: F.invoiceId, channel: 'EMAIL' } })).toBe(1);
+  await latestMail(request, CUSTOMER.email, /Payment reminder: invoice .*due today/, { since });
+  await run();
+  expect(await db().invoiceReminder.count({ where: { invoiceId: { in: [J.invoiceId, K.invoiceId] }, sentById: null } })).toBe(2);
+  const job = await db().auditLog.findFirst({ where: { action: 'system.job_run', entityId: 'payment-reminders' }, orderBy: { createdAt: 'desc' } });
+  expect(job).toBeTruthy();
+});
+
+test('rework: opened from the finished job, linked both ways, the unpaid original flagged; the MD makes it free', async ({ page, request }) => {
+  await as(page, SOLO_DESK);
+  // A comeback can only be of a finished job on the same vehicle.
+  await open(page, J.url);
+  await page.getByTestId('open-rework').click();
+  await page.waitForURL(/rework=/);
+  const form = jcForm(page, 'Open Job Card');
+  await expect(form.locator('#job-card-rework-of')).toHaveValue(J.number);
+  await form.locator('#job-card-rework-of').fill(F.number);
+  await form.locator('select[name="technicianId"]').selectOption(techId);
+  await form.locator('input[name="complaints"]').first().fill(`Comeback after job card ${J.number}: knocking again`);
+  await form.getByRole('button', { name: 'Open Job Card' }).click();
+  await waitOutcome(page, /error=/);
+  await expect(page.getByText('That job card is for another vehicle')).toBeVisible();
+
+  await open(page, J.url);
+  await page.getByTestId('open-rework').click();
+  await page.waitForURL(/rework=/);
+  const again = jcForm(page, 'Open Job Card');
+  await again.locator('select[name="technicianId"]').selectOption(techId);
+  await again.locator('input[name="mileageAtCheckIn"]').fill('72100');
+  await again.locator('input[name="complaints"]').first().fill(`Comeback after job card ${J.number}: knocking again`);
+  await again.getByRole('button', { name: 'Open Job Card' }).click();
+  await waitOutcome(page, /\/workshop\/job-cards\/[^/?]+\?status=job_card_created/);
+  R.url = new URL(page.url()).pathname;
+  R.id = R.url.split('/').pop()!;
+  const r = await db().jobCard.findUniqueOrThrow({ where: { id: R.id }, select: { jobNumber: true, reworkOfId: true } });
+  R.number = r.jobNumber;
+  expect(r.reworkOfId).toBe(J.id);
+  await acceptForTech(page);
+  await expect(page.getByTestId('rework-of')).toContainText(`Rework (comeback) of job card ${J.number}`);
+  await expect(page.getByTestId('rework-original-unpaid')).toContainText('not fully paid');
+  await expect(page.getByTestId('rework-undecided')).toBeVisible();
+  await expect(page.getByTestId('rework-decide')).toHaveCount(0); // Front Desk does not decide
+  await latestMail(request, SOLO_OWNER.email, new RegExp(`Rework opened, original not fully paid: job card ${R.number}`), { since });
+
+  await as(page, SOLO_OWNER);
+  await open(page, R.url);
+  const decide = page.getByTestId('rework-decide');
+  await decide.getByTestId('rework-free').check();
+  await decide.getByTestId('rework-note').fill('Same fault, our fitting');
+  await decide.getByRole('button', { name: 'Save decision' }).click();
+  await waitOutcome(page, /status=rework_decided/);
+  await expect(page.getByTestId('rework-decision')).toContainText('Free (our workmanship)');
+  await expect(page.getByTestId('rework-decision')).toContainText(SOLO_OWNER.name);
+  expect(await db().auditLog.count({ where: { entityId: R.id, action: 'job_card.rework_decided' } })).toBe(1);
+  await phone(page, R.url, 'stage5-rework');
+
+  // The work and its invoice: every line covered by us, no charge.
+  await as(page, SOLO_DESK);
+  await open(page, R.url);
+  await writeAndSend(page, 'Refit engine mount', 15000);
+  await readyForCollection(R.id);
+  const x = { url: R.url, id: R.id, invoiceId: '', total: -1 };
+  await issueInvoice(page, x);
+  expect(x.total).toBe(0);
+  const lines = await db().estimateLineItem.findMany({ where: { estimate: { jobCardId: R.id } }, select: { billTo: true, billToNote: true } });
+  expect(lines.every((l) => l.billTo === 'INTERNAL' && (l.billToNote ?? '').includes(`Rework of job card ${J.number}: free`))).toBe(true);
+
+  // The original shows where it came back.
+  await open(page, J.url);
+  await expect(page.getByTestId('rework-comebacks')).toContainText(`job card ${R.number} (free)`);
+});
