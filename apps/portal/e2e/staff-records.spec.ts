@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
-import { SOLO_DESK, SOLO_OWNER } from './people';
+import { CUSTOMER, SOLO_DESK, SOLO_OWNER } from './people';
 import { as, open, latestMail, noSidewaysScroll, waitOutcome } from './helpers';
-import { db } from './db';
+import { db, freshVehicle } from './db';
+import { jcForm } from './workflows';
 
 /**
  * Workshop → Staff records: the Front Desk adds a staff member with only a
@@ -41,8 +42,22 @@ test('the Front Desk adds a staff record with only a name: Not verified, no logi
   expect(u.accounts).toHaveLength(0);
   expect(u.roles).toHaveLength(0);
   // Chosen from the staff list when a job card is opened.
+  const { plate } = await freshVehicle('REC');
   await page.goto('/workshop/job-cards');
-  await expect(page.locator('select[name="technicianId"] option', { hasText: NAME })).toHaveCount(1);
+  const jobForm = jcForm(page, 'Open Job Card');
+  const reveal = page.getByRole('button', { name: 'Open a new Job Card' });
+  if (await reveal.isVisible().catch(() => false)) {
+    await expect(async () => {
+      if (!(await jobForm.isVisible()) && (await reveal.isVisible())) await reveal.click();
+      await expect(jobForm).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 30_000 });
+  }
+  await jobForm.getByPlaceholder('Search by name, email, or phone…').fill(CUSTOMER.name);
+  await page.getByRole('option', { name: new RegExp(CUSTOMER.name) }).first().click();
+  const vehicle = jobForm.locator('select[name="vehicleId"]');
+  await expect(vehicle.locator('option', { hasText: plate })).toHaveCount(1);
+  await vehicle.selectOption((await vehicle.locator('option', { hasText: plate }).first().getAttribute('value'))!);
+  await expect(jobForm.locator('select[name="technicianId"] option', { hasText: NAME })).toHaveCount(1);
 });
 
 test('the Front Desk corrects the details; a blank name is refused and nothing is lost', async ({ page }) => {
@@ -51,7 +66,7 @@ test('the Front Desk corrects the details; a blank name is refused and nothing i
   const row = page.getByTestId('staff-record').filter({ hasText: NAME });
   await row.getByText('Change details or send an invitation').click();
   const details = row.getByTestId('staff-record-details');
-  await details.getByLabel(`Phone of ${NAME}`).fill('0803 000 0303');
+  await details.getByLabel(`Phone of ${NAME}`, { exact: true }).fill('0803 000 0303');
   await details.getByLabel(`Address of ${NAME}`).fill('Workshop road, Abuja');
   await details.getByRole('button', { name: 'Save details' }).click();
   await waitOutcome(page, /status=record_saved/);
