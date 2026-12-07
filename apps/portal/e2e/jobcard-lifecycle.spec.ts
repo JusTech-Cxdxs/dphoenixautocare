@@ -52,7 +52,8 @@ test('front desk opens the Job Card; the supervisor approves and assigns; the te
     await eventually(page, async () => expect(await bellText(page)).toContain(S.number));
   });
   await technicianAccepts(page, S.url);
-  await expect(page.getByText('Accepted', { exact: true })).toBeVisible();
+  // One line says who the technician is and where they stand: "<name>, accepted".
+  await expect(page.getByTestId('technician-line').first()).toContainText('accepted');
 });
 
 test(`the estimate is drafted by the technician and the supervisor${INVENTORY_ENABLED ? ', and Store prices the part' : ''}`, async ({ page }) => {
