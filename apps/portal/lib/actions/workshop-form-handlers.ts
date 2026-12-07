@@ -1,5 +1,6 @@
 'use server';
 
+import { jobsAssignedOnly } from '@/lib/authz/server';
 import { friendlyError } from '@/lib/errors';
 
 /**
@@ -230,6 +231,8 @@ export async function rejectTechnicianAssignmentFormAction(formData: FormData) {
     redirect(`/workshop/job-cards/${id}?error=${encodeURIComponent(message)}#technician`);
   }
   revalidatePath(`/workshop/job-cards/${id}`);
+  // A technician sees only the jobs assigned to them: once declined, the job leaves their list.
+  if (await jobsAssignedOnly()) redirect('/workshop/job-cards?status=technician-declined');
   redirect(`/workshop/job-cards/${id}?status=technician-declined#technician`);
 }
 

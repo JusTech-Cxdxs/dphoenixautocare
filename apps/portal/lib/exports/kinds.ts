@@ -16,7 +16,7 @@ import { lineQuantity } from '@ejo/utils/billing';
 import { AREA_BRANCH_TYPES } from '@/lib/branch-types';
 import { DEFECT_CAUSES, DEFECT_LOCATIONS, DEFECT_TYPES } from '@/lib/plant/line';
 import { prisma, type Prisma } from '@ejo/database';
-import { allows, branchWithinReach, myOrganisationId, orgWhere, reachWhere, typedReach } from '@/lib/authz/server';
+import { allows, branchWithinReach, myOrganisationId, orgWhere, jobReach, reachWhere, typedReach } from '@/lib/authz/server';
 import type { PermissionKey } from '@/lib/authz/catalogue';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { getCrmHub, type CrmHubParams } from '@/lib/actions/crm';
@@ -321,7 +321,7 @@ const jobCards: ExportKind = {
     { header: 'Link', type: 'link', width: 40, get: (r) => link(`/workshop/job-cards/${r.id}`) },
   ],
   async *rows(_ctx, p, from) {
-    const reach = await reachWhere('workshop.job_card.view');
+    const reach = await jobReach();
     const type = p.type === 'PASSENGER' || p.type === 'COMMERCIAL' ? p.type : undefined;
     const outcome = parseOutcomeFilter(p.outcome);
     const where: Prisma.JobCardWhereInput = { AND: [reach as Prisma.JobCardWhereInput, jobSearch(p.q?.trim()), type ? { vehicle: { vehicleType: type } } : {}] };
@@ -367,7 +367,7 @@ const estimates: ExportKind = {
     { header: 'Link', type: 'link', width: 40, get: (r) => link(`/workshop/job-cards/${r.jobCardId}`) },
   ],
   async *rows(_ctx, p, from) {
-    const reach = await reachWhere('workshop.job_card.view');
+    const reach = await jobReach();
     const where: Prisma.JobCardWhereInput = { AND: [reach as Prisma.JobCardWhereInput, jobSearch(p.q?.trim()), { estimate: { lineItems: { some: {} } } }] };
     for await (const { rows: b, next } of blocks((c) => prisma.jobCard.findMany({
       where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], ...page(c),
@@ -416,7 +416,7 @@ const services: ExportKind = {
     { header: 'Link', type: 'link', width: 40, get: (r) => link(`/workshop/vehicle-service/${r.id}`) },
   ],
   async *rows(_ctx, p, from) {
-    const reach = await reachWhere('workshop.job_card.view');
+    const reach = await jobReach();
     const type = p.type === 'PASSENGER' || p.type === 'COMMERCIAL' ? p.type : undefined;
     const q = p.q?.trim();
     const outcome = parseOutcomeFilter(p.outcome);

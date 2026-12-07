@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { FLOW_DESK, who } from './people';
+import { FLOW_DESK, FLOW_MD, who } from './people';
 import { as, open, waitOutcome } from './helpers';
 import { db, freshVehicle, jobCardIdFromUrl } from './db';
 import { assignTechnician, openJobCard, passQc, releaseVehicle } from './workflows';
@@ -17,10 +17,10 @@ const J = { url: '', id: '' };
 const step = (page: Page, key: string) => page.locator(`[data-testid="job-flow-step"][data-step="${key}"]`);
 
 test.beforeAll(async () => {
-  await db().user.updateMany({ where: { email: FLOW_DESK.email }, data: { isActive: true } });
+  await db().user.updateMany({ where: { email: { in: [FLOW_DESK.email, FLOW_MD.email] } }, data: { isActive: true } });
 });
 test.afterAll(async () => {
-  await db().user.updateMany({ where: { email: FLOW_DESK.email }, data: { isActive: false } });
+  await db().user.updateMany({ where: { email: { in: [FLOW_DESK.email, FLOW_MD.email] } }, data: { isActive: false } });
 });
 
 test('the job card shows the eight-step timeline, check-in done and the examination next', async ({ page }) => {
@@ -132,11 +132,19 @@ test('work, technician\'s work done, QC, ready and released by the right person'
   await r.getByRole('button', { name: 'QC passed: ready for collection' }).click();
   await waitOutcome(page, /status=flow-ready/);
   await expect(step(page, 'ready')).toHaveAttribute('data-state', 'done');
-  // The release is the MD's (here the Manager's): Front Desk sees only that it is waiting.
+  // The release is the MD's alone: Front Desk sees only that it is waiting.
   await expect(page.getByTestId('flow-release')).toHaveCount(0);
   await expect(page.getByTestId('flow-release-waiting')).toBeVisible();
 
+  // The Workshop Manager does not release in D'Phoenix unless the MD adds it on the Roles page.
   await as(page, 'workshop-manager');
+  await open(page, J.url);
+  await expect(page.getByTestId('flow-release')).toHaveCount(0);
+  await open(page, `${J.url}/release`);
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  await expect(page.getByTestId('release-form')).toHaveCount(0);
+
+  await as(page, FLOW_MD);
   await releaseVehicle(page, J.id, 'Driver Collector');
   await expect(step(page, 'collected')).toHaveAttribute('data-state', 'done');
   await expect(step(page, 'collected')).toContainText('Collected by Driver Collector');

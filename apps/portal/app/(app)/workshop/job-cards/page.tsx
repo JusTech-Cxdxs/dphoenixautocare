@@ -92,6 +92,7 @@ export default async function WorkshopJobCardsPage({
         </p>
       ) : null}
       {error ? <FormFeedbackBanner kind="error" message={error} /> : null}
+      {sp.status === 'technician-declined' ? <FormFeedbackBanner kind="success" message="You declined the job. It goes back to the supervisor to assign someone else, and leaves your list." /> : null}
       <PageHeader
         icon="clipboard"
         title="Job Cards"

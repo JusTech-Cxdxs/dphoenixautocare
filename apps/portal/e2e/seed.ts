@@ -17,7 +17,7 @@
  */
 import { PrismaClient } from '@prisma/client';
 import { hashPassword } from 'better-auth/crypto';
-import { E2E_PASSWORD, EDITION_ROLES, ORGANISATION_SLUG, PEOPLE, RESET, SOLO_DESK, SOLO_OWNER, MATRIX_MD, MATRIX_ADMIN, FLOW_DESK, NOTICE_DESK, BIN_MD, OTHER_ORG_ADMIN, OTHER_BRANCH_TECH, SECOND_BRANCH, PLANT_BRANCH, CUSTOMER, PORTAL_CUSTOMERS, SEED_PARTS, SEED_CATEGORY, SEED_WARRANTY, type Person } from './people';
+import { E2E_PASSWORD, EDITION_ROLES, ORGANISATION_SLUG, PEOPLE, RESET, SOLO_DESK, SOLO_OWNER, MATRIX_MD, MATRIX_ADMIN, FLOW_DESK, FLOW_MD, LIFE_MD, NOTICE_DESK, BIN_MD, OTHER_ORG_ADMIN, OTHER_BRANCH_TECH, SECOND_BRANCH, PLANT_BRANCH, CUSTOMER, PORTAL_CUSTOMERS, FLEET_PORTAL_CUSTOMER, SEED_PARTS, SEED_CATEGORY, SEED_WARRANTY, type Person } from './people';
 import { INVENTORY_ENABLED, PLANT_ENABLED, WARRANTY_ENABLED } from './edition';
 
 const prisma = new PrismaClient();
@@ -74,7 +74,7 @@ async function main() {
   }
   for (const p of [...PEOPLE, RESET]) await person(org.id, p.branch === 'plant' && plantId ? plantId : branch.id, p);
   // The two-person workshop's own people: there, but switched off until solo-workshop.spec uses them.
-  for (const p of [SOLO_OWNER, SOLO_DESK, MATRIX_MD, MATRIX_ADMIN, FLOW_DESK, NOTICE_DESK, BIN_MD]) {
+  for (const p of [SOLO_OWNER, SOLO_DESK, MATRIX_MD, MATRIX_ADMIN, FLOW_DESK, FLOW_MD, LIFE_MD, NOTICE_DESK, BIN_MD]) {
     const made = await person(org.id, branch.id, p);
     await prisma.user.update({ where: { id: made.id }, data: { isActive: false } });
   }
@@ -115,6 +115,20 @@ async function main() {
       where: { plateNumber: c.plate },
       update: {},
       create: { customerId: row.id, make: ['Kia', 'Nissan', 'Hyundai', 'Peugeot'][i]!, model: ['Rio', 'Almera', 'Accent', '301'][i]!, year: 2021, vehicleType: 'PASSENGER', plateNumber: c.plate, mileage: 15000 + i, createdById: frontDesk.id },
+    });
+  }
+  {
+    const c = FLEET_PORTAL_CUSTOMER;
+    const row = await prisma.customer.upsert({
+      where: { email: c.email },
+      update: { isActive: true, customerType: 'ORGANIZATION' },
+      create: { organisationId: org.id, customerType: 'ORGANIZATION', fullName: c.name, email: c.email, phone: '08000000150', address: '9 Wharf Road, Apapa', createdById: frontDesk.id, emailVerified: true },
+    });
+    await customerAccount(row.id, c.password);
+    await prisma.customerVehicle.upsert({
+      where: { plateNumber: c.plate },
+      update: {},
+      create: { customerId: row.id, make: 'Toyota', model: 'Hiace', year: 2020, vehicleType: 'COMMERCIAL', plateNumber: c.plate, mileage: 88000, createdById: frontDesk.id },
     });
   }
 

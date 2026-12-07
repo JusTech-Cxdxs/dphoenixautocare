@@ -456,12 +456,53 @@ export const NOT_AVAILABLE = 'This record is not available — it may have been 
  */
 export async function seeJobCard(jobCardId: string, where: string, key: PermissionKey = 'workshop.job_card.view'): Promise<void> {
   const j = jobCardId ? await jobCardParent(jobCardId) : null;
-  if (!j || !(await canSeeRecord(key, { branchId: j.branchId }, where))) throw new Error(NOT_AVAILABLE);
+  if (!j || !(await canSeeRecord(key, onTheJob(j), where))) throw new Error(NOT_AVAILABLE);
 }
 
 export async function seeService(serviceId: string, where: string, key: PermissionKey = 'workshop.job_card.view'): Promise<void> {
   const v = serviceId ? await serviceParent(serviceId) : null;
-  if (!v || !(await canSeeRecord(key, { branchId: v.branchId }, where))) throw new Error(NOT_AVAILABLE);
+  if (!v || !(await canSeeRecord(key, onTheJob(v), where))) throw new Error(NOT_AVAILABLE);
+}
+
+/** A job's branch and the people on it: the supervisor and technician (assigned), and whoever opened it. */
+function onTheJob(j: { branchId: string | null; supervisorId: string | null; assignedTechnicianId: string | null; createdById: string | null }): RecordContext {
+  return { branchId: j.branchId, assigneeIds: [j.supervisorId, j.assignedTechnicianId], ownerIds: [j.createdById] };
+}
+
+/** The same check for a Job Card by id (pages call it before loading the record's parts). */
+export async function mayOpenJobCard(jobCardId: string, where: string): Promise<boolean> {
+  const j = jobCardId ? await jobCardParent(jobCardId) : null;
+  return Boolean(j) && canSeeRecord('workshop.job_card.view', onTheJob(j!), where);
+}
+
+/**
+ * Lists, counts and search of Job Cards and Vehicle Services: the person's
+ * reach, and for a person who sees only the jobs they are on (a technician:
+ * 'workshop.job_card.view' with the ASSIGNED scope) only the jobs assigned
+ * to them (or that they supervise or opened). Use it on the JobCard and
+ * VehicleService models (directly or through a relation), never on others.
+ */
+/** Whether this person sees only the jobs they are on (a technician), not the workshop's other jobs. */
+export async function jobsAssignedOnly(): Promise<boolean> {
+  return decide(await getPrincipal(), 'workshop.job_card.view').scope === 'ASSIGNED';
+}
+
+/**
+ * For a person who sees only their own jobs (a technician): the vehicles and
+ * customers on those jobs, as a filter for the Vehicles and Customers lists
+ * and the search. Null for everyone else (no extra filter).
+ */
+export async function onMyJobsOnly(): Promise<{ jobCards: { some: JobReach } } | null> {
+  if (!(await jobsAssignedOnly())) return null;
+  return { jobCards: { some: await jobReach({ lens: false }) } };
+}
+
+export type JobReach = { branchId?: string | { in: string[] }; AND?: { OR: ({ assignedTechnicianId: string } | { supervisorId: string } | { createdById: string })[] }[] };
+export async function jobReach(opts: { lens?: boolean } = {}): Promise<JobReach> {
+  const p = await getPrincipal();
+  const reach = await reachWhere('workshop.job_card.view', opts);
+  if (decide(p, 'workshop.job_card.view').scope !== 'ASSIGNED') return reach;
+  return { ...reach, AND: [{ OR: [{ assignedTechnicianId: p.userId }, { supervisorId: p.userId }, { createdById: p.userId }] }] };
 }
 
 /** Records that belong to a branch directly (parts, goods receipts, slips …). */
@@ -471,9 +512,9 @@ export async function seeBranch(key: PermissionKey, branchId: string | null | un
 
 /** A list of things that hang off Job Cards OR Vehicle Services, fenced to
  * the person's reach (e.g. the refunds register). */
-type Reach = { branchId?: string | { in: string[] } };
+type Reach = JobReach;
 export async function jobOrServiceReach(key: PermissionKey = 'workshop.job_card.view'): Promise<{ OR: [{ jobCard: Reach }, { vehicleService: Reach }] }> {
-  const reach = await reachWhere(key);
+  const reach = key === 'workshop.job_card.view' ? await jobReach() : await reachWhere(key);
   return { OR: [{ jobCard: reach }, { vehicleService: reach }] };
 }
 
@@ -516,11 +557,10 @@ export const branchOwnedByMyOrganisation = partsOfMyOrganisation;
  * Lets a page show "not found" up front for a stale, mistyped or
  * out-of-reach id, before loading its parts (each of which checks again). */
 export async function jobCardVisible(id: string, where: string): Promise<boolean> {
-  const j = id ? await jobCardParent(id) : null;
-  return Boolean(j) && canSeeRecord('workshop.job_card.view', { branchId: j!.branchId }, where);
+  return mayOpenJobCard(id, where);
 }
 
 export async function serviceVisible(id: string, where: string): Promise<boolean> {
   const v = id ? await serviceParent(id) : null;
-  return Boolean(v) && canSeeRecord('workshop.job_card.view', { branchId: v!.branchId }, where);
+  return Boolean(v) && canSeeRecord('workshop.job_card.view', onTheJob(v!), where);
 }

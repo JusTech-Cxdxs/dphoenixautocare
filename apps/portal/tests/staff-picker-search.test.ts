@@ -70,6 +70,9 @@ test('no <select> that lists staff is left as a plain list', () => {
 test('the health check says whether photo storage is set up, never how', () => {
   const src = read('app/api/health/route.ts');
   assert.match(src, /photos: photoStorage\(\) \? 'ready' : 'not set up'/);
+  assert.match(src, /\{ photosMissing: photoStorageMissing\(\) \}/, 'names the missing settings, never values');
+  const web = read('../website/app/api/health/route.ts');
+  assert.match(web, /photos: photoStorage\(\) \? 'ready' : 'not set up', \.\.\.\(photoStorage\(\) \? \{\} : \{ photosMissing: photoStorageMissing\(\) \}\)/, 'the Client Portal says it too');
   assert.ok(!/SUPABASE|bucket|\.key\b|\.url\b/.test(src.replace(/\/\*[\s\S]*?\*\//g, '')), 'no address, bucket or key in the answer');
 });
 

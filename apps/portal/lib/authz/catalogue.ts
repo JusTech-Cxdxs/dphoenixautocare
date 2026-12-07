@@ -62,8 +62,8 @@ export const PERMISSIONS = {
   'workshop.estimate.final_approve': { module: 'Workshop', label: 'Give final approval to estimates (Manager)' },
   'workshop.close.approve': { module: 'Workshop', label: 'Approve closing and cancelling jobs (Manager)' },
   'workshop.qc.perform': { module: 'Workshop', label: 'Do the quality check (QC) before release: who does it is a setting (Organisation, How the workshop runs)' },
-  'workshop.vehicle.release': { module: 'Workshop', label: 'Release the vehicle to the customer (the MD alone)' },
-  'workshop.estimate.revision_approve': { module: 'Workshop', label: 'Approve a revised estimate (extra work found) before it goes to the customer (the MD alone)' },
+  'workshop.vehicle.release': { module: 'Workshop', label: 'Release the vehicle to the customer (the MD; another role only if switched on here)' },
+  'workshop.estimate.revision_approve': { module: 'Workshop', label: 'Approve a revised estimate (extra work found) before it goes to the customer (the MD; another role only if switched on here)' },
   'workshop.customer.notify': { module: 'Workshop', label: 'Notify customers of approved estimates and send reminders (front desk)' },
   'workshop.technician.assign': { module: 'Workshop', label: 'Assign technicians — on jobs they supervise' },
   'workshop.inspection.perform': { module: 'Workshop', label: 'Carry out vehicle inspections — on jobs assigned to them' },
@@ -72,9 +72,9 @@ export const PERMISSIONS = {
   'workshop.close.request': { module: 'Workshop', label: 'Request closing or cancellation — of jobs they opened (front desk) or supervise' },
   'store.prs.approve_hod': { module: 'Workshop', label: 'Parts requests — first approval, before the Store (Manager)' },
   'workshop.payment.record': { module: 'Finance', label: 'Record payments' },
-  'finance.credit_note.approve': { module: 'Finance', label: 'Approve a credit note that corrects an issued invoice (the MD alone)' },
-  'finance.receivables.view': { module: 'Finance', label: 'See what customers owe and what is overdue, and send payment reminders (the MD alone)' },
-  'workshop.rework.decide': { module: 'Workshop', label: 'Decide whether a rework (comeback) is free or charged (the MD alone)' },
+  'finance.credit_note.approve': { module: 'Finance', label: 'Approve a credit note that corrects an issued invoice (the MD; another role only if switched on here)' },
+  'finance.receivables.view': { module: 'Finance', label: 'See what customers owe and what is overdue, and send payment reminders (the MD; another role only if switched on here)' },
+  'workshop.rework.decide': { module: 'Workshop', label: 'Decide whether a rework (comeback) is free or charged (the MD; another role only if switched on here)' },
   // Customers (CRM)
   'crm.view': { module: 'Customers', label: 'See customers, their 360 pages, spend and history' },
   'crm.manage': { module: 'Customers', label: 'Edit customers, their contacts, addresses, notes, tags and portal access' },
@@ -172,8 +172,9 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
     'workshop.inspection.perform': MINE, 'workshop.job.work': MINE, 'workshop.close.request': MINE, 'sourcing.request': MINE,
   },
   // Accepts or turns down the job, inspects, works, writes the estimate — cannot approve it.
+  // Sees and opens only the jobs assigned to them (D'Phoenix): never the rest of the workshop's jobs.
   technician: {
-    ...VIEW_WORKSHOP, 'store.view': B,
+    ...VIEW_WORKSHOP, 'workshop.job_card.view': MINE, 'store.view': B,
     'workshop.job.work': MINE, 'workshop.estimate.edit': MINE, 'workshop.inspection.perform': MINE, 'sourcing.request': MINE,
   },
   // Approves and closes — never opens jobs.
@@ -182,10 +183,10 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
   'workshop-manager': {
     ...VIEW_WORKSHOP, 'store.view': B, 'warranty.view': B, 'vehicles.label.print': B,
     'workshop.estimate.final_approve': B, 'workshop.close.approve': B, 'store.prs.approve_hod': B, 'procurement.epr.approve': B,
-    // The Manager closes (EJO 100): the quality check and the release are theirs where the role is used.
-    'workshop.qc.perform': B, 'workshop.vehicle.release': B,
-    'workshop.estimate.revision_approve': B, 'finance.credit_note.approve': B,
-    'finance.receivables.view': B, 'workshop.rework.decide': B,
+    // The Manager does the quality check where the role is used. Releasing the vehicle, approving a
+    // revised estimate or a credit note, the owed-and-overdue list and the rework decision stay the
+    // MD's (D'Phoenix): an organisation can add them to this role on the Roles page.
+    'workshop.qc.perform': B,
     'warranty.manage': B, 'warranty.claim.approve': B, 'security.pass.approve': B,
     'analytics.business.view': B, 'analytics.inventory.view': B, 'analytics.warranty.view': B, 'schedule.view': 'OWN',
     'crm.view': B, 'crm.manage': B, 'support.tickets.manage': B,

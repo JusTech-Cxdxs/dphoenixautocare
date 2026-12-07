@@ -15,7 +15,7 @@ import {
   type InventoryAnswer,
 } from '../lib/check-in/job-order';
 import { MAX_PHOTO_BYTES, PHOTO_STAGES, RESIZE_TO, isPhotoStage, photoObjectPath, shrunkSize, sniffImage } from '../lib/workshop/photo-rules';
-import { DEFAULT_PHOTO_BUCKET, deletePhoto, getPhoto, isSafeObjectPath, photoStorage, putPhoto } from '@ejo/utils/photo-storage';
+import { DEFAULT_PHOTO_BUCKET, deletePhoto, getPhoto, isSafeObjectPath, photoStorage, photoStorageMissing, putPhoto } from '@ejo/utils/photo-storage';
 
 const root = join(__dirname, '..', '..');
 const repo = join(root, '..', '..');
@@ -258,4 +258,16 @@ test('the signed check-in goes on the free one-tap WhatsApp too: the record and 
   const page = readFileSync(join(__dirname, '..', '..', 'app/(app)/workshop/job-cards/[id]/check-in/page.tsx'), 'utf8');
   assert.match(page, /const recordWhatsApp = done\s*\? customerWhatsAppUrl\(checkIn\.customer, checkInRecordMessage/);
   assert.match(page, /testId="check-in-whatsapp"/);
+});
+
+test('when photos are not set up, the health check names the missing settings (never a value)', () => {
+  assert.deepEqual(photoStorageMissing({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' }), []);
+  assert.deepEqual(photoStorageMissing({}), ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY']);
+  assert.deepEqual(photoStorageMissing({ NEXT_PUBLIC_SUPABASE_URL: 'https://x.supabase.co' }), ['SUPABASE_SERVICE_ROLE_KEY']);
+  assert.deepEqual(photoStorageMissing({ SUPABASE_SERVICE_ROLE_KEY: 'secret-value' }), ['SUPABASE_URL']);
+  assert.deepEqual(photoStorageMissing({ SUPABASE_URL: 'http://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' }), ['SUPABASE_URL (must start with https://)']);
+  for (const env of [{ SUPABASE_SERVICE_ROLE_KEY: 'secret-value' }, { SUPABASE_URL: 'http://x.supabase.co' }]) {
+    const text = JSON.stringify(photoStorageMissing(env));
+    assert.ok(!text.includes('secret-value') && !text.includes('x.supabase.co'), 'names only');
+  }
 });

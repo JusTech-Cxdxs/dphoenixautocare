@@ -6,7 +6,6 @@ import { websiteBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
 import { whatsAppToCustomer } from '@/lib/whatsapp/send';
 import { jobRecord, vehicleText } from '@/lib/whatsapp/words';
-import { getWorkshopOrgContext } from '@/lib/workshop-core';
 import { renderCustomerFeedbackRequestEmail } from '@/lib/email-templates/customer-feedback-request';
 import { feedbackUrl } from '@/lib/workshop/feedback-link';
 
@@ -24,7 +23,7 @@ export async function sendDueFeedbackRequests(now = new Date()): Promise<{ sent:
     take: 50,
     select: {
       id: true, feedbackToken: true,
-      jobCard: { select: { id: true, jobNumber: true, customerId: true, customer: { select: { fullName: true, email: true } }, vehicle: { select: { make: true, model: true, plateNumber: true } } } },
+      jobCard: { select: { id: true, jobNumber: true, customerId: true, branch: { select: { name: true, businessUnit: { select: { organisation: { select: { name: true } } } } } }, customer: { select: { fullName: true, email: true } }, vehicle: { select: { make: true, model: true, plateNumber: true } } } },
     },
   });
   let sent = 0;
@@ -37,9 +36,7 @@ export async function sendDueFeedbackRequests(now = new Date()): Promise<{ sent:
     const j = r.jobCard;
     const link = feedbackUrl(website, r.feedbackToken);
     try {
-      await whatsAppToCustomer({ customerId: j.customerId, key: 'feedback_request', related: { type: 'JobCard', id: j.id }, values: { vehicle: vehicleText(j.vehicle), record: jobRecord(j.jobNumber), link } });
       if (hasEmail(j.customer.email)) {
-        const org = await getWorkshopOrgContext();
         await sendEmail(
           j.customer.email,
           `How did we do? Job card ${j.jobNumber}${j.vehicle.plateNumber ? ` (${j.vehicle.plateNumber})` : ''}`,
@@ -50,15 +47,20 @@ export async function sendDueFeedbackRequests(now = new Date()): Promise<{ sent:
             plateNumber: j.vehicle.plateNumber ?? 'no plate',
             feedbackUrl: link,
             logoUrl: `${website}/images/logo/email-logo.png`,
-            companyName: org.companyName,
-            branchName: org.branchName,
+            // The job's own branch: the daily run has nobody signed in.
+            companyName: j.branch.businessUnit.organisation.name,
+            branchName: j.branch.name,
           }),
         );
       }
+      // The WhatsApp after the email: it never throws, so a retry never sends it twice.
+      await whatsAppToCustomer({ customerId: j.customerId, key: 'feedback_request', related: { type: 'JobCard', id: j.id }, values: { vehicle: vehicleText(j.vehicle), record: jobRecord(j.jobNumber), link } });
       sent++;
     } catch (err) {
       failed++;
       logFailure('Failed to send the feedback request for Job Card', j.jobNumber, err);
+      // Nothing went out: release the claim so the next daily run tries again.
+      await prisma.jobCardRelease.updateMany({ where: { id: r.id, feedbackSentAt: now }, data: { feedbackSentAt: null } }).catch(() => undefined);
     }
   }
   return { sent, failed };

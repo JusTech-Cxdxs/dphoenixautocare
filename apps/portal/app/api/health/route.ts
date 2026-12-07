@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@ejo/database';
-import { photoStorage } from '@ejo/utils/photo-storage';
+import { photoStorage, photoStorageMissing } from '@ejo/utils/photo-storage';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +14,7 @@ export async function GET() {
   const headers = { 'Cache-Control': 'no-store' };
   try {
     await prisma.$queryRaw`SELECT 1`;
-    return NextResponse.json({ status: 'ok', database: 'connected', photos: photoStorage() ? 'ready' : 'not set up', at: new Date().toISOString() }, { headers });
+    return NextResponse.json({ status: 'ok', database: 'connected', photos: photoStorage() ? 'ready' : 'not set up', ...(photoStorage() ? {} : { photosMissing: photoStorageMissing() }), at: new Date().toISOString() }, { headers });
   } catch {
     return NextResponse.json({ status: 'unavailable', database: 'unreachable' }, { status: 503, headers });
   }
