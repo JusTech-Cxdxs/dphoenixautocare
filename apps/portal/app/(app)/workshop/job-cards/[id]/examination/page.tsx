@@ -121,9 +121,9 @@ export default async function ExaminationPage({ params, searchParams }: { params
             <input type="hidden" name="jobCardId" value={id} />
             <div>
               <label htmlFor="exam-by" className={lbl}>Staff member</label>
-              <select id="exam-by" name="byStaffId" required defaultValue={me} className={input}>
+              <select data-search="person" id="exam-by" name="byStaffId" required defaultValue={me} className={input}>
                 <option value="">Choose from the staff list…</option>
-                {staff.map((s) => <option key={s.id} value={s.id}>{s.fullName}{s.department ? ` (${s.department})` : ''}</option>)}
+                {staff.map((s) => <option key={s.id} value={s.id}>{s.fullName}{s.jobTitle || s.department ? ` (${[s.jobTitle, s.department].filter(Boolean).join(', ')})` : ''}</option>)}
               </select>
             </div>
             <div>

@@ -14,14 +14,20 @@ import { createPortal } from 'react-dom';
  *
  * Left alone: short lists (fewer than MIN choices), multi-selects, list
  * boxes (size > 1), disabled selects, and any <select data-plain>.
+ *
+ * A person picker (<select data-search="person">: technician, examined by,
+ * QC, supervisor, collector…) always opens the search, however short the
+ * list, and asks for a few letters of the name: a name is picked from the
+ * staff list, never typed freehand, and never scrolled for.
  */
 const MIN = 6;
+const isPersonPicker = (el: HTMLSelectElement) => el.dataset.search === 'person';
 
 type Opt = { value: string; label: string; group: string; disabled: boolean };
 
 function wants(el: EventTarget | null): el is HTMLSelectElement {
   // Not inside an open modal <dialog>: the list lives in <body>, which a modal makes unreachable.
-  return el instanceof HTMLSelectElement && !el.multiple && !el.disabled && el.size <= 1 && el.dataset.plain === undefined && el.options.length >= MIN && !el.closest('dialog[open]');
+  return el instanceof HTMLSelectElement && !el.multiple && !el.disabled && el.size <= 1 && el.dataset.plain === undefined && el.options.length >= (isPersonPicker(el) ? 2 : MIN) && !el.closest('dialog[open]');
 }
 
 function optionsOf(sel: HTMLSelectElement): Opt[] {
@@ -167,7 +173,7 @@ export function SelectSearch() {
               else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
               else if (e.key === 'Tab') close();
             }}
-            placeholder="Type to search…"
+            placeholder={isPersonPicker(target) ? 'Type a few letters of the name…' : 'Type to search…'}
             aria-label={`Search ${name}`}
             aria-controls="select-search-list"
             aria-activedescendant={active >= 0 ? `select-search-opt-${active}` : undefined}
