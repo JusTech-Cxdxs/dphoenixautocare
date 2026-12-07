@@ -52,7 +52,7 @@ test('setting the password (or signing in) makes the person Verified, same recor
   assert.match(auth, /"emailVerified" = true/, 'a staff sign-in marks the email proved');
   assert.match(auth, /onPasswordReset: async \(\{ user \}\) => \{[\s\S]{0,200}data: \{ emailVerified: true \}/, 'setting the password from the emailed link proves the address');
   // Adding an email later sends the invite but is not proof yet.
-  assert.match(fn('lib/actions/users-admin.ts', 'giveStaffLogin'), /emailVerified: false/);
+  assert.match(fn('lib/actions/users-admin.ts', 'giveLogin'), /emailVerified: false/);
   // Past sign-ins count as proof once (additive backfill, never touches a placeholder address).
   const sql = read('../../scripts/postdeploy/0009-verified-staff.sql');
   assert.match(sql, /UPDATE "users"/);
@@ -150,4 +150,50 @@ test('a supervisor may assign on the jobs they supervise: the check is given the
   assert.match(create, /allows\('workshop\.technician\.assign', \{ branchId, assigneeIds: \[supervisorId\], ownerIds: \[user\.id\] \}\)/);
   const page = read('app/(app)/workshop/job-cards/[id]/page.tsx');
   assert.match(page, /const mayRunTechnician = assignableStaff\.length > 0;/);
+});
+
+// ── Staff records for the Front Desk (Workshop → Staff records) ───────
+
+test('the Front Desk adds staff records, but Users, roles and the Recycle bin stay the MD\'s', async () => {
+  const { ROLE_GRANTS, MD_ONLY_KEYS, PLATFORM_KEYS, withheldFor } = await import('../lib/authz/catalogue');
+  const withheld = withheldFor(['front-desk-admin'], null) ?? [];
+  assert.ok(ROLE_GRANTS['front-desk-admin']?.['staff.records.manage'], 'Front Desk holds staff.records.manage');
+  assert.ok(!withheld.includes('staff.records.manage'), 'and it is not held back');
+  for (const k of ['admin.users.manage', 'admin.roles.manage', 'admin.recycle_bin.manage'] as const) assert.ok(withheld.includes(k), `${k} is held back from the Front Desk`);
+  assert.ok(!MD_ONLY_KEYS.includes('staff.records.manage'));
+  assert.ok(!PLATFORM_KEYS.includes('staff.records.manage'), 'the platform account does not keep staff records');
+  assert.equal(ROLE_GRANTS.technician?.['staff.records.manage'], undefined, 'a technician does not');
+});
+
+test('every staff-record action checks staff.records.manage, and touches records without a login only', () => {
+  const src = 'lib/actions/users-admin.ts';
+  for (const name of ['listStaffRecords', 'addStaffRecord', 'setStaffRecordDetails', 'inviteStaffRecord']) {
+    assert.match(fn(src, name), /await authorize\('staff\.records\.manage'/, `${name} checks the permission first`);
+  }
+  assert.match(fn(src, 'setStaffRecordDetails'), /recordOnly\(userId\)/);
+  assert.match(fn(src, 'inviteStaffRecord'), /giveLogin\(userId, emailRaw, 'records'\)/);
+  const only = fn(src, 'recordOnly');
+  assert.match(only, /if \(user\.hasLogin\) throw new Error/, 'a person with a login is refused');
+  assert.match(only, /organisationId: organisationId \?\? '__none__'/, 'only in the Front Desk\'s own organisation');
+  assert.match(only, /isSuperAdmin: true/, 'never the platform account');
+  // From the Front Desk: no role picked, no company email, the Front Desk's own branch; an email means an invitation.
+  const create = fn(src, 'createStaff');
+  assert.match(create, /mode === 'records'\) input = \{ \.\.\.input, roleId: undefined, companyEmail: undefined, branchId: p\.branchId \?\? undefined/);
+  assert.match(create, /if \(mode === 'records' && giveLogin\) role = await workshopStaffRole/);
+  // The MD's own ways in still need admin.users.manage.
+  assert.match(fn(src, 'createStaffMember'), /authorize\('admin\.users\.manage'/);
+  assert.match(fn(src, 'giveStaffLogin'), /authorize\('admin\.users\.manage'/);
+  assert.match(fn(src, 'setStaffDetails'), /authorize\('admin\.users\.manage'/);
+});
+
+test('the invitation from the Front Desk gives the Technician role only when it is switched on, and only to someone with no role', () => {
+  const src = 'lib/actions/users-admin.ts';
+  assert.match(fn(src, 'workshopStaffRole'), /roleShown\('technician'\) \|\| !offered\('technician'/);
+  assert.match(read(src), /if \(role && !\(await tx\.userRole\.count\(\{ where: \{ userId: user\.id \} \}\)\)\)/);
+});
+
+test('Staff records: its own page, guarded, offered on Workshop and in search only to those who may', () => {
+  assert.match(read('app/(app)/workshop/staff/page.tsx'), /await guardPage\('staff\.records\.manage'/);
+  assert.match(read('app/(app)/workshop/page.tsx'), /s\.href !== '\/workshop\/staff' \|\| canStaff/);
+  assert.match(read('lib/actions/search.ts'), /href: '\/workshop\/staff', needs: \['staff\.records\.manage'\]/);
 });

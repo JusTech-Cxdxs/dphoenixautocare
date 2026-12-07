@@ -24,7 +24,7 @@ test('add a staff member, welcome email, set password, first sign-in', async ({ 
   expect(employeeId, 'an employee ID was issued').toMatch(/^[A-Z0-9]+-[A-Z0-9]+-\d{4}$/);
   await expect(page.getByRole('listitem', { name: 'Nkechi Newstarter' })).toContainText(employeeId!);
 
-  const mail = await latestMail(request, email, /Welcome to EJO 100/);
+  const mail = await latestMail(request, email, /Welcome to .+: your staff account/);
   expect(mail.html).toContain(employeeId!);
   expect(mail.html).toContain('Technician');
   expect(mail.html).toContain('The rules');
@@ -83,7 +83,7 @@ test('a staff record without a login: Not verified, no email, then an email adde
   await card.getByLabel(`Email for ${name}'s login`).fill(email);
   await card.getByRole('button', { name: 'Give this person a login' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Login given' })).toBeVisible();
-  const mail = await latestMail(request, email, /Welcome to EJO 100/);
+  const mail = await latestMail(request, email, /Welcome to .+: your staff account/);
   expect(mail.html).toContain('reset-password');
   // Invited, not yet proved: still Not verified.
   await page.goto(`/users?q=${encodeURIComponent(email)}`);

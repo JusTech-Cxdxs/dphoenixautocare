@@ -143,7 +143,7 @@ export default async function CustomerOverviewPage() {
         <div className="relative flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
             <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--ejo-primary)]"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--ejo-primary)]" />Your dashboard</p>
-            <h1 id="overview-title" className="mt-2 text-2xl font-bold tracking-tight text-[var(--ejo-text)] sm:text-3xl">Welcome back, {firstName(me.fullName)}</h1>
+            <h1 id="overview-title" className="mt-2 text-2xl font-bold tracking-tight text-[var(--ejo-text)] sm:text-3xl">Welcome back, {me.customerType === 'ORGANIZATION' ? (me.companyName || me.fullName) : firstName(me.fullName)}</h1>
             <p className="mt-2 max-w-xl text-sm leading-relaxed text-[var(--ejo-text-muted)]">
               {active.length
                 ? `${active.length} visit${active.length === 1 ? ' is' : 's are'} in progress. ${attention.length ? `${attention.length} thing${attention.length === 1 ? '' : 's'} could use your attention.` : 'Nothing needs you right now — we’ll keep you posted.'}`

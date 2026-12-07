@@ -125,6 +125,8 @@ const RECORD_CHECKS = [
   // Scheduled exports: the person's own export, and their own schedule, inside their organisation.
   'myExportOf(',
   'myScheduleOf(',
+  // Staff records (Front Desk): a record without a login in the person's own organisation, never the platform account.
+  'recordOnly(',
 ];
 /** authorize(key, { branchId … }) — a role check WITH the record's branch. */
 const AUTHORIZE_WITH_RECORD = /\bauthorize\([^,]+,\s*\{\s*branchId/;

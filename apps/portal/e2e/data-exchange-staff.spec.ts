@@ -107,7 +107,7 @@ test('only an administrator of the whole organisation sends the invitations; eac
   expect(ada.isActive).toBe(true);
   expect(ada.invitedAt).not.toBeNull();
   expect(await db().auditLog.count({ where: { action: 'user.invited', entityId: ada.id } })).toBe(1);
-  const welcome = await latestMail(request, mail(1), /Welcome to EJO 100/);
+  const welcome = await latestMail(request, mail(1), /Welcome to .+: your staff account/);
   expect(welcome.html).toContain(ada.employeeId!);
   expect(welcome.html).toContain('Technician');
   const link = linkIn(welcome.html, /reset-password/);
@@ -123,7 +123,7 @@ test('only an administrator of the whole organisation sends the invitations; eac
   await expect(page).toHaveURL(/\/dashboard/);
   await expect(page.getByRole('button', { name: 'Account menu' })).toContainText(`Ada Import ${T}`);
   // Sending again invites nobody twice.
-  expect(await countMail(request, mail(1), /Welcome to EJO 100/)).toBe(1);
+  expect(await countMail(request, mail(1), /Welcome to .+: your staff account/)).toBe(1);
 });
 
 test('undo: everyone invited stays (reported); a second import of one not yet invited goes to the Recycle bin and restores switched off', async ({ page }) => {

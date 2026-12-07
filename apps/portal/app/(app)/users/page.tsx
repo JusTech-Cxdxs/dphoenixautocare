@@ -174,7 +174,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
               <div className="mt-3 border-t border-[var(--ejo-border)] pt-3">
                 <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--ejo-text-muted)]">Roles</p>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {u.roles.length === 0 ? <span className="text-xs text-[var(--ejo-text-muted)]">No role yet — they can only request exit passes.</span> : null}
+                  {u.roles.length === 0 ? <span className="text-xs text-[var(--ejo-text-muted)]">{u.hasLogin ? 'No role yet: give one below.' : 'A staff record without a login: no role is needed.'}</span> : null}
                   {u.roles.map((r) => (
                     u.id === me || (r.isPlatform && !isPlatformTeam) ? (
                       <span key={r.id} className={`${chip} ${r.isPlatform ? 'bg-[var(--ejo-primary)] text-white' : 'bg-[var(--ejo-bg)] text-[var(--ejo-text)]'}`}>{r.isPlatform ? `Platform team — ${r.name}` : r.name}</span>
@@ -213,11 +213,11 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                     <form action={setStaffDetailsFormAction} className="grid gap-1.5 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] p-2" data-testid="staff-details">
                       <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="q" value={q ?? ''} />
                       <p className="text-[11px] font-semibold text-[var(--ejo-text)]">Details</p>
-                      <input name="fullName" required minLength={2} maxLength={120} defaultValue={u.fullName} aria-label={`Full name of ${u.fullName}`} placeholder="Full name" className={smallField} />
-                      <input name="jobTitle" maxLength={120} defaultValue={u.jobTitle ?? ''} aria-label={`Job title of ${u.fullName}`} placeholder="Role / job title" className={smallField} />
-                      <input name="phone" type="tel" maxLength={40} defaultValue={u.phone ?? ''} aria-label={`Phone of ${u.fullName}`} placeholder="Phone" className={smallField} />
-                      <input name="secondPhone" type="tel" maxLength={40} defaultValue={u.secondPhone ?? ''} aria-label={`Second phone of ${u.fullName}`} placeholder="Second phone" className={smallField} />
-                      <input name="address" maxLength={300} defaultValue={u.address ?? ''} aria-label={`Address of ${u.fullName}`} placeholder="Address" className={smallField} />
+                      <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Full name<input name="fullName" required minLength={2} maxLength={120} defaultValue={u.fullName} aria-label={`Full name of ${u.fullName}`} placeholder="Full name" className={smallField} /></label>
+                      <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Role / job title<input name="jobTitle" maxLength={120} defaultValue={u.jobTitle ?? ''} aria-label={`Job title of ${u.fullName}`} placeholder="Role / job title" className={smallField} /></label>
+                      <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Phone<input name="phone" type="tel" maxLength={40} defaultValue={u.phone ?? ''} aria-label={`Phone of ${u.fullName}`} placeholder="Phone" className={smallField} /></label>
+                      <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Second phone<input name="secondPhone" type="tel" maxLength={40} defaultValue={u.secondPhone ?? ''} aria-label={`Second phone of ${u.fullName}`} placeholder="Second phone" className={smallField} /></label>
+                      <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Address<input name="address" maxLength={300} defaultValue={u.address ?? ''} aria-label={`Address of ${u.fullName}`} placeholder="Address" className={smallField} /></label>
                       <SubmitButton label="Save details" pendingLabel="…" className={ghost} />
                     </form>
                     <form action={setStaffDepartmentFormAction} className="flex flex-wrap items-center gap-1.5">
