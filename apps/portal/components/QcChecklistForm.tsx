@@ -46,7 +46,7 @@ const invTone = (s: string): Tone => (s === 'PRESENT' ? 'ok' : s === 'MISSING' ?
  * check-in: the inventory returned and any new damage, with after-photos.
  */
 export function QcChecklistForm({ jobCardId, values, staff, photosOn, photoCounts, checkInHref }: {
-  jobCardId: string; values: QcFormValues; staff: { id: string; fullName: string }[]; photosOn: boolean; photoCounts: Record<string, number>; checkInHref: string;
+  jobCardId: string; values: QcFormValues; staff: { id: string; fullName: string; department?: string | null; jobTitle?: string | null }[]; photosOn: boolean; photoCounts: Record<string, number>; checkInHref: string;
 }) {
   const [state, action] = useActionState<QcFormState, FormData>(saveQualityCheckAction, null);
   const [by, setBy] = useState(values.checkedById);
@@ -85,9 +85,9 @@ export function QcChecklistForm({ jobCardId, values, staff, photosOn, photoCount
 
       <section className={card}>
         <label htmlFor="qc-by" className={label}>QC by</label>
-        <select id="qc-by" value={by} onChange={(e) => setBy(e.target.value)} required className={input}>
+        <select data-search="person" id="qc-by" value={by} onChange={(e) => setBy(e.target.value)} required className={input}>
           <option value="">Choose from the staff list…</option>
-          {staff.map((s) => <option key={s.id} value={s.id}>{s.fullName}</option>)}
+          {staff.map((s) => <option key={s.id} value={s.id}>{s.fullName}{s.jobTitle || s.department ? ` (${[s.jobTitle, s.department].filter(Boolean).join(', ')})` : ''}</option>)}
         </select>
       </section>
 

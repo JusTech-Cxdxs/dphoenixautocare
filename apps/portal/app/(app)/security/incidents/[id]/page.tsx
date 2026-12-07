@@ -64,7 +64,7 @@ export default async function IncidentPage({ params, searchParams }: { params: P
             <>
               <form action={incidentActionFormAction} className="flex flex-wrap gap-2">
                 <Hidden action="assign" />
-                <select aria-label="Assign to" name="assigneeId" required defaultValue="" className={`${input} min-w-0 flex-1`}>
+                <select data-search="person" aria-label="Assign to" name="assigneeId" required defaultValue="" className={`${input} min-w-0 flex-1`}>
                   <option value="" disabled>Assign to…</option>
                   {staff.map((s) => <option key={s.id} value={s.id}>{s.fullName}</option>)}
                 </select>

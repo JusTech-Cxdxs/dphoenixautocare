@@ -121,7 +121,7 @@ export default async function CheckInPage({ params, searchParams }: { params: Pr
               <SignaturePad name="customerSignature" label="Customer signature" required />
               <div>
                 <label className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]" htmlFor="sign-consultant">Service consultant</label>
-                <select id="sign-consultant" name="consultantId" required className={input} defaultValue={checkIn.consultant?.id ?? consultants[0]?.id ?? ''}>
+                <select data-search="person" id="sign-consultant" name="consultantId" required className={input} defaultValue={checkIn.consultant?.id ?? consultants[0]?.id ?? ''}>
                   {consultants.map((c) => <option key={c.id} value={c.id}>{c.fullName}</option>)}
                 </select>
               </div>

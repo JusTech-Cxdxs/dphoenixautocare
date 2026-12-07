@@ -62,6 +62,8 @@ test('the technician and "Examined by" pickers never list the platform team, and
   }
   const flow = read('lib/actions/job-flow.ts');
   assert.ok(flow.slice(flow.indexOf('export async function listJobStaff')).includes(NOT));
+  const exam = read('lib/actions/examination.ts');
+  assert.ok(exam.slice(exam.indexOf('export async function listJobStaffFor')).includes(NOT), 'the examination and QC list too (Stage 3)');
   assert.match(read('components/JobFlowPanel.tsx'), /\[p\.jobTitle, p\.department\]\.filter\(Boolean\)/);
 });
 

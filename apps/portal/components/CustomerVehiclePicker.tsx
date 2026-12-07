@@ -77,7 +77,7 @@ export function CustomerVehiclePicker({
   const technicianPicker = staff.length > 0 ? (
     <div className="mt-3">
       <label htmlFor="job-card-technician" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Technician <span className="font-normal">(optional, can be chosen later)</span></label>
-      <select id="job-card-technician" name="technicianId" defaultValue="" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]">
+      <select data-search="person" id="job-card-technician" name="technicianId" defaultValue="" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]">
         <option value="">Choose later</option>
         {staff.map((t) => (
           <option key={t.id} value={t.id}>{t.fullName}{t.jobTitle || t.department ? ` (${[t.jobTitle, t.department].filter(Boolean).join(', ')})` : ''}</option>
@@ -195,7 +195,7 @@ export function CustomerVehiclePicker({
               until at least one exists.
             </p>
           ) : (
-            <select aria-label="Supervisor"
+            <select data-search="person" aria-label="Supervisor"
               name="supervisorId"
               required
               defaultValue=""

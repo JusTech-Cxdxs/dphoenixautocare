@@ -72,7 +72,7 @@ export default async function BookVehicleServicePage({ searchParams }: { searchP
             <input type="hidden" name="vehicleId" value={vehicle.id} />
             <div>
               <label htmlFor="vehicle-service-book-supervisorId" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Supervisor</label>
-              <select id="vehicle-service-book-supervisorId"
+              <select data-search="person" id="vehicle-service-book-supervisorId"
                 name="supervisorId"
                 required
                 className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]"

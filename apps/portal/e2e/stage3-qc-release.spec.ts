@@ -68,6 +68,7 @@ test('Front Desk examines the vehicle: graded findings, one to the estimate, one
   await page.getByTestId('examination-open').click();
   await page.waitForURL(/\/examination/);
   // "Examined by" is a staff search (the person at the desk is the default).
+  await expect(page.locator('#exam-by')).toHaveAttribute('data-search', 'person');
   await page.getByTestId('examined-by').getByRole('button', { name: 'Examination done' }).click();
   await waitOutcome(page, /status=examined/);
 
@@ -140,6 +141,8 @@ test('the MD does QC from the queue: a Not OK blocks the release until it is rec
   await row.getByRole('link', { name: 'Do the QC' }).click();
   await page.waitForURL(/\/qc$/);
   const form = page.getByTestId('qc-form');
+  // "QC by" is a name search over the staff records.
+  await expect(form.locator('#qc-by')).toHaveAttribute('data-search', 'person');
   for (const s of ['1', '2', '3', '4', '5']) await form.getByTestId(`qc-all-ok-${s}`).click();
   const tyres = form.getByTestId('qc-item-q2-tyres');
   await tyres.getByRole('button', { name: 'Not OK', exact: true }).click();
