@@ -325,3 +325,13 @@ test('every way to release checks the release permission on the server, not only
   assert.match(rel, /if \(!\(await allows\('workshop\.vehicle\.release', \{ branchId: j\.branchId \}\)\)\) return null;/);
   assert.match(read('app/(app)/workshop/job-cards/[id]/release/page.tsx'), /if \(!\(await allows\('workshop\.vehicle\.release', \{ branchId: jobCard\.branchId \}\)\)\) notFound\(\);/);
 });
+
+test('QC and release are separate: the Workshop Manager still does QC without the release; Front Desk only when the setting says so', () => {
+  const q = read('lib/actions/quality-check.ts');
+  const rule = q.slice(q.indexOf('async function mayDoQc'), q.indexOf('/** The job, for the person who does its QC. */'));
+  assert.match(rule, /if \(!\(await allows\('workshop\.qc\.perform', rec\)\)\) return false;/);
+  assert.match(rule, /const frontDeskOnly = p\.roleSlugs\.length > 0 && p\.roleSlugs\.every\(\(r\) => r === 'front-desk-admin' \|\| r === 'receptionist'\);/);
+  assert.match(rule, /if \(!frontDeskOnly\) return true;/);
+  assert.match(rule, /return qcBy === 'FRONT_DESK' && \(await allows\('workshop\.job\.run_alone', rec\)\);/);
+  assert.equal(ROLE_GRANTS['workshop-manager']?.['workshop.qc.perform'], 'BRANCH');
+});
