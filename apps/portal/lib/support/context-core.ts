@@ -135,7 +135,7 @@ export function customerLoginDiagnosis(c: CustomerFacts | null, now = new Date()
     return {
       code: 'no_account', needsPerson: true,
       forStaff: 'No customer is registered with this email address. They may have used another address, or they are not registered yet.',
-      forSender: 'We could not match this request to a customer portal account from this address. A colleague will check and help you.',
+      forSender: 'We could not match this request to a client portal account from this address. A colleague will check and help you.',
     };
   }
   const p = c.portal;
@@ -143,7 +143,7 @@ export function customerLoginDiagnosis(c: CustomerFacts | null, now = new Date()
     return {
       code: 'access_off', needsPerson: true,
       forStaff: `Their customer portal access is switched OFF${p.offAt ? ` (${ago(p.offAt, now)}${p.offBy ? ` by ${p.offBy}` : ''})` : ''}${p.offReason ? ` — reason given: "${p.offReason}"` : ''}. Only a colleague can switch it back on (CRM → the customer → Portal access).`,
-      forSender: 'Your customer portal access is currently paused. A colleague will look into it and get back to you.',
+      forSender: 'Your client portal access is currently paused. A colleague will look into it and get back to you.',
     };
   }
   if (!p.hasPassword) {
@@ -244,7 +244,7 @@ export type CustomerLinkSet = {
 
 export function linksForCustomer(c: CustomerFacts | null, l: CustomerLinkSet): Link[] {
   const out: Link[] = [
-    { label: 'Sign in to the customer portal', url: l.signIn },
+    { label: 'Sign in to the client portal', url: l.signIn },
     { label: 'Forgot password (set a new one)', url: l.forgotPassword },
     { label: 'Help and contact', url: l.help },
   ];
