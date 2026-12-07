@@ -19,13 +19,14 @@ export async function owedOnInvoices(customerId: string, now = new Date()): Prom
     where: { customerId },
     orderBy: { issuedAt: 'asc' },
     take: 500,
-    select: { id: true, invoiceNumber: true, issuedAt: true, dueDate: true, total: true, jobCardId: true, jobCard: { select: { jobNumber: true, status: true, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } } },
+    select: { id: true, invoiceNumber: true, issuedAt: true, dueDate: true, total: true, jobCardId: true, jobCard: { select: { jobNumber: true, status: true, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } }, creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } } },
   });
   const invoices: OwedInvoice[] = [];
   for (const r of rows) {
     if (r.jobCard.status === 'CANCELLED') continue;
     const paid = r2(Math.max(0, net(r.jobCard.payments) - net(r.jobCard.refunds)));
-    const balance = r2(Math.max(0, Number(r.total) - paid));
+    // Stage 5: approved credit notes lower what is owed.
+    const balance = r2(Math.max(0, Number(r.total) - net(r.creditNotes) - paid));
     if (balance <= 0) continue;
     invoices.push({ id: r.id, invoiceNumber: r.invoiceNumber, jobCardId: r.jobCardId, jobNumber: r.jobCard.jobNumber, issuedAt: r.issuedAt, dueDate: r.dueDate, total: Number(r.total), paid, balance, overdue: isOverdue({ dueDate: r.dueDate, balance }, now) });
   }

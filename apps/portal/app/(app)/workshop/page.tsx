@@ -30,6 +30,8 @@ export default async function WorkshopPage() {
   // Customers live in the Customers (CRM) hub for anyone who can open it; link there directly.
   const canCrm = await allows('crm.view');
   const cards = sections.map((s) => (s.href === '/workshop/customers' && canCrm ? { ...s, href: '/crm' } : s));
+  // Stage 5: what customers owe and what is overdue, with the reminders sent (the MD alone).
+  if (await allows('finance.receivables.view')) cards.splice(3, 0, { name: 'Owed and overdue', href: '/workshop/owed', icon: 'money', desc: 'What each customer owes, invoice by invoice, days overdue, and the payment reminders sent.' });
   return (
     <div className="w-full p-4 sm:p-8">
       <PageHeader

@@ -145,6 +145,8 @@ export const DATA_INVENTORY: Record<string, DataEntry> = {
   Invoice: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['FINANCIAL', 'PERSONAL'], lifecycle: 'IMMUTABLE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   // Stage 4: a correction to an issued invoice (the invoice itself never changes); only the MD approves.
   CreditNote: { tenancy: 'VIA_PARENT', owner: 'invoiceId', classification: ['FINANCIAL'], lifecycle: 'IMMUTABLE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
+  // Stage 5: each payment reminder sent (email or one-tap WhatsApp), kept with its invoice as proof the customer was told.
+  InvoiceReminder: { tenancy: 'ORGANISATION', owner: 'organisationId', classification: ['FINANCIAL', 'PERSONAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   CancellationRequest: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['INTERNAL'], lifecycle: 'STATE_MACHINE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   CloseRequest: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['INTERNAL'], lifecycle: 'STATE_MACHINE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
 

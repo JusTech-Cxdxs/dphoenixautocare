@@ -83,7 +83,7 @@ export async function getFleet(customerId: string) {
       billed: money ? j.billed : 0, paid: money ? Math.round(paid(j) * 100) / 100 : 0,
     })),
     toRemind: vehiclesToRemind(fleet.rows).length,
-    can: { remind: await allows('workshop.customer.notify'), report: money, manage: await allows('crm.manage') },
+    can: { remind: await allows('workshop.customer.notify'), report: money, manage: await allows('crm.manage'), credit: (await allows('workshop.payment.record')) || (await allows('workshop.close.approve')), owed: await allows('finance.receivables.view') },
   };
 }
 export type FleetView = NonNullable<Awaited<ReturnType<typeof getFleet>>>;

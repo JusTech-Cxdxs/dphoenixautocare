@@ -219,7 +219,7 @@ const inputClass = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--e
  * printed on invoices, and when a discount on an estimate needs the Manager.
  * Saved on its own, so changing a rate never touches the printed identity.
  */
-function BillingAndTax({ organisation, isEditing }: { organisation: { id: string; vatEnabled: boolean; vatRate: unknown; vatNumber: string | null; discountApprovalPercent: number | null; depositRequired: boolean; depositPercent: number; invoiceWarrantyOn: boolean; invoiceWarrantyText: string | null }; isEditing: boolean }) {
+function BillingAndTax({ organisation, isEditing }: { organisation: { id: string; vatEnabled: boolean; vatRate: unknown; vatNumber: string | null; discountApprovalPercent: number | null; depositRequired: boolean; depositPercent: number; invoiceWarrantyOn: boolean; invoiceWarrantyText: string | null; releaseMinPaidPercent: number }; isEditing: boolean }) {
   const rate = Number(organisation.vatRate);
   return (
     <section className="mt-8 max-w-3xl" aria-labelledby="billing-and-tax">
@@ -262,6 +262,13 @@ function BillingAndTax({ organisation, isEditing }: { organisation: { id: string
             <p className="text-xs text-[var(--ejo-text-muted)]">Off: the customer&apos;s approval (by link, in the portal or by phone) starts the work. On: an individual customer also pays this share of the estimate first. Organisations (company and fleet customers) never pay a deposit.</p>
           </div>
           <div className="space-y-2 border-t border-[var(--ejo-border)] pt-4">
+            <div className="max-w-[16rem]">
+              <label htmlFor="releaseMinPaidPercent" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Paid before release, individual customers (%)</label>
+              <input id="releaseMinPaidPercent" name="releaseMinPaidPercent" type="number" min="1" max="100" step="1" defaultValue={organisation.releaseMinPaidPercent} className={inputClass} />
+            </div>
+            <p className="text-xs text-[var(--ejo-text-muted)]">An individual customer pays at least this share of the invoice before the vehicle leaves; the rest stays owed on the invoice. 100 means in full. The MD can release with less, giving a reason. Fleet customers on credit follow their payment days and credit limit.</p>
+          </div>
+          <div className="space-y-2 border-t border-[var(--ejo-border)] pt-4">
             <label className="flex items-center gap-2 text-sm text-[var(--ejo-text)]">
               <input type="checkbox" name="invoiceWarrantyOn" defaultChecked={organisation.invoiceWarrantyOn} />
               Print a workmanship warranty line on invoices
@@ -297,6 +304,10 @@ function BillingAndTax({ organisation, isEditing }: { organisation: { id: string
             <div className="sm:col-span-2">
               <dt className="text-xs font-medium text-[var(--ejo-text-muted)]">Require a deposit before work starts (individual customers only)</dt>
               <dd className="mt-0.5 text-sm text-[var(--ejo-text)]">{organisation.depositRequired ? `Yes, ${organisation.depositPercent}% of the estimate` : 'No — the customer’s approval starts the work'}</dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-xs font-medium text-[var(--ejo-text-muted)]">Paid before release, individual customers</dt>
+              <dd className="mt-0.5 text-sm text-[var(--ejo-text)]" data-testid="release-rule-setting">{organisation.releaseMinPaidPercent >= 100 ? 'In full' : `At least ${organisation.releaseMinPaidPercent}% of the invoice`}</dd>
             </div>
             <div className="sm:col-span-2">
               <dt className="text-xs font-medium text-[var(--ejo-text-muted)]">Workmanship warranty line on invoices</dt>

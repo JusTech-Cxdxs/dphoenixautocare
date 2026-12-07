@@ -215,6 +215,30 @@ export function revisionMessage(o: {
   ].join('\n');
 }
 
+/**
+ * Stage 5: the one-tap payment reminder (before, on or after the due date),
+ * the same words as the reminder email. Logged on the invoice when tapped.
+ */
+export function paymentReminderMessage(o: {
+  customerName: string; organisation?: boolean; invoiceNumber: string; jobNumber: string; balance: number; dueOn: Date; daysOverdue: number;
+  bank: { bankName: string; accountName: string; accountNumber: string } | null; portalUrl: string | null; workshop: WorkshopContact;
+}): string {
+  const n = Math.abs(o.daysOverdue);
+  const days = `${n} ${n === 1 ? 'day' : 'days'}`;
+  const when = o.daysOverdue < 0 ? `It is due on ${dayText(o.dueOn)}, in ${days}.`
+    : o.daysOverdue === 0 ? `It is due today, ${dayText(o.dueOn)}.`
+      : `It was due on ${dayText(o.dueOn)} and is now ${days} overdue.`;
+  return [
+    greeting(o.customerName, Boolean(o.organisation)),
+    `This is a reminder about invoice ${o.invoiceNumber} (job card ${o.jobNumber}). ${when}`,
+    `Balance to pay: ${nairaText(o.balance)}.`,
+    o.bank && o.bank.accountNumber ? `Pay by bank transfer to ${o.bank.bankName}, ${o.bank.accountName}, account ${o.bank.accountNumber}, quoting ${o.invoiceNumber}.` : null,
+    'If you have already paid, thank you. Please send us the transfer details so we can record it.',
+    o.portalUrl ? `See the invoice in your client portal: ${o.portalUrl}` : null,
+    signOff(o.workshop),
+  ].filter(Boolean).join('\n');
+}
+
 /** The wa.me link for a customer (their main phone, then the other one), or null: then no button. */
 export function customerWhatsAppUrl(customer: { phone?: string | null; altPhone?: string | null }, text: string): string | null {
   return whatsAppShareUrlFor([customer.phone, customer.altPhone], text);

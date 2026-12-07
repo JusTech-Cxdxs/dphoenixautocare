@@ -159,6 +159,8 @@ export async function createJobCardFormAction(formData: FormData) {
       technicianId: str(formData, 'technicianId') || undefined,
       // "What is this visit for?" — a routine service starts the next-service count at checkout.
       isService: str(formData, 'visitType') === 'SERVICE',
+      // Stage 5: "This is a rework (comeback) of job card …".
+      reworkOfJobNumber: str(formData, 'reworkOfJobNumber') || undefined,
     });
     jobCardId = jobCard.id;
   } catch (err) {

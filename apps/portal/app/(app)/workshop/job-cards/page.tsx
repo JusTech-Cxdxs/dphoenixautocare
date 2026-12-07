@@ -22,6 +22,7 @@ import { BackLink, PageHeader, StatusChip } from '@/components/ui';
 import { CustomerLink } from '@/components/CustomerLink';
 import { parseJobCardPrefill } from '@/lib/enyo/prefill';
 import { checkJobCardPrefill, checkServiceVehiclePrefill } from '@/lib/enyo/prefill-server';
+import { reworkPrefill } from '@/lib/workshop/rework';
 import { ServiceJobCardBadge } from '@/components/ServiceJobCardBadge';
 import { ExportAction } from '@/components/ExportAction';
 
@@ -47,7 +48,7 @@ const VISIT_DOT = 'h-4 w-4 shrink-0 rounded-full border-2 border-[var(--ejo-bord
 export default async function WorkshopJobCardsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; type?: string; state?: string; status?: string; error?: string; outcome?: string; binned?: string; prefill?: string; customerId?: string; vehicleId?: string; complaint?: string | string[]; mileage?: string; service?: string; vehicle?: string }>;
+  searchParams: Promise<{ q?: string; type?: string; state?: string; status?: string; error?: string; outcome?: string; binned?: string; prefill?: string; customerId?: string; vehicleId?: string; complaint?: string | string[]; mileage?: string; service?: string; vehicle?: string; rework?: string }>;
 }) {
   await guardAnyPage(['workshop.view'], '/workshop');
   const sp = await searchParams;
@@ -58,7 +59,9 @@ export default async function WorkshopJobCardsPage({
   // "Open a service Job Card" from a vehicle (?service=1&vehicle=<id>): Service
   // is chosen, and the vehicle and its owner filled in (checked the same way).
   const forService = sp.service === '1';
-  const prefill = enyoPrefill ?? (forService ? await checkServiceVehiclePrefill(sp.vehicle) : null);
+  // Stage 5: "Open a rework" from a finished job (?rework=<id>): its customer, vehicle and number filled in.
+  const reworkFill = enyoPrefill ? null : await reworkPrefill(sp.rework);
+  const prefill = enyoPrefill ?? reworkFill ?? (forService ? await checkServiceVehiclePrefill(sp.vehicle) : null);
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
   // Front Desk (acting supervisor, while that setting is on) or the MD opens the Job Card and supervises it: no supervisor to choose.
@@ -214,6 +217,12 @@ export default async function WorkshopJobCardsPage({
               <label htmlFor="job-card-mileage" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Mileage at check-in (km) <span className="font-normal">— needed for a service</span></label>
               <input id="job-card-mileage" name="mileageAtCheckIn" type="number" defaultValue={prefill?.mileage ?? undefined} className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]" />
             </div>
+            <details className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-2" open={Boolean(reworkFill)} data-testid="rework-field">
+              <summary className="cursor-pointer text-xs font-medium text-[var(--ejo-text)]">Is this a comeback (rework) of an earlier job?</summary>
+              <label htmlFor="job-card-rework-of" className="mb-1 mt-2 block text-xs font-medium text-[var(--ejo-text-muted)]">Original job card number</label>
+              <input id="job-card-rework-of" name="reworkOfJobNumber" defaultValue={reworkFill?.reworkOf ?? ''} placeholder="For example JC-2026-000123" autoCapitalize="characters" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]" />
+              <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">The same vehicle, after that job was collected. The MD decides whether it is free or charged, and is told if the original job is not fully paid.</p>
+            </details>
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">
                 Complaints / reasons for visit <span className="text-[var(--ejo-error)]">*</span>

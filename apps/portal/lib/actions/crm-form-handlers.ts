@@ -138,10 +138,12 @@ export async function customerCreditTermsFormAction(f: FormData): Promise<void> 
   const id = str(f, 'customerId');
   const days = str(f, 'paymentTermsDays');
   const limit = str(f, 'creditLimit').replace(/[,\s₦]/g, '');
+  // Saved from the customer page or the fleet page: back to whichever it was.
+  const to = str(f, 'returnTo') === 'fleet' ? `/fleet/${encodeURIComponent(id)}` : page(id);
   try {
     await setCustomerCreditTerms(id, { paymentTermsDays: days === '' ? null : Number(days), creditLimit: limit === '' ? null : Number(limit) });
   } catch (err) {
-    back(page(id), err, 'Could not save the credit terms.');
+    back(to, err, 'Could not save the credit terms.');
   }
-  done(page(id), Number(days) > 0 ? 'credit_saved' : 'credit_removed');
+  done(to, Number(days) > 0 ? 'credit_saved' : 'credit_removed');
 }

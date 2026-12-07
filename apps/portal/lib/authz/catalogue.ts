@@ -72,6 +72,8 @@ export const PERMISSIONS = {
   'store.prs.approve_hod': { module: 'Workshop', label: 'Parts requests — first approval, before the Store (Manager)' },
   'workshop.payment.record': { module: 'Finance', label: 'Record payments' },
   'finance.credit_note.approve': { module: 'Finance', label: 'Approve a credit note that corrects an issued invoice (the MD alone)' },
+  'finance.receivables.view': { module: 'Finance', label: 'See what customers owe and what is overdue, and send payment reminders (the MD alone)' },
+  'workshop.rework.decide': { module: 'Workshop', label: 'Decide whether a rework (comeback) is free or charged (the MD alone)' },
   // Customers (CRM)
   'crm.view': { module: 'Customers', label: 'See customers, their 360 pages, spend and history' },
   'crm.manage': { module: 'Customers', label: 'Edit customers, their contacts, addresses, notes, tags and portal access' },
@@ -182,6 +184,7 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
     // The Manager closes (EJO 100): the quality check and the release are theirs where the role is used.
     'workshop.qc.perform': B, 'workshop.vehicle.release': B,
     'workshop.estimate.revision_approve': B, 'finance.credit_note.approve': B,
+    'finance.receivables.view': B, 'workshop.rework.decide': B,
     'warranty.manage': B, 'warranty.claim.approve': B, 'security.pass.approve': B,
     'analytics.business.view': B, 'analytics.inventory.view': B, 'analytics.warranty.view': B, 'schedule.view': 'OWN',
     'crm.view': B, 'crm.manage': B, 'support.tickets.manage': B,
@@ -387,6 +390,8 @@ export const MD_ONLY_KEYS: readonly PermissionKey[] = [
   'workshop.vehicle.release',
   // Stage 4: a revised estimate and a credit note are the MD's to approve.
   'workshop.estimate.revision_approve', 'finance.credit_note.approve',
+  // Stage 5: the Owed and overdue list and the rework decision are the MD's.
+  'finance.receivables.view', 'workshop.rework.decide',
   'dataexchange.import.run', 'dataexchange.import.approve', 'dataexchange.export.run', 'dataexchange.export.sensitive',
 ];
 
@@ -549,7 +554,7 @@ export const ROLE_DESCRIPTIONS: Record<string, string> = {
 /** Permissions that DECIDE something (approve, authorise, release, pay) —
  * listed separately on the Roles page and used for the Approvals menu. */
 export const APPROVAL_PERMISSIONS: PermissionKey[] = [
-  'workshop.job.supervise', 'workshop.estimate.approve', 'workshop.estimate.final_approve', 'workshop.close.approve', 'workshop.vehicle.release', 'workshop.estimate.revision_approve', 'finance.credit_note.approve', 'store.prs.approve_hod',
+  'workshop.job.supervise', 'workshop.estimate.approve', 'workshop.estimate.final_approve', 'workshop.close.approve', 'workshop.vehicle.release', 'workshop.estimate.revision_approve', 'finance.credit_note.approve', 'workshop.rework.decide', 'store.prs.approve_hod',
   'store.prs.release', 'procurement.epr.review', 'procurement.epr.approve', 'procurement.epr.disburse', 'warranty.claim.approve', 'security.pass.approve',
   'plant.pdi.approve', 'plant.kit.release', 'plant.quality.gate',
 ];

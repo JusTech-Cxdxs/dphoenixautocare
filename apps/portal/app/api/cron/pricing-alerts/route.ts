@@ -22,6 +22,7 @@ import { runDemoPulseForAll } from '@/lib/demo/pulse';
 import { runDueExportSchedules } from '@/lib/exports/schedule-server';
 import { moduleIsOn } from '@/lib/modules';
 import { sendDueFeedbackRequests } from '@/lib/workshop/feedback';
+import { sendDuePaymentReminders } from '@/lib/receivables';
 
 // The daily run does many jobs one after another, the demo's day last.
 export const maxDuration = 60;
@@ -94,6 +95,9 @@ export async function GET(request: NextRequest) {
   // A day after release, the customer is asked how we did (Stage 3).
   const feedback = await sendDueFeedbackRequests().catch((err) => { logFailure('Feedback requests failed', err); return null; });
   if (feedback !== null) await recordJobRun('feedback-requests', { requestsSent: feedback.sent, requestsFailed: feedback.failed });
+  // Stage 5: payment reminders before, on and after each invoice's due date (each stage once, logged on the invoice).
+  const reminders = await sendDuePaymentReminders().catch((err) => { logFailure('Payment reminders failed', err); return null; });
+  if (reminders !== null) await recordJobRun('payment-reminders', reminders);
 
   const scheduled = await runDueExportSchedules().catch((err) => { logFailure('Scheduled exports failed', err); return null; });
   if (scheduled !== null) await recordJobRun('export-schedules', scheduled);

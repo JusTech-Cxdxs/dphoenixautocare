@@ -1,4 +1,6 @@
 import { actorLabel } from '@/lib/assist/rules';
+import { getReworkView } from '@/lib/actions/rework';
+import { ReworkPanel } from '@/components/workshop/ReworkPanel';
 import { lineQuantity } from '@ejo/utils/billing';
 import { canRequestRoadTestOn } from '@/lib/actions/security';
 import { jobCardVisible, guardAnyPage, can, allows, getPrincipal } from '@/lib/authz/server';
@@ -552,6 +554,8 @@ export default async function JobCardDetailPage({
     getQualityCheck(id).catch(() => null),
     allows('workshop.vehicle.release', { branchId: jobCard.branchId }),
   ]);
+  // Stage 5: rework (comeback) links and the MD's free-or-charged decision.
+  const reworkView = await getReworkView(id).catch(() => null);
   const qcPassedNow = Boolean(qcView?.passedAt) && (qcView?.result.notOk.length ?? 0) === 0;
   const qcNotOkNow = qcView?.result.notOk.length ?? 0;
   const workPhotoCounts: Record<string, number> = {};
@@ -766,6 +770,9 @@ export default async function JobCardDetailPage({
           </span>
         ) : null}
       </div>
+
+      {reworkView ? <ReworkPanel jobCardId={id} v={reworkView} /> : null}
+      {status === 'rework_decided' ? <div className="mb-6 max-w-xl"><FormFeedbackBanner kind="success" message="Decision saved and written to the activity history." /></div> : null}
 
       <div className="mb-6 flex flex-wrap items-center gap-2">
         {(() => {

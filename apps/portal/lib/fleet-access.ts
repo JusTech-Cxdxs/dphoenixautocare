@@ -69,7 +69,7 @@ export async function listFleetNames(fence: Fence): Promise<{ id: string; name: 
     .sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name));
 }
 
-export type FleetOpened = FleetSummary & { data: FleetData; organisationId: string; company: { email: string | null; phone: string | null; altPhone: string | null; paymentTermsDays: number | null }; contacts: Company['contacts'] };
+export type FleetOpened = FleetSummary & { data: FleetData; organisationId: string; company: { email: string | null; phone: string | null; altPhone: string | null; paymentTermsDays: number | null; creditLimit: number | null }; contacts: Company['contacts'] };
 
 /** One fleet, or null when it is not a client company the person can see. */
 export async function openFleet(customerId: string, fence: Fence, reach: Reach, now: Date = new Date()): Promise<FleetOpened | null> {
@@ -79,6 +79,6 @@ export async function openFleet(customerId: string, fence: Fence, reach: Reach, 
   const data = (await loadFleetData([c.id], c.organisationId, reach)).get(c.id)!;
   return {
     ...summarise(c, data, now), data, organisationId: c.organisationId, contacts: c.contacts,
-    company: { email: c.email, phone: c.phone, altPhone: c.altPhone, paymentTermsDays: c.customerCompany?.paymentTermsDays ?? null },
+    company: { email: c.email, phone: c.phone, altPhone: c.altPhone, paymentTermsDays: c.customerCompany?.paymentTermsDays ?? null, creditLimit: c.customerCompany?.creditLimit == null ? null : Number(c.customerCompany.creditLimit) },
   };
 }

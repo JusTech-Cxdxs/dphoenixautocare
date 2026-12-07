@@ -7,7 +7,7 @@ import { getCustomer360, getCustomerActivity } from '@/lib/actions/crm';
 import { getRecycleBinOffer } from '@/lib/actions/recycle-bin';
 import { RecycleBinPanel } from '@/components/RecycleBinPanel';
 import {
-  setCustomerPortalAccessFormAction, sendCustomerSetPasswordLinkFormAction, customerAddressFormAction, customerContactFormAction, customerNoteFormAction, customerCreditTermsFormAction,
+  setCustomerPortalAccessFormAction, sendCustomerSetPasswordLinkFormAction, customerAddressFormAction, customerContactFormAction, customerNoteFormAction,
 } from '@/lib/actions/crm-form-handlers';
 import { CUSTOMER_ACTION_LABEL, JOB_STATUS_LABEL, WARRANTY_STATUS_LABEL, customerActionLabel, describeChanges, jobTone, naira } from '@/lib/crm';
 import { CLAIM_STATUS_LABEL } from '@/lib/warranty-claim-status';
@@ -21,6 +21,7 @@ import { CrmIcon, type CrmIconName } from '@/components/crm/CrmIcon';
 import { Chip, Empty, Kpi, NoticeBox, Section, type Notice } from '@/components/crm/ui';
 import { SpendChart } from '@/components/crm/LazyCrmCharts';
 import { EditCustomerForm } from '@/components/crm/EditCustomerForm';
+import { CreditTermsForm } from '@/components/crm/CreditTermsForm';
 import { RefineTextButton } from '@/components/enyo/RefineTextButton';
 import { ExportAction } from '@/components/ExportAction';
 import { SapTrail } from '@/components/data-exchange/SapTrail';
@@ -452,26 +453,12 @@ function AccountCard({ data }: { data: Data }) {
         </ul>
       ) : <p className="mt-3 text-xs text-[var(--ejo-text-muted)]">No unpaid invoices.</p>}
       {overdue.length ? <p className="mt-2 text-xs text-[var(--ejo-error)]">{pluralize(overdue.length, 'invoice')} past the due date.</p> : null}
+      {can.owed && a.invoices.length ? <p className="mt-2 text-xs"><Link href={`/workshop/owed?customer=${c.id}`} prefetch={false} className="font-medium text-[var(--ejo-primary)] hover:underline">Owed and overdue, with the reminders sent</Link></p> : null}
       {can.credit ? (
         <details className="mt-3 border-t border-[var(--ejo-border)] pt-3">
           <summary className="cursor-pointer text-xs font-medium text-[var(--ejo-text)]">{a.onCredit ? 'Change credit terms' : 'Put on credit'}</summary>
           {a.hasCompany ? (
-            <form action={customerCreditTermsFormAction} className="mt-2 space-y-2">
-              <FormPendingOverlay />
-              <input type="hidden" name="customerId" value={c.id} />
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label htmlFor="paymentTermsDays" className={labelCls}>Payment terms (days)</label>
-                  <input id="paymentTermsDays" name="paymentTermsDays" type="number" min="0" max="365" step="1" defaultValue={a.paymentTermsDays ?? 30} className={field} />
-                </div>
-                <div>
-                  <label htmlFor="creditLimit" className={labelCls}>Credit limit (₦)</label>
-                  <input id="creditLimit" name="creditLimit" type="number" min="0" step="0.01" defaultValue={a.creditLimit ?? ''} placeholder="Blank: no limit" className={field} />
-                </div>
-              </div>
-              <p className="text-[11px] text-[var(--ejo-text-muted)]">On credit, its Job Cards need no deposit and can leave with a balance once invoiced, while its unpaid invoices stay within the limit. 0 days switches credit off. Saved with your name.</p>
-              <SubmitButton label="Save credit terms" pendingLabel="Saving…" className={primary} />
-            </form>
+            <CreditTermsForm customerId={c.id} days={a.paymentTermsDays} limit={a.creditLimit} />
           ) : <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Add the company name first (Edit details), then set its credit terms.</p>}
         </details>
       ) : null}

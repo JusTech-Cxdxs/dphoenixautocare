@@ -1,0 +1,203 @@
+import 'server-only';
+import { prisma, type Prisma } from '@ejo/database';
+import { sendEmail } from '@/lib/email';
+import { hasEmail } from '@/lib/customer-email';
+import { logFailure } from '@/lib/log';
+import { websiteBaseUrl } from '@/lib/portal-url';
+import { customerLinks } from '@/lib/customer-links-core';
+import { nairaForPdf } from '@/lib/pdf/document-props';
+import { bankDetailsFor } from '@/lib/workshop-core';
+import { invoiceDate } from '@/lib/invoices';
+import { whatsAppToCustomer } from '@/lib/whatsapp/send';
+import { jobRecord } from '@/lib/whatsapp/words';
+import { renderCustomerPaymentReminderEmail, paymentReminderWhen } from '@/lib/email-templates/customer-payment-reminder';
+import { ageBand, daysOverdue, reminderStage } from '@/lib/money-rules';
+
+/**
+ * Stage 5: what customers owe on their invoices, how late it is, and the
+ * payment reminders sent (email by the daily run or the MD, WhatsApp by one
+ * tap), each one logged on the invoice so no customer can say they were not
+ * told. Server only, not actions: the Owed and overdue page reads it through
+ * lib/actions/receivables (MD only) and the daily run calls it directly.
+ */
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const net = (rows: { amount: unknown }[]) => rows.reduce((s, r) => s + Number(r.amount), 0);
+
+const ROW_SELECT = {
+  id: true, invoiceNumber: true, issuedAt: true, dueDate: true, total: true, branchId: true,
+  creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } },
+  jobCard: {
+    select: {
+      id: true, jobNumber: true, status: true,
+      payments: { select: { amount: true } }, refunds: { select: { amount: true } },
+      vehicle: { select: { make: true, model: true, plateNumber: true } },
+      release: { select: { paymentRule: true, releasedAt: true } },
+    },
+  },
+  customer: { select: { id: true, fullName: true, customerType: true, email: true, phone: true, altPhone: true, customerCompany: { select: { companyName: true, paymentTermsDays: true } } } },
+  reminders: { orderBy: { sentAt: 'desc' }, take: 20, select: { id: true, stage: true, channel: true, sentAt: true, sentTo: true, sentById: true } },
+} satisfies Prisma.InvoiceSelect;
+
+type Row = Prisma.InvoiceGetPayload<{ select: typeof ROW_SELECT }>;
+
+export type ReceivableReminder = { id: string; stage: string; channel: string; sentAt: Date; sentTo: string | null; sentBy: string | null };
+
+export type Receivable = {
+  invoiceId: string; invoiceNumber: string; issuedAt: Date; dueDate: Date | null; branchId: string;
+  total: number; credited: number; paid: number; balance: number;
+  /** Days past the due date (negative: still to go); null with no due date (pays before collection). */
+  daysOverdue: number | null; overdue: boolean; band: ReturnType<typeof ageBand> | 'Before collection';
+  /** The reminder stage reached today (BEFORE, DUE, AFTER_n), or null. */
+  stage: string | null;
+  jobCardId: string; jobNumber: string; jobStatus: string; vehicle: string; plate: string | null;
+  /** How the vehicle left: CREDIT, MIN_PAID, MD_OVERRIDE (or FULL); null while it is still here. */
+  releasedAs: string | null;
+  customerId: string; customerName: string; companyName: string | null; organisation: boolean; email: string | null; phone: string | null; altPhone: string | null; paymentTermsDays: number | null;
+  reminders: ReceivableReminder[];
+};
+
+function toReceivable(r: Row, names: Map<string, string>, now: Date): Receivable | null {
+  if (r.jobCard.status === 'CANCELLED') return null;
+  const credited = r2(net(r.creditNotes));
+  const paid = r2(Math.max(0, net(r.jobCard.payments) - net(r.jobCard.refunds)));
+  const balance = r2(Math.max(0, Number(r.total) - credited - paid));
+  if (balance <= 0) return null;
+  const late = r.dueDate ? daysOverdue(r.dueDate, now) : null;
+  const c = r.customer;
+  const v = r.jobCard.vehicle;
+  return {
+    invoiceId: r.id, invoiceNumber: r.invoiceNumber, issuedAt: r.issuedAt, dueDate: r.dueDate, branchId: r.branchId,
+    total: Number(r.total), credited, paid, balance,
+    daysOverdue: late, overdue: late !== null && late > 0, band: late === null ? 'Before collection' : ageBand(late),
+    stage: r.dueDate ? reminderStage(r.dueDate, now) : null,
+    jobCardId: r.jobCard.id, jobNumber: r.jobCard.jobNumber, jobStatus: String(r.jobCard.status),
+    vehicle: [v.make, v.model].filter(Boolean).join(' ') || 'Vehicle', plate: v.plateNumber,
+    releasedAs: r.jobCard.release?.paymentRule ?? (r.jobCard.release ? 'FULL' : null),
+    customerId: c.id, customerName: c.fullName, companyName: c.customerCompany?.companyName ?? null, organisation: String(c.customerType) === 'ORGANIZATION',
+    email: c.email, phone: c.phone, altPhone: c.altPhone, paymentTermsDays: c.customerCompany?.paymentTermsDays ?? null,
+    reminders: r.reminders.map((m) => ({ id: m.id, stage: m.stage, channel: m.channel, sentAt: m.sentAt, sentTo: m.sentTo, sentBy: m.sentById ? names.get(m.sentById) ?? 'Former staff member' : null })),
+  };
+}
+
+/** Every invoice with a balance within `where`, most overdue first. */
+export async function receivables(where: Prisma.InvoiceWhereInput, now = new Date()): Promise<Receivable[]> {
+  const rows = await prisma.invoice.findMany({ where: { AND: [where, { jobCard: { status: { not: 'CANCELLED' } } }] }, orderBy: { issuedAt: 'asc' }, take: 3000, select: ROW_SELECT });
+  const ids = [...new Set(rows.flatMap((r) => r.reminders.map((m) => m.sentById)).filter((x): x is string => Boolean(x)))];
+  const people = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true } }) : [];
+  const names = new Map(people.map((p) => [p.id, p.fullName] as const));
+  return rows
+    .map((r) => toReceivable(r, names, now))
+    .filter((r): r is Receivable => r !== null)
+    .sort((a, b) => (b.daysOverdue ?? -1e6) - (a.daysOverdue ?? -1e6) || b.balance - a.balance);
+}
+
+/** One invoice's receivable (null when paid, cancelled or not found). */
+export async function receivable(invoiceId: string, now = new Date()): Promise<Receivable | null> {
+  return (await receivables({ id: invoiceId }, now))[0] ?? null;
+}
+
+export type CompanyOwed = { customerId: string; name: string; organisation: boolean; paymentTermsDays: number | null; invoices: number; owed: number; overdue: number; oldestDays: number | null };
+
+/** Owed per customer (company or person), the most overdue first. */
+export function byCustomer(rows: Receivable[]): CompanyOwed[] {
+  const m = new Map<string, CompanyOwed>();
+  for (const r of rows) {
+    const k = m.get(r.customerId) ?? { customerId: r.customerId, name: r.companyName ?? r.customerName, organisation: r.organisation, paymentTermsDays: r.paymentTermsDays, invoices: 0, owed: 0, overdue: 0, oldestDays: null };
+    k.invoices += 1;
+    k.owed = r2(k.owed + r.balance);
+    if (r.overdue) k.overdue = r2(k.overdue + r.balance);
+    if (r.daysOverdue !== null && (k.oldestDays === null || r.daysOverdue > k.oldestDays)) k.oldestDays = r.daysOverdue;
+    m.set(r.customerId, k);
+  }
+  return [...m.values()].sort((a, b) => b.overdue - a.overdue || (b.oldestDays ?? -1e6) - (a.oldestDays ?? -1e6) || b.owed - a.owed);
+}
+
+export type ReminderSent = { ok: true; to: string } | { ok: false; reason: string };
+
+/**
+ * Emails a payment reminder for one invoice and logs it on the invoice.
+ * The daily run passes `autoKey` ("<invoiceId>:<stage>"): the log row is
+ * written first and is unique, so each stage goes once even if two runs
+ * overlap; a failed send removes it so the next run tries again.
+ */
+export async function emailPaymentReminder(invoiceId: string, opts: { stage: string; sentById: string | null; auto?: boolean; now?: Date }): Promise<ReminderSent> {
+  const now = opts.now ?? new Date();
+  const r = await receivable(invoiceId, now);
+  if (!r) return { ok: false, reason: 'Nothing is owed on this invoice.' };
+  if (!r.dueDate) return { ok: false, reason: 'This invoice has no due date yet: it is paid before the vehicle is collected.' };
+  if (!hasEmail(r.email)) return { ok: false, reason: 'The customer has no email address. Use WhatsApp.' };
+  const org = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { organisationId: true, organisation: { select: { name: true } }, branch: { select: { name: true } } } });
+  if (!org) return { ok: false, reason: 'Invoice not found.' };
+  let logId: string | null = null;
+  try {
+    const log = await prisma.invoiceReminder.create({
+      data: { organisationId: org.organisationId, invoiceId, stage: opts.stage, channel: 'EMAIL', sentById: opts.sentById, sentTo: r.email, balance: r.balance, dueDate: r.dueDate, sentAt: now, autoKey: opts.auto ? `${invoiceId}:${opts.stage}` : null },
+      select: { id: true },
+    });
+    logId = log.id;
+  } catch (err) {
+    if (opts.auto && (err as { code?: string }).code === 'P2002') return { ok: false, reason: 'Already sent at this stage.' };
+    throw err;
+  }
+  try {
+    const website = websiteBaseUrl();
+    const late = r.daysOverdue ?? 0;
+    const due = invoiceDate(r.dueDate);
+    await sendEmail(
+      r.email!,
+      `Payment reminder: invoice ${r.invoiceNumber}, ${paymentReminderWhen(late, due).title.toLowerCase()}`,
+      renderCustomerPaymentReminderEmail({
+        customerName: r.organisation && r.companyName ? r.companyName : r.customerName,
+        invoiceNumber: r.invoiceNumber, jobNumber: r.jobNumber, vehicleDescription: r.vehicle,
+        issuedOn: invoiceDate(r.issuedAt), dueOn: due, daysOverdue: late,
+        totalAmount: nairaForPdf(r2(r.total - r.credited)), balanceDue: nairaForPdf(r.balance),
+        ...(await bankDetailsFor(r.branchId)),
+        dashboardUrl: customerLinks(website).jobCard(r.jobCardId),
+        logoUrl: `${website}/images/logo/email-logo.png`,
+        companyName: org.organisation.name, branchName: org.branch.name,
+      }),
+    );
+    // With automatic WhatsApp set up (Meta's platform), the approved template goes too; with the free one-tap only, nothing more happens here.
+    if (opts.auto) {
+      await whatsAppToCustomer({
+        customerId: r.customerId, key: 'payment_reminder', related: { type: 'JobCard', id: r.jobCardId },
+        values: { invoiceNumber: r.invoiceNumber, record: jobRecord(r.jobNumber), when: paymentReminderWhen(late, due).line, balance: nairaForPdf(r.balance), bank: await bankLine(r.branchId) },
+      }).catch(() => null);
+    }
+    return { ok: true, to: r.email! };
+  } catch (err) {
+    if (logId) await prisma.invoiceReminder.delete({ where: { id: logId } }).catch(() => null);
+    logFailure('Failed to send the payment reminder for invoice', r.invoiceNumber, err);
+    return { ok: false, reason: 'The email could not be sent. Try again shortly.' };
+  }
+}
+
+/** "Bank, account name, account 0123…" for the WhatsApp texts; empty when the branch has none set. */
+export async function bankLine(branchId: string): Promise<string> {
+  const b = await bankDetailsFor(branchId);
+  return /^\d/.test(b.accountNumber) ? `${b.bankName}, ${b.accountName}, account ${b.accountNumber}` : 'the account on your invoice';
+}
+
+/**
+ * The daily run: for every invoice with a balance and a due date, emails the
+ * reminder stage reached today (3 days before, on the day, 3 days after,
+ * then every 7 days), once per stage. A stage missed (the run did not run
+ * that day) is not sent late: only today's stage goes.
+ */
+export async function sendDuePaymentReminders(now = new Date()): Promise<{ checked: number; sent: number; skipped: number; failed: number }> {
+  const from = new Date(now.getTime() + 4 * 86_400_000);
+  const rows = await receivables({ dueDate: { not: null, lte: from } }, now);
+  let sent = 0;
+  let skipped = 0;
+  let failed = 0;
+  for (const r of rows.slice(0, 200)) {
+    if (!r.stage) { skipped++; continue; }
+    if (r.reminders.some((m) => m.channel === 'EMAIL' && m.stage === r.stage)) { skipped++; continue; }
+    const res = await emailPaymentReminder(r.invoiceId, { stage: r.stage, sentById: null, auto: true, now }).catch((err) => { logFailure('Payment reminder failed', r.invoiceNumber, err); return { ok: false as const, reason: 'error' }; });
+    if (res.ok) sent++;
+    else if (res.reason === 'error' || res.reason.startsWith('The email could not')) failed++;
+    else skipped++;
+  }
+  return { checked: rows.length, sent, skipped, failed };
+}

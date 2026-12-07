@@ -10,7 +10,7 @@ Every automatic WhatsApp message the portal and the client portal send. WhatsApp
 - **Category:** UTILITY for messages about the customer’s own vehicle, job, money or request; MARKETING for announcements (Meta’s rule). Meta may change a category when it reviews a template; that is fine.
 - **Replies:** the portal does not read WhatsApp replies; the footer asks people to call. If the business number is also on the WhatsApp Business app (coexistence), replies arrive there.
 
-## The 28 templates
+## The 29 templates
 
 | Name in Meta | Category | Header | For | When it is sent |
 | --- | --- | --- | --- | --- |
@@ -29,6 +29,7 @@ Every automatic WhatsApp message the portal and the client portal send. WhatsApp
 | `dpa_estimate_revision` | UTILITY | None | Customers | Extra work is found after the customer approved the estimate, and the MD has approved it (a revision). |
 | `dpa_estimate_reminder` | UTILITY | None | Customers | The estimate is still waiting for the customer’s answer (the approval reminder, by hand or by the daily check). |
 | `dpa_invoice` | UTILITY | Document (PDF) | Customers | An invoice is issued and emailed (on completion, or "Email invoice"); also "Send now on WhatsApp" for the invoice. |
+| `dpa_payment_reminder` | UTILITY | None | Customers | An invoice with a balance is due soon, due today or overdue (the daily run, or "Send reminder" on Owed and overdue). |
 | `dpa_payment_receipt` | UTILITY | Document (PDF) | Customers | A payment is recorded on a Job Card (with the receipt PDF); also "Send now on WhatsApp" for a receipt. |
 | `dpa_payment_received` | UTILITY | None | Customers | A payment is recorded on a (separate) Vehicle Service, whose email carries no PDF. |
 | `dpa_refund` | UTILITY | None | Customers | A refund is recorded (the refund receipt email; there is no refund PDF). |
@@ -449,6 +450,36 @@ Thank you for choosing {{7}}. We appreciate your business.
 | `{{5}}` | balance | ₦403,125.00 to pay by 20 December 2026. |
 | `{{6}}` | link | https://www.example.com/customer-portal/dashboard/services/jc/abc123/invoice |
 | `{{7}}` | Your organisation’s name | D'Phoenix Autocare |
+
+### `dpa_payment_reminder`
+
+- **Category:** UTILITY
+- **Language:** English (`en`)
+- **Header:** None
+- **Sent:** An invoice with a balance is due soon, due today or overdue (the daily run, or "Send reminder" on Owed and overdue).
+
+**Body**
+
+```text
+Hello {{1}}, this is a reminder about invoice {{2}} for {{3}}.
+
+When it is due: {{4}}
+
+Balance to pay: {{5}}
+
+Pay by bank transfer to {{6}}, quoting the invoice number. If you have already paid, please send us the transfer details so we can record it. Thank you.
+```
+
+**Footer:** Automatic message. Please call the workshop to reach us.
+
+| Variable | What it is | Sample |
+| --- | --- | --- |
+| `{{1}}` | Greeting name (a person’s first name, or the organisation’s name) | Tolani |
+| `{{2}}` | invoiceNumber | INV-2026-000012 |
+| `{{3}}` | record | Job Card JC-2026-000123 |
+| `{{4}}` | when | Payment was due on 20 December 2026: it is now 3 days overdue. |
+| `{{5}}` | balance | ₦403,125.00 |
+| `{{6}}` | bank | Example Bank, account 0123456789 |
 
 ### `dpa_payment_receipt`
 

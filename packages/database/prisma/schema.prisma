@@ -140,6 +140,10 @@ model Organisation {
   // (off by default), with its wording.
   invoiceWarrantyOn   Boolean @default(false)
   invoiceWarrantyText String?
+  // Stage 5: the share of the invoice an individual customer pays before the
+  // vehicle is released (1-100, default 80). The MD can release with less,
+  // giving a reason. The 70% deposit before work stays off (depositRequired).
+  releaseMinPaidPercent Int @default(80)
   // Roles switched on beyond the edition's own two (Owner / MD and Front
   // Desk (Admin)): their slugs. A role not listed is hidden from the role
   // pickers; people who already hold it keep it.
@@ -1013,7 +1017,17 @@ model JobCard {
   externalProcurementRequests ExternalProcurementRequest[]
   // Reverse side of VehicleService.escalatedToJobCard.
   escalatedFromVehicleService VehicleService? @relation("VehicleServiceEscalatedJobCard")
+  // Stage 5: a rework (comeback) is linked to its original, finished job.
+  // Whether it is free or charged is the MD's decision (FREE | CHARGED).
+  reworkOfId        String?
+  reworkOf          JobCard?  @relation("JobCardRework", fields: [reworkOfId], references: [id], onDelete: SetNull)
+  reworks           JobCard[] @relation("JobCardRework")
+  reworkCharge      String?
+  reworkDecidedById String?
+  reworkDecidedAt   DateTime?
+  reworkNote        String?
 
+  @@index([reworkOfId])
   @@index([branchId, status])
   @@index([branchId, createdAt])
   @@index([customerId])
@@ -1429,6 +1443,7 @@ model Invoice {
   issuedBy     User         @relation("InvoiceIssuedBy", fields: [issuedById], references: [id])
 
   creditNotes  CreditNote[]
+  reminders    InvoiceReminder[]
 
   @@index([organisationId, issuedAt])
   @@index([branchId])
@@ -5854,8 +5869,41 @@ model JobCardRelease {
   feedbackRating     Int?
   feedbackComment    String?
   feedbackAt         DateTime?
+  /// Stage 5: how the payment rule was met at release: FULL, CREDIT (an
+  /// organisation on credit), MIN_PAID (an individual paid the set share)
+  /// or MD_OVERRIDE (the MD released with less, with the reason).
+  paymentRule        String?
+  paidAtRelease      Decimal?  @db.Decimal(14, 2)
+  owedAtRelease      Decimal?  @db.Decimal(14, 2)
+  overrideReason     String?
   createdAt          DateTime  @default(now())
 
   @@index([feedbackDueAt])
   @@map("job_card_releases")
+}
+
+/// Stage 5: a payment reminder sent for an invoice with a balance: by the
+/// daily run (email), by the MD (email) or by one tap on WhatsApp. Kept as
+/// proof the customer was told.
+model InvoiceReminder {
+  id             String   @id @default(cuid())
+  organisationId String
+  invoiceId      String
+  invoice        Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  /// BEFORE, DUE, AFTER_<days> or MANUAL.
+  stage          String
+  /// EMAIL or WHATSAPP.
+  channel        String
+  /// Who sent it (null for the daily automatic run).
+  sentById       String?
+  sentTo         String?
+  balance        Decimal  @db.Decimal(14, 2)
+  dueDate        DateTime
+  sentAt         DateTime @default(now())
+  /// "<invoiceId>:<stage>" on an automatic email, so the daily run sends each stage once.
+  autoKey        String?  @unique
+
+  @@index([organisationId, sentAt])
+  @@index([invoiceId])
+  @@map("invoice_reminders")
 }

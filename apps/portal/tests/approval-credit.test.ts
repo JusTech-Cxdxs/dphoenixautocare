@@ -244,12 +244,15 @@ test('credit: organisations only, approved, with terms; the limit in whole kobo;
 test('checkout and close on credit: the invoice is issued, the limit holds, a Manager may close over it with an explicit tick', () => {
   const ws = read('lib/actions/workshop.ts');
   const leave = body(ws, 'leaveOnCredit');
-  assert.match(leave, /if \(!standing\.onCredit\) throw new WorkshopActionError\(o\.refusal\);/, 'anyone else pays in full');
-  assert.match(leave, /if \(o\.checkLimit && !standing\.withinLimit\) \{/);
+  // Stage 5: a vehicle the MD already released with a balance (MIN_PAID or MD_OVERRIDE) may leave owing; anyone else pays in full.
+  assert.match(leave, /const releasedOwing = release\?\.paymentRule === 'MIN_PAID' \|\| release\?\.paymentRule === 'MD_OVERRIDE';/);
+  assert.match(leave, /if \(!standing\.onCredit && !releasedOwing\) throw new WorkshopActionError\(o\.refusal\);/, 'anyone else pays in full');
+  assert.match(leave, /if \(o\.checkLimit && !standing\.withinLimit && !releasedOwing\) \{/);
   assert.match(leave, /const issued = await ensureInvoice\(jobCardId, userId\);/, 'issued if missing, as on completion');
-  assert.match(leave, /setInvoiceDueDate\(issued\.invoice\.id, standing\.paymentTermsDays \?\? 0\)/);
+  assert.match(leave, /if \(standing\.onCredit\) await setInvoiceDueDate\(issued\.invoice\.id, standing\.paymentTermsDays \?\? 0\);/);
+  assert.match(leave, /else await setInvoiceDueNow\(issued\.invoice\.id\);/, 'released owing: due at once, so the reminders start');
   const status = body(ws, 'updateJobCardStatus');
-  assert.match(status, /await leaveOnCredit\(id, balanceDue\(totalEstimate, totalPaid\), user\.id, \{\s*checkLimit: jobCard\.status !== JobCardStatus\.CLOSED,/);
+  assert.match(status, /await leaveOnCredit\(id, balanceDue\(owedEstimate, totalPaid\), user\.id, \{\s*checkLimit: jobCard\.status !== JobCardStatus\.CLOSED,/);
   const close = body(ws, 'approveCloseRequest');
   assert.match(close, /checkLimit: !overCreditLimit,/);
   assert.match(close, /action: 'credit\.closed_over_limit'/);
@@ -274,7 +277,11 @@ test('credit terms are set by Finance or a Manager, for organisations only, audi
   assert.match(set, /creditApprovedById: on \? me\.id : null/);
   assert.match(set, /await audit\(me\.id, c, on \? 'credit_terms_set' : 'credit_terms_removed'/);
   const page = read('app/(app)/crm/customers/[id]/page.tsx');
-  for (const label of ['On account', 'Credit limit', 'Owed now', 'Overdue', 'Payment terms (days)']) assert.ok(page.includes(label), label);
+  for (const label of ['On account', 'Credit limit', 'Owed now', 'Overdue', '<CreditTermsForm customerId={c.id}']) assert.ok(page.includes(label), label);
+  // Stage 5: one form for the customer page and the fleet page, with one-tap days and any number.
+  const form = read('components/crm/CreditTermsForm.tsx');
+  for (const label of ['Payment days (any number)', 'Credit limit (₦)', 'QUICK_TERMS_DAYS = [1, 2, 3, 7, 12, 14, 30, 31]']) assert.ok(form.includes(label), label);
+  assert.ok(read('app/(app)/fleet/[id]/page.tsx').includes('<CreditTermsForm customerId={fleet.id}'), 'set on the fleet page too');
   assert.match(page, /href=\{`\/print\/invoices\/\$\{i\.id\}`\}/, 'links to the invoices');
 });
 
@@ -284,8 +291,8 @@ test('the deposit switch lives in Billing & tax, saved by the same audited actio
   const org = read('lib/actions/organisation.ts');
   const save = body(org, 'updateBillingSettings');
   assert.match(save, /depositPercent < 1 \|\| depositPercent > 100/);
-  assert.match(save, /data: \{ vatEnabled: input\.vatEnabled, vatRate, vatNumber, discountApprovalPercent: threshold, depositRequired, depositPercent, invoiceWarrantyOn, invoiceWarrantyText \}/);
-  assert.match(save, /to: \{[^}]*depositRequired, depositPercent, invoiceWarrantyOn, invoiceWarrantyText \}/);
+  assert.match(save, /data: \{ vatEnabled: input\.vatEnabled, vatRate, vatNumber, discountApprovalPercent: threshold, depositRequired, depositPercent, invoiceWarrantyOn, invoiceWarrantyText, releaseMinPaidPercent \}/);
+  assert.match(save, /to: \{[^}]*depositRequired, depositPercent, invoiceWarrantyOn, invoiceWarrantyText, releaseMinPaidPercent \}/);
   const page = read('app/(app)/organisation/page.tsx');
   assert.ok(page.includes('Require a deposit before work starts (individual customers only)'));
   assert.ok(page.includes('Deposit (%)'));

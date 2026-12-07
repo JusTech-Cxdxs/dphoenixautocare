@@ -125,6 +125,8 @@ const RECORD_CHECKS = [
   // Scheduled exports: the person's own export, and their own schedule, inside their organisation.
   'myExportOf(',
   'myScheduleOf(',
+  // Stage 5 payment reminders: the invoice in the person's own organisation and within their reach (seeOrNull).
+  'invoiceInReach(',
 ];
 /** authorize(key, { branchId … }) — a role check WITH the record's branch. */
 const AUTHORIZE_WITH_RECORD = /\bauthorize\([^,]+,\s*\{\s*branchId/;

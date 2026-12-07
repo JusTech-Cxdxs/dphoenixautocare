@@ -36,7 +36,8 @@ import { unstable_cache } from 'next/cache';
 import { notifyGateOfRelease } from '@/lib/security-notify';
 import { readQcAnswers } from '@/lib/workshop/qc-checklist';
 import { isCustomerLine, coveredLabel, vatSettingFor, BILLING_SETTINGS_SELECT, jobCardTotals, billingOf, paidInFull, balanceDue, depositDueOn, depositFractionFor, paymentApproves, discountNeedsManager, discountPercent, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT, type BillingTotals } from '@/lib/estimate-billing';
-import { creditedOnJobCard, ensureInvoice, sendInvoiceEmail, setInvoiceDueDate } from '@/lib/invoices';
+import { findReworkOriginal, mdPeopleOf, type ReworkOriginal } from '@/lib/workshop/rework';
+import { creditedOnJobCard, ensureInvoice, sendInvoiceEmail, setInvoiceDueDate, setInvoiceDueNow } from '@/lib/invoices';
 import { creditStanding } from '@/lib/credit';
 import { CLEARED_CUSTOMER_ANSWER, issueApprovalLink, revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
 import { approvalLinkUrl } from '@ejo/utils/approval-link';
@@ -954,6 +955,8 @@ export type CreateJobCardInput = {
    * customer's "next service"). Never set on an escalated Job Card — its
    * Vehicle Service carries the count. */
   isService?: boolean;
+  /** Stage 5: a rework (comeback) of this earlier, finished Job Card on the same vehicle. */
+  reworkOfJobNumber?: string;
 };
 
 
@@ -1013,6 +1016,15 @@ export async function createJobCard(input: CreateJobCardInput) {
   const department = await getWorkshopDepartmentForVehicleType(vehicle.vehicleType);
   const branchId = await getWorkshopBranchId();
 
+  // Stage 5: a rework is linked to its original job (same vehicle, finished and collected).
+  let reworkOf: ReworkOriginal | null = null;
+  if (input.reworkOfJobNumber && input.reworkOfJobNumber.trim()) {
+    if (escalatedServiceId) throw new WorkshopActionError('An escalated service cannot also be a rework.');
+    const found = await findReworkOriginal(input.reworkOfJobNumber, input.vehicleId);
+    if (!found.ok) throw new WorkshopActionError(found.error);
+    reworkOf = found.original;
+  }
+
   // The one-person workshop: whoever opens the Job Card runs it. They are
   // its supervisor and its technician from the start, so nothing waits for
   // an approval or an acceptance nobody else is there to give. The job's
@@ -1069,6 +1081,7 @@ export async function createJobCard(input: CreateJobCardInput) {
         ...(tech ? { assignedTechnicianId: tech.id, technicianStaffId: tech.id, technicianName: tech.fullName, technicianAcceptanceStatus: 'PENDING' as const } : {}),
         // Escalation: linked to its Vehicle Service in the same write.
         ...(escalatedServiceId ? { escalatedFromVehicleService: { connect: { id: escalatedServiceId } } } : {}),
+        ...(reworkOf ? { reworkOfId: reworkOf.id } : {}),
         complaints: {
           create: complaints.map((description, i) => ({
             sequenceNumber: i + 1,
@@ -1179,8 +1192,30 @@ export async function createJobCard(input: CreateJobCardInput) {
     action: 'job_card.created',
     entityType: 'JobCard',
     entityId: created.id,
-    metadata: { jobNumber: created.jobNumber, departmentId: department.id, supervisorId, isService, ...(tech ? { technician: tech.fullName, technicianId: tech.id } : {}) },
+    metadata: { jobNumber: created.jobNumber, departmentId: department.id, supervisorId, isService, ...(tech ? { technician: tech.fullName, technicianId: tech.id } : {}), ...(reworkOf ? { reworkOf: reworkOf.jobNumber } : {}) },
   });
+  if (reworkOf) {
+    // On both jobs' history; the MD is told, and told plainly when the original is not fully paid.
+    const meta = { jobNumber: created.jobNumber, reworkOf: reworkOf.jobNumber, originalOwed: reworkOf.owed };
+    await writeAuditLog({ userId: user.id, action: 'job_card.rework_opened', entityType: 'JobCard', entityId: created.id, metadata: meta });
+    await writeAuditLog({ userId: user.id, action: 'job_card.rework_opened', entityType: 'JobCard', entityId: reworkOf.id, metadata: meta });
+    const org = await prisma.branch.findUnique({ where: { id: branchId }, select: { businessUnit: { select: { organisationId: true } } } });
+    if (org) {
+      emailColleaguesLater({
+        branchId, userIds: await mdPeopleOf(org.businessUnit.organisationId), exceptUserId: user.id,
+        path: `/workshop/job-cards/${created.id}`, where: 'job_card.rework_opened',
+        notice: {
+          subject: reworkOf.owed > 0 ? `Rework opened, original not fully paid: job card ${created.jobNumber}` : `Rework opened: job card ${created.jobNumber}`,
+          heading: reworkOf.owed > 0 ? 'A rework was opened on a job that is not fully paid' : 'A rework (comeback) was opened',
+          intro: `Job card ${created.jobNumber} is a rework of job card ${reworkOf.jobNumber} (${vehicle.plateNumber ?? 'no plate'}). Decide whether it is free or charged.`,
+          facts: [['Rework', created.jobNumber], ['Original job', reworkOf.jobNumber], ...(reworkOf.owed > 0 ? [['Still owed on the original', nairaText(reworkOf.owed)] as [string, string]] : [])],
+          next: 'Open the job card and choose Free (our workmanship) or Charged.',
+          status: { label: reworkOf.owed > 0 ? 'Original unpaid' : 'Decision needed', tone: 'warning' },
+          ctaLabel: 'Open the job card',
+        },
+      });
+    }
+  }
   if (alone) {
     await writeAuditLog({
       userId: user.id,
@@ -1298,8 +1333,9 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
   ) {
     const totalEstimate = jobCardTotals(jobCard.estimate, billingOf(jobCard)).total;
     const totalPaid = jobCard.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
-    if (!paidInFull(totalPaid, totalEstimate)) {
-      await leaveOnCredit(id, balanceDue(totalEstimate, totalPaid), user.id, {
+    const owedEstimate = totalEstimate - (await creditedOnJobCard(id));
+    if (!paidInFull(totalPaid, owedEstimate)) {
+      await leaveOnCredit(id, balanceDue(owedEstimate, totalPaid), user.id, {
         checkLimit: jobCard.status !== JobCardStatus.CLOSED,
         refusal: 'Payment must be completed in full before this Job Card can be checked out.',
       });
@@ -3934,14 +3970,19 @@ async function requireJobCardCreatorOrSupervisor(jobCard: {
  */
 async function leaveOnCredit(jobCardId: string, balance: number, userId: string, o: { checkLimit: boolean; refusal: string }): Promise<{ balance: number; owedIncludingThis: number; limit: number | null; withinLimit: boolean }> {
   const standing = await creditStanding(jobCardId, balance);
-  if (!standing.onCredit) throw new WorkshopActionError(o.refusal);
-  if (o.checkLimit && !standing.withinLimit) {
+  // Stage 5: the MD has already released the vehicle with this balance (an
+  // individual with the set share paid, or the MD's override with a reason).
+  const release = await prisma.jobCardRelease.findUnique({ where: { jobCardId }, select: { paymentRule: true } });
+  const releasedOwing = release?.paymentRule === 'MIN_PAID' || release?.paymentRule === 'MD_OVERRIDE';
+  if (!standing.onCredit && !releasedOwing) throw new WorkshopActionError(o.refusal);
+  if (o.checkLimit && !standing.withinLimit && !releasedOwing) {
     const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     throw new WorkshopActionError(`This would take ${standing.companyName ?? 'the organisation'} to ${naira(standing.owedIncludingThis)} unpaid, over its credit limit of ${naira(standing.limit ?? 0)}. Record a payment first, or a Manager can close it over the limit.`);
   }
   const issued = await ensureInvoice(jobCardId, userId);
   if (!issued) throw new WorkshopActionError('The invoice could not be issued for this Job Card, so it cannot leave on credit — check that its estimate is approved and the work is finished.');
-  await setInvoiceDueDate(issued.invoice.id, standing.paymentTermsDays ?? 0);
+  if (standing.onCredit) await setInvoiceDueDate(issued.invoice.id, standing.paymentTermsDays ?? 0);
+  else await setInvoiceDueNow(issued.invoice.id);
   if (issued.created) await sendInvoiceEmail(issued.invoice.id);
   return { balance, owedIncludingThis: standing.owedIncludingThis, limit: standing.limit, withinLimit: standing.withinLimit };
 }
@@ -4315,8 +4356,9 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
   // the credit limit (only a Manager can close over it).
   const totalEstimate = jobCardTotals(jobCard.estimate, billingOf(jobCard)).total;
   const totalPaid = jobCard.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
-  if (!paidInFull(totalPaid, totalEstimate)) {
-    await leaveOnCredit(jobCardId, balanceDue(totalEstimate, totalPaid), user.id, {
+  const owedEstimate = totalEstimate - (await creditedOnJobCard(jobCardId));
+  if (!paidInFull(totalPaid, owedEstimate)) {
+    await leaveOnCredit(jobCardId, balanceDue(owedEstimate, totalPaid), user.id, {
       checkLimit: false,
       refusal: 'Payment must be completed in full before a close can be requested.',
     });
@@ -4426,7 +4468,7 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
   // on credit (invoiced). Over its credit limit only the Manager's explicit
   // tick closes it, and that is recorded.
   const money = await prisma.jobCard.findUnique({ where: { id: request.jobCardId }, select: { estimate: { select: ESTIMATE_TOTALS_SELECT }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true } } } });
-  const owedTotal = money ? jobCardTotals(money.estimate, billingOf(money)).total : 0;
+  const owedTotal = money ? jobCardTotals(money.estimate, billingOf(money)).total - (await creditedOnJobCard(request.jobCardId)) : 0;
   const owedPaid = (money?.payments ?? []).reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
   const credit = paidInFull(owedPaid, owedTotal)
     ? null

@@ -102,7 +102,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
         </section>
       ) : null}
 
-      {!v.released && v.mayRelease ? (
+      {!v.released && (v.mayRelease || v.mayOverridePayment) ? (
         <form action={releaseVehicleFormAction} className={`${card} space-y-4`} data-testid="release-form">
           <input type="hidden" name="jobCardId" value={id} />
           <div>
@@ -133,6 +133,15 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
           </div>
           {v.money.onCredit && !v.money.withinLimit ? (
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="overCreditLimit" className="h-5 w-5" /> Let it go over the credit limit</label>
+          ) : v.mayOverridePayment ? (
+            <div className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/50 bg-[var(--ejo-warning)]/10 p-3" data-testid="release-override">
+              <p className="text-sm font-semibold text-[var(--ejo-text)]">Release with less paid</p>
+              <p className="mt-1 text-sm text-[var(--ejo-text)]">{v.money.text} The balance stays owed on the invoice, due now. Your reason is kept in the job&apos;s history.</p>
+              <label htmlFor="release-override-reason" className={`${lbl} mt-2`}>Why is it released now?</label>
+              <textarea id="release-override-reason" name="paymentOverrideReason" required minLength={5} maxLength={300} rows={2} className={input} placeholder="e.g. Long-standing customer; balance promised by Friday" />
+            </div>
+          ) : v.money.kind === 'MIN_PAID' ? (
+            <p className="text-sm text-[var(--ejo-text-muted)]" data-testid="release-min-paid">{v.money.text}. The invoice shows the balance, due now.</p>
           ) : null}
           <SubmitButton label="Release the vehicle" pendingLabel="Releasing…" className="min-h-12 w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-5 text-sm font-semibold text-white sm:w-auto" />
         </form>

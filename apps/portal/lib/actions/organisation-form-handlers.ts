@@ -53,6 +53,7 @@ export async function updateBillingSettingsFormAction(formData: FormData) {
       depositPercent: Number(str(formData, 'depositPercent') || '70'),
       invoiceWarrantyOn: formData.get('invoiceWarrantyOn') === 'on',
       invoiceWarrantyText: str(formData, 'invoiceWarrantyText'),
+      releaseMinPaidPercent: str(formData, 'releaseMinPaidPercent') === '' ? undefined : Number(str(formData, 'releaseMinPaidPercent')),
     });
   } catch (err) {
     const message = friendlyError(err, 'Could not update billing and tax settings.', 'organisation-form-handlers');
