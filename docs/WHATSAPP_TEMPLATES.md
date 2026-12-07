@@ -879,7 +879,7 @@ Thank you.
 | `portal:service-store-matching-status` | The Store and parts sourcing are switched off in this edition, so this email is never sent. Give it a template before switching Inventory back on. |
 | `portal:part-request-status` | The Store and parts sourcing are switched off in this edition, so this email is never sent. Give it a template before switching Inventory back on. |
 | `portal:service-estimate-part-request-status` | The Store and parts sourcing are switched off in this edition, so this email is never sent. Give it a template before switching Inventory back on. |
-| `portal:external-procurement-status` | Outside-purchase approvals are switched off in this edition, so this email is never sent. Give it a template before switching them back on. |
+| `portal:external-procurement-status` | The older outside-purchase steps (Finance review, Manager approval, Finance pays out) are closed: Purchase Requests are decided on the job card and the colleagues told by the workflow notice (portal:workflow-notice), so this email is never sent. |
 
 ## Notes on some emails
 

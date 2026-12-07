@@ -106,11 +106,11 @@ export async function getMyJobs(): Promise<MyJob[]> {
 export async function getMyNumbers(): Promise<MyNumber[]> {
   const user = await requireUser();
   const since = monthStart();
-  // A permission of an area switched off in this edition (Store, outside purchases, Warranty) shows no tile and runs no count.
+  // A permission of an area switched off in this edition (Store, Warranty) shows no tile and runs no count.
   const on = (k: Parameters<typeof allows>[0]) => (isOffPermission(k) ? Promise.resolve(false) : allows(k));
-  const [canWork, canSupervise, canSource, frontDesk, closes, release, payments, eprReview, warranty, gate] = await Promise.all([
+  const [canWork, canSupervise, canSource, frontDesk, closes, release, payments, eprGive, warranty, gate] = await Promise.all([
     on('workshop.job.work'), on('workshop.job.supervise'), on('sourcing.request'), on('workshop.job_card.create'), on('workshop.close.approve'),
-    on('store.prs.release'), on('workshop.payment.record'), on('procurement.epr.review'), on('warranty.manage'), on('security.gate.operate'),
+    on('store.prs.release'), on('workshop.payment.record'), on('procurement.epr.disburse'), on('warranty.manage'), on('security.gate.operate'),
   ]);
   const [work, parts, store, desk, mine] = await Promise.all([jobReach({ lens: false }), reachWhere('workshop.job_card.view', { lens: false }), reachWhere('store.view', { lens: false }), reachWhere('security.view', { lens: false }), reachWhere('security.exit_pass.request', { lens: false })]);
   const n = (p: Promise<number>) => p.catch(() => 0);
@@ -172,9 +172,10 @@ export async function getMyNumbers(): Promise<MyNumber[]> {
     const recorded = await n(prisma.payment.count({ where: { recordedById: user.id, recordedAt: { gte: since }, OR: [{ jobCard: work }, { vehicleService: work }] } }));
     out.push({ label: 'Payments I recorded this month', value: recorded, hint: 'Job Cards and Vehicle Services', icon: 'money' });
   }
-  if (eprReview) {
-    const epr = await n(prisma.externalProcurementRequest.count({ where: { ...store, status: { in: ['PENDING_FINANCE_REVIEW', 'APPROVED'] } } }));
-    out.push({ label: 'Outside purchases with Finance', value: epr, hint: 'To review, or approved and waiting for cash', href: '/workshop/external-procurement', icon: 'cart', tone: epr ? 'warning' : 'neutral' });
+  if (eprGive) {
+    // Purchase Requests on the jobs this person can open: approved and waiting for the cash, or cash given and not yet retired.
+    const epr = await n(prisma.externalProcurementRequest.count({ where: { jobCard: work, OR: [{ status: 'APPROVED' }, { status: 'DISBURSED', actualCost: null }] } }));
+    out.push({ label: 'Purchase Requests: cash to give or retire', value: epr, hint: 'Approved and waiting for the cash, or cash given and no receipt yet', href: '/workshop/purchase-requests?show=cash', icon: 'cart', tone: epr ? 'warning' : 'neutral' });
   }
   if (warranty) {
     // Warranties belong to the organisation's customers (the same fence as the Warranty pages).

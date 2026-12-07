@@ -227,6 +227,17 @@ async function signsAgainAsMaster(userId: string, entityType: string, entityId: 
 
 class SourcingActionError extends Error {}
 
+/**
+ * Stage 6: outside purchases are Purchase Requests now, raised from an
+ * approved estimate line on the job's Purchases and costs page and approved
+ * by the MD (lib/actions/purchase-requests.ts). The older multi-step flow
+ * below (technician request, Finance review, Manager approval, Finance pays
+ * out) stays in the code, closed.
+ */
+async function purchaseStepsMoved(where: string): Promise<void> {
+  await refuse('procurement.epr.request', where, 'Purchase Requests are raised and approved on the job card: open the job, then Purchases and costs.');
+}
+
 /** Sourcing starts once the deposit has started work (IN_PROGRESS). Later
  * stages, such as Quality Check, can still need a late part. */
 const SOURCEABLE_STATUSES = ['IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED'] as const;
@@ -1431,6 +1442,7 @@ async function requestableExternalLines(db: Pick<typeof prisma, 'estimate' | 'ex
  * Part/Job line, with one reference number, total and approval chain, and
  * moves the Job Card to AWAITING_PARTS. */
 export async function requestExternalProcurementBatch(jobCardId: string): Promise<{ id: string; referenceNumber: string }> {
+  await purchaseStepsMoved('requestExternalProcurementBatch');
   const user = await requireUser();
   await authorizeOnJobCard('sourcing.request', jobCardId, 'requestExternalProcurementBatch');
   const jobCard = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { status: true, branchId: true } });
@@ -1531,6 +1543,7 @@ export async function requestExternalProcurementBatch(jobCardId: string): Promis
 /** Finance adds a supplementary cost (transport, logistics, etc.) as a new
  * line. The technician's lines and estimate are never changed. */
 export async function addExternalProcurementSupplementaryLine(requestId: string, description: string, amount: number): Promise<void> {
+  await purchaseStepsMoved('addExternalProcurementSupplementaryLine');
   const request = await prisma.externalProcurementRequest.findUnique({ where: { id: requestId }, select: { status: true, branchId: true } });
   if (!request) {
     throw new SourcingActionError('Request not found.');
@@ -1559,6 +1572,7 @@ export async function addExternalProcurementSupplementaryLine(requestId: string,
 }
 
 export async function removeExternalProcurementSupplementaryLine(lineId: string): Promise<void> {
+  await purchaseStepsMoved('removeExternalProcurementSupplementaryLine');
   const line = await prisma.externalProcurementSupplementaryLine.findUnique({
     where: { id: lineId },
     select: { requestId: true, description: true, request: { select: { status: true, branchId: true } } },
@@ -1583,6 +1597,7 @@ export async function removeExternalProcurementSupplementaryLine(lineId: string)
 /** Finance corrects one of its supplementary lines while the request is
  * still in Finance review. */
 export async function editExternalProcurementSupplementaryLine(lineId: string, description: string, amount: number): Promise<void> {
+  await purchaseStepsMoved('editExternalProcurementSupplementaryLine');
   const line = await prisma.externalProcurementSupplementaryLine.findUnique({
     where: { id: lineId },
     select: { requestId: true, description: true, amount: true, request: { select: { status: true, branchId: true } } },
@@ -1631,6 +1646,7 @@ export async function getExternalProcurementRequestAuditTrail(requestId: string)
 
 /** Finance passes the request to the Manager. Supplementary lines are optional. */
 export async function sendExternalProcurementToManager(requestId: string): Promise<void> {
+  await purchaseStepsMoved('sendExternalProcurementToManager');
   // Catalogue check first (who may attempt this); branch eligibility and
   // workflow state are checked below.
   await authorize('procurement.epr.review', undefined, 'sendExternalProcurementToManager');
@@ -1726,6 +1742,7 @@ export async function sendExternalProcurementToManager(requestId: string): Promi
 /** A Manager approves the full total (original estimate plus
  * Finance's supplementary lines) before any money moves. */
 export async function approveExternalProcurementRequest(requestId: string, notes?: string): Promise<void> {
+  await purchaseStepsMoved('approveExternalProcurementRequest');
   // Decisions are never taken during an assisted session (the assistant approves nothing).
   await refuseDuringAssist('approveExternalProcurementRequest');
   // Catalogue check first (who may attempt this); branch eligibility and
@@ -1817,6 +1834,7 @@ export async function disburseExternalProcurementRequest(
   requestId: string,
   payment: { paymentMethod: string; paymentReference?: string; disbursementNotes?: string },
 ): Promise<void> {
+  await purchaseStepsMoved('disburseExternalProcurementRequest');
   // Decisions are never taken during an assisted session (the assistant approves nothing).
   await refuseDuringAssist('disburseExternalProcurementRequest');
   // Catalogue check first (who may attempt this); branch eligibility and
@@ -1886,6 +1904,7 @@ export async function disburseExternalProcurementRequest(
 /** Rejects a request in Finance review or awaiting Manager approval, by
  * whoever decides at that stage. Not possible once approved. */
 export async function rejectExternalProcurementRequest(requestId: string, reason: string): Promise<void> {
+  await purchaseStepsMoved('rejectExternalProcurementRequest');
   // Decisions are never taken during an assisted session (the assistant approves nothing).
   await refuseDuringAssist('rejectExternalProcurementRequest');
   const request = await prisma.externalProcurementRequest.findUnique({ where: { id: requestId }, select: { status: true, branchId: true, jobCardId: true, referenceNumber: true, financeReviewedById: true } });

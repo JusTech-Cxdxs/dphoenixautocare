@@ -35,6 +35,9 @@ import { PrintMenu } from '@/components/print/PrintMenu';
 import { notFound } from 'next/navigation';
 import { actsForAnyRole, getJobCard, getJobCardAuditTrail, getJobCardEstimate, getJobCardPayments, getCancellationRequests, getCloseRequests, listAssignableStaff, listEligibleSupervisorsForJobCard, listEligibleManagersForBranch, listEligibleFinanceOfficersForBranch, currentUserIsMasterAdmin, currentUserId } from '@/lib/actions/workshop';
 import { getJobCardSourcingNeeds } from '@/lib/actions/sourcing';
+import { getJobPurchases } from '@/lib/actions/purchase-requests';
+import { purchaseTypeLabel } from '@/lib/purchase-requests/rules';
+import { StatusChip as PurchaseChip } from '@/components/purchase-requests/ui';
 import { listPartCategories, listPartTypes } from '@/lib/actions/store';
 import { EstimateLineItemForm } from '@/components/EstimateLineItemForm';
 import { LikelyLinesCard } from '@/components/enyo/LikelyLinesCard';
@@ -80,7 +83,7 @@ import { WhatsAppLink } from '@/components/WhatsAppLink';
 import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
 import { SendEstimatePanel } from '@/components/SendEstimatePanel';
 import { whatsAppConfigured } from '@/lib/whatsapp/send';
-import { JOB_CARD_NOTICES, customerCanWhatsApp, customerWhatsAppUrl, jobCardNoticeMessage, readyForCollectionMessage, refundMessage, type JobCardNotice } from '@/lib/whatsapp-messages';
+import { JOB_CARD_NOTICES, customerCanWhatsApp, customerWhatsAppUrl, jobCardNoticeMessage, readyForCollectionMessage, refundMessage, nairaText, type JobCardNotice } from '@/lib/whatsapp-messages';
 import { workshopContactFor } from '@/lib/workshop-core';
 import { websiteBaseUrl } from '@/lib/portal-url';
 import { customerLinks } from '@/lib/customer-links-core';
@@ -180,11 +183,21 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
   'part_request_slip.store_approved': 'Parts request approved by Store',
   'part_request_slip.released': 'Parts request released',
   'part_request_slip.rejected': 'Parts request rejected',
-  'external_procurement.requested': 'External procurement requested',
-  'external_procurement.sent_to_manager': 'External procurement sent to Manager',
-  'external_procurement.approved': 'External procurement approved',
-  'external_procurement.disbursed': 'External procurement disbursed',
-  'external_procurement.rejected': 'External procurement rejected',
+  'external_procurement.requested': 'Purchase Request raised',
+  'external_procurement.sent_to_manager': 'Purchase Request checked by Finance',
+  'external_procurement.approved': 'Purchase Request approved',
+  'external_procurement.disbursed': 'Purchase Request: cash given',
+  'external_procurement.rejected': 'Purchase Request turned down',
+  'purchase_request.raised': 'Purchase Request raised',
+  'purchase_request.reviewed': 'Purchase Request checked by Finance',
+  'purchase_request.approved': 'Purchase Request approved by the MD',
+  'purchase_request.rejected': 'Purchase Request turned down',
+  'purchase_request.cash_given': 'Purchase Request: cash given',
+  'purchase_request.retired': 'Purchase retired (receipt and change)',
+  'purchase_request.change_returned': 'Purchase: change brought back',
+  'purchase_request.excess_approved': 'Purchase: extra cost approved by the MD',
+  'purchase_request.excess_declined': 'Purchase: extra cost declined by the MD',
+  'estimate.line_cost_set': 'Cost price entered',
   'estimate.store_matching_requested': 'Store matching requested',
   'estimate.store_matching_completed': 'Store matching completed',
   'estimate_line.store_matched': 'Store Part line matched',
@@ -198,27 +211,11 @@ const PART_REQUEST_STATUS_LABEL: Record<string, string> = {
   REJECTED: 'Rejected',
 };
 
-const EXTERNAL_PROCUREMENT_STATUS_LABEL: Record<string, string> = {
-  PENDING_FINANCE_REVIEW: 'Awaiting Finance review',
-  PENDING_MANAGER_APPROVAL: 'Awaiting Manager approval',
-  APPROVED: 'Approved — awaiting disbursement',
-  DISBURSED: 'Disbursed',
-  REJECTED: 'Rejected',
-};
-
 const PART_REQUEST_STATUS_BADGE_CLASS: Record<string, string> = {
   PENDING_HOD_APPROVAL: 'bg-[var(--ejo-warning)]/15 text-[var(--ejo-warning)]',
   PENDING_STORE_APPROVAL: 'bg-[var(--ejo-warning)]/15 text-[var(--ejo-warning)]',
   APPROVED: 'bg-[var(--ejo-info)]/15 text-[var(--ejo-info)]',
   RELEASED: 'bg-[var(--ejo-success)]/15 text-[var(--ejo-success)]',
-  REJECTED: 'bg-[var(--ejo-error)]/15 text-[var(--ejo-error)]',
-};
-
-const EXTERNAL_PROCUREMENT_STATUS_BADGE_CLASS: Record<string, string> = {
-  PENDING_FINANCE_REVIEW: 'bg-[var(--ejo-warning)]/15 text-[var(--ejo-warning)]',
-  PENDING_MANAGER_APPROVAL: 'bg-[var(--ejo-warning)]/15 text-[var(--ejo-warning)]',
-  APPROVED: 'bg-[var(--ejo-info)]/15 text-[var(--ejo-info)]',
-  DISBURSED: 'bg-[var(--ejo-success)]/15 text-[var(--ejo-success)]',
   REJECTED: 'bg-[var(--ejo-error)]/15 text-[var(--ejo-error)]',
 };
 
@@ -228,6 +225,8 @@ function formatAuditDetail(entry: { action: string; metadata: unknown }): string
   const meta = entry.metadata as Record<string, unknown> | null;
   if (!meta) return null;
   if (entry.action.startsWith('road_test.')) return securityActionDetail(entry.action, meta);
+  // Purchase Requests: the reference (and a reason) only; amounts stay on the request itself.
+  if (entry.action.startsWith('purchase_request.')) return [typeof meta.referenceNumber === 'string' ? meta.referenceNumber : null, typeof meta.reason === 'string' && meta.reason ? `Reason: ${meta.reason}` : null].filter(Boolean).join(' — ') || null;
   switch (entry.action) {
     case 'vehicle.gate_exit':
       return [typeof meta.exitNumber === 'string' ? meta.exitNumber : null, typeof (meta.collectedBy ?? meta.driver) === 'string' ? `collected by ${String(meta.collectedBy ?? meta.driver)}` : null].filter(Boolean).join(' · ') || null;
@@ -497,15 +496,17 @@ export default async function JobCardDetailPage({
   const isMasterAdmin = isPlatformAdmin || runsAlone;
   const viewerIsOwner = isPlatformAdmin || (await getPrincipal()).roleSlugs.includes('owner');
   const flowStaff = runsAlone ? await listJobStaff(id).catch(() => []) : [];
-  // Parts requests (PRS) need the Store; external procurement (EPR) needs its
-  // approvals. Either switched off: nothing to raise, list or link to.
+  // Parts requests (PRS) need the Store. Outside purchases are Purchase
+  // Requests (Stage 6): their own panel below, not the older Sourcing steps.
   const sourcingNeeds = {
     ...sourcingFound,
     needsStoreParts: STORE_ON && sourcingFound.needsStoreParts,
-    needsExternalProcurement: EPR_ON && sourcingFound.needsExternalProcurement,
+    needsExternalProcurement: false,
     existingPartRequestSlips: STORE_ON ? sourcingFound.existingPartRequestSlips : [],
-    existingExternalProcurementRequests: EPR_ON ? sourcingFound.existingExternalProcurementRequests : [],
+    existingExternalProcurementRequests: [] as typeof sourcingFound.existingExternalProcurementRequests,
   };
+  // Stage 6: Purchase Requests and cost prices, for the people who work them (never a technician).
+  const purchases = EPR_ON ? await getJobPurchases(id).catch(() => null) : null;
   const origin = jobCard.importJobId ? await getImportOrigin(jobCard.importJobId).catch(() => null) : null;
   // A Job Card opened as a service, once checked out: the next-service point it set.
   const nextService = jobCard.isService && jobCard.checkedOutAt ? await serviceJobCardCycle(id).catch(() => null) : null;
@@ -1692,11 +1693,44 @@ export default async function JobCardDetailPage({
             </div>
           ) : null}
 
-          {sourcingNeeds.isEligibleToSource && (sourcingNeeds.needsStoreParts || sourcingNeeds.needsExternalProcurement) ? (
+          {purchases ? (
+            <div className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6 print:hidden" data-testid="job-purchases-panel">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Purchases and costs</h2>
+                <div className="flex flex-wrap gap-2">
+                  <LoadingLink href={`/workshop/job-cards/${id}/purchases`} className="inline-flex min-h-[40px] items-center rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-3 py-1.5 text-sm font-medium text-white hover:opacity-90" data-testid="open-purchases">
+                    Purchases and costs
+                  </LoadingLink>
+                  {purchases.may.reconcile ? (
+                    <LoadingLink href={`/workshop/job-cards/${id}/reconciliation`} className="inline-flex min-h-[40px] items-center rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-sm font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]" data-testid="open-reconciliation-job">
+                      Reconciliation and profit
+                    </LoadingLink>
+                  ) : null}
+                </div>
+              </div>
+              <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">
+                Cash for a part bought outside or an outside job, raised from an approved estimate line{purchases.may.seeCost ? ', and the cost price of each line (staff only)' : ''}.
+              </p>
+              {purchases.requests.length === 0 ? (
+                <p className="mt-3 text-xs text-[var(--ejo-text-muted)]">No Purchase Requests yet.</p>
+              ) : (
+                <div className="mt-3 space-y-1.5">
+                  {purchases.requests.map((q) => (
+                    <LoadingLink key={q.id} href={`/workshop/purchase-requests/${q.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-xs hover:opacity-80" data-testid="job-purchase-row">
+                      <span className="min-w-0"><span className="font-medium text-[var(--ejo-text)]">{q.referenceNumber}</span> <span className="text-[var(--ejo-text-muted)]">{purchaseTypeLabel(q.purchaseType)}: {q.description}</span></span>
+                      <span className="flex items-center gap-2"><span className="tabular-nums text-[var(--ejo-text)]">{nairaText(q.cashGiven ?? q.amount)}</span><PurchaseChip tone={q.tone}>{q.statusLabel}</PurchaseChip></span>
+                    </LoadingLink>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          {sourcingNeeds.isEligibleToSource && sourcingNeeds.needsStoreParts ? (
             <div className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
               <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Sourcing</h2>
               <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">
-                Based on this Job Card&apos;s estimate. Store parts and external procurement are requested separately.
+                Based on this Job Card&apos;s estimate.
               </p>
 
               {sourcingNeeds.needsStoreParts ? (
@@ -1736,51 +1770,6 @@ export default async function JobCardDetailPage({
                             <span className="font-medium text-[var(--ejo-text)]">{slip.referenceNumber}</span>
                             <span className={`rounded-full px-2 py-0.5 font-medium ${PART_REQUEST_STATUS_BADGE_CLASS[slip.status] ?? 'bg-[var(--ejo-text-muted)]/10 text-[var(--ejo-text-muted)]'}`}>
                               {PART_REQUEST_STATUS_LABEL[slip.status] ?? slip.status}
-                            </span>
-                          </LoadingLink>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-              ) : null}
-
-              {sourcingNeeds.needsExternalProcurement ? (
-                <div className="mt-4 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-warning)]/5 p-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <svg viewBox="0 0 20 20" fill="none" className="h-4 w-4 shrink-0 text-[var(--ejo-warning)]">
-                          <rect x="2.5" y="5" width="15" height="10" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
-                          <circle cx="10" cy="10" r="2" stroke="currentColor" strokeWidth="1.5" />
-                          <path d="M2.5 8h1.5M16 8h1.5M2.5 12h1.5M16 12h1.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                        </svg>
-                        <h3 className="text-xs font-semibold text-[var(--ejo-text)]">External Procurement</h3>
-                      </div>
-                      {sourcingNeeds.hasRequestableExternalLines ? (
-                        <LoadingLink
-                          href={`/workshop/job-cards/${id}/request-procurement`}
-                          className="inline-flex items-center gap-1 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-2.5 py-1 text-xs font-medium text-white hover:opacity-90"
-                        >
-                          + Request Procurement
-                        </LoadingLink>
-                      ) : sourcingNeeds.existingExternalProcurementRequests.length > 0 ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--ejo-success)]/15 px-2.5 py-1 text-xs font-medium text-[var(--ejo-success)]">
-                          All requested
-                        </span>
-                      ) : null}
-                    </div>
-                    {sourcingNeeds.existingExternalProcurementRequests.length === 0 ? (
-                      <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">No requests raised yet.</p>
-                    ) : (
-                      <div className="mt-3 space-y-1.5">
-                        {sourcingNeeds.existingExternalProcurementRequests.map((req: (typeof sourcingNeeds.existingExternalProcurementRequests)[number]) => (
-                          <LoadingLink
-                            key={req.id}
-                            href={`/workshop/external-procurement/${req.id}`}
-                            className="flex items-center justify-between rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-xs hover:opacity-80"
-                          >
-                            <span className="font-medium text-[var(--ejo-text)]">{req.referenceNumber}</span>
-                            <span className={`rounded-full px-2 py-0.5 font-medium ${EXTERNAL_PROCUREMENT_STATUS_BADGE_CLASS[req.status] ?? 'bg-[var(--ejo-text-muted)]/10 text-[var(--ejo-text-muted)]'}`}>
-                              {EXTERNAL_PROCUREMENT_STATUS_LABEL[req.status] ?? req.status}
                             </span>
                           </LoadingLink>
                         ))}
@@ -2257,11 +2246,11 @@ export default async function JobCardDetailPage({
             </div>
           ) : null}
 
-          {sourcingNeeds.existingPartRequestSlips.length > 0 || sourcingNeeds.existingExternalProcurementRequests.length > 0 ? (
+          {sourcingNeeds.existingPartRequestSlips.length > 0 ? (
             <div className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 print:hidden">
               <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Attached records</h2>
               <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">
-                Parts requests and external procurement requests raised against this Job Card.
+                Parts requests raised against this Job Card.
               </p>
               {sourcingNeeds.existingPartRequestSlips.length > 0 ? (
                 <div className="mt-3 space-y-1.5">
@@ -2274,22 +2263,6 @@ export default async function JobCardDetailPage({
                       <span className="font-medium text-[var(--ejo-text)]">{slip.referenceNumber}</span>
                       <span className={`rounded-full px-2 py-0.5 font-medium ${PART_REQUEST_STATUS_BADGE_CLASS[slip.status] ?? 'bg-[var(--ejo-text-muted)]/10 text-[var(--ejo-text-muted)]'}`}>
                         {PART_REQUEST_STATUS_LABEL[slip.status] ?? slip.status}
-                      </span>
-                    </LoadingLink>
-                  ))}
-                </div>
-              ) : null}
-              {sourcingNeeds.existingExternalProcurementRequests.length > 0 ? (
-                <div className="mt-3 space-y-1.5">
-                  {sourcingNeeds.existingExternalProcurementRequests.map((request: (typeof sourcingNeeds.existingExternalProcurementRequests)[number]) => (
-                    <LoadingLink
-                      key={request.id}
-                      href={`/workshop/external-procurement/${request.id}`}
-                      className="flex items-center justify-between rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-xs hover:opacity-80"
-                    >
-                      <span className="font-medium text-[var(--ejo-text)]">{request.referenceNumber}</span>
-                      <span className={`rounded-full px-2 py-0.5 font-medium ${EXTERNAL_PROCUREMENT_STATUS_BADGE_CLASS[request.status] ?? 'bg-[var(--ejo-text-muted)]/10 text-[var(--ejo-text-muted)]'}`}>
-                        {EXTERNAL_PROCUREMENT_STATUS_LABEL[request.status] ?? request.status}
                       </span>
                     </LoadingLink>
                   ))}

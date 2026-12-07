@@ -75,7 +75,7 @@ export function recordUrl(entityType: string, id: string): string {
     Customer: `/crm/customers/${id}`,
     SupportTicket: `/crm/support/${id}`,
     PartRequestSlip: `/workshop/parts-requests/${id}`,
-    ExternalProcurementRequest: `/workshop/external-procurement/${id}`,
+    ExternalProcurementRequest: `/workshop/purchase-requests/${id}`,
     Part: `/inventory/parts/${id}`,
     GoodsReceipt: `/inventory/goods-receipts/${id}`,
     PartType: '/inventory/part-types',

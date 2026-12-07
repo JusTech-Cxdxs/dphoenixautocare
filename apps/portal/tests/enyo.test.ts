@@ -54,11 +54,13 @@ test('each guide entry needs what its page needs (the same rule as the page guar
     const top = e.page.split('/')[1] ?? '';
     const want = PAGE_PERMISSIONS[top] ?? AREA[top];
     if (!want) continue;
-    if (e.page === '/inventory/analytics' || e.page === '/inventory/pricing' || e.page === '/inventory/goods-receipts' || e.page === '/warranty/analytics') continue; // stricter than the area: checked below
+    if (e.page === '/inventory/analytics' || e.page === '/inventory/pricing' || e.page === '/inventory/goods-receipts' || e.page === '/warranty/analytics' || e.page === '/workshop/profit') continue; // stricter than the area: checked below
     assert.ok(e.needs.includes(want as never), `${e.id}: ${e.page} needs ${want}`);
   }
   assert.deepEqual(GUIDE.find((e) => e.id === 'inventory-analytics')!.needs, ['analytics.inventory.view']);
   assert.deepEqual(GUIDE.find((e) => e.id === 'warranty-analytics')!.needs, ['analytics.warranty.view']);
+  // Stage 6: the profit and cash reports are the MD's alone.
+  assert.deepEqual(GUIDE.find((e) => e.id === 'profit-reports')!.needs, ['finance.profit.view']);
 });
 
 test('guide search: a technician gets workshop steps, never pages they cannot open', () => {

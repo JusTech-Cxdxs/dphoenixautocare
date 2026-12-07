@@ -19,6 +19,8 @@ const LABELS: Record<string, string> = {
   lead: 'Lead time (days)', service: 'Service level', from: 'From', to: 'To', kind: 'Kind', userId: 'Person', show: 'Showing people', branch: 'Branch', role: 'Role',
   stage: 'Stage', source: 'Source', imp: 'Import', layout: 'Column names', enteredFrom: 'Entered EJO from', enteredTo: 'Entered EJO to', originalFrom: 'Original date from', originalTo: 'Original date to',
   owing: 'Still owed', overdue: 'Past the due date',
+  // Stage 6: the MD's profit and cash reports.
+  by: 'Profit per', cash: 'Money',
 };
 /** Paging and page-only flags never travel with an export (the file holds every matching record). */
 const DROP = new Set(['page', 'error', 'binned', 'focus', 'prefill', 'tab', 'cursor', 'add', 'id']);
@@ -47,6 +49,8 @@ const VALUE_WORDS: Record<string, Record<string, string>> = {
   source: Object.fromEntries(SOURCE_WORDS.map((o) => [o.key, o.label])),
   service: { '0.9': '90%', '0.95': '95%', '0.975': '97.5%', '0.99': '99%' },
   layout: { sap: 'SAP field names', ejo: 'EJO (plain English)' },
+  by: { job: 'Job', vehicle: 'Vehicle', customer: 'Customer', month: 'Month' },
+  cash: { only: 'Cash only' },
   stage: { KIT: 'Kit arrival', LINE: 'On the line', QA: 'Quality audit', PDI: 'Pre-delivery inspection', YARD: 'In the yard', SOLD: 'Sold' },
   status: { issues: 'With open shortages or damage' },
   owing: { yes: 'Yes' },

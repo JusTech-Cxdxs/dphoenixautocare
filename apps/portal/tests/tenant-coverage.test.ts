@@ -94,6 +94,9 @@ const READ_FENCES = [
   // Stage 4 revisions: the job card loaded (by id, or the revision through its estimate), then
   // authorizeOnJobCard(…, job id) or seeJobCard(job id) + allows() at its branch.
   'revisionWriter(', 'revisionDraft(', 'revisionDesk(',
+  // Stage 6 Purchase Requests (lib/actions/purchase-requests.ts): the request loaded with its job card,
+  // seeJobCard(job id), then authorize(…, { branchId } of that job) before any change.
+  'requestWithJob(',
 ];
 
 /** Reads that need no record fence, with the reason. */

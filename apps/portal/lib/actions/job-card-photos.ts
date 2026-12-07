@@ -48,7 +48,8 @@ export async function listJobCardPhotos(jobCardId: string): Promise<{ photos: Jo
   await seeJobCard(jobCardId, 'listJobCardPhotos');
   const [rows, canAdd] = await Promise.all([
     prisma.jobCardPhoto.findMany({
-      where: { jobCardId, removedAt: null },
+      // Purchase receipts (Stage 6) are kept on their Purchase Request, not with the job's photos.
+      where: { jobCardId, removedAt: null, stage: { not: 'PURCHASE' } },
       orderBy: { takenAt: 'asc' },
       select: { id: true, stage: true, slot: true, caption: true, takenAt: true, takenById: true, width: true, height: true, takenBy: { select: { fullName: true } } },
     }),

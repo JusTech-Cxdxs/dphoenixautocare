@@ -988,8 +988,80 @@ const headquarters: ExportKind<import('@/lib/actions/headquarters').HqRow> = {
   },
 };
 
+// ── Stage 6: profit and cash (the MD) ─────────────────────────────────
+
+type ProfitExportRow = import('@/lib/purchase-requests/server').ProfitRow & { by: string };
+const profit: ExportKind<ProfitExportRow> = {
+  key: 'profit', label: 'Profit', view: ['finance.profit.view'], sensitive: true, page: '/workshop/profit',
+  note: 'Jobs invoiced in the period (Lagos days), per job, vehicle, customer or month as on the page. Charged is after line discounts, the whole-estimate discount and credit notes; VAT is left out. A line with no cost price counts as ₦0.00.',
+  columns: [
+    { header: 'Per', type: 'text', width: 9, get: (r) => r.by },
+    { header: 'Name', type: 'text', width: 22, get: (r) => r.label },
+    { header: 'Details', type: 'text', width: 26, get: (r) => r.sub },
+    { header: 'Jobs', type: 'int', width: 6, get: (r) => r.jobs },
+    { header: 'Parts & Services charged', type: 'money', width: 14, get: (r) => r.profit.groups.services.charged },
+    { header: 'Parts & Services cost', type: 'money', width: 14, get: (r) => r.profit.groups.services.cost },
+    { header: 'Labour charged', type: 'money', width: 14, get: (r) => r.profit.groups.labour.charged },
+    { header: 'Labour cost', type: 'money', width: 14, get: (r) => r.profit.groups.labour.cost },
+    { header: 'Sundry charged', type: 'money', width: 14, get: (r) => r.profit.groups.sundry.charged },
+    { header: 'Sundry cost', type: 'money', width: 14, get: (r) => r.profit.groups.sundry.cost },
+    { header: 'Discount and credit notes', type: 'money', width: 14, get: (r) => r.profit.deductions },
+    { header: 'Charged', type: 'money', width: 14, get: (r) => r.profit.charged },
+    { header: 'Cost', type: 'money', width: 14, get: (r) => r.profit.cost },
+    { header: 'Profit', type: 'money', width: 14, get: (r) => r.profit.profit },
+    { header: 'Margin (%)', type: 'number', width: 9, get: (r) => (r.profit.margin === null ? null : Math.round(r.profit.margin * 1000) / 10) },
+    { header: 'Lines without a cost', type: 'int', width: 8, get: (r) => r.profit.missingCost },
+    { header: 'Currency', type: 'text', width: 8, get: () => 'NGN' },
+    { header: 'Link', type: 'link', width: 30, get: (r) => (r.href ? link(r.href) : null) },
+  ],
+  async *rows(_ctx, p, from) {
+    const { profitReportFor } = await import('@/lib/purchase-requests/server');
+    const r = await profitReportFor(p);
+    yield* slices(r.rows.map((row) => ({ ...row, by: r.by })), from);
+  },
+};
+
+type CashExportRow = import('@/lib/purchase-requests/rules').CashDay;
+const dailyCashKind: ExportKind<CashExportRow> = {
+  key: 'daily-cash', label: 'Daily cash', view: ['finance.profit.view'], sensitive: true, page: '/workshop/profit?tab=cash',
+  note: 'Per Lagos day: payments from customers, refunds, cash given on Purchase Requests, change brought back and extra paid, and the day’s balance. "Cash only" leaves out transfers.',
+  columns: [
+    { header: 'Day', type: 'day', width: 12, get: (r) => (r.day === 'Total' ? null : r.day) },
+    { header: 'Row', type: 'text', width: 8, get: (r) => (r.day === 'Total' ? 'Total' : 'Day') },
+    { header: 'From customers', type: 'money', width: 14, get: (r) => r.fromCustomers },
+    { header: 'Refunds', type: 'money', width: 14, get: (r) => r.refunds },
+    { header: 'Cash out on purchases', type: 'money', width: 14, get: (r) => r.cashGiven },
+    { header: 'Change brought back', type: 'money', width: 14, get: (r) => r.changeReturned },
+    { header: 'Extra paid', type: 'money', width: 14, get: (r) => r.extraPaid },
+    { header: 'Balance', type: 'money', width: 14, get: (r) => r.balance },
+    { header: 'Currency', type: 'text', width: 8, get: () => 'NGN' },
+  ],
+  async *rows(_ctx, p, from) {
+    const { dailyCashReportFor } = await import('@/lib/purchase-requests/server');
+    const r = await dailyCashReportFor(p);
+    yield* slices([...r.days, r.total], from);
+  },
+};
+
+type OutstandingExportRow = import('@/lib/purchase-requests/rules').OutstandingRow;
+const cashOutstanding: ExportKind<OutstandingExportRow> = {
+  key: 'cash-outstanding', label: 'Cash outstanding', view: ['finance.profit.view'], sensitive: true, page: '/workshop/profit?tab=outstanding',
+  note: 'Cash given on Purchase Requests and not yet accounted for (not retired, or change still to come back), per person who collected it, today.',
+  columns: [
+    { header: 'Person', type: 'text', width: 24, get: (r) => r.personName },
+    { header: 'Requests', type: 'int', width: 9, get: (r) => r.requests },
+    { header: 'Still out', type: 'money', width: 14, get: (r) => r.amount },
+    { header: 'Given since', type: 'date', width: 12, get: (r) => r.oldest },
+    { header: 'Currency', type: 'text', width: 8, get: () => 'NGN' },
+  ],
+  async *rows(_ctx, _p, from) {
+    const { outstandingReportFor } = await import('@/lib/purchase-requests/server');
+    yield* slices((await outstandingReportFor()).people, from);
+  },
+};
+
 export const EXPORT_KINDS: Record<string, ExportKind> = Object.fromEntries(
-  [customers, vehicles, parts, stock, suppliers, goodsReceipts, jobCards, estimates, services, invoices, warranties, sapInvoices, sapJobs, imports, exportsHistory, users, audit, security, plantVehicles, plantPdis, plantKits, plantKitIssues, plantStations, plantDefects, plantQaAudits, headquarters].map((k) => [k.key, k]),
+  [customers, vehicles, parts, stock, suppliers, goodsReceipts, jobCards, estimates, services, invoices, warranties, sapInvoices, sapJobs, imports, exportsHistory, users, audit, security, plantVehicles, plantPdis, plantKits, plantKitIssues, plantStations, plantDefects, plantQaAudits, headquarters, profit, dailyCashKind, cashOutstanding].map((k) => [k.key, k]),
 );
 
 /** May this person export this list (open it, export, and — for contact details or payments — export those)? */

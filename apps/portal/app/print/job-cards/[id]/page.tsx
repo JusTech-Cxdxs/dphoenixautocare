@@ -146,7 +146,7 @@ export default async function PrintJobCardPage({
                 value={pluralize(inServiceDuration, 'working day')}
               />
             ) : null}
-            {/* PRS and EPR references only where the Store / outside-purchase approvals are on. */}
+            {/* Parts request and Purchase Request references (staff copy only), where those are on. */}
             {moduleIsOn('inventory') && jobCard.partRequestSlips.length > 0 ? (
               <Field
                 label={pluralize(jobCard.partRequestSlips.length, 'STORE PARTS REQUEST REF', 'STORE PARTS REQUEST REFS')}
@@ -155,7 +155,7 @@ export default async function PrintJobCardPage({
             ) : null}
             {featureOn('externalProcurement') && jobCard.externalProcurementRequests.length > 0 ? (
               <Field
-                label={pluralize(jobCard.externalProcurementRequests.length, 'EXTERNAL PROCUREMENT REF', 'EXTERNAL PROCUREMENT REFS')}
+                label={pluralize(jobCard.externalProcurementRequests.length, 'PURCHASE REQUEST REF', 'PURCHASE REQUEST REFS')}
                 value={jobCard.externalProcurementRequests.map((r: (typeof jobCard.externalProcurementRequests)[number]) => r.referenceNumber).join(', ')}
               />
             ) : null}

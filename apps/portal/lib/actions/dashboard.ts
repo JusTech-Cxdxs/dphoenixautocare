@@ -8,7 +8,7 @@ import { countOpenIntegrityAlerts } from './integrity';
 import { prisma } from '@ejo/database';
 import { jobCardActive, serviceInside } from '@/lib/custody';
 import { allows, getPrincipal, myOrganisationId, orgWhere, jobReach, reachWhere } from '@/lib/authz/server';
-import { STORE_COST_PERMISSIONS } from '@/lib/authz/catalogue';
+import { PURCHASE_REQUEST_KEYS, STORE_COST_PERMISSIONS } from '@/lib/authz/catalogue';
 import { reaches } from '@/lib/notification-rules';
 import { getWarrantyDashboardItems } from './warranty';
 import { getSecurityDashboardItems } from './security';
@@ -419,7 +419,8 @@ export async function getPlatformGlance(): Promise<GlanceTile[]> {
     n(prisma.jobCard.count({ where: { ...work, ...jobCardActive() } })),
     n(prisma.vehicleService.count({ where: { ...work, ...serviceInside() } })),
     storeOn ? n(prisma.partRequestSlip.count({ where: { ...store, status: { in: ['PENDING_HOD_APPROVAL', 'PENDING_STORE_APPROVAL', 'APPROVED'] } } })) : off,
-    eprOn ? n(prisma.externalProcurementRequest.count({ where: { ...store, status: { in: ['PENDING_FINANCE_REVIEW', 'PENDING_MANAGER_APPROVAL', 'APPROVED'] } } })) : off,
+    // Purchase Requests on the jobs this person can open (jobReach): waiting, or cash not yet retired.
+    eprOn ? n(prisma.externalProcurementRequest.count({ where: { jobCard: work, OR: [{ status: { in: ['PENDING_FINANCE_REVIEW', 'PENDING_MANAGER_APPROVAL', 'APPROVED'] } }, { status: 'DISBURSED', actualCost: null }, { excessStatus: 'PENDING' }] } })) : off,
     warrantyOn ? n(prisma.warrantyClaim.count({ where: { ...claimReach, status: { in: ['DRAFT', 'PENDING_HOD', 'PENDING_MANAGER', 'APPROVED_TO_SUBMIT', 'SUBMITTED'] } } })) : off,
     n(prisma.visit.count({ where: { ...gate, status: 'CHECKED_IN' } })),
     n(prisma.securityIncident.count({ where: { ...gate, status: { in: ['OPEN', 'UNDER_REVIEW'] } } })),
@@ -433,14 +434,14 @@ export async function getPlatformGlance(): Promise<GlanceTile[]> {
   ]);
   const p = (v: number, one: string, many: string) => `${v} ${v === 1 ? one : many}`;
   // Each tile only for the people whose work it is (same rule as its page).
-  const [cw, cs, cwa, csec, csch, ccost] = await Promise.all([allows('workshop.view'), allows('store.view'), allows('warranty.view'), allows('security.view'), allows('schedule.view'), Promise.all(STORE_COST_PERMISSIONS.map((k) => allows(k))).then((xs) => xs.some(Boolean))]);
+  const [cw, cs, cwa, csec, csch, ccost, cpr] = await Promise.all([allows('workshop.view'), allows('store.view'), allows('warranty.view'), allows('security.view'), allows('schedule.view'), Promise.all(STORE_COST_PERMISSIONS.map((k) => allows(k))).then((xs) => xs.some(Boolean)), Promise.all(PURCHASE_REQUEST_KEYS.map((k) => allows(k))).then((xs) => xs.some(Boolean))]);
   // No separate Vehicle Service in this edition: its custody tile shows only while old ones are still in the workshop.
-  const NEED: Record<string, boolean> = { '/workshop/custody': cw, '/workshop/vehicle-service-custody': cw && (separateVehicleServiceOn() || svActive > 0), '/workshop/parts-requests': cs && storeOn, '/workshop/external-procurement': cs && eprOn, '/inventory/goods-receipts': ccost && storeOn, '/warranty/claims': cwa && warrantyOn, '/security/on-premises': csec, '/security/incidents?tab=open': csec, '/schedule/appointments?show=today': csch, '/notifications?tab=broadcasts': true };
+  const NEED: Record<string, boolean> = { '/workshop/custody': cw, '/workshop/vehicle-service-custody': cw && (separateVehicleServiceOn() || svActive > 0), '/workshop/parts-requests': cs && storeOn, '/workshop/purchase-requests': cpr && eprOn, '/inventory/goods-receipts': ccost && storeOn, '/warranty/claims': cwa && warrantyOn, '/security/on-premises': csec, '/security/incidents?tab=open': csec, '/schedule/appointments?show=today': csch, '/notifications?tab=broadcasts': true };
   const tiles: GlanceTile[] = [
     { label: 'Job Cards in progress', value: jcActive, hint: 'Open, not yet checked out', href: '/workshop/job-cards?state=active', tone: 'primary' },
     { label: 'Vehicle Services in custody', value: svActive, hint: 'Still in the workshop (cancelled ones awaiting hand-back included)', href: '/workshop/vehicle-service-custody', tone: 'info' },
     { label: 'Parts requests open', value: prsOpen, hint: 'Awaiting approval or release', href: '/workshop/parts-requests', tone: prsOpen ? 'warning' : 'muted' },
-    { label: 'Outside purchases (EPR) open', value: eprOpen, hint: 'Awaiting review, approval or cash', href: '/workshop/external-procurement', tone: eprOpen ? 'warning' : 'muted' },
+    { label: 'Purchase Requests open', value: eprOpen, hint: 'Waiting for the MD, the cash or the receipt', href: '/workshop/purchase-requests', tone: eprOpen ? 'warning' : 'muted' },
     { label: 'Goods received today', value: grnsToday, hint: p(grnsToday, 'goods receipt', 'goods receipts'), href: '/inventory/goods-receipts', tone: 'success' },
     { label: 'Warranty claims open', value: claimsOpen, hint: 'Not yet settled or closed', href: '/warranty/claims', tone: claimsOpen ? 'warning' : 'muted' },
     { label: 'Visitors on premises', value: visitors, hint: 'Checked in, not yet out', href: '/security/on-premises', tone: 'info' },

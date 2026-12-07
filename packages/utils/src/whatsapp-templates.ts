@@ -323,7 +323,7 @@ const PASSWORD_ONLY_BY_EMAIL = 'Password and sign-in links stay email-only: a se
 const RECORD_ONLY = 'A record of something already done; nothing waits on the colleague, so the email and the portal’s notifications carry it and a phone is not buzzed for it.';
 const OFF_INVENTORY = 'The Store and parts sourcing are switched off in this edition, so this email is never sent. Give it a template before switching Inventory back on.';
 const OFF_WARRANTY = 'Warranty is switched off in this edition, so this email is never sent. Give it a template before switching Warranty back on.';
-const OFF_PROCUREMENT = 'Outside-purchase approvals are switched off in this edition, so this email is never sent. Give it a template before switching them back on.';
+const OLD_PROCUREMENT = 'The older outside-purchase steps (Finance review, Manager approval, Finance pays out) are closed: Purchase Requests are decided on the job card and the colleagues told by the workflow notice (portal:workflow-notice), so this email is never sent.';
 
 /**
  * Every email template file in apps/portal/lib/email-templates ("portal:…")
@@ -437,7 +437,7 @@ export const EMAIL_COVERAGE: Record<string, EmailCoverage> = {
   'portal:service-store-matching-status': { emailOnly: OFF_INVENTORY, off: 'inventory' },
   'portal:part-request-status': { emailOnly: OFF_INVENTORY, off: 'inventory' },
   'portal:service-estimate-part-request-status': { emailOnly: OFF_INVENTORY, off: 'inventory' },
-  'portal:external-procurement-status': { emailOnly: OFF_PROCUREMENT, off: 'externalProcurement' },
+  'portal:external-procurement-status': { emailOnly: OLD_PROCUREMENT },
 };
 
 // ── The doc for creating the templates in Meta ───────────────────────

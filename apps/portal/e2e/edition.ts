@@ -5,7 +5,7 @@
  * The D'Phoenix Autocare edition is the vehicle workshop: apps/portal/lib/modules.ts
  * keeps the Store (inventory), Warranty and the assembly plant in code with
  * status DISABLED (off the menu, the dashboard, search, Enyo and the customer
- * portal), and featureOn() switches SAP, external procurement, the roadmap,
+ * portal), and featureOn() switches SAP, the roadmap,
  * news & media, Speak Up and data requests off. The seed creates no store,
  * warranty or plant roles, so the specs (and the e2e seed's people and
  * fixtures) for them only run when the matching flag is set — E2E_INVENTORY=1,
@@ -24,9 +24,18 @@ export const PLANT_OFF = "The assembly plant (kits, the line, PDI) is off in the
 export const SAP_ENABLED = process.env.E2E_SAP === '1';
 export const SAP_OFF = "SAP postings and history are off in the D'Phoenix edition";
 
-/** Buying a part outside the Store (featureOn('externalProcurement')). */
+/**
+ * Buying outside the Store. Stage 6 switched featureOn('externalProcurement')
+ * on as Purchase Requests: raised on the job card, approved by the MD, cash
+ * given and retired (e2e/stage6-purchase-requests.spec.ts). The older steps
+ * (a technician's request page, Finance review, the Manager, Finance paying
+ * out) are closed in this edition, so their specs only run with
+ * E2E_EXTERNAL_PROCUREMENT=1 against an edition that keeps them.
+ */
 export const EXTERNAL_PROCUREMENT_ENABLED = process.env.E2E_EXTERNAL_PROCUREMENT === '1';
-export const EXTERNAL_PROCUREMENT_OFF = "External procurement (EPR) is off in the D'Phoenix edition";
+export const EXTERNAL_PROCUREMENT_OFF = "The older outside-purchase steps are replaced by Purchase Requests in the D'Phoenix edition";
+/** Purchase Requests (Stage 6): on in this edition. */
+export const PURCHASE_REQUESTS_ENABLED = true;
 
 export const NEWS_ENABLED = process.env.E2E_NEWS === '1';
 export const NEWS_OFF = "News & media is off in the D'Phoenix edition";
@@ -72,7 +81,6 @@ export const ASSISTED_SESSIONS_OFF = "Assisted sessions are off in the D'Phoenix
 /** The staff portal's addresses that belong to an area switched off above: not found in this edition (their layouts say so), never "Access denied". */
 export const OFF_URL_PREFIXES: string[] = [
   ...(INVENTORY_ENABLED ? [] : ['/inventory', '/workshop/parts-requests']),
-  ...(EXTERNAL_PROCUREMENT_ENABLED ? [] : ['/workshop/external-procurement']),
   ...(WARRANTY_ENABLED ? [] : ['/warranty']),
   ...(PLANT_ENABLED ? [] : ['/plant']),
   ...(SAP_ENABLED ? [] : ['/data-exchange/sap']),

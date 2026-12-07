@@ -1,0 +1,378 @@
+/**
+ * Stage 6 — Purchase Requests (cash for parts and outside jobs) and profit.
+ *
+ *  31. The older outside-purchase flow, switched on as "Purchase Request",
+ *      with a type: Part (bought outside) or Outside job. A part can feed
+ *      stock through a goods receipt once Inventory is on (it stays off).
+ *  32. Raised from an approved estimate line: that line's selling price is
+ *      locked and the expected profit shows at once. Before the customer's
+ *      yes only the MD may raise one, with a reason. One approval: the MD.
+ *      The Finance review stays behind a setting, off.
+ *  33. Cash given: how, and who collected it; the Purchase Slip.
+ *  34. Retiring: actual cost, change returned, a receipt photo. A cost above
+ *      the cash given needs the MD. Cash not retired is outstanding against
+ *      the collector.
+ *  35. A cost price on every estimate line, staff only; a purchased line
+ *      takes its cost from the retired purchase.
+ *  36. The reconciliation on the job card, the MD only.
+ *  37. The MD's profit and cash reports (screen, Excel, PDF).
+ *
+ * And the customer never sees a cost price, a Purchase Request, a profit, or
+ * the words Store, External, Internal or Outside job.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import {
+  OVERRIDE_REASON_MIN, PRICE_LOCKED, PURCHASE_TYPE_LABEL, approveRefusal, changeTopUpRefusal, cleanAmount, cleanMoney, dailyCash, defaultPurchaseType,
+  excessRefusal, expectedProfit, feedsStock, firstStatus, holdsPrice, jobProfit, lineCostFor, lineSellingPrice, marginText, monthLabel, outstandingByPerson,
+  outstandingOf, priceLockRefusal, profitOf, purchaseCost, purchaseStatusLabel, raiseCheck, reconRow, reportPeriod, retireCheck, sumProfits,
+} from '../lib/purchase-requests/rules';
+import { invoiceLinesFrom, jobEstimatePdfProps, letterhead } from '../lib/pdf/document-props';
+import { APPROVAL_PERMISSIONS, MD_ONLY_KEYS, PERMISSIONS, PURCHASE_REQUEST_KEYS, ROLE_GRANTS, withheldFor, type PermissionKey } from '../lib/authz/catalogue';
+
+const ROOT = join(__dirname, '..', '..');
+const REPO = join(ROOT, '..', '..');
+const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
+const readRepo = (rel: string) => readFileSync(join(REPO, rel), 'utf8');
+
+function body(src: string, fn: string): string {
+  const at = src.search(new RegExp(`(export )?async function ${fn}\\(`));
+  assert.ok(at >= 0, `${fn} not found`);
+  const next = src.indexOf('\nexport ', at + 10);
+  return next === -1 ? src.slice(at) : src.slice(at, next);
+}
+
+/** Every .ts/.tsx file under a folder (relative to the repo). */
+function filesUnder(rel: string): string[] {
+  const out: string[] = [];
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      if (name === 'node_modules' || name.startsWith('.')) continue;
+      const p = join(dir, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.(ts|tsx)$/.test(name) && !/\.test\.ts$/.test(name)) out.push(relative(REPO, p));
+    }
+  };
+  walk(join(REPO, rel));
+  return out;
+}
+
+/** The text a person can read in a source file: string literals and JSX text, comments left out. */
+function visibleText(src: string): string[] {
+  const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+  return [...code.matchAll(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`|>[^<>{}=]+</g)].map((m) => m[0]);
+}
+const FORBIDDEN_WORDS = /\b(Store|External|Internal)\b|Outside job|Purchase Request|PURCHASE REQUEST|[Cc]ost price|\b[Pp]rofit\b|\bEPR\b|[Pp]urchase [Ss]lip/;
+/** The code that reads a cost price, a Purchase Request's money or the cash movements. */
+const COST_IDENTIFIERS = /costAmount|estimateLineCost|purchaseCashMovement|externalProcurementRequest|actualCost|changeReturned|disbursedAmount|finance\.profit|expectedProfit/;
+
+const actions = read('lib/actions/purchase-requests.ts');
+const server = read('lib/purchase-requests/server.ts');
+const workshop = read('lib/actions/workshop.ts');
+
+// ── 31. The type, and the hook for Inventory ───────────────────────────
+
+test('a Purchase Request is a Part (bought outside) or an Outside job; an outside-job line starts as Outside job', () => {
+  assert.deepEqual(PURCHASE_TYPE_LABEL, { PART: 'Part (bought outside)', OUTSIDE_JOB: 'Outside job' });
+  assert.equal(defaultPurchaseType('EXTERNAL_JOB'), 'OUTSIDE_JOB');
+  assert.equal(defaultPurchaseType('EXTERNAL_PART'), 'PART');
+  assert.equal(defaultPurchaseType('LABOUR'), 'PART');
+});
+
+test('a part bought outside feeds stock only once Inventory is switched on; Inventory stays off in this edition', () => {
+  assert.equal(feedsStock({ purchaseType: 'PART', inventoryOn: true }), true);
+  assert.equal(feedsStock({ purchaseType: 'OUTSIDE_JOB', inventoryOn: true }), false, 'an outside job is never stock');
+  assert.equal(feedsStock({ purchaseType: 'PART', inventoryOn: false }), false);
+  const modules = read('lib/modules.ts');
+  assert.match(modules, /externalProcurement: true/);
+  assert.match(modules, /key: 'inventory'[^\n]*status: 'DISABLED'/);
+  // The goods-received fields are there for that day (additive, unused while Inventory is off).
+  const schema = readRepo('packages/database/prisma/schema.prisma');
+  for (const f of ['purchaseType', 'goodsReceivedAt', 'goodsReceiptId', 'sellingPrice', 'collectedById', 'actualCost', 'changeReturned', 'receiptPhotoId', 'excessStatus']) {
+    assert.match(schema, new RegExp(`\\n\\s+${f}\\s+\\S+\\?`), `${f} is a new optional field`);
+  }
+  assert.match(schema, /purchaseFinanceReview\s+Boolean\s+@default\(false\)/, 'the Finance step is a setting, off');
+});
+
+// ── 32. Raising, the locked selling price, the one approval ────────────
+
+test('the locked selling price: once a request is raised the line keeps its quantity, price and kind until it is rejected', () => {
+  const locked = new Set(['l1']);
+  const before = { id: 'l1', quantity: 1, unitPrice: 50_000, type: 'EXTERNAL_PART' };
+  assert.equal(priceLockRefusal([{ before, after: { quantity: 1, unitPrice: 50_000, type: 'EXTERNAL_PART' } }], [], locked), null, 'unchanged (or a new description) is fine');
+  assert.equal(priceLockRefusal([{ before, after: { quantity: 1, unitPrice: 45_000, type: 'EXTERNAL_PART' } }], [], locked), PRICE_LOCKED);
+  assert.equal(priceLockRefusal([{ before, after: { quantity: 2, unitPrice: 50_000, type: 'EXTERNAL_PART' } }], [], locked), PRICE_LOCKED);
+  assert.equal(priceLockRefusal([{ before, after: { quantity: 1, unitPrice: 50_000, type: 'LABOUR' } }], [], locked), PRICE_LOCKED);
+  assert.equal(priceLockRefusal([], [{ id: 'l1' }], locked), PRICE_LOCKED, 'nor removed');
+  assert.equal(priceLockRefusal([{ before: { ...before, id: 'l2' }, after: { quantity: 3, unitPrice: 1, type: 'LABOUR' } }], [{ id: 'l3' }], locked), null, 'other lines are free');
+  assert.equal(holdsPrice('PENDING_MANAGER_APPROVAL'), true);
+  assert.equal(holdsPrice('DISBURSED'), true);
+  assert.equal(holdsPrice('REJECTED'), false, 'a rejected request lets the price go');
+  // Every way of changing a line on the server checks the lock.
+  assert.match(body(workshop, 'saveEstimate'), /priceLockRefusal\([^\n]*await lockedLineIds\(/);
+  for (const fn of ['updateEstimateLineItem', 'deleteEstimateLineItem', 'setEstimateLineDiscount']) assert.match(body(workshop, fn), /lockedLineIds\(|PRICE_LOCKED/, `${fn} checks the lock`);
+  // The price is copied onto the request when it is raised.
+  assert.match(body(actions, 'raisePurchaseRequest'), /sellingPrice/);
+});
+
+test('the expected profit shows at once: the selling price less the cash asked for', () => {
+  assert.deepEqual(expectedProfit({ sellingPrice: 60_000, amount: 45_000 }), { profit: 15_000, margin: 0.25 });
+  assert.equal(marginText(expectedProfit({ sellingPrice: 60_000, amount: 45_000 }).margin), '25.0%');
+  assert.equal(lineSellingPrice({ amount: '60000.00', discountAmount: '5000' }), 55_000, 'after the line’s own discount');
+  assert.equal(cleanAmount('₦45,000.50'), 45_000.5);
+  for (const bad of ['', '0', '-1', 'abc', null]) assert.equal(cleanAmount(bad), null, String(bad));
+});
+
+test('the override needs a reason: before the customer’s yes only the MD raises one, and says why', () => {
+  assert.deepEqual(raiseCheck({ customerApproved: true, mayOverride: false, priced: true }), { ok: true, override: false });
+  const desk = raiseCheck({ customerApproved: false, mayOverride: false, overrideReason: 'Urgent part', priced: true });
+  assert.equal(desk.ok, false, 'Front Desk cannot raise one before the customer approves');
+  const noReason = raiseCheck({ customerApproved: false, mayOverride: true, overrideReason: '  ', priced: true });
+  assert.equal(noReason.ok, false);
+  assert.match((noReason as { reason: string }).reason, /reason/);
+  assert.equal(raiseCheck({ customerApproved: false, mayOverride: true, overrideReason: 'abc', priced: true }).ok, false, `at least ${OVERRIDE_REASON_MIN} characters`);
+  assert.deepEqual(raiseCheck({ customerApproved: false, mayOverride: true, overrideReason: 'Customer agreed by phone', priced: true }), { ok: true, override: true });
+  assert.equal(raiseCheck({ customerApproved: true, mayOverride: true, priced: false }).ok, false, 'an unpriced line cannot be bought against');
+  // On the server: the override right is checked, and the reason is kept.
+  const raise = body(actions, 'raisePurchaseRequest');
+  assert.match(raise, /authorizeOnJobCard\('procurement\.epr\.request'/);
+  assert.match(raise, /refuse\('procurement\.epr\.override'/);
+  assert.match(raise, /overrideReason/);
+  assert.ok(MD_ONLY_KEYS.includes('procurement.epr.override'));
+});
+
+test('MD-only approval: one approval, by the MD; Front Desk and the technician never hold it', () => {
+  assert.equal(firstStatus({ financeReview: false, raisedByApprover: false }), 'PENDING_MANAGER_APPROVAL');
+  assert.equal(firstStatus({ financeReview: false, raisedByApprover: true }), 'APPROVED', 'the MD’s own request is the MD’s approval');
+  assert.equal(firstStatus({ financeReview: true, raisedByApprover: true }), 'PENDING_FINANCE_REVIEW', 'the Finance step only when switched on');
+  assert.match(approveRefusal({ mayApprove: false, status: 'PENDING_MANAGER_APPROVAL' }) ?? '', /Only the MD/);
+  assert.equal(approveRefusal({ mayApprove: true, status: 'PENDING_MANAGER_APPROVAL' }), null);
+  assert.notEqual(approveRefusal({ mayApprove: true, status: 'APPROVED' }), null, 'not twice');
+  for (const k of ['procurement.epr.approve', 'procurement.epr.override', 'procurement.epr.excess_approve', 'finance.profit.view'] as PermissionKey[]) {
+    assert.ok(MD_ONLY_KEYS.includes(k), `${k} is the MD's`);
+    assert.match(PERMISSIONS[k].label, /\(the MD; another role only if switched on here\)$/, `${k} says so`);
+    assert.ok(ROLE_GRANTS.owner![k], `the MD holds ${k}`);
+    assert.ok(withheldFor(['front-desk-admin'], {})!.includes(k), `Front Desk never gets ${k}`);
+    assert.equal(ROLE_GRANTS.technician![k], undefined, `a technician never gets ${k}`);
+  }
+  assert.ok(APPROVAL_PERMISSIONS.includes('procurement.epr.override') && APPROVAL_PERMISSIONS.includes('procurement.epr.excess_approve'));
+  // Front Desk raises, gives the cash and retires.
+  for (const k of ['procurement.epr.request', 'procurement.epr.disburse', 'workshop.cost.view'] as PermissionKey[]) {
+    assert.ok(ROLE_GRANTS['front-desk-admin']![k] && !withheldFor(['front-desk-admin'], {})!.includes(k), `Front Desk holds ${k}`);
+  }
+  // Checked on the server, not only by hiding the button.
+  assert.match(body(actions, 'approvePurchaseRequest'), /authorize\('procurement\.epr\.approve'/);
+  assert.match(body(actions, 'rejectPurchaseRequest'), /authorize\('procurement\.epr\.approve'/);
+  assert.match(body(actions, 'reviewPurchaseRequest'), /purchaseFinanceReview|financeReview/);
+  // The older steps (a technician's request page, Finance, the Manager, Finance paying out) are closed.
+  const sourcing = read('lib/actions/sourcing.ts');
+  for (const fn of ['requestExternalProcurementBatch', 'sendExternalProcurementToManager', 'approveExternalProcurementRequest', 'disburseExternalProcurementRequest', 'rejectExternalProcurementRequest']) {
+    assert.match(body(sourcing, fn), /await purchaseStepsMoved\(/, `${fn} is closed`);
+  }
+});
+
+// ── 33. The cash given and the Purchase Slip ───────────────────────────
+
+test('giving the cash records how and who collected it (a member of staff); the slip shows the job, item, amount, collector, approver and signatures', () => {
+  const give = body(actions, 'givePurchaseCash');
+  assert.match(give, /authorize\('procurement\.epr\.disburse'/);
+  assert.match(give, /accountType: 'EMPLOYEE'/, 'the collector is a member of staff');
+  assert.match(give, /collectedById[\s\S]*collectedByName/);
+  assert.match(give, /kind: 'CASH_GIVEN'/);
+  const slip = read('app/print/purchase-requests/[id]/page.tsx');
+  for (const id of ['slip-job', 'slip-item', 'slip-amount', 'slip-collector', 'slip-approver']) assert.match(slip, new RegExp(`testId="${id}"`));
+  assert.equal((slip.match(/<Signature /g) ?? []).length, 3, 'three signature lines');
+  assert.match(slip, /r\.status !== 'DISBURSED'/, 'printed once the cash is given');
+});
+
+// ── 34. Retiring, the excess, the outstanding cash ─────────────────────
+
+test('an excess cost needs the MD: retiring above the cash given waits for the MD, and only the MD decides', () => {
+  assert.deepEqual(retireCheck({ cashGiven: 50_000, actualCost: 46_500, changeReturned: 3_500 }), { ok: true, excess: 0, leftOver: 3_500, shortChange: 0, needsMd: false });
+  assert.deepEqual(retireCheck({ cashGiven: 50_000, actualCost: 46_500, changeReturned: 2_000 }), { ok: true, excess: 0, leftOver: 3_500, shortChange: 1_500, needsMd: false });
+  const over = retireCheck({ cashGiven: 30_000, actualCost: 32_000, changeReturned: null });
+  assert.deepEqual(over, { ok: true, excess: 2_000, leftOver: 0, shortChange: 0, needsMd: true });
+  assert.equal(retireCheck({ cashGiven: 30_000, actualCost: 32_000, changeReturned: 100 }).ok, false, 'no change when it cost more');
+  assert.equal(retireCheck({ cashGiven: 50_000, actualCost: 40_000, changeReturned: 10_000.01 }).ok, false, 'never more change than was left');
+  assert.equal(retireCheck({ cashGiven: 50_000, actualCost: null, changeReturned: 0 }).ok, false);
+  assert.match(excessRefusal({ mayDecide: false, excessStatus: 'PENDING' }) ?? '', /Only the MD/);
+  assert.equal(excessRefusal({ mayDecide: true, excessStatus: 'PENDING' }), null);
+  assert.notEqual(excessRefusal({ mayDecide: true, excessStatus: 'APPROVED' }), null);
+  // Declined: the line carries only the cash given.
+  assert.equal(purchaseCost({ cashGiven: 30_000, actualCost: 32_000, excessStatus: 'DECLINED' }), 30_000);
+  assert.equal(purchaseCost({ cashGiven: 30_000, actualCost: 32_000, excessStatus: 'APPROVED' }), 32_000);
+  assert.equal(changeTopUpRefusal({ amount: 600, outstanding: 500 }), 'That is more than the cash still out on this purchase.');
+  assert.equal(cleanMoney('0'), 0);
+  // On the server.
+  assert.match(body(actions, 'retirePurchase'), /excessStatus: [^\n]*'PENDING'/);
+  assert.match(body(actions, 'decidePurchaseExcess'), /authorize\('procurement\.epr\.excess_approve'/);
+  // The receipt photo reuses the photo storage, hidden from every photo list and from the customer.
+  assert.match(body(actions, 'retirePurchase'), /putPhoto\(|photoStorage\(/);
+  assert.match(read('lib/actions/job-card-photos.ts'), /stage: \{ not: 'PURCHASE' \}/);
+});
+
+test('outstanding cash per collector: cash not retired, and change not yet back, largest first', () => {
+  assert.equal(outstandingOf({ cashGiven: 50_000, retired: false }), 50_000, 'not retired: all of it');
+  assert.equal(outstandingOf({ cashGiven: 50_000, retired: true, actualCost: 46_500, changeReturned: 3_500 }), 0);
+  assert.equal(outstandingOf({ cashGiven: 50_000, retired: true, actualCost: 46_500, changeReturned: 2_000 }), 1_500, 'change still to come back');
+  assert.equal(outstandingOf({ cashGiven: 30_000, retired: true, actualCost: 32_000, changeReturned: 0 }), 0, 'an excess is owed to them, not by them');
+  assert.equal(outstandingOf({ cashGiven: null, retired: false }), 0);
+  const t1 = new Date('2026-11-02T09:00:00Z'), t2 = new Date('2026-11-01T09:00:00Z');
+  const rows = outstandingByPerson([
+    { personId: 'a', personName: 'Driver', cashGiven: 20_000, retired: false, givenAt: t1 },
+    { personId: 'a', personName: 'Driver', cashGiven: 50_000, retired: true, actualCost: 46_500, changeReturned: 2_000, givenAt: t2 },
+    { personId: 'b', personName: 'Runner', cashGiven: 40_000, retired: false, givenAt: t1 },
+    { personId: 'c', personName: 'Settled', cashGiven: 10_000, retired: true, actualCost: 10_000, changeReturned: 0 },
+  ]);
+  assert.deepEqual(rows.map((r) => [r.personName, r.amount, r.requests]), [['Runner', 40_000, 1], ['Driver', 21_500, 2]]);
+  assert.equal(rows[1]!.oldest?.toISOString(), t2.toISOString());
+  assert.match(purchaseStatusLabel({ status: 'DISBURSED', retiredAt: new Date(), outstanding: 1500 }), /change still to come back/);
+});
+
+// ── 35–37. Cost prices, the reconciliation, the reports ────────────────
+
+test('profit and margin arithmetic: to the kobo, by group, after the discount and credit notes', () => {
+  assert.deepEqual(profitOf(100, 75), { profit: 25, margin: 0.25 });
+  assert.deepEqual(profitOf(0, 10), { profit: -10, margin: null });
+  assert.equal(profitOf(0.3, 0.1).profit, 0.2, 'no floating-point pennies');
+  assert.equal(marginText(null), '—');
+  assert.equal(marginText(-0.125), '-12.5%');
+  // A line's cost: typed or from the purchase; else the cash given (provisional); else none.
+  assert.deepEqual(lineCostFor({ costAmount: 45_000, costSource: 'PURCHASE' }), { cost: 45_000, source: 'PURCHASE' });
+  assert.deepEqual(lineCostFor({ costAmount: 1_000 }), { cost: 1_000, source: 'ENTERED' });
+  assert.deepEqual(lineCostFor({ costAmount: null, openCashGiven: 30_000 }), { cost: 30_000, source: 'CASH_GIVEN' });
+  assert.deepEqual(lineCostFor({}), { cost: 0, source: 'NONE' });
+  const p = jobProfit([
+    { type: 'EXTERNAL_PART', charged: 60_000, cost: 46_500, costSource: 'PURCHASE' },
+    { type: 'EXTERNAL_JOB', charged: 40_000, cost: 30_000, costSource: 'CASH_GIVEN' },
+    { type: 'LABOUR', charged: 20_000, cost: 0, costSource: 'NONE' },
+    { type: 'SUNDRY', charged: 2_000, cost: 500, costSource: 'ENTERED' },
+  ], 2_000);
+  assert.deepEqual(p.groups.services, { charged: 100_000, cost: 76_500, profit: 23_500, margin: 0.235 });
+  assert.deepEqual(p.groups.labour, { charged: 20_000, cost: 0, profit: 20_000, margin: 1 });
+  assert.equal(p.charged, 120_000, '122,000 less the 2,000 discount');
+  assert.equal(p.cost, 77_000);
+  assert.equal(p.profit, 43_000);
+  assert.equal(marginText(p.margin), '35.8%');
+  assert.equal(p.missingCost, 1, 'labour with no cost price');
+  assert.equal(p.provisional, 1, 'a purchase not yet retired');
+  const two = sumProfits([p, p]);
+  assert.equal(two.profit, 86_000);
+  assert.equal(two.charged, 240_000);
+  assert.equal(two.groups.sundry.cost, 1_000);
+  const row = reconRow({ lineId: 'l', description: 'Alternator', type: 'EXTERNAL_PART', customerPrice: 60_000, cashGiven: 50_000, actualCost: 46_500, changeReturned: 3_500, cost: 46_500, costSource: 'PURCHASE' });
+  assert.deepEqual([row.profit, marginText(row.margin)], [13_500, '22.5%']);
+});
+
+test('the daily cash summary: in from customers, out on purchases, change back, a balance per Lagos day', () => {
+  const { days, total } = dailyCash([
+    { day: '2026-11-02', kind: 'FROM_CUSTOMER', amount: 100_000 },
+    { day: '2026-11-02', kind: 'CASH_GIVEN', amount: 50_000 },
+    { day: '2026-11-02', kind: 'CHANGE_RETURNED', amount: 3_500 },
+    { day: '2026-11-03', kind: 'EXTRA_PAID', amount: 2_000 },
+    { day: '2026-11-03', kind: 'REFUND', amount: 1_000 },
+  ]);
+  assert.deepEqual(days.map((d) => [d.day, d.balance]), [['2026-11-03', -3_000], ['2026-11-02', 53_500]], 'newest first');
+  assert.equal(total.balance, 50_500);
+  // Lagos days (UTC+1): 23:30 UTC on the 1st is the 2nd in Lagos.
+  const per = reportPeriod({ from: '2026-11-02', to: '2026-11-02' });
+  assert.equal(per.gte.toISOString(), '2026-11-01T23:00:00.000Z');
+  assert.equal(per.lt.toISOString(), '2026-11-02T23:00:00.000Z');
+  assert.equal(reportPeriod({}, new Date('2026-11-30T23:30:00Z')).from, '2026-12-01', 'this month so far, in Lagos');
+  assert.equal(monthLabel('2026-11'), 'November 2026');
+});
+
+test('the reconciliation and the reports are the MD’s, checked on the server; Excel and PDF too', () => {
+  assert.match(body(actions, 'getJobReconciliation'), /authorizeOnJobCard\('finance\.profit\.view'/);
+  assert.match(read('app/(app)/workshop/job-cards/[id]/reconciliation/page.tsx'), /guardPage\('finance\.profit\.view'/);
+  assert.match(read('app/(app)/workshop/profit/page.tsx'), /guardPage\('finance\.profit\.view'/);
+  assert.match(read('app/api/reports/profit/route.ts'), /decide\(p, 'finance\.profit\.view'\)\.allowed/);
+  const kinds = read('lib/exports/kinds.ts');
+  for (const k of ['profit', 'daily-cash', 'cash-outstanding']) assert.match(kinds, new RegExp(`key: '${k}'[\\s\\S]{0,400}view: \\['finance\\.profit\\.view'\\]`), `the ${k} export is the MD's`);
+  // A cost price is set by staff who may see it; a purchased line is filled from the purchase, not typed over.
+  assert.match(body(actions, 'setLineCost'), /authorizeOnJobCard\('workshop\.cost\.view'/);
+  assert.match(body(actions, 'setLineCost'), /PURCHASE/);
+});
+
+test('a technician sees only their own jobs: no Purchase Request, cost or profit rights, and every list goes through jobReach()', () => {
+  const tech = ROLE_GRANTS.technician!;
+  for (const k of [...PURCHASE_REQUEST_KEYS, 'procurement.epr.override', 'procurement.epr.excess_approve', 'workshop.cost.view', 'finance.profit.view'] as PermissionKey[]) {
+    assert.equal(tech[k], undefined, `a technician does not hold ${k}`);
+  }
+  assert.match(body(actions, 'listPurchaseRequests'), /jobReach\(\)/);
+  assert.match(body(actions, 'getJobPurchases'), /seeJobCard\(/);
+  assert.match(body(actions, 'getJobPurchases'), /if \(!raise && !approve && !give && !seeCost\) throw/);
+  // The to-do items, the dashboard tile, my numbers and search: on the jobs this person can open.
+  assert.match(read('lib/actions/workflow-actions.ts'), /externalProcurementRequest\.findMany\(\{ where: \{[^\n]*jobCard: reachJobs/);
+  assert.match(read('lib/actions/dashboard.ts'), /externalProcurementRequest\.count\(\{ where: \{ jobCard: work/);
+  assert.match(read('lib/actions/my-work.ts'), /externalProcurementRequest\.count\(\{ where: \{ jobCard: work/);
+  assert.match(read('lib/actions/search.ts'), /any\(PURCHASE_REQUEST_KEYS\) \? assignedJobReach\(/);
+  assert.match(server, /jobReach|JobReach/);
+  // Every screen is guarded.
+  assert.match(read('app/(app)/workshop/purchase-requests/page.tsx'), /guardAnyPage\(PURCHASE_REQUEST_KEYS/);
+  assert.match(read('app/(app)/workshop/purchase-requests/[id]/page.tsx'), /guardAnyPage\(PURCHASE_REQUEST_KEYS/);
+  assert.match(read('app/(app)/workshop/job-cards/[id]/purchases/page.tsx'), /guardAnyPage\(\[/);
+  // The receipt photo is not served to someone who does not work Purchase Requests.
+  assert.match(read('app/api/job-cards/[id]/photos/[photoId]/route.ts'), /PURCHASE_REQUEST_KEYS/);
+});
+
+// ── The customer never sees cost, profit or a Purchase Request ─────────
+
+test('cost never shown to customers: the PDFs drop it, and only the Purchase Request code reads cost prices', () => {
+  const head = letterhead({ name: 'Demo Motors', legalName: null, hqAddress: null, poBox: null, rcNumber: null, hotlines: [], website: null, email: null } as never, { name: 'Ikeja', address: null, hotlines: [], email: null } as never, 'https://portal.example/');
+  // Lines as the database would hand them over, with a cost price and a request attached.
+  const leaky = { cost: { costAmount: 46_543.21, source: 'PURCHASE' }, costAmount: 46_543.21, purchaseType: 'OUTSIDE_JOB', expectedProfit: 13_456.79, externalProcurementRequests: [{ referenceNumber: 'EPR-2026-000001' }] };
+  const lines = [
+    { type: 'EXTERNAL_JOB', description: 'Machining', quantity: 1, amount: 60_000, unitOfMeasure: null, ...leaky },
+    { type: 'STORE_PART', description: 'Filter', quantity: 1, amount: 5_000, unitOfMeasure: null, ...leaky },
+    { type: 'INTERNAL_JOB', description: 'Wash', quantity: 1, amount: 1_000, unitOfMeasure: null, ...leaky },
+  ];
+  const estimate = JSON.stringify(jobEstimatePdfProps({ letterhead: head, bank: { bankName: 'B', accountName: 'A', accountNumber: '1' }, jobNumber: 'JC-2026-000001', customer: { fullName: 'Ada Obi', address: null }, vehicle: { make: 'Isuzu', model: 'NQR', year: 2024, plateNumber: 'ABC', chassisNumber: null }, lineItems: lines as never }));
+  const invoice = JSON.stringify(invoiceLinesFrom(lines.map((l) => ({ ...l, unitPrice: l.amount })) as never));
+  for (const [name, doc] of [['estimate', estimate], ['invoice lines', invoice]] as const) {
+    assert.ok(!/46[,]?543|13[,]?456|cost|profit|EPR-|purchaseType|OUTSIDE_JOB/i.test(doc), `the ${name} carries no cost, profit or request`);
+  }
+  assert.ok(!FORBIDDEN_WORDS.test(estimate), 'the estimate shows only Parts & Services, Labour and Sundry');
+  // The cost price table, the cash movements and the requests' money are read in three files only, all staff-side.
+  const readers = [...filesUnder('apps/portal/lib'), ...filesUnder('apps/portal/app'), ...filesUnder('apps/portal/components')]
+    .filter((f) => /costAmount|estimateLineCost|purchaseCashMovement/.test(readRepo(f)))
+    .map((f) => f.replace(/^apps\/portal\//, '')).sort();
+  assert.deepEqual(readers, ['lib/actions/purchase-requests.ts', 'lib/purchase-requests/rules.ts', 'lib/purchase-requests/server.ts']);
+  // The cost lives in its own table, so no customer query that loads estimate lines can carry it by accident.
+  assert.match(readRepo('packages/database/prisma/schema.prisma'), /model EstimateLineCost \{[\s\S]*lineItemId\s+String\s+@unique/);
+});
+
+test('the customer’s views show no cost, profit or Purchase Request, nor the words Store, External, Internal or Outside job', () => {
+  // The Client Portal (apps/website): never reads a cost, a request or a cash movement, and never shows those words.
+  for (const f of [...filesUnder('apps/website/app'), ...filesUnder('apps/website/lib'), ...filesUnder('apps/website/components')]) {
+    const src = readRepo(f);
+    assert.ok(!COST_IDENTIFIERS.test(src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')), `${f} reads no cost or Purchase Request`);
+    for (const t of visibleText(src)) assert.ok(!FORBIDDEN_WORDS.test(t), `${f} shows ${t.slice(0, 80)}`);
+  }
+  // The receipt photos are never among the photos the customer is shown.
+  assert.match(readRepo('apps/website/lib/customer-portal/check-in.ts'), /stage === 'WORK' \|\| stage === 'COLLECTION'/);
+  // The customer's emails, WhatsApp messages, PDFs and printed copies.
+  const customerDocs = [
+    ...filesUnder('apps/portal/lib/email-templates').filter((f) => /\/customer-[^/]+\.ts$/.test(f)),
+    'apps/portal/lib/whatsapp-messages.ts',
+    'apps/portal/lib/pdf/estimate-pdf.tsx', 'apps/portal/lib/pdf/invoice-pdf.tsx', 'apps/portal/lib/pdf/receipt-pdf.tsx', 'apps/portal/lib/pdf/document-props.ts', 'apps/portal/lib/pdf/document-types.ts',
+    ...filesUnder('apps/portal/app/print/invoices'), ...filesUnder('apps/portal/app/print/receipts'), ...filesUnder('apps/portal/app/print/refunds'),
+  ];
+  assert.ok(customerDocs.length > 30);
+  for (const f of customerDocs) {
+    const src = readRepo(f);
+    assert.ok(!COST_IDENTIFIERS.test(src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')), `${f} reads no cost or Purchase Request`);
+    for (const t of visibleText(src)) assert.ok(!FORBIDDEN_WORDS.test(t), `${f} shows ${t.slice(0, 80)}`);
+  }
+  // The printed job card: the Purchase Request references are on the staff copy only.
+  const jc = read('app/print/job-cards/[id]/page.tsx');
+  const refs = jc.indexOf("'PURCHASE REQUEST REF'");
+  const staffOnly = jc.lastIndexOf('{isOrgCopy ? (', refs);
+  assert.ok(staffOnly > 0 && staffOnly < refs, 'the references sit inside the staff copy');
+  assert.ok(!jc.slice(staffOnly, refs).includes(') : null}\n      </div>'), 'and the staff-copy block has not closed before them');
+  // The staff-only screens and documents say so and are never sent to the customer.
+  assert.match(read('lib/pdf/money-report-pdf.tsx'), /Staff only/);
+  assert.match(read('app/print/purchase-requests/[id]/page.tsx'), /staff only/i);
+});

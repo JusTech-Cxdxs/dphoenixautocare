@@ -1,6 +1,7 @@
 import { OrgTrail } from '@/components/OrgTrail';
 import { allows } from '@/lib/authz/server';
 import { PageHeader, NavCard, type IconName } from '@/components/ui';
+import { PURCHASE_REQUEST_KEYS } from '@/lib/authz/catalogue';
 import { featureOn, moduleIsOn } from '@/lib/modules';
 import { separateVehicleServiceOn } from '@/lib/service-entry';
 
@@ -17,11 +18,11 @@ const allSections: { name: string; href: string; desc: string; icon: IconName }[
   { name: 'Refunds', href: '/workshop/refunds', icon: 'refund', desc: 'Refunds paid to customers, with printable receipts.' },
   { name: 'Service Tracker', href: '/workshop/service-tracker', icon: 'gauge', desc: 'Next service due for each vehicle after it leaves, and reminders sent.' },
   { name: 'Parts Requests', href: '/workshop/parts-requests', icon: 'package', desc: 'Parts requested from the Store, from approval to release.' },
-  { name: 'External Procurement', href: '/workshop/external-procurement', icon: 'cart', desc: 'Cash advance requests for externally-sourced parts and jobs.' },
+  { name: 'Purchase Requests', href: '/workshop/purchase-requests', icon: 'cart', desc: 'Cash for parts bought outside and outside jobs: approval, cash given, receipts and change.' },
 ];
 const sections = allSections.filter(
-  // Parts requests need the Store; external procurement needs its approvals. Off in this edition: no tile.
-  (s) => (s.href !== '/workshop/parts-requests' || moduleIsOn('inventory')) && (s.href !== '/workshop/external-procurement' || featureOn('externalProcurement'))
+  // Parts requests need the Store; Purchase Requests their feature (lib/modules.ts). Off: no tile.
+  (s) => (s.href !== '/workshop/parts-requests' || moduleIsOn('inventory')) && (s.href !== '/workshop/purchase-requests' || featureOn('externalProcurement'))
     // No separate Vehicle Service in this edition: no tile for it or its custody list (old records stay reachable by link and search).
     && ((s.href !== '/workshop/vehicle-service' && s.href !== '/workshop/vehicle-service-custody') || separateVehicleServiceOn()),
 );
@@ -31,9 +32,13 @@ export default async function WorkshopPage() {
   // Customers live in the Customers (CRM) hub for anyone who can open it; link there directly.
   const canCrm = await allows('crm.view');
   const canStaff = await allows('staff.records.manage');
-  const cards = sections.filter((s) => s.href !== '/workshop/staff' || canStaff).map((s) => (s.href === '/workshop/customers' && canCrm ? { ...s, href: '/crm' } : s));
+  // Purchase Requests: only for those who work them (Front Desk, the MD).
+  const canPurchases = (await Promise.all(PURCHASE_REQUEST_KEYS.map((k) => allows(k)))).some(Boolean);
+  const cards = sections.filter((s) => (s.href !== '/workshop/staff' || canStaff) && (s.href !== '/workshop/purchase-requests' || canPurchases)).map((s) => (s.href === '/workshop/customers' && canCrm ? { ...s, href: '/crm' } : s));
   // Stage 5: what customers owe and what is overdue, with the reminders sent (the MD alone).
   if (await allows('finance.receivables.view')) cards.splice(3, 0, { name: 'Owed and overdue', href: '/workshop/owed', icon: 'money', desc: 'What each customer owes, invoice by invoice, days overdue, and the payment reminders sent.' });
+  // Stage 6: profit per job, vehicle, customer and month, the daily cash and cash still out (the MD alone).
+  if (await allows('finance.profit.view')) cards.splice(4, 0, { name: 'Profit and cash', href: '/workshop/profit', icon: 'chart', desc: 'Profit per job, vehicle, customer and month, the daily cash summary, and cash still out per person.' });
   return (
     <div className="w-full p-4 sm:p-8">
       <PageHeader

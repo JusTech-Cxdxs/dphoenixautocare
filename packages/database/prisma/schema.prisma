@@ -144,6 +144,9 @@ model Organisation {
   // vehicle is released (1-100, default 80). The MD can release with less,
   // giving a reason. The 70% deposit before work stays off (depositRequired).
   releaseMinPaidPercent Int @default(80)
+  /// Stage 6: Purchase Requests go to Finance for a review before the MD
+  /// approves. Off in this edition (the MD alone approves); kept in code.
+  purchaseFinanceReview Boolean @default(false)
   // Roles switched on beyond the edition's own two (Owner / MD and Front
   // Desk (Admin)): their slugs. A role not listed is hidden from the role
   // pickers; people who already hold it keep it.
@@ -1253,6 +1256,9 @@ model EstimateLineItem {
   // Per-line link used by multi-line requests; separate from the legacy
   // request-level relation above.
   externalProcurementRequestLines ExternalProcurementRequestLine[] @relation("ExternalProcurementRequestLineEstimate")
+  // Stage 6: the line's cost price, staff only, kept off the line itself so
+  // nothing that reads lines for a customer can carry it.
+  cost        EstimateLineCost?
   partType    PartType? @relation(fields: [partTypeId], references: [id])
   matchedPart Part?     @relation("EstimateLineItemMatchedPart", fields: [matchedPartId], references: [id])
 
@@ -2700,9 +2706,41 @@ model ExternalProcurementRequest {
   retiredById String?
   retiredAt   DateTime?
 
+  // Stage 6 (Purchase Requests): cash given for a part bought outside or an
+  // outside job, raised from one approved estimate line.
+  /// PART (bought outside) or OUTSIDE_JOB. Null on requests from before.
+  purchaseType     String?
+  /// The line's selling price (after its discount) when the request was
+  /// raised; the line's price is locked while the request is open.
+  sellingPrice     Decimal?  @db.Decimal(14, 2)
+  /// Raised before the customer approved the line: the MD's reason.
+  overrideReason   String?
+  overrideById     String?
+  overrideAt       DateTime?
+  /// Who collected the cash (a staff member, from the staff list).
+  collectedById    String?
+  collectedByName  String?
+  /// Retirement: what was actually spent and the change brought back.
+  actualCost       Decimal?  @db.Decimal(14, 2)
+  changeReturned   Decimal?  @db.Decimal(14, 2)
+  /// The receipt photo (a JobCardPhoto, stage PURCHASE), optional.
+  receiptPhotoId   String?
+  retirementNote   String?
+  /// A cost above the cash given waits for the MD: PENDING, APPROVED or DECLINED.
+  excessStatus     String?
+  excessDecidedById String?
+  excessDecidedAt  DateTime?
+  excessNote       String?
+  /// For when Inventory is switched on: a part bought outside is received
+  /// into stock through a goods receipt. Unused while Inventory is off.
+  goodsReceivedAt   DateTime?
+  goodsReceivedById String?
+  goodsReceiptId    String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
 
+  cashMovements    PurchaseCashMovement[]
   jobCard          JobCard           @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
   branch           Branch            @relation(fields: [branchId], references: [id], onDelete: Cascade)
   estimateLineItem EstimateLineItem? @relation(fields: [estimateLineItemId], references: [id])
@@ -5906,4 +5944,48 @@ model InvoiceReminder {
   @@index([organisationId, sentAt])
   @@index([invoiceId])
   @@map("invoice_reminders")
+}
+
+/// Stage 6: every movement of cash on a Purchase Request: the cash given to
+/// the collector, change brought back, and any extra paid when the MD
+/// approves a cost above the cash given. The daily cash summary and the cash
+/// outstanding per person are read from these.
+model PurchaseCashMovement {
+  id             String   @id @default(cuid())
+  requestId      String
+  request        ExternalProcurementRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  branchId       String
+  jobCardId      String
+  /// CASH_GIVEN, CHANGE_RETURNED or EXTRA_PAID.
+  kind           String
+  amount         Decimal  @db.Decimal(14, 2)
+  /// The staff member holding the cash (the collector).
+  personId       String?
+  personName     String?
+  /// Cash, Transfer…
+  method         String?
+  recordedById   String
+  at             DateTime @default(now())
+  note           String?
+
+  @@index([branchId, at])
+  @@index([requestId])
+  @@index([personId])
+  @@map("purchase_cash_movements")
+}
+
+/// Stage 6: the cost price of one estimate line (the whole line), staff only.
+/// Typed by staff (ENTERED) or filled from a retired Purchase Request
+/// (PURCHASE). Never on the line row, so no customer view can carry it.
+model EstimateLineCost {
+  id         String           @id @default(cuid())
+  lineItemId String           @unique
+  lineItem   EstimateLineItem @relation(fields: [lineItemId], references: [id], onDelete: Cascade)
+  costAmount Decimal          @db.Decimal(14, 2)
+  /// ENTERED or PURCHASE.
+  source     String           @default("ENTERED")
+  setById    String
+  setAt      DateTime         @default(now())
+
+  @@map("estimate_line_costs")
 }

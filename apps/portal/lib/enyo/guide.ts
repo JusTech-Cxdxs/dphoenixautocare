@@ -173,12 +173,22 @@ export const GUIDE: GuideEntry[] = [
     ],
   },
   {
-    id: 'outside-purchase', feature: 'externalProcurement', title: 'Buy a part or job from outside (external procurement)', page: '/workshop/external-procurement', needs: WORKSHOP, does: ['sourcing.request'], who: 'The technician asks; Finance and the Manager decide',
-    keywords: ['outside purchase', 'external procurement', 'epr', 'buy outside', 'sublet', 'cash advance', 'disburse'],
+    id: 'outside-purchase', feature: 'externalProcurement', title: 'Buy a part or an outside job with cash (Purchase Request)', page: '/workshop/purchase-requests', needs: WORKSHOP, does: ['procurement.epr.request', 'procurement.epr.disburse'], who: 'Front Desk raises it and gives the cash; the MD approves',
+    keywords: ['purchase request', 'outside purchase', 'external procurement', 'epr', 'buy outside', 'outside job', 'sublet', 'cash advance', 'purchase slip', 'retire', 'change', 'receipt'],
     steps: [
-      'Add the outside part or job to the estimate first.',
-      'On the Job Card, press "+ Request Procurement" in Sourcing, check the lines and press "Raise Procurement Request".',
-      'Finance reviews it and presses "Send to Manager"; the Manager presses "Approve"; Finance presses "Disburse" when paying out the cash.',
+      'The customer approves the estimate first (only the MD may raise one before that, with a reason).',
+      'On the Job Card press "Purchases and costs", pick the line, choose Part (bought outside) or Outside job, enter the cash needed and press "Raise Purchase Request". The line\'s price is then locked.',
+      'The MD presses "Approve". Then Front Desk picks who collects the cash, records how it was given and prints the Purchase Slip.',
+      'When the collector is back, press "Retire": what was spent, the change returned and a photo of the receipt. Spent more than the cash given? The MD approves the extra.',
+    ],
+  },
+  {
+    id: 'profit-reports', title: 'See the profit and the cash (the MD)', page: '/workshop/profit', needs: ['finance.profit.view'], does: ['finance.profit.view'], who: 'The MD',
+    keywords: ['profit', 'margin', 'cost price', 'reconciliation', 'daily cash', 'cash summary', 'cash outstanding', 'who holds cash'],
+    steps: [
+      'Open Workshop → Profit and cash. Pick the period and whether to see profit per job, vehicle, customer or month.',
+      'The Daily cash tab shows money in from customers and cash out on purchases each day; Cash outstanding shows who still holds cash.',
+      'Each report downloads as Excel or PDF. On a Job Card, "Reconciliation" shows the profit line by line.',
     ],
   },
   {

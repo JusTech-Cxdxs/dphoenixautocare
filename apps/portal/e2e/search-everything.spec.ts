@@ -25,11 +25,13 @@ const OLD = new Date('2020-06-01T09:00:00Z');
 /** prefix → the record's page, filled in by the fixtures. */
 const PAGE: Record<string, string> = {};
 const GROUP: Record<string, string> = {
-  JC: 'Job Cards', SV: 'Vehicle Services', PRS: 'Parts requests', EPR: 'External procurement', GRN: 'Goods receipts', RF: 'Refunds', WR: 'Warranties',
+  JC: 'Job Cards', SV: 'Vehicle Services', PRS: 'Parts requests', EPR: 'Purchase Requests', GRN: 'Goods receipts', RF: 'Refunds', WR: 'Warranties',
   WC: 'Warranty claims', VIS: 'Visitors', EP: 'Exit passes', VX: 'Vehicle exits', RT: 'Road tests', INC: 'Incidents', DLV: 'Deliveries', CTR: 'Contractors',
   APT: 'Appointments', BC: 'Broadcasts',
 };
-/** The kinds of the Store, outside purchases and Warranty: searched only where the edition has them (edition.ts). */
+/** The kinds of the Store, outside purchases and Warranty: searched only where the edition has them (edition.ts).
+ * Purchase Requests (EPR) are found only by the people who work them (the MD, Front Desk), not the
+ * administrator who runs this search: stage6-purchase-requests.spec.ts searches for one as the MD. */
 const OFF_KINDS = [...(INVENTORY_ENABLED ? [] : ['PRS', 'GRN']), ...(EXTERNAL_PROCUREMENT_ENABLED ? [] : ['EPR']), ...(WARRANTY_ENABLED ? [] : ['WR', 'WC']), ...(SECURITY_ENABLED ? [] : ['VIS', 'VP', 'EP', 'VX', 'RT', 'INC', 'DLV', 'CTR'])];
 const inEdition = (prefixes: string[]) => prefixes.filter((p) => !OFF_KINDS.includes(p));
 const SEARCHED = inEdition(Object.keys(GROUP));
@@ -53,7 +55,7 @@ async function fixtures() {
   const prs = await prisma.partRequestSlip.upsert({ where: { referenceNumber: num('PRS') }, update: {}, create: { ...base, referenceNumber: num('PRS'), jobCardId: jc.id, requestedById: tech.id } });
   PAGE.PRS = `/workshop/parts-requests/${prs.id}`;
   const epr = await prisma.externalProcurementRequest.upsert({ where: { referenceNumber: num('EPR') }, update: {}, create: { ...base, referenceNumber: num('EPR'), jobCardId: jc.id, requestedById: tech.id, description: 'Search fixture purchase', estimatedAmount: new Prisma.Decimal(1000) } });
-  PAGE.EPR = `/workshop/external-procurement/${epr.id}`;
+  PAGE.EPR = `/workshop/purchase-requests/${epr.id}`;
   const grn = await prisma.goodsReceipt.upsert({ where: { referenceNumber: num('GRN') }, update: {}, create: { ...base, referenceNumber: num('GRN'), supplierName: 'Search Fixture Supplies', receivedById: admin.id, receivedAt: OLD } });
   PAGE.GRN = `/inventory/goods-receipts/${grn.id}`;
   await prisma.refund.upsert({ where: { referenceNumber: num('RF') }, update: {}, create: { referenceNumber: num('RF'), jobCardId: jc.id, amount: new Prisma.Decimal(500), method: 'CASH', paidToName: 'Ada Customer', reason: 'Search fixture', recordedById: admin.id, recordedAt: OLD, createdAt: OLD } });

@@ -96,6 +96,8 @@ import { scheduleDuration } from '@/lib/enyo/ml/models';
 import { customerLinks } from '@/lib/customer-links-core';
 import { isVerifiedStaff } from '@/lib/staff-status';
 import { answerLine, REASON_MAX, type AssignmentAnswer } from '@/lib/workshop/on-behalf';
+import { lockedLineIds } from '@/lib/purchase-requests/server';
+import { PRICE_LOCKED, priceLockRefusal } from '@/lib/purchase-requests/rules';
 
 class WorkshopActionError extends Error {}
 
@@ -2422,6 +2424,9 @@ export async function updateEstimateLineItem(lineItemId: string, input: Estimate
       estimateId: true,
       matchedPartId: true,
       discountAmount: true,
+      quantity: true,
+      exactQuantity: true,
+      unitPrice: true,
       matchedPart: { select: { sellingPrice: true, name: true } },
       estimate: {
         select: {
@@ -2441,6 +2446,10 @@ export async function updateEstimateLineItem(lineItemId: string, input: Estimate
     throw new WorkshopActionError(lineItem.estimate.status === 'APPROVED'
       ? 'This estimate has been approved by the supervisor and is waiting for the Manager — it can no longer be edited. Ask the Manager to send it back if it needs changing.'
       : 'This estimate has already been approved by the manager and can no longer be edited.');
+  }
+  // Stage 6: a line with a Purchase Request keeps its selling price.
+  if ((input.quantity !== lineQuantity(lineItem) || (input.unitPrice !== undefined && input.unitPrice !== (lineItem.unitPrice === null ? null : Number(lineItem.unitPrice)))) && (await lockedLineIds([lineItemId])).size) {
+    throw new WorkshopActionError(PRICE_LOCKED);
   }
   const editor = await requireEstimateContributor(lineItem.estimate.jobCard);
   if (input.unitPrice !== undefined) {
@@ -2517,6 +2526,7 @@ export async function deleteEstimateLineItem(lineItemId: string): Promise<void> 
       ? 'This estimate has been approved by the supervisor and is waiting for the Manager — it can no longer be edited. Ask the Manager to send it back if it needs changing.'
       : 'This estimate has already been approved by the manager and can no longer be edited.');
   }
+  if ((await lockedLineIds([lineItemId])).size) throw new WorkshopActionError(PRICE_LOCKED);
   const user = await requireUser();
   const isOwnEntry = lineItem.enteredById === user.id;
   const isSupervisor = lineItem.estimate.jobCard.supervisorId === user.id;
@@ -2563,6 +2573,7 @@ export async function setEstimateLineDiscount(lineItemId: string, amount: number
   });
   if (!line) throw new WorkshopActionError('Estimate line item not found.');
   if (!(DISCOUNT_EDITABLE as readonly string[]).includes(line.estimate.status)) throw new WorkshopActionError(discountLockedMessage(line.estimate.status));
+  if ((await lockedLineIds([lineItemId])).size) throw new WorkshopActionError(PRICE_LOCKED);
   const editor = await requireEstimateContributor(line.estimate.jobCard);
   await requirePricingAuthority(line.type, line.estimate.jobCard, editor.id);
   if (!isCustomerLine(line)) throw new WorkshopActionError('This line is not charged to the customer, so there is nothing to discount.');
@@ -2695,6 +2706,9 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
   const savedSection = new Map(existing.map((l) => [l.id, l.section ?? null]));
   const regrouped = placement.filter((p) => savedSection.get(p.id) !== p.section).length;
   if (diff.unknownIds.length > 0) throw new WorkshopActionError('This estimate was changed by someone else — refresh the page and enter your changes again.');
+  // Stage 6: a line with a Purchase Request keeps its selling price (no new quantity, price or kind; not removed).
+  const lockBreak = priceLockRefusal(diff.changed, diff.removed, await lockedLineIds([...diff.changed.map((c) => c.before.id), ...diff.removed.map((l) => l.id)]));
+  if (lockBreak) throw new WorkshopActionError(lockBreak);
   if (diff.added.length > 0 && status !== 'DRAFT') {
     throw new WorkshopActionError('This estimate has already been submitted and can no longer have lines added — edit an existing line instead.');
   }

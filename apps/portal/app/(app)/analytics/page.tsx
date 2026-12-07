@@ -44,7 +44,7 @@ export default async function BusinessAnalyticsPage({ searchParams }: { searchPa
   const maxMix = Math.max(1, ...a.diagnostic.mix.map((m) => m.value));
   const maxCust = Math.max(1, ...a.diagnostic.topCustomers.map((m) => m.value));
   const agingTotal = Math.max(1, a.position.receivables);
-  // This edition's areas (lib/modules.ts): without the Store or outside purchases (EPR) part of
+  // This edition's areas (lib/modules.ts): without the Store or Purchase Requests part of
   // the parts cost is not recorded, so profit figures say so; warranty rows only with Warranty on.
   const storeOn = moduleIsOn('inventory'), eprOn = featureOn('externalProcurement'), warrantyOn = moduleIsOn('warranty');
   const costNote = a.partsCostNote;
@@ -119,22 +119,22 @@ export default async function BusinessAnalyticsPage({ searchParams }: { searchPa
           <p className="mb-3 text-[11px] text-[var(--ejo-text-muted)]">Billed on completed jobs in the period ({warrantyOn ? 'warranty-covered lines included; ' : ''}goodwill and internal lines are given away, not earned).</p>
           <table className="w-full text-sm">
             <tbody>
-              {/* Store parts only with the Store on (a figure there still shows); EPR named only where outside purchases go through it. */}
-              {([['Labour', e.labour], ['Internal jobs (in-house work)', e.internalJobs], ...(storeOn || e.storeParts ? [['Store parts', e.storeParts]] : []), [eprOn ? 'Outside parts (bought through EPR)' : 'Parts', e.outsideParts], [eprOn ? 'Outside jobs (sublet through EPR)' : 'Outside jobs (sublet)', e.outsideJobs], ['Sundry', e.sundry]] as [string, number][]).map(([l, v]) => (
+              {/* Store parts only with the Store on (a figure there still shows); Purchase Requests named only where outside buying goes through them. */}
+              {([['Labour', e.labour], ['Internal jobs (in-house work)', e.internalJobs], ...(storeOn || e.storeParts ? [['Store parts', e.storeParts]] : []), [eprOn ? 'Parts bought outside (Purchase Requests)' : 'Parts', e.outsideParts], [eprOn ? 'Outside jobs (Purchase Requests)' : 'Outside jobs (sublet)', e.outsideJobs], ['Sundry', e.sundry]] as [string, number][]).map(([l, v]) => (
                 <tr key={l} className="border-t border-[var(--ejo-border)]"><td className="py-1.5 text-[var(--ejo-text)]">{l}</td><td className="py-1.5 text-right text-[var(--ejo-text)]">{naira(v)}</td><td className="w-14 py-1.5 text-right text-xs text-[var(--ejo-text-muted)]">{Math.round((v / earnedTotal) * 100)}%</td></tr>
               ))}
               <tr className="border-t-2 border-[var(--ejo-border)] font-semibold"><td className="py-1.5 text-[var(--ejo-text)]">Total sales</td><td className="py-1.5 text-right text-[var(--ejo-text)]">{naira(a.current.sales)}</td><td /></tr>
               <tr className="border-t border-[var(--ejo-border)] text-xs"><td className="py-1.5 text-[var(--ejo-text-muted)]">From Job Cards / from Vehicle Services</td><td className="py-1.5 text-right text-[var(--ejo-text-muted)]" colSpan={2}>{naira(e.jobCards)} / {naira(e.vehicleServices)}</td></tr>
             </tbody>
           </table>
-          {eprOn ? <p className="mt-2 text-[11px] text-[var(--ejo-text-muted)]">Outside parts and jobs are billed to the customer and paid for in cash through EPR, so the business keeps only the difference — shown below as outside purchases.</p> : null}
+          {eprOn ? <p className="mt-2 text-[11px] text-[var(--ejo-text-muted)]">Outside parts and jobs are billed to the customer and paid for in cash through Purchase Requests, so the business keeps only the difference — shown below as Purchase Requests. The MD sees the profit per job in Profit and cash.</p> : null}
         </div>
         <div className={card}>
           <T icon="trend-down" className="mb-1">Where the money goes</T>
           <p className="mb-3 text-[11px] text-[var(--ejo-text-muted)]">Costs of the jobs completed in the period, and money paid out in the period.</p>
           <table className="w-full text-sm">
             <tbody>
-              {([...(storeOn ? [['Store parts used (at their goods-receipt cost)', c.partsCost]] : []), ...(eprOn ? [['Outside purchases (EPR cash paid out)', c.subletCost]] : []), ['Refunds paid back to customers', c.refunds], ['Goodwill and internal work given away', c.givenAway]] as [string, number][]).map(([l, v]) => (
+              {([...(storeOn ? [['Store parts used (at their goods-receipt cost)', c.partsCost]] : []), ...(eprOn ? [['Purchase Requests (cash given)', c.subletCost]] : []), ['Refunds paid back to customers', c.refunds], ['Goodwill and internal work given away', c.givenAway]] as [string, number][]).map(([l, v]) => (
                 <tr key={l} className="border-t border-[var(--ejo-border)]"><td className="py-1.5 text-[var(--ejo-text)]">{l}</td><td className="py-1.5 text-right text-[var(--ejo-text)]">{naira(v)}</td></tr>
               ))}
               <tr className="border-t-2 border-[var(--ejo-border)] font-semibold"><td className="py-1.5 text-[var(--ejo-text)]">Gross profit on the work{costNote ? <span className="block text-[11px] font-normal text-[var(--ejo-text-muted)]">{costNote}</span> : null}</td><td className="py-1.5 text-right text-[var(--ejo-text)]">{naira(c.grossProfit)} · {pct(c.grossMargin)}</td></tr>

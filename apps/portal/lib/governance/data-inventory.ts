@@ -179,6 +179,10 @@ export const DATA_INVENTORY: Record<string, DataEntry> = {
   ExternalProcurementRequest: { tenancy: 'BRANCH', owner: 'branchId', classification: ['FINANCIAL'], lifecycle: 'STATE_MACHINE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   ExternalProcurementRequestLine: { tenancy: 'VIA_PARENT', owner: 'requestId', classification: ['FINANCIAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   ExternalProcurementSupplementaryLine: { tenancy: 'VIA_PARENT', owner: 'requestId', classification: ['FINANCIAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
+  // Stage 6: cash given, change returned and extra paid on a Purchase Request (staff only, never shown to a customer).
+  PurchaseCashMovement: { tenancy: 'VIA_PARENT', owner: 'requestId', classification: ['FINANCIAL', 'INTERNAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'NEVER' },
+  // Stage 6: an estimate line's cost price (staff only, never shown to a customer).
+  EstimateLineCost: { tenancy: 'VIA_PARENT', owner: 'lineItemId', classification: ['FINANCIAL', 'INTERNAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'NEVER' },
 
   // ── Warranty ───────────────────────────────────────────────────────
   WarrantyProvider: { tenancy: 'ORGANISATION', owner: 'organisationId', classification: ['INTERNAL'], lifecycle: 'ARCHIVE', retention: 'Life of the contract', ai: 'AUTHORISED_USER' },
