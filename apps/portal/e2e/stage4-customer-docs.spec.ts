@@ -124,10 +124,14 @@ test('the estimate with a Sundry line; the customer sees three groups and presse
   expect(mail.html).toContain('Parts &amp; Services');
   expect(mail.html).toContain('Sundry');
 
-  // The printed estimate (the PDF's layout) shows the three groups, Sundry included.
-  await open(page, `/print/job-cards/${J.id}/estimate`);
+  // The printed customer copy (the PDF's layout) shows the three groups, Sundry
+  // included, and never the internal line types. (The Organisation Copy, kept
+  // by the workshop, still lists each line's type.)
+  await open(page, `/print/job-cards/${J.id}/estimate?variant=client`);
+  await expect(page.getByText('Customer Estimate').first()).toBeVisible();
   await expect(page.locator('body')).toContainText('Sundry');
   await expect(page.locator('body')).toContainText('Parts & Services');
+  await expect(page.locator('body')).not.toContainText('External Part');
 
   await page.setViewportSize({ width: 390, height: 844 });
   await customerSignedIn(page, PORTAL_CUSTOMER);
