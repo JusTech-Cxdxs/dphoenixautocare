@@ -556,6 +556,8 @@ model User {
   importJobsApproved ImportJob[] @relation("ImportJobApprovedBy")
   importMappingProfilesCreated ImportMappingProfile[] @relation("ImportMappingProfileCreatedBy")
   suppliersCreated  Supplier[] @relation("SupplierCreatedBy")
+  jobCardPhotosTaken JobCardPhoto[] @relation("JobCardPhotoTakenBy")
+  checkInsAsConsultant JobCardCheckIn[] @relation("JobCardCheckInConsultant")
 }
 
 // One-to-one HR extension of User, keeping the identity table small.
@@ -798,6 +800,8 @@ model CustomerVehicle {
   // Body colour (optional), e.g. "Silver": typed freely, with suggestions
   // (lib/vehicle-colours.ts).
   colour       String?
+  // Engine capacity as the Job Order writes it, e.g. "2.4L" or "1800cc" (optional).
+  engineCapacity String?
   mileage       Int?     // last known odometer reading, updated at each Job Card check-in
   // The vehicle's own service interval, overriding the organisation's
   // default (Organisation.primaryServiceIntervalKm/Days) when set.
@@ -1016,6 +1020,10 @@ model JobCard {
   warrantyClaims WarrantyClaim[]
   gateExit VehicleGateExit?
   roadTestPermits RoadTestPermit[]
+  // Stage 2: the check-in Job Order (lights, fuel, inventory, signatures) and the job's photos.
+  checkIn        JobCardCheckIn?
+  inventoryItems JobCardInventoryItem[]
+  photos         JobCardPhoto[]
 }
 
 // One row per reported issue on a Job Card (e.g. "Fan not working",
@@ -5540,4 +5548,86 @@ model ExportSchedule {
   @@index([status, nextRunOn])
   @@index([organisationId, ownerId])
   @@map("export_schedules")
+}
+
+/// The check-in Job Order of a Job Card (D'Phoenix's paper form, page 1):
+/// dashboard warning lights, fuel level, service requested, section E
+/// observations and the two signatures. One per Job Card. Additive.
+model JobCardCheckIn {
+  id                  String    @id @default(cuid())
+  jobCardId           String    @unique
+  jobCard             JobCard   @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
+  /// FULL | THREE_QUARTERS | HALF | QUARTER | EMPTY (lib/check-in/job-order.ts)
+  fuelLevel           String?
+  /// The warning lights that were on (codes from lib/check-in/job-order.ts).
+  warningLights       String[]  @default([])
+  /// "Others": any other light, in words.
+  warningOther        String?
+  serviceRequested    String?
+  /// E. Scratches, dents and other observations.
+  observations        String?
+  /// The customer's on-screen signature (a small PNG), their name and when.
+  customerSignature   Bytes?
+  customerSignedName  String?
+  customerSignedAt    DateTime?
+  /// The service consultant (a staff record) and their on-screen signature.
+  consultantId        String?
+  consultant          User?     @relation("JobCardCheckInConsultant", fields: [consultantId], references: [id])
+  consultantSignature Bytes?
+  consultantSignedAt  DateTime?
+  /// When the check-in was finished and by whom; when its summary went to the customer.
+  completedAt         DateTime?
+  completedById       String?
+  summarySentAt       DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@map("job_card_check_ins")
+}
+
+/// One item of the vehicle inventory (sections A to D): Present, Missing or
+/// Damaged, with a note. phase CHECK_IN at check-in; RETURN when it is
+/// checked again before release (Stage 3).
+model JobCardInventoryItem {
+  id          String   @id @default(cuid())
+  jobCardId   String
+  jobCard     JobCard  @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
+  phase       String   @default("CHECK_IN")
+  /// The item's code (lib/check-in/job-order.ts), e.g. "a-spare-tyre".
+  code        String
+  /// PRESENT | MISSING | DAMAGED
+  state       String
+  note        String?
+  checkedById String?
+  checkedAt   DateTime @default(now())
+
+  @@unique([jobCardId, phase, code])
+  @@map("job_card_inventory_items")
+}
+
+/// A photo on a Job Card, stored in the private Supabase Storage bucket
+/// (objectPath). Timestamped, with who took it and the job stage it belongs to.
+model JobCardPhoto {
+  id          String    @id @default(cuid())
+  jobCardId   String
+  jobCard     JobCard   @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
+  /// CHECK_IN | EXAMINATION | WORK | QUALITY | COLLECTION (lib/workshop/photo-rules.ts)
+  stage       String
+  /// What it shows: a guided slot ("front", "dashboard", "vin" …) or an inventory item code.
+  slot        String?
+  objectPath  String    @unique
+  contentType String
+  sizeBytes   Int
+  width       Int?
+  height      Int?
+  caption     String?
+  takenById   String?
+  takenBy     User?     @relation("JobCardPhotoTakenBy", fields: [takenById], references: [id])
+  takenAt     DateTime  @default(now())
+  /// Removed photos are hidden, never deleted from the record (the object is removed from storage).
+  removedAt   DateTime?
+  removedById String?
+
+  @@index([jobCardId, stage])
+  @@map("job_card_photos")
 }

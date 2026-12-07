@@ -11,7 +11,8 @@
     "./whatsapp": "./src/whatsapp.ts",
     "./whatsapp-cloud": "./src/whatsapp-cloud.ts",
     "./whatsapp-templates": "./src/whatsapp-templates.ts",
-    "./estimate-sections": "./src/estimate-sections.ts"
+    "./estimate-sections": "./src/estimate-sections.ts",
+    "./photo-storage": "./src/photo-storage.ts"
   },
   "typesVersions": {
     "*": {
@@ -32,6 +33,9 @@
       ],
       "estimate-sections": [
         "src/estimate-sections.ts"
+      ],
+      "photo-storage": [
+        "src/photo-storage.ts"
       ]
     }
   }
