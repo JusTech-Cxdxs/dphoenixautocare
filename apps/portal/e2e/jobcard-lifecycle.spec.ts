@@ -316,7 +316,8 @@ test('quality check → completed → ready; balance paid; close approved; vehic
   try {
     await as(page, LIFE_MD);
     await open(page, S.url);
-    await page.getByTestId('status-release-link').click();
+    // The MD's way in: "Release the vehicle" in the job timeline.
+    await page.getByTestId('flow-release').click();
     await page.waitForURL(/\/release$/);
     const release = page.getByTestId('release-form');
     await expect(release.getByLabel('Name of the person collecting the vehicle')).toHaveValue(CUSTOMER.name);
