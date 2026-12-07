@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { CUSTOMER, SOLO_DESK, SOLO_OWNER, ORGANISATION_SLUG } from './people';
-import { as, open, waitOutcome, latestMail } from './helpers';
+import { as, open, waitOutcome, latestMail, urlError } from './helpers';
 import { db, freshVehicle } from './db';
 import { expectStatus, jcForm, recordPayment } from './workflows';
 
@@ -345,7 +345,9 @@ test('rework: opened from the finished job, linked both ways, the unpaid origina
   await form.locator('select[name="technicianId"]').selectOption(techId);
   await form.locator('input[name="complaints"]').first().fill(`Comeback after job card ${J.number}: knocking again`);
   await form.getByRole('button', { name: 'Open Job Card' }).click();
-  await waitOutcome(page, /error=/);
+  // Refused: the server sends the form back with its reason (waitOutcome would treat that as a failure).
+  await page.waitForURL(/error=/);
+  expect(urlError(page)).toContain('That job card is for another vehicle');
   await expect(page.getByText('That job card is for another vehicle')).toBeVisible();
 
   await open(page, J.url);
