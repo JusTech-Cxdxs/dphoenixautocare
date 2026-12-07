@@ -88,7 +88,7 @@ import { renderJobCardClosedStaffEmail } from '@/lib/email-templates/job-card-cl
 import { renderVehicleCheckedOutStaffEmail } from '@/lib/email-templates/vehicle-checked-out-staff';
 import { renderCustomerCollectionOverdueEmail } from '@/lib/email-templates/customer-collection-overdue';
 import { renderCustomerJobWorkUpdateEmail } from '@/lib/email-templates/customer-job-work-update';
-import { renderCustomerJobInProgressEmail } from '@/lib/email-templates/customer-job-in-progress';
+import { tellCustomerWorkStarted, tellCustomerWorkStartedLater } from '@/lib/workshop/work-started';
 import { renderCustomerQualityCheckEmail } from '@/lib/email-templates/customer-quality-check';
 import { renderCustomerJobCompletedEmail } from '@/lib/email-templates/customer-job-completed';
 import { INTERNAL_STEP_STATUSES, customerStatusMessage } from '@/lib/workshop/customer-status-messages';
@@ -1446,7 +1446,9 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
   // switches on "Tell customers about internal steps"
   // (Organisation.customerHearsInternalSteps, off in this edition). When the
   // work is complete the invoice email (issued above) tells them.
-  const firstStart = status === JobCardStatus.IN_PROGRESS && !isReworkTransition && priorStatus !== JobCardStatus.AWAITING_PARTS
+  // The first start only: no work start recorded before (an approval or a
+  // deposit that started the work has told the customer already).
+  const firstStart = status === JobCardStatus.IN_PROGRESS && !isReworkTransition && priorStatus !== JobCardStatus.AWAITING_PARTS && !jobCard.workStartedAt
     && !(await prisma.auditLog.count({ where: { entityType: 'JobCard', entityId: id, action: { in: ['job_card.status_updated', 'job_card.step_skipped'] }, metadata: { path: ['to'], equals: 'IN_PROGRESS' } } }).catch(() => 0));
   const internalSteps = priorStatus !== status && INTERNAL_STEP_STATUSES.includes(status)
     ? (await prisma.branch.findUnique({ where: { id: jobCard.branchId }, select: { businessUnit: { select: { organisation: { select: { customerHearsInternalSteps: true } } } } } }).catch(() => null))?.businessUnit.organisation.customerHearsInternalSteps === true
@@ -1479,12 +1481,8 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
       const waBase = { customerId: wa.customerId, related: wa.related };
 
       if (message === 'work_started') {
-        await whatsAppToCustomer({ ...waBase, key: 'job_work_started', values: { vehicle: wa.vehicle, record: wa.record, link: wa.link } });
-        await sendEmail(
-          jobCard.customer.email,
-          `Work on your vehicle has started: job card ${jobCard.jobNumber}`,
-          renderCustomerJobInProgressEmail(shared),
-        );
+        // The one sender for this message, whichever step starts the work.
+        await tellCustomerWorkStarted(id);
       } else if (message === 'rework') {
         // Only with Organisation.customerHearsInternalSteps on (off in this edition).
         await whatsAppToCustomer({ ...waBase, key: 'job_work_update', values: { vehicle: wa.vehicle, record: wa.record, link: wa.link, update: 'during our final checks we found something we want to put right before we hand the vehicle back, so it has gone back into the workshop for that work.' } });
@@ -3779,6 +3777,8 @@ export async function recordPayment(
     // compare-and-set move as an approval by link, portal or phone.
     const autoApprove = await startWorkIfReady(tx, jobCardId);
     return {
+      // No work start recorded before: the customer hears "work has started" (once per job).
+      firstStart: autoApprove && !now.workStartedAt,
       approvedByPayment: approvesNow,
       newTotal: afterNow,
       totalNow,
@@ -3820,6 +3820,8 @@ export async function recordPayment(
       metadata: { totalPaid: newTotal },
     });
   }
+  // The deposit started the work: the customer hears it, as when a colleague starts it.
+  if (settled.firstStart) tellCustomerWorkStartedLater(jobCardId);
 
   // "Payment recorded" goes to Finance and the Manager only. Other parties
   // only hear about the milestones below.

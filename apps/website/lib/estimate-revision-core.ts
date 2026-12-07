@@ -115,12 +115,17 @@ export async function waitingRevisionFor(jobCardId: string, customerId: string):
   return r ? viewOf(r) : null;
 }
 
-export type RevisionOutcome = { ok: true; answer: 'approve' | 'decline' } | { ok: false; reason: keyof typeof REVISION_PROBLEM };
+export type RevisionOutcome = { ok: true; answer: 'approve' | 'decline'; /** This answer was already recorded (a second press, or two at once): nothing changed or sent again. */ repeat?: boolean } | { ok: false; reason: keyof typeof REVISION_PROBLEM };
 
 /**
  * Records the customer's answer. By LINK: `token` (claimed once,
  * atomically, in the same transaction). In the PORTAL: `revisionId` on the
  * signed-in customer's own job (`customerId` from the session).
+ *
+ * The same answer twice (a double press, two at the same moment) changes
+ * nothing and tells nobody again: under the Job Card's row lock the second
+ * one finds it recorded and gets the same thanks (`repeat`). The Job Card is
+ * locked before the link is claimed, the same order as every other answer.
  */
 export async function recordRevisionAnswer(o: { via: 'LINK' | 'PORTAL'; answer: 'approve' | 'decline'; note: string | null; token?: string; revisionId?: string; customerId?: string; ipAddress?: string | null }): Promise<RevisionOutcome> {
   const now = new Date();
@@ -128,23 +133,33 @@ export async function recordRevisionAnswer(o: { via: 'LINK' | 'PORTAL'; answer: 
   try {
     const done = await prisma.$transaction(async (tx) => {
       let revisionId: string;
+      let tokenHash: string | null = null;
       if (o.via === 'LINK') {
         if (!isApprovalToken(o.token)) throw new Stop('not-found');
-        const tokenHash = hashApprovalToken(o.token);
-        const claim = await tx.estimateApprovalLink.updateMany({ where: { tokenHash, revisionId: { not: null }, usedAt: null, revokedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } });
-        if (claim.count !== 1) {
-          const l = await tx.estimateApprovalLink.findUnique({ where: { tokenHash }, select: { usedAt: true, revokedAt: true } });
-          throw new Stop(!l ? 'not-found' : l.usedAt ? 'used' : l.revokedAt ? 'revoked' : 'expired');
-        }
-        revisionId = (await tx.estimateApprovalLink.findUnique({ where: { tokenHash }, select: { revisionId: true } }))!.revisionId!;
+        tokenHash = hashApprovalToken(o.token);
+        const link = await tx.estimateApprovalLink.findUnique({ where: { tokenHash }, select: { revisionId: true } });
+        if (!link?.revisionId) throw new Stop('not-found');
+        revisionId = link.revisionId;
       } else {
         if (!o.revisionId || !o.customerId) throw new Stop('not-found');
         revisionId = o.revisionId;
       }
       const r = await tx.estimateRevision.findUnique({ where: { id: revisionId }, select: { estimate: { select: { jobCardId: true, jobCard: { select: { customerId: true } } } } } });
       if (!r || (o.via === 'PORTAL' && r.estimate.jobCard.customerId !== o.customerId)) throw new Stop('not-found');
-      // The Job Card's row lock, as for the estimate's own answer and a payment.
+      // The Job Card's row lock, as for the estimate's own answer and a payment (always before the link's row).
       await tx.$queryRaw`SELECT "id" FROM "job_cards" WHERE "id" = ${r.estimate.jobCardId} FOR UPDATE`;
+      const was = await tx.estimateRevision.findUnique({ where: { id: revisionId }, select: { customerApprovedAt: true, customerDeclinedAt: true } });
+      const repeat = Boolean(was && revisionAnswered(was, o.answer));
+      if (tokenHash) {
+        const claim = await tx.estimateApprovalLink.updateMany({ where: { tokenHash, revisionId: { not: null }, usedAt: null, revokedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } });
+        if (claim.count !== 1) {
+          const l = await tx.estimateApprovalLink.findUnique({ where: { tokenHash }, select: { usedAt: true, revokedAt: true } });
+          // Used just now for this same answer (pressed twice, or two at once): the same thanks, nothing again.
+          if (l?.usedAt && repeat) return null;
+          throw new Stop(!l ? 'not-found' : l.usedAt ? 'used' : l.revokedAt ? 'revoked' : 'expired');
+        }
+      }
+      if (repeat) return null;
       if (await tx.invoice.findUnique({ where: { jobCardId: r.estimate.jobCardId }, select: { id: true } })) throw new Stop('not-waiting');
       const applied = await answerEstimateRevision(tx, { revisionId, answer: o.answer, via: o.via, note: o.note, now });
       const row = (await tx.estimateRevision.findUnique({ where: { id: revisionId }, select: REVISION_SELECT }))!;
@@ -159,6 +174,8 @@ export async function recordRevisionAnswer(o: { via: 'LINK' | 'PORTAL'; answer: 
       });
       return row;
     });
+    // A repeat: the same thanks, and nobody is told twice.
+    if (!done) return { ok: true, answer: o.answer, repeat: true };
     tellStaff(done, o);
     return { ok: true, answer: o.answer };
   } catch (err) {
@@ -166,6 +183,28 @@ export async function recordRevisionAnswer(o: { via: 'LINK' | 'PORTAL'; answer: 
     if (err instanceof RevisionAnswerRefused) return { ok: false, reason: err.reason === 'not-found' ? 'not-found' : err.reason === 'line-in-use' ? 'line-in-use' : err.reason === 'answered' ? 'answered' : 'not-waiting' };
     throw err;
   }
+}
+
+/**
+ * Is this answer the one on record for the revision? Read only (for a form
+ * whose answer did not come back in time: app/api/estimate-answer). By the
+ * link's `token`, or the signed-in customer's own `revisionId`.
+ */
+export async function revisionAnswerOnRecord(o: { answer: 'approve' | 'decline'; token?: string; revisionId?: string; customerId?: string }): Promise<boolean> {
+  let revisionId = o.revisionId ?? null;
+  if (o.token) {
+    if (!isApprovalToken(o.token)) return false;
+    revisionId = (await prisma.estimateApprovalLink.findUnique({ where: { tokenHash: hashApprovalToken(o.token) }, select: { revisionId: true } }))?.revisionId ?? null;
+  }
+  if (!revisionId) return false;
+  const r = await prisma.estimateRevision.findUnique({ where: { id: revisionId }, select: { customerApprovedAt: true, customerDeclinedAt: true, estimate: { select: { jobCard: { select: { customerId: true } } } } } });
+  if (!r || (!o.token && r.estimate.jobCard.customerId !== o.customerId)) return false;
+  return revisionAnswered(r, o.answer);
+}
+
+/** This answer is the one already on record for the revision (approved, or declined). */
+export function revisionAnswered(r: { customerApprovedAt: Date | null; customerDeclinedAt: Date | null }, answer: 'approve' | 'decline'): boolean {
+  return answer === 'approve' ? Boolean(r.customerApprovedAt) : Boolean(r.customerDeclinedAt) && !r.customerApprovedAt;
 }
 
 function tellStaff(r: RevisionRow, o: { via: 'LINK' | 'PORTAL'; answer: 'approve' | 'decline'; note: string | null }): void {

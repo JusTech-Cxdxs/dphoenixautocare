@@ -4,7 +4,7 @@ import { Icon } from './Icon';
 export type BankDetails = { bankName: string | null; accountName: string | null; accountNumber: string | null };
 
 /** A usable account has a bank, a name and a number with digits. */
-function usable(b: BankDetails | null | undefined): b is { bankName: string; accountName: string; accountNumber: string } {
+export function bankUsable(b: BankDetails | null | undefined): b is { bankName: string; accountName: string; accountNumber: string } {
   return Boolean(b?.bankName && b.accountName && b.accountNumber && /\d{6,}/.test(b.accountNumber));
 }
 
@@ -14,7 +14,7 @@ function usable(b: BankDetails | null | undefined): b is { bankName: string; acc
  * pay-in-person option.
  */
 export function PayHow({ branchBank, reference, compact = false }: { branchBank?: BankDetails | null; reference?: string; compact?: boolean }) {
-  const bank = usable(branchBank) ? branchBank : null;
+  const bank = bankUsable(branchBank) ? branchBank : null;
   const rows: { label: string; value: string; copy?: boolean }[] = bank
     ? [
         { label: 'Bank', value: bank.bankName },

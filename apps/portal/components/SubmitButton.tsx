@@ -1,7 +1,9 @@
 'use client';
 
+import { useContext } from 'react';
 import { useFormStatus } from 'react-dom';
 import { EjoSpinner } from './EjoSpinner';
+import { SavingContext } from './useSave';
 
 /**
  * Submit button for server-action forms. Disabled while pending (prevents
@@ -28,7 +30,10 @@ export function SubmitButton({
   /** A second submit on the same form that runs a different server action (the reliable way). */
   formAction?: (f: FormData) => void | Promise<void>;
 }) {
-  const { pending } = useFormStatus();
+  // Inside a SaveForm (or a useSave form): its own "on its way", which ends when the server answers.
+  const saving = useContext(SavingContext);
+  const status = useFormStatus();
+  const pending = saving ?? status.pending;
   return (
     <button
       type="submit"

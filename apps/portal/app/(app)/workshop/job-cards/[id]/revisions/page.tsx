@@ -12,6 +12,7 @@ import { SubmitButton } from '@/components/SubmitButton';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { BackLink, PageTitle } from '@/components/ui';
 import { nairaText } from '@/lib/whatsapp-messages';
+import { SaveForm } from '@/components/SaveForm';
 
 const input = 'min-h-11 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
 const card = 'rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-4 sm:p-5';
@@ -256,9 +257,9 @@ function OpenRevision({ rev, jobCardId, data }: { rev: RevisionView; jobCardId: 
           </details>
 
           <div className="mt-4 flex flex-wrap gap-2">
-            <form action={submitEstimateRevisionFormAction}>{hidden}
+            <SaveForm action={submitEstimateRevisionFormAction}>{hidden}
               <SubmitButton label={data.mayApprove ? 'Approve the extra work' : 'Send to the MD for approval'} pendingLabel="Sending…" className={primary} />
-            </form>
+            </SaveForm>
             <form action={withdrawEstimateRevisionFormAction}>{hidden}
               <SubmitButton label="Withdraw" pendingLabel="Withdrawing…" className={plain} />
             </form>
@@ -269,9 +270,9 @@ function OpenRevision({ rev, jobCardId, data }: { rev: RevisionView; jobCardId: 
       {rev.status === 'SUBMITTED' ? (
         data.mayApprove ? (
           <div className="mt-4 grid gap-3 border-t border-[var(--ejo-border)] pt-4">
-            <form action={approveEstimateRevisionFormAction}>{hidden}
+            <SaveForm action={approveEstimateRevisionFormAction}>{hidden}
               <SubmitButton label="Approve the extra work" pendingLabel="Approving…" className={primary} />
-            </form>
+            </SaveForm>
             <form action={sendEstimateRevisionBackFormAction} className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">{hidden}
               <div>
                 <label className={lbl} htmlFor="rv-back">Or send it back: what needs to change?</label>
@@ -287,7 +288,7 @@ function OpenRevision({ rev, jobCardId, data }: { rev: RevisionView; jobCardId: 
         data.mayDesk ? (
           <div className="mt-4 grid gap-4 border-t border-[var(--ejo-border)] pt-4">
             <RevisionSendPanel revisionId={rev.id} sentBefore={Boolean(rev.customerNotifiedAt)} />
-            <form action={recordEstimateRevisionAnswerFormAction} className="grid gap-2 sm:grid-cols-2" data-testid="revision-record-answer">{hidden}
+            <SaveForm action={recordEstimateRevisionAnswerFormAction} className="grid gap-2 sm:grid-cols-2" data-testid="revision-record-answer">{hidden}
               <p className="text-sm font-medium text-[var(--ejo-text)] sm:col-span-2">The customer answered by phone or WhatsApp</p>
               <div>
                 <label className={lbl} htmlFor="rv-via">How</label>
@@ -305,7 +306,7 @@ function OpenRevision({ rev, jobCardId, data }: { rev: RevisionView; jobCardId: 
                 <button type="submit" name="answer" value="approve" className={primary} data-testid="revision-customer-approve">Customer approved</button>
                 <button type="submit" name="answer" value="decline" className={plain} data-testid="revision-customer-decline">Customer declined</button>
               </div>
-            </form>
+            </SaveForm>
             {data.mayApprove ? (
               <form action={sendEstimateRevisionBackFormAction} className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">{hidden}
                 <div>

@@ -132,7 +132,7 @@ test('approval by phone: the front desk, the supervisor or a Manager; who they s
   assert.match(phone, /if \(who\.length < 2\) throw/, 'who they spoke with is required');
   assert.match(phone, /lockExisting\(tx, 'jobCard', \[jobCardId\]/);
   assert.match(phone, /customerApprovedVia: via, customerApprovedByStaffId: user\.id/);
-  assert.match(phone, /return startWorkIfReady\(tx, jobCardId\);/);
+  assert.match(phone, /const started = await startWorkIfReady\(tx, jobCardId\);/);
   assert.match(phone, /action: 'estimate\.customer_approved'/);
   const taker = body(a, 'requireAnswerTaker');
   for (const k of ["allows('workshop.customer.notify'", "allows('workshop.estimate.final_approve'", 'user.id === jc.supervisorId']) assert.ok(taker.includes(k), k);

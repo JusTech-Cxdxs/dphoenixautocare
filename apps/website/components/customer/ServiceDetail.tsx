@@ -3,7 +3,7 @@ import type { ServiceItem } from '@/lib/customer-portal/data';
 import { fmtDate, fmtDateTime, itemKindLabel, naira, COLLECTION_FRIENDLY_NOTICE_DAYS } from '@/lib/customer-portal/format';
 import { EstimateAnswerForm } from '@/components/EstimateAnswerForm';
 import { Badge, BackLink, Card, KeyValue, Notice, SectionTitle, Stepper, Timeline, type TimelineEntry } from './ui';
-import { PayHow, type BankDetails } from './PayHow';
+import { PayHow, bankUsable, type BankDetails } from './PayHow';
 import { Meter } from './Charts';
 import { Icon } from './Icon';
 import { moduleOn } from '@/lib/edition';
@@ -17,6 +17,8 @@ const groupOf = (type: string) => (type === 'LABOUR' ? 'Labour' : type === 'SUND
 
 /** How long after an approval that started the work at once the thanks stays on the visit page. */
 const JUST_APPROVED_MS = 30 * 60 * 1000;
+/** The work is under way (not yet ready for collection): the only time the "we have started" thanks shows. */
+const WORK_UNDER_WAY: readonly string[] = ['IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK'];
 
 const METHOD: Record<string, string> = { BANK_TRANSFER: 'Bank transfer', CASH: 'Cash' };
 
@@ -97,26 +99,34 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
       </section>
 
       {/* What needs doing now */}
+      {/* The approval and its confirmation: one Notice, the form always its only
+          child, so the answer given here (and, after "Approve and pay", the
+          amount and bank details) stays on screen when the page refreshes,
+          even when the work starts at once. The form shows the page's own
+          words only until it has an answer of its own: one message, never two. */}
       {item.awaitingApproval && item.kind === 'jc' ? (
         <Notice tone="attention" icon="receipt">
-          {item.answer?.approvedAt ? (
-            <><strong>Thank you — you approved the estimate on {fmtDate(item.answer.approvedAt)}.</strong> Work starts as soon as the deposit of <strong>{naira(m.depositDue ?? 0)}</strong> ({m.depositPercent}% of the estimate) is received. Details on how to pay are below.</>
-          ) : (
-            <>
-              <strong>Your approval is needed.</strong> Please look over the estimate below and approve it{item.approvalDeadline ? <> by <strong>{fmtDate(item.approvalDeadline)}</strong></> : null}
-              {(m.depositDue ?? 0) > 0 ? <>, and pay the deposit of <strong>{naira(m.depositDue ?? 0)}</strong> ({m.depositPercent}% of the estimate) — details on how to pay are below. We start as soon as both are in.</> : <> and we’ll start straight away.</>}
-            </>
-          )}
-          {/* Kept in the same place once approved, so the answer (and, after
-              "Approve and pay", the amount and bank details) stays on screen
-              when the page refreshes; on a later visit it shows nothing. */}
-          <EstimateAnswerForm jobCardId={item.id} declined={Boolean(item.answer?.declinedAt)} answered={Boolean(item.answer?.approvedAt)} mayPay={mayPay} className="mt-4" />
+          <EstimateAnswerForm
+            jobCardId={item.id} declined={Boolean(item.answer?.declinedAt)} answered={Boolean(item.answer?.approvedAt)} mayPay={mayPay} className="mt-4"
+            note={item.answer?.approvedAt ? (
+              <><strong>Thank you — you approved the estimate on {fmtDate(item.answer.approvedAt)}.</strong> Work starts as soon as the deposit of <strong>{naira(m.depositDue ?? 0)}</strong> ({m.depositPercent}% of the estimate) is received. {bankUsable(branch?.bank) ? 'Details on how to pay are below.' : 'Please call the branch for how to pay it.'}</>
+            ) : (
+              <>
+                <strong>Your approval is needed.</strong> Please look over the estimate below and approve it{item.approvalDeadline ? <> by <strong>{fmtDate(item.approvalDeadline)}</strong></> : null}
+                {(m.depositDue ?? 0) > 0 ? <>, and pay the deposit of <strong>{naira(m.depositDue ?? 0)}</strong> ({m.depositPercent}% of the estimate){bankUsable(branch?.bank) ? ' — details on how to pay are below' : ' — please call the branch for how to pay it'}. We start as soon as both are in.</> : <> and we’ll start straight away.</>}
+              </>
+            )}
+          />
         </Notice>
-      ) : item.kind === 'jc' && item.answer?.approvedAt && Date.now() - new Date(item.answer.approvedAt).getTime() < JUST_APPROVED_MS ? (
-        /* Approved with nothing to wait for: the work starts at once and the
-           approval form above is gone, so the thanks stays on screen here. */
+      ) : item.kind === 'jc' && item.answer?.approvedAt && WORK_UNDER_WAY.includes(item.status) && Date.now() - new Date(item.answer.approvedAt).getTime() < JUST_APPROVED_MS ? (
+        /* Approved with nothing to wait for: the work started at once. Shown
+           only while the work is under way (never once the vehicle is ready
+           or collected). */
         <Notice tone="success" icon="receipt">
-          <strong data-testid="estimate-just-approved">Thank you — you approved the estimate on {fmtDate(item.answer.approvedAt)}.</strong> We have started the work.{owe > 0 && item.phase === 'active' ? <> Details on how to pay are below.</> : null}
+          <EstimateAnswerForm
+            jobCardId={item.id} answered mayPay={mayPay} className="mt-4"
+            note={<><strong data-testid="estimate-just-approved">Thank you — you approved the estimate on {fmtDate(item.answer.approvedAt)}.</strong> We have started the work.{owe > 0 ? <> {bankUsable(branch?.bank) ? 'Details on how to pay are below.' : 'Please call the branch for how to pay the balance.'}</> : null}</>}
+          />
         </Notice>
       ) : item.awaitingApproval ? (
         <Notice tone="attention" icon="receipt">

@@ -5,6 +5,7 @@ import { SubmitButton } from '@/components/SubmitButton';
 import { formatDateTime } from '@/lib/utils/format-date';
 import { IdempotencyKey } from '@/components/IdempotencyKey';
 import { WhatsAppLink } from '@/components/WhatsAppLink';
+import { SaveForm } from '@/components/SaveForm';
 
 type RefundRow = {
   id: string;
@@ -98,7 +99,7 @@ export function RefundsPanel({
       ) : null}
 
       {remaining > 0 && canRefundNow && canRecord ? (
-        <form action={recordRefundFormAction} className="mt-4 space-y-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] p-4">
+        <SaveForm action={recordRefundFormAction} className="mt-4 space-y-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] p-4">
                   <IdempotencyKey />
           <FormPendingOverlay />
           {isJobCard ? <input type="hidden" name="jobCardId" value={target.jobCardId} /> : <input type="hidden" name="vehicleServiceId" value={target.vehicleServiceId} />}
@@ -155,7 +156,7 @@ export function RefundsPanel({
             pendingLabel="Recording…"
             className="w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white hover:opacity-90"
           />
-        </form>
+        </SaveForm>
       ) : remaining > 0 && canRefundNow ? (
         <p className="mt-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/40 bg-[var(--ejo-warning)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]">
           Waiting on Finance to refund {naira(remaining)} to the customer.

@@ -43,7 +43,7 @@ test('the customer’s words: approve the estimate (link, portal or phone); no h
     assert.doesNotMatch(read(f), /MINIMUM_DEPOSIT_FRACTION|minimum deposit of|Paying the minimum deposit/, f);
   }
   const detail = read('components/customer/ServiceDetail.tsx');
-  assert.match(detail, /<EstimateAnswerForm jobCardId=\{item\.id\}/, 'the signed-in customer answers on their own Job Card page');
+  assert.match(detail, /<EstimateAnswerForm\s+jobCardId=\{item\.id\}/, 'the signed-in customer answers on their own Job Card page');
 });
 
 test('the approval link is never kept in the visit counts', () => {

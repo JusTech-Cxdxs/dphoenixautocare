@@ -9,6 +9,8 @@ import { logCustomerError } from '@/lib/error-events';
 import { renderEstimateAnswerStaffEmail } from '@/lib/email-templates/estimate-answer';
 import { naira } from '@/lib/customer-portal/format';
 import { whatsAppToStaff } from '@/lib/whatsapp';
+import { tellCustomerWorkStarted } from '@/lib/work-started';
+import type { EstimateAnswer, PayDetails } from '@/lib/estimate-answer-words';
 
 /**
  * The customer's own answer to a Job Card estimate, from the customer
@@ -20,6 +22,12 @@ import { whatsAppToStaff } from '@/lib/whatsapp';
  *    about, on a Job Card still Awaiting Customer Approval, can be answered.
  *  - A link is used once: claimed with one atomic update (unused, not
  *    revoked, not expired) inside the same transaction as the answer.
+ *  - The same answer twice (a double press, two presses at the same
+ *    moment, a second tab) changes nothing and sends nothing again: under
+ *    the Job Card's row lock the second one finds the answer already
+ *    recorded and gets the same thanks (`repeat`). The lock is always taken
+ *    before the link's row, as the staff portal does, so the two never wait
+ *    on each other.
  *  - Approving starts the work when no deposit applies (or it is already
  *    paid): the same rule as the staff portal (@ejo/utils workMayStart),
  *    under the Job Card's row lock, compare-and-set from Awaiting Customer
@@ -29,13 +37,11 @@ import { whatsAppToStaff } from '@/lib/whatsapp';
  *    the Job Card's opener and supervisor are emailed.
  */
 
-export type EstimateAnswer = 'approve' | 'decline';
+export type { EstimateAnswer, PayDetails } from '@/lib/estimate-answer-words';
 export type AnswerVia = 'LINK' | 'PORTAL';
-/** Stage 4 "Approve and pay": what to pay and where, shown once the estimate is approved. */
-export type PayDetails = { amount: number; isDeposit: boolean; bankName: string; accountName: string; accountNumber: string; reference: string };
 
 export type AnswerOutcome =
-  | { ok: true; answer: EstimateAnswer; workStarted: boolean; pay: PayDetails | null }
+  | { ok: true; answer: EstimateAnswer; workStarted: boolean; pay: PayDetails | null; /** The branch has bank details to pay into (else the customer is told to call). */ bankOnFile: boolean; /** The deposit still to pay before work starts (0 when none). */ depositDue: number; /** The same answer was already recorded (a second press, or two at once): nothing was changed or sent again. */ repeat?: boolean }
   | { ok: false; reason: 'not-found' | 'used' | 'revoked' | 'expired' | 'not-waiting' | 'answered' };
 
 /** Why a link cannot be used, in the customer's words. */
@@ -152,17 +158,13 @@ export async function recordEstimateAnswer(o: { via: AnswerVia; answer: Estimate
   try {
     const done = await prisma.$transaction(async (tx) => {
       let jobCardId: string;
+      let tokenHash: string | null = null;
       if (o.via === 'LINK') {
         if (!isApprovalToken(o.token)) throw new Refused('not-found');
-        const tokenHash = hashApprovalToken(o.token);
-        // Single use: only an unused, unrevoked, unexpired link is claimed — one answer, ever.
-        const claim = await tx.estimateApprovalLink.updateMany({ where: { tokenHash, usedAt: null, revokedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } });
-        if (claim.count !== 1) {
-          const l = await tx.estimateApprovalLink.findUnique({ where: { tokenHash }, select: { usedAt: true, revokedAt: true } });
-          throw new Refused(!l ? 'not-found' : l.usedAt ? 'used' : l.revokedAt ? 'revoked' : 'expired');
-        }
+        tokenHash = hashApprovalToken(o.token);
         const link = await tx.estimateApprovalLink.findUnique({ where: { tokenHash }, select: { estimate: { select: { jobCardId: true } } } });
-        jobCardId = link!.estimate.jobCardId;
+        if (!link) throw new Refused('not-found');
+        jobCardId = link.estimate.jobCardId;
       } else {
         if (!o.jobCardId || !o.customerId) throw new Refused('not-found');
         jobCardId = o.jobCardId;
@@ -172,8 +174,22 @@ export async function recordEstimateAnswer(o: { via: AnswerVia; answer: Estimate
       const jc = await tx.jobCard.findUnique({ where: { id: jobCardId }, select: JOB_SELECT });
       // In the portal, only the signed-in customer's own Job Card; anything else reads as "not found".
       if (!jc || (o.via === 'PORTAL' && jc.customerId !== o.customerId)) throw new Refused('not-found');
+      if (tokenHash) {
+        // Single use: only an unused, unrevoked, unexpired link is claimed — one answer, ever.
+        const claim = await tx.estimateApprovalLink.updateMany({ where: { tokenHash, usedAt: null, revokedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } });
+        if (claim.count !== 1) {
+          const l = await tx.estimateApprovalLink.findUnique({ where: { tokenHash }, select: { usedAt: true, revokedAt: true } });
+          // The link was just used for this same answer (pressed twice, or two at once): the same thanks, nothing again.
+          if (l && sameAnswer(jc, o.answer, Boolean(l.usedAt))) return { jc, workStarted: workUnderWay(jc), figures: estimateFigures(jc), repeat: true, firstStart: false };
+          throw new Refused(!l ? 'not-found' : l.usedAt ? 'used' : l.revokedAt ? 'revoked' : 'expired');
+        }
+      }
+      // Already approved (a second press, two at once, or another tab): the same thanks, nothing recorded or sent again.
+      if (o.answer === 'approve' && jc.estimate?.customerApprovedAt) return { jc, workStarted: workUnderWay(jc), figures: estimateFigures(jc), repeat: true, firstStart: false };
       if (!awaitingAnswer(jc)) throw new Refused('not-waiting');
       if (jc.estimate!.customerApprovedAt) throw new Refused('answered');
+      // Declined already, in the portal (where Decline is no longer offered once given): a repeat of the same press.
+      if (o.via === 'PORTAL' && sameAnswer(jc, o.answer, true)) return { jc, workStarted: false, figures: estimateFigures(jc), repeat: true, firstStart: false };
       const estimateId = jc.estimate!.id;
       if (o.answer === 'approve') {
         const set = await tx.estimate.updateMany({
@@ -192,6 +208,8 @@ export async function recordEstimateAnswer(o: { via: AnswerVia; answer: Estimate
         const moved = await tx.jobCard.updateMany({ where: { id: jobCardId, status: 'AWAITING_CUSTOMER_APPROVAL' }, data: { status: 'IN_PROGRESS', workStartedAt: jc.workStartedAt ?? now } });
         workStarted = moved.count === 1;
       }
+      // The first start of the work on this job (none recorded before, read under the lock): the customer hears once.
+      const firstStart = workStarted && !jc.workStartedAt;
       // The business event (no note text, never the link): drives the staff portal's bell and the Job Card's history.
       await tx.auditLog.create({
         data: {
@@ -202,14 +220,79 @@ export async function recordEstimateAnswer(o: { via: AnswerVia; answer: Estimate
           ipAddress: o.ipAddress ?? null,
         },
       });
-      return { jc, workStarted, figures: f };
+      // The move itself, in the Job Card's history, as when staff record the approval.
+      if (workStarted) {
+        await tx.auditLog.create({
+          data: {
+            organisationId: jc.branch.businessUnit.organisationId, userId: null,
+            action: 'job_card.status_updated', entityType: 'JobCard', entityId: jobCardId,
+            metadata: { from: 'AWAITING_CUSTOMER_APPROVAL', to: 'IN_PROGRESS', actor: 'customer', reason: o.via === 'LINK' ? 'The customer approved by the link' : 'The customer approved in the client portal' },
+            ipAddress: o.ipAddress ?? null,
+          },
+        });
+      }
+      return { jc, workStarted, figures: f, repeat: false, firstStart };
     });
-    tellStaff(done.jc, o, done.workStarted, done.figures.depositDue);
-    return { ok: true, answer: o.answer, workStarted: done.workStarted, pay: o.answer === 'approve' && mayPayFirst(done.jc) ? payDetailsFor(done.jc, done.figures) : null };
+    // Staff hear once (never again for a repeat), and the customer gets
+    // "work has started" once: only when this answer started it for the first time.
+    if (!done.repeat) tellStaff(done.jc, o, done.workStarted, done.figures.depositDue);
+    if (done.firstStart) {
+      const id = done.jc.id;
+      const send = () => tellCustomerWorkStarted(id).catch((err) => logCustomerError('estimate.answer.work_started', err));
+      try { after(send); } catch { void send(); }
+    }
+    return { ok: true, answer: o.answer, workStarted: done.workStarted, pay: o.answer === 'approve' && mayPayFirst(done.jc) ? payDetailsFor(done.jc, done.figures) : null, bankOnFile: bankOnFile(done.jc), depositDue: done.figures.depositDue, ...(done.repeat ? { repeat: true } : {}) };
   } catch (err) {
     if (err instanceof Refused) return { ok: false, reason: err.reason };
     throw err;
   }
+}
+
+/** The branch has an account to pay into (else the customer is told to call the branch). */
+export function bankOnFile(jc: Pick<JobRow, 'branch'>): boolean {
+  const b = jc.branch;
+  // The same test as the visit page's pay box (components/customer/PayHow bankUsable).
+  return Boolean(b.bankName && b.bankAccountName && b.bankAccountNumber && /\d{6,}/.test(b.bankAccountNumber));
+}
+
+/**
+ * What the customer's answer on record is, read only (for a form whose
+ * answer did not come back in time: app/api/estimate-answer). By the link's
+ * `token`, or the signed-in customer's own `jobCardId`. Null when the
+ * estimate has no such answer, or the job is not theirs.
+ */
+export async function answerOnRecord(o: { answer: EstimateAnswer; token?: string; jobCardId?: string; customerId?: string }): Promise<Extract<AnswerOutcome, { ok: true }> | null> {
+  let jobCardId = o.jobCardId ?? null;
+  if (o.token) {
+    if (!isApprovalToken(o.token)) return null;
+    const link = await prisma.estimateApprovalLink.findUnique({ where: { tokenHash: hashApprovalToken(o.token) }, select: { estimate: { select: { jobCardId: true } } } });
+    jobCardId = link?.estimate.jobCardId ?? null;
+  }
+  if (!jobCardId) return null;
+  const jc = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: JOB_SELECT });
+  if (!jc || (!o.token && jc.customerId !== o.customerId)) return null;
+  if (!sameAnswer(jc, o.answer, true)) return null;
+  const f = estimateFigures(jc);
+  return { ok: true, answer: o.answer, workStarted: o.answer === 'approve' && workUnderWay(jc), pay: o.answer === 'approve' && mayPayFirst(jc) ? payDetailsFor(jc, f) : null, bankOnFile: bankOnFile(jc), depositDue: f.depositDue, repeat: true };
+}
+
+/**
+ * This answer is already the one on record: approved (whatever happened
+ * since), or declined and not approved since. A decline counts as the same
+ * only when `declineCounts` (the link that took it, or the portal, which no
+ * longer offers Decline once given); a fresh link after a decline takes a
+ * new one.
+ */
+export function sameAnswer(jc: Pick<JobRow, 'estimate'>, answer: EstimateAnswer, declineCounts: boolean): boolean {
+  const e = jc.estimate;
+  if (!e) return false;
+  if (answer === 'approve') return Boolean(e.customerApprovedAt);
+  return declineCounts && Boolean(e.customerDeclinedAt) && !e.customerApprovedAt;
+}
+
+/** The work has started (the approval, or a payment, moved the Job Card on). */
+function workUnderWay(jc: Pick<JobRow, 'status' | 'workStartedAt'>): boolean {
+  return String(jc.status) !== 'AWAITING_CUSTOMER_APPROVAL' && Boolean(jc.workStartedAt);
 }
 
 /** The Job Card's opener and supervisor are emailed, after the response (a slow mail server never delays the customer). */

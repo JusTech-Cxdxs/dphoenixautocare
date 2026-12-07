@@ -3,6 +3,7 @@ import { approveCreditNoteFormAction, declineCreditNoteFormAction, requestCredit
 import { formatDateTime } from '@/lib/utils/format-date';
 import { SubmitButton } from './SubmitButton';
 import { FormPendingOverlay } from './FormPendingOverlay';
+import { SaveForm } from '@/components/SaveForm';
 
 const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const STATUS: Record<string, string> = { REQUESTED: 'Waiting for the MD', APPROVED: 'Approved', DECLINED: 'Declined' };
@@ -38,13 +39,13 @@ export function CreditNotesPanel({ jobCardId, invoiceId, rows, mayAsk, mayApprov
               {r.declineNote ? <p className="mt-1 text-xs text-[var(--ejo-error)]">Why it was declined: {r.declineNote}</p> : null}
               {r.status === 'REQUESTED' && mayApprove ? (
                 <div className="mt-2 flex flex-wrap items-end gap-2">
-                  <form action={approveCreditNoteFormAction}>
+                  <SaveForm action={approveCreditNoteFormAction}>
                     <FormPendingOverlay />
                     <input type="hidden" name="jobCardId" value={jobCardId} />
                     <input type="hidden" name="creditNoteId" value={r.id} />
                     <SubmitButton label="Approve credit note" pendingLabel="Approving…" className="inline-flex min-h-10 items-center rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-3 text-xs font-semibold text-white" />
-                  </form>
-                  <form action={declineCreditNoteFormAction} className="flex flex-wrap items-end gap-2">
+                  </SaveForm>
+                  <SaveForm action={declineCreditNoteFormAction} className="flex flex-wrap items-end gap-2">
                     <FormPendingOverlay />
                     <input type="hidden" name="jobCardId" value={jobCardId} />
                     <input type="hidden" name="creditNoteId" value={r.id} />
@@ -52,7 +53,7 @@ export function CreditNotesPanel({ jobCardId, invoiceId, rows, mayAsk, mayApprov
                       <input name="note" required minLength={3} maxLength={300} className={`${input} mt-1`} />
                     </label>
                     <SubmitButton label="Decline" pendingLabel="Declining…" className={small} />
-                  </form>
+                  </SaveForm>
                 </div>
               ) : null}
             </li>
@@ -63,7 +64,7 @@ export function CreditNotesPanel({ jobCardId, invoiceId, rows, mayAsk, mayApprov
       {mayAsk && left > 0 ? (
         <details className="mt-3">
           <summary className="cursor-pointer text-sm font-medium text-[var(--ejo-primary)]" data-testid="credit-note-ask-open">Ask for a credit note</summary>
-          <form action={requestCreditNoteFormAction} className="mt-2 grid gap-2 sm:grid-cols-[10rem_1fr_auto] sm:items-end" data-testid="credit-note-ask">
+          <SaveForm action={requestCreditNoteFormAction} className="mt-2 grid gap-2 sm:grid-cols-[10rem_1fr_auto] sm:items-end" data-testid="credit-note-ask">
             <FormPendingOverlay />
             <input type="hidden" name="jobCardId" value={jobCardId} />
             <input type="hidden" name="invoiceId" value={invoiceId} />
@@ -74,7 +75,7 @@ export function CreditNotesPanel({ jobCardId, invoiceId, rows, mayAsk, mayApprov
               <input name="reason" required minLength={3} maxLength={300} className={`${input} mt-1`} />
             </label>
             <SubmitButton label="Send to the MD" pendingLabel="Sending…" className={small} />
-          </form>
+          </SaveForm>
         </details>
       ) : null}
     </div>

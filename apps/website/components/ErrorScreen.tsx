@@ -58,6 +58,12 @@ export function ErrorScreen({ error, reset, title, message, homeHref = '/', home
     startTransition(() => { router.refresh(); reset(); });
   };
 
+  // Back to where the person came from (a page opened straight from a link has nowhere to go back to: home).
+  const goBack = () => {
+    if (window.history.length > 1) window.history.back();
+    else window.location.assign(homeHref);
+  };
+
   const copy = async () => {
     if (!ref) return;
     try {
@@ -105,6 +111,7 @@ export function ErrorScreen({ error, reset, title, message, homeHref = '/', home
           </div>
         ) : null}
         <div className="mt-6 flex flex-col-reverse justify-center gap-2 sm:flex-row sm:gap-3">
+          <button type="button" onClick={goBack} className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-4 py-2 text-sm font-medium text-[var(--ejo-text)] transition hover:-translate-y-0.5 hover:bg-[var(--ejo-bg)] motion-reduce:transform-none">Go back</button>
           <Link href={homeHref} className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-4 py-2 text-sm font-medium text-[var(--ejo-text)] transition hover:-translate-y-0.5 hover:bg-[var(--ejo-bg)] motion-reduce:transform-none">{homeLabel}</Link>
           <button type="button" onClick={retry} className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white transition hover:-translate-y-0.5 hover:opacity-90 motion-reduce:transform-none">Try again</button>
         </div>

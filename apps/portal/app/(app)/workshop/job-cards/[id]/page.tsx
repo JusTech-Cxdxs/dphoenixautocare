@@ -83,6 +83,7 @@ import { jobCardNoticesFor, customerCanWhatsApp, customerWhatsAppUrl, jobCardNot
 import { workshopContactFor } from '@/lib/workshop-core';
 import { websiteBaseUrl } from '@/lib/portal-url';
 import { customerLinks } from '@/lib/customer-links-core';
+import { SaveForm } from '@/components/SaveForm';
 
 // Switched per edition (the D'Phoenix Autocare edition has no Store, Warranty
 // or outside-purchase approvals): their parts of this page are hidden, the
@@ -1507,7 +1508,7 @@ export default async function JobCardDetailPage({
                     ) : null}
                     <details className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2">
                       <summary className="cursor-pointer text-xs font-medium text-[var(--ejo-text)]">Customer approved by phone or WhatsApp</summary>
-                      <form action={recordCustomerApprovalByPhoneFormAction} className="mt-2 space-y-2">
+                      <SaveForm action={recordCustomerApprovalByPhoneFormAction} className="mt-2 space-y-2">
                         <FormPendingOverlay />
                         <input type="hidden" name="jobCardId" value={jobCard.id} />
                         <fieldset className="flex flex-wrap gap-3 text-xs text-[var(--ejo-text)]">
@@ -1520,7 +1521,7 @@ export default async function JobCardDetailPage({
                         <input name="note" maxLength={500} placeholder="Note (optional), e.g. the time of the call" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-2 py-2 text-xs text-[var(--ejo-text)]" />
                         <p className="text-[11px] text-[var(--ejo-text-muted)]">Recorded with your name. {minimumDeposit > 0 ? `The work starts once the deposit (${formatNaira(minimumDeposit)}) is paid.` : 'No deposit applies, so the Job Card moves to In Progress at once.'}</p>
                         <SubmitButton label="Record the approval" pendingLabel="Recording…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90" />
-                      </form>
+                      </SaveForm>
                     </details>
                   </>
                 ) : null}
@@ -1550,12 +1551,12 @@ export default async function JobCardDetailPage({
                       Print invoice
                     </a>
                     {mayInvoice && jobCard.customer.email ? (
-                      <form action={emailInvoiceFormAction}>
+                      <SaveForm action={emailInvoiceFormAction}>
                         <FormPendingOverlay />
                         <input type="hidden" name="jobCardId" value={jobCard.id} />
                         <input type="hidden" name="invoiceId" value={invoice.id} />
                         <SubmitButton label="Email invoice" pendingLabel="Sending…" className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-xs font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]" />
-                      </form>
+                      </SaveForm>
                     ) : null}
                     {mayInvoice && canWhatsApp ? <WhatsAppSendButton prepare={{ document: { kind: 'INVOICE', id: invoice.id } }} testId="invoice-whatsapp" sendNow={whatsAppConfigured()} /> : null}
                   </div>
@@ -1567,12 +1568,12 @@ export default async function JobCardDetailPage({
                   ) : null}
                 </>
               ) : (
-                <form action={issueInvoiceFormAction} className="mt-2">
+                <SaveForm action={issueInvoiceFormAction} className="mt-2">
                   <FormPendingOverlay />
                   <input type="hidden" name="jobCardId" value={jobCard.id} />
                   <p className="mb-2 text-xs text-[var(--ejo-text-muted)]">The work is finished but no invoice has been issued yet. Issuing one fixes its figures as they are now and emails the customer a copy.</p>
                   <SubmitButton label="Issue invoice" pendingLabel="Issuing…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white hover:opacity-90" />
-                </form>
+                </SaveForm>
               )}
             </div>
           ) : null}
@@ -1651,7 +1652,7 @@ export default async function JobCardDetailPage({
                         : 'No deposit applies. A payment here counts as the customer’s approval, and the Job Card moves to In Progress.'}
                     {' '}Pick a suggested amount or choose &quot;Other&quot; to enter a different one.
                   </p>
-                  <form key={payments.length} action={recordPaymentFormAction} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <SaveForm key={payments.length} action={recordPaymentFormAction} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <IdempotencyKey />
                     <input type="hidden" name="jobCardId" value={jobCard.id} />
                     <FormPendingOverlay />
@@ -1684,7 +1685,7 @@ export default async function JobCardDetailPage({
                       pendingLabel="Recording…"
                       className="col-span-full min-h-11 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-2 text-xs font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]"
                     />
-                  </form>
+                  </SaveForm>
                 </>
               ) : null}
             </div>
@@ -1971,7 +1972,7 @@ export default async function JobCardDetailPage({
                 {nextSteps
                   .filter((to) => !runsAlone && to !== 'CHECKED_OUT' && !isReworkTransition(jobCard.status, to))
                   .map((to) => (
-                    <form key={to} action={updateJobCardStatusFormAction}>
+                    <SaveForm key={to} action={updateJobCardStatusFormAction}>
                       <FormPendingOverlay />
                       <input type="hidden" name="jobCardId" value={jobCard.id} />
                       <input type="hidden" name="status" value={to} />
@@ -1980,7 +1981,7 @@ export default async function JobCardDetailPage({
                         pendingLabel="Saving…"
                         className="w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white hover:opacity-90"
                       />
-                    </form>
+                    </SaveForm>
                   ))}
 
                 {/* Releasing a finished job is the MD's, on the release page (QC, payment, who and when). Only a cancelled job is handed back here. */}
@@ -2001,7 +2002,7 @@ export default async function JobCardDetailPage({
                         : `Payment must be completed in full before check-out — ${formatNaira(outstanding)} outstanding.`}
                     </p>
                   ) : (
-                    <form action={updateJobCardStatusFormAction} className="space-y-2">
+                    <SaveForm action={updateJobCardStatusFormAction} className="space-y-2">
                       <FormPendingOverlay />
                       <input type="hidden" name="jobCardId" value={jobCard.id} />
                       <input type="hidden" name="status" value="CHECKED_OUT" />
@@ -2022,7 +2023,7 @@ export default async function JobCardDetailPage({
                         pendingLabel="Checking out…"
                         className="w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-4 py-2 text-sm font-medium text-white hover:opacity-90"
                       />
-                    </form>
+                    </SaveForm>
                   )
                 ) : null}
 
@@ -2031,7 +2032,7 @@ export default async function JobCardDetailPage({
                     <summary className="cursor-pointer text-xs font-medium text-[var(--ejo-text)]">
                       {jobCard.status === 'QUALITY_CHECK' ? 'Failed quality check? Send back for rework' : 'Failed road test? Send back for rework'}
                     </summary>
-                    <form action={updateJobCardStatusFormAction} className="mt-2 space-y-2">
+                    <SaveForm action={updateJobCardStatusFormAction} className="mt-2 space-y-2">
                       <FormPendingOverlay />
                       <input type="hidden" name="jobCardId" value={jobCard.id} />
                       <input type="hidden" name="status" value="IN_PROGRESS" />
@@ -2052,7 +2053,7 @@ export default async function JobCardDetailPage({
                         pendingLabel="Sending back…"
                         className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)] px-4 py-2 text-sm font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-warning)]/10"
                       />
-                    </form>
+                    </SaveForm>
                   </details>
                 ) : null}
 

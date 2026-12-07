@@ -378,6 +378,7 @@ export const EMAIL_COVERAGE: Record<string, EmailCoverage> = {
   'portal:customer-warranty-expiry': { emailOnly: OFF_WARRANTY, off: 'warranty' },
   'website:support': { whatsapp: ['support_received', 'staff_update'], note: 'The customer’s acknowledgement, and the colleague handling the request when the customer replies. A new request goes to the organisation’s shared inbox, which has no phone.' },
   'website:estimate-answer': { whatsapp: ['staff_update'] },
+  'website:customer-job-in-progress': { whatsapp: ['job_work_started'] },
   'website:customer-password-reset': { emailOnly: PASSWORD_ONLY_BY_EMAIL },
 
   // Staff — waiting for them

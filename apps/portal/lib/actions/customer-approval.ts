@@ -11,6 +11,8 @@ import { websiteBaseUrl } from '@/lib/portal-url';
 import { customerLinks } from '@/lib/customer-links-core';
 import { billingOf, BILLING_SETTINGS_SELECT, depositDueOn, ESTIMATE_TOTALS_SELECT, jobCardTotals } from '@/lib/estimate-billing';
 import { issueApprovalLink, revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
+import { tellCustomerWorkStartedLater } from '@/lib/workshop/work-started';
+import { sameStaffApproval } from '@/lib/approval-repeat';
 import { approvalLinkUrl } from '@ejo/utils/approval-link';
 import { whatsAppShareUrlFor } from '@ejo/utils/whatsapp';
 import { estimateShareUrl } from '@/lib/whatsapp/estimate-share';
@@ -43,7 +45,7 @@ async function waitingJobCard(jobCardId: string) {
       branch: { select: { businessUnit: { select: { organisationId: true, organisation: { select: BILLING_SETTINGS_SELECT } } } } },
       customer: { select: { fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
       vehicle: { select: { make: true, model: true, plateNumber: true } },
-      estimate: { select: { id: true, status: true, customerNotifiedAt: true, customerApprovedAt: true, ...ESTIMATE_TOTALS_SELECT } },
+      estimate: { select: { id: true, status: true, customerNotifiedAt: true, customerApprovedAt: true, customerApprovedVia: true, customerApprovedByStaffId: true, ...ESTIMATE_TOTALS_SELECT } },
     },
   });
 }
@@ -85,29 +87,46 @@ export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith
   const jc = await waitingJobCard(jobCardId);
   if (!jc) throw new CustomerApprovalError('Job Card not found.');
   const user = await requireAnswerTaker(jc, 'recordCustomerApprovalByPhone');
+  // The same press again (this colleague's own approval, moments ago): the same result, nothing recorded twice.
+  if (sameStaffApproval(jc.estimate, via, user.id)) return { workStarted: jc.status !== JobCardStatus.AWAITING_CUSTOMER_APPROVAL };
   assertAwaitingAnswer(jc);
   const who = spokeWith.replace(/\s+/g, ' ').trim().slice(0, 120);
   if (who.length < 2) throw new CustomerApprovalError('Enter who you spoke with (their name, and how they are related to the customer if it was not the customer).');
   const extra = note?.replace(/\r\n?/g, '\n').trim().slice(0, 500) || null;
   const estimateId = jc.estimate.id;
 
-  const workStarted = await prisma.$transaction(async (tx) => {
+  const { workStarted, firstStart, repeat } = await prisma.$transaction(async (tx) => {
     // Under the Job Card's lock, like a payment: the deposit and the answer are decided together.
     await lockExisting(tx, 'jobCard', [jobCardId], 'This Job Card no longer exists — refresh the page.');
-    claimed(await tx.estimate.updateMany({
+    // No work start recorded before: the customer hears "work has started" (once per job).
+    const before = await tx.jobCard.findUnique({ where: { id: jobCardId }, select: { workStartedAt: true } });
+    const won = await tx.estimate.updateMany({
       where: { id: estimateId, status: 'MANAGER_APPROVED', customerApprovedAt: null },
       data: {
         customerApprovedAt: new Date(), customerApprovedVia: via, customerApprovedByStaffId: user.id,
         customerApprovalNote: [`Spoke with ${who}.`, extra].filter(Boolean).join(' '),
         customerDeclinedAt: null, customerDeclineNote: null,
       },
-    }), 'The customer has just approved this estimate another way — refresh the page.');
+    });
+    if (won.count === 0) {
+      // Two presses at the same moment: the first was recorded while this one waited for the lock.
+      const est = await tx.estimate.findUnique({ where: { id: estimateId }, select: { customerApprovedAt: true, customerApprovedVia: true, customerApprovedByStaffId: true } });
+      if (sameStaffApproval(est, via, user.id)) {
+        const now = await tx.jobCard.findUnique({ where: { id: jobCardId }, select: { status: true } });
+        return { workStarted: now?.status !== JobCardStatus.AWAITING_CUSTOMER_APPROVAL, firstStart: false, repeat: true };
+      }
+    }
+    claimed(won, 'The customer has just approved this estimate another way — refresh the page.');
     await revokeApprovalLinks(tx, estimateId);
-    return startWorkIfReady(tx, jobCardId);
+    const started = await startWorkIfReady(tx, jobCardId);
+    return { workStarted: started, firstStart: started && !before?.workStartedAt, repeat: false };
   });
+  if (repeat) return { workStarted };
 
   await writeAuditLog({ userId: user.id, action: 'estimate.customer_approved', entityType: 'JobCard', entityId: jobCardId, metadata: { via, spokeWith: who, note: extra ?? undefined, workStarted } });
   if (workStarted) await writeAuditLog({ userId: user.id, action: 'job_card.status_updated', entityType: 'JobCard', entityId: jobCardId, metadata: { from: 'AWAITING_CUSTOMER_APPROVAL', to: 'IN_PROGRESS', reason: `The customer approved ${how}` } });
+  // The work started at once: the customer hears it, as when a colleague starts it.
+  if (firstStart) tellCustomerWorkStartedLater(jobCardId);
   emailColleaguesLater({
     branchId: jc.branchId,
     userIds: [jc.createdById, jc.supervisorId, jc.assignedTechnicianId],

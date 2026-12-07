@@ -425,7 +425,10 @@ test('wiring: the PDFs go with the WhatsApp message — the estimate, the invoic
 test('wiring: the customer’s Job Card journey, reminders, refunds, the welcome and support each send their template', () => {
   const w = read('lib/actions/workshop.ts');
   const status = w.slice(w.indexOf('export async function updateJobCardStatus('), w.indexOf('export async function approveJobCard('));
-  for (const k of ['job_work_started', 'ready_for_collection', 'vehicle_collected']) assert.match(status, new RegExp(`key: '${k}'`), k);
+  for (const k of ['ready_for_collection', 'vehicle_collected']) assert.match(status, new RegExp(`key: '${k}'`), k);
+  // "Work has started": one sender (lib/workshop/work-started), whichever step starts the work.
+  assert.match(status, /if \(message === 'work_started'\) \{[\s\S]*?await tellCustomerWorkStarted\(id\);/);
+  assert.match(read('lib/workshop/work-started.ts'), /key: 'job_work_started'/);
   // Stage 4: internal steps (quality check, rework, parts) reach the customer only
   // through customerStatusMessage, which returns them only with
   // Organisation.customerHearsInternalSteps on (off in this edition).

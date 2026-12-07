@@ -1,11 +1,13 @@
 'use client';
 
-import { useMemo, useState, useTransition } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Icon } from './Icon';
 import { KeepCodes } from './ui';
 import { markAllNoticesRead, markNoticeRead } from '@/lib/customer-portal/actions';
+import { saveRace } from '@/lib/save-race';
+import { SAVE_TIME_LIMIT_MS, TAKING_LONG } from '@/components/useSave';
 
 export type NoticeView = { key: string; title: string; body: string; at: string; when: string; href: string; icon: string; tone: string; read: boolean; broadcast: boolean };
 
@@ -23,23 +25,29 @@ export function NoticeList({ initial }: { initial: NoticeView[] }) {
   const router = useRouter();
   const [items, setItems] = useState(initial);
   const [only, setOnly] = useState<'all' | 'unread'>('all');
-  const [pending, start] = useTransition();
+  // Not a transition: its "pending" would last until the page is redrawn as well (see components/useSave).
+  const [pending, setPending] = useState(false);
+  const busy = useRef(false);
   const [flash, setFlash] = useState<string | null>(null);
   const unread = items.filter((i) => !i.read).length;
   const shown = useMemo(() => (only === 'unread' ? items.filter((i) => !i.read) : items), [items, only]);
 
   function markOne(key: string) {
     setItems((list) => list.map((i) => (i.key === key ? { ...i, read: true } : i)));
-    start(async () => { await markNoticeRead(key); router.refresh(); });
+    void markNoticeRead(key).then(() => router.refresh(), () => undefined);
   }
-  function markAll() {
+  async function markAll() {
+    if (busy.current) return;
+    busy.current = true;
+    setPending(true);
     setItems((list) => list.map((i) => ({ ...i, read: true })));
-    start(async () => {
-      const r = await markAllNoticesRead();
-      setFlash(r.ok ? 'All caught up — everything is marked as read.' : 'We couldn’t update that. Please try again.');
-      router.refresh();
-      setTimeout(() => setFlash(null), 3500);
-    });
+    // Never stuck: after the time limit the button works again and says so.
+    const outcome = await saveRace({ save: markAllNoticesRead, limitMs: SAVE_TIME_LIMIT_MS, answered: () => undefined, failed: () => undefined, late: () => undefined });
+    busy.current = false;
+    setPending(false);
+    setFlash(outcome === 'answered' ? 'All caught up — everything is marked as read.' : outcome === 'late' ? TAKING_LONG : 'We couldn’t update that. Please try again.');
+    router.refresh();
+    setTimeout(() => setFlash(null), 3500);
   }
 
   return (
@@ -52,7 +60,7 @@ export function NoticeList({ initial }: { initial: NoticeView[] }) {
             </button>
           ))}
         </div>
-        <button type="button" onClick={markAll} disabled={!unread || pending} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-4 py-2 text-sm font-medium text-[var(--ejo-primary)] disabled:cursor-not-allowed disabled:opacity-50">
+        <button type="button" onClick={() => void markAll()} disabled={!unread || pending} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-4 py-2 text-sm font-medium text-[var(--ejo-primary)] disabled:cursor-not-allowed disabled:opacity-50">
           <Icon name="check" size={15} strokeWidth={2.4} /> Mark all as read
         </button>
       </div>

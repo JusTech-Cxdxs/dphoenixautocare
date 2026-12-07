@@ -1,22 +1,24 @@
 'use client';
 
-import { useActionState, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
+import { NOT_SENT, TAKING_LONG, useSave, type NoAnswer } from '@/components/useSave';
 import { Icon } from './Icon';
 import { Spinner } from '@/components/Spinner';
 import { replyToSupportTicket } from '@/lib/customer-portal/support';
 import type { ActionState } from '@/lib/customer-portal/actions';
 
 const initial: ActionState = { ok: false };
+const notSent = (why: NoAnswer): ActionState => ({ ok: false, error: why === 'late' ? TAKING_LONG : NOT_SENT, at: Date.now() });
 
 /** Reply box under one of the customer's own support requests. */
 export function SupportReplyForm({ ticketId, number }: { ticketId: string; number: string }) {
-  const [state, action, pending] = useActionState(replyToSupportTicket, initial);
+  const { state, onSubmit, pending, fallback } = useSave(replyToSupportTicket, initial, notSent);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => { if (state.ok && state.at) form.current?.reset(); }, [state.ok, state.at]);
   const id = `reply-${ticketId}`;
   const bad = state.fieldErrors?.body;
   return (
-    <form ref={form} action={action} className="mt-3 space-y-2" noValidate>
+    <form ref={form} action={fallback} onSubmit={onSubmit} className="mt-3 space-y-2" noValidate>
       <input type="hidden" name="ticketId" value={ticketId} />
       <label htmlFor={id} className="block text-sm font-medium text-[var(--ejo-text)]">Reply on {number}</label>
       <textarea

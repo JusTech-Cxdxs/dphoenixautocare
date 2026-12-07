@@ -40,6 +40,12 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
     setRef(r);
     fetch('/api/error-report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ref: r, name: error.name, message: String(error.message ?? '').slice(0, 500), path: window.location.pathname }), keepalive: true }).catch(() => undefined);
   }, [error]);
+  // The page before, loaded afresh (this screen replaced the whole app, so it cannot show it by itself).
+  const goBack = () => {
+    if (window.history.length <= 1) { window.location.assign('/dashboard'); return; }
+    window.addEventListener('popstate', () => window.location.reload(), { once: true });
+    window.history.back();
+  };
   const copy = () => {
     if (!ref) return;
     navigator.clipboard?.writeText(ref).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }).catch(() => undefined);
@@ -67,6 +73,7 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
             </div>
           ) : null}
           <div className="actions">
+            <button type="button" className="btn secondary" onClick={goBack}>Go back</button>
             {/* A full page load on purpose: this screen replaces the whole layout, so client navigation would not recover. */}
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
             <a className="btn secondary" href="/dashboard">Back to the dashboard</a>

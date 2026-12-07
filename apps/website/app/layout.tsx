@@ -8,6 +8,7 @@ import { EnyoChat } from '@/components/enyo/EnyoChat';
 import { VisitTracker } from '@/components/site/VisitTracker';
 import { ThemeProvider } from '@/lib/theme';
 import { siteConfig } from '@/lib/site-config';
+import { CrashNet } from '@/components/CrashNet';
 import { themeInitScript } from '@/lib/theme-init-script';
 import './globals.css';
 
@@ -68,6 +69,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           {/* Anonymous page views and time on page for IT's website report. */}
           <VisitTracker />
         </ThemeProvider>
+        {/* Under the error screens: covers Next.js's built-in "Application error" page if the router itself fails. */}
+        <CrashNet />
       </body>
     </html>
   );

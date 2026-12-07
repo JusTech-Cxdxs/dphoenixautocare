@@ -77,6 +77,7 @@ import { CustomerLink } from '@/components/CustomerLink';
 import { RefineTextButton } from '@/components/enyo/RefineTextButton';
 import { SapTrail } from '@/components/data-exchange/SapTrail';
 import { featureOn, moduleIsOn, oldSystemName } from '@/lib/modules';
+import { SaveForm } from '@/components/SaveForm';
 
 // Switched per edition (the D'Phoenix Autocare edition has no Store or
 // Warranty): their parts of this page are hidden, the code is kept, and
@@ -1272,7 +1273,7 @@ export default async function VehicleServiceDetailPage({
                     {minimumDeposit > 0 ? `Once payments reach the ${Math.round(depositFraction * 100)}% deposit (${formatNaira(minimumDeposit)}), the service moves to In Service automatically.` : 'No deposit applies: the first payment moves the service to In Service automatically.'}
                     Pick a suggested amount or choose &quot;Other&quot; to enter a different one.
                   </p>
-                  <form key={payments.length} action={recordServicePaymentFormAction} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <SaveForm key={payments.length} action={recordServicePaymentFormAction} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <IdempotencyKey />
                     <input type="hidden" name="vehicleServiceId" value={service.id} />
                     <FormPendingOverlay />
@@ -1305,7 +1306,7 @@ export default async function VehicleServiceDetailPage({
                       pendingLabel="Recording…"
                       className="col-span-full min-h-11 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-2 text-xs font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]"
                     />
-                  </form>
+                  </SaveForm>
                 </>
               ) : null}
             </div>

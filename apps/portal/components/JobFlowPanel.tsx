@@ -1,6 +1,7 @@
 import type { FlowStep, FlowStepKey } from '@/lib/job-flow';
 import { formatDateTime } from '@/lib/utils/format-date';
 import { SubmitButton } from '@/components/SubmitButton';
+import { SaveForm } from '@/components/SaveForm';
 import {
   markReadyFormAction,
   recordInspectionFormAction,
@@ -184,20 +185,20 @@ export function JobFlowPanel({
       case 'work':
         if (!beforeWork) return null;
         return (
-          <form action={startWorkFormAction} className="mt-2 space-y-2" data-testid="flow-start-work">
+          <SaveForm action={startWorkFormAction} className="mt-2 space-y-2" data-testid="flow-start-work">
             {hidden('w1')}
             {/* Starting before the system has the customer's answer (or the deposit) skips a step: the reason is kept in the job history. */}
             {reasonField('flow-work-reason', true, "Reason (kept in the job history), e.g. the customer approved by phone")}
             <SubmitButton label="Start the work" pendingLabel="Saving…" className={primary} />
-          </form>
+          </SaveForm>
         );
       case 'ready':
         if (!working || !qcPassed) return null;
         return (
-          <form action={markReadyFormAction} className="mt-2 space-y-2" data-testid="flow-ready">
+          <SaveForm action={markReadyFormAction} className="mt-2 space-y-2" data-testid="flow-ready">
             {hidden('r1')}
             <SubmitButton label="QC passed: ready for collection" pendingLabel="Saving…" className={primary} />
-          </form>
+          </SaveForm>
         );
       default:
         return null;
