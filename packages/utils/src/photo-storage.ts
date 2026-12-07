@@ -34,6 +34,20 @@ export function photoStorage(env: Record<string, string | undefined> = process.e
   return null;
 }
 
+/**
+ * When photo storage is not set up: the NAMES of the settings to add (never a
+ * value), for the health check. Empty when it is ready.
+ */
+export function photoStorageMissing(env: Record<string, string | undefined> = process.env): string[] {
+  if (photoStorage(env)) return [];
+  const missing: string[] = [];
+  const url = (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  if (!url) missing.push('SUPABASE_URL');
+  else if (!url.startsWith('https://')) missing.push('SUPABASE_URL (must start with https://)');
+  if (!(env.SUPABASE_SERVICE_ROLE_KEY || '').trim()) missing.push('SUPABASE_SERVICE_ROLE_KEY');
+  return missing;
+}
+
 /** A safe object path: letters, digits, dashes, dots and slashes only, never "..". */
 export function isSafeObjectPath(path: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9._/-]{0,300}$/.test(path) && !path.includes('..') && !path.includes('//');
