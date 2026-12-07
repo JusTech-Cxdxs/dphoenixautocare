@@ -179,7 +179,7 @@ test('the customer signs on the screen; the check-in is finished and their copy 
     expect(href).toMatch(/^https:\/\/wa\.me\/\d+\?text=/);
     const text = decodeURIComponent(href.split('?text=')[1] ?? '');
     expect(text).toContain(`under Job Card ${job.jobNumber} is signed`);
-    expect(text).toMatch(/Your copy is in your customer portal: https?:\/\/\S+/);
+    expect(text).toMatch(/Your copy is in your client portal: https?:\/\/\S+/);
   } else {
     await expect(wa).toHaveCount(0);
   }

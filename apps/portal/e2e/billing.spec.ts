@@ -51,7 +51,8 @@ test.describe('Invoices and receipts', () => {
     await expect(page.getByTestId('invoice-number')).toHaveText(S.invoiceNumber);
     await expect(page.getByRole('link', { name: 'Print invoice' })).toBeVisible();
     expectNoUrlError(page);
-    await latestMail(request, CUSTOMER.email, new RegExp(`Invoice ${S.invoiceNumber}`));
+    // Stage 4 subject: "Your invoice INV-…: job card N" ("(paid)" when nothing is owed).
+    await latestMail(request, CUSTOMER.email, new RegExp(`^Your invoice ${S.invoiceNumber}(?: \\(paid\\))?: job card ${S.number}$`));
   });
 
   test('the invoice prints on the letterhead, in ₦, with the balance due', async ({ page }) => {
