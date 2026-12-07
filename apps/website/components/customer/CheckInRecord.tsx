@@ -1,6 +1,6 @@
 import type { CustomerCheckIn } from '@/lib/customer-portal/check-in';
 
-const fmt = (d: Date) => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const fmt = (d: Date) => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' });
 
 /** The customer's copy of the signed check-in: what was recorded about the vehicle as it came in, with the photos. */
 export function CheckInRecord({ jobCardId, record }: { jobCardId: string; record: CustomerCheckIn }) {
