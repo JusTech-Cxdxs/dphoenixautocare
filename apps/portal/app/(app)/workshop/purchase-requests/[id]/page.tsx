@@ -6,7 +6,7 @@ import { getPurchaseRequest } from '@/lib/actions/purchase-requests';
 import {
   approvePurchaseRequestFormAction, decidePurchaseExcessFormAction, givePurchaseCashFormAction, recordPurchaseChangeFormAction, rejectPurchaseRequestFormAction, reviewPurchaseRequestFormAction,
 } from '@/lib/actions/purchase-requests-form-handlers';
-import { purchaseTypeLabel } from '@/lib/purchase-requests/rules';
+import { givenMethodOf, PURCHASE_PAY_METHODS, purchaseTypeLabel } from '@/lib/purchase-requests/rules';
 import { formatDateTime, formatDateTimeCompact } from '@/lib/utils/format-date';
 import { BackLink, PageTitle } from '@/components/ui';
 import { SubmitButton } from '@/components/SubmitButton';
@@ -24,11 +24,12 @@ const MESSAGES: Record<string, string> = {
   retired: 'Retired. The line’s cost price is filled from the purchase.',
   'retired-excess': 'Retired. It cost more than the cash given, so it waits for the MD.',
   'change-recorded': 'Change recorded.',
-  'excess-approved': 'The extra cost is approved and paid to the collector.',
+  'excess-approved': 'The extra cost is approved and recorded as paid to the collector.',
   'excess-declined': 'The extra cost is declined. The line costs the cash given.',
 };
 
 const KIND: Record<string, string> = { CASH_GIVEN: 'Cash given', CHANGE_RETURNED: 'Change brought back', EXTRA_PAID: 'Extra paid (cost above the cash)' };
+const HOW: Record<string, string> = { CASH: 'cash', TRANSFER: 'transfer' };
 
 /**
  * One Purchase Request (staff only): what is bought and for which job, the
@@ -42,7 +43,7 @@ export default async function PurchaseRequestPage({ params, searchParams }: { pa
   const sp = await searchParams;
   const data = await getPurchaseRequest(id).catch(() => null);
   if (!data) notFound();
-  const { r, may, expected } = data;
+  const { r, may, expected, profit } = data;
   const here = `/workshop/purchase-requests/${r.id}`;
   const message = sp.status ? MESSAGES[sp.status] ?? 'Saved.' : null;
   const openJob = !['CANCELLED', 'CLOSED', 'CHECKED_OUT'].includes(r.job.status);
@@ -66,7 +67,9 @@ export default async function PurchaseRequestPage({ params, searchParams }: { pa
           <Fact label="What">{purchaseTypeLabel(r.purchaseType)}: {r.description}</Fact>
           <Fact label="Cash asked for" testId="purchase-amount">{money(r.amount)}</Fact>
           {r.sellingPrice !== null ? <Fact label="Selling price (locked)" testId="purchase-selling">{money(r.sellingPrice)}</Fact> : null}
-          {expected ? <Fact label={r.retiredAt ? 'Expected profit (when raised)' : 'Expected profit'}><ProfitText profit={expected.profit} margin={expected.margin} testId="purchase-expected" /></Fact> : null}
+          {/* Profit and margin: the MD's alone (the server sends none to anyone else). */}
+          {profit?.kind === 'actual' ? <Fact label="Profit"><ProfitText profit={profit.profit} margin={profit.margin} testId="purchase-profit" /></Fact> : null}
+          {expected && r.status !== 'REJECTED' ? <Fact label={r.retiredAt ? 'Expected profit (when raised)' : 'Expected profit'}><ProfitText profit={expected.profit} margin={expected.margin} testId="purchase-expected" /></Fact> : null}
           <Fact label="Raised">{r.requestedBy}, {formatDateTime(r.createdAt)}</Fact>
           {r.overrideReason ? <Fact label="Raised before the customer approved" testId="purchase-override">{r.overrideReason}</Fact> : null}
           {r.financeReviewedAt ? <Fact label="Reviewed by Finance">{r.financeReviewedBy}, {formatDateTime(r.financeReviewedAt)}</Fact> : null}
@@ -122,7 +125,7 @@ export default async function PurchaseRequestPage({ params, searchParams }: { pa
               <fieldset>
                 <legend className={lbl}>How</legend>
                 <div className="flex flex-wrap gap-2">
-                  {[['CASH', 'Cash'], ['TRANSFER', 'Transfer']].map(([v, l]) => (
+                  {PURCHASE_PAY_METHODS.map(([v, l]) => (
                     <label key={v} className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-[var(--ejo-border)] px-4 text-sm text-[var(--ejo-text)] has-[:checked]:border-[var(--ejo-primary)] has-[:checked]:bg-[var(--ejo-primary)]/10">
                       <input type="radio" name="method" value={v} defaultChecked={v === 'CASH'} className="h-4 w-4" /> {l}
                     </label>
@@ -158,6 +161,16 @@ export default async function PurchaseRequestPage({ params, searchParams }: { pa
             <input type="hidden" name="requestId" value={r.id} /><input type="hidden" name="back" value={here} />
             <h2 className="text-base font-semibold text-[var(--ejo-text)]">It cost {money(r.excess)} more than the cash given</h2>
             <p className="text-sm text-[var(--ejo-text-muted)]">Approve: the extra is paid to {r.collectedByName ?? 'the collector'} and the line costs {money(r.actualCost)}. Decline: the line costs {money(r.cashGiven)} and the extra is not paid.</p>
+            <fieldset>
+              <legend className={lbl}>If approved, how the extra is paid to {r.collectedByName ?? 'the collector'}</legend>
+              <div className="flex flex-wrap gap-2">
+                {PURCHASE_PAY_METHODS.map(([v, l]) => (
+                  <label key={v} className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-[var(--ejo-border)] px-4 text-sm text-[var(--ejo-text)] has-[:checked]:border-[var(--ejo-primary)] has-[:checked]:bg-[var(--ejo-primary)]/10">
+                    <input type="radio" name="method" value={v} defaultChecked={v === givenMethodOf(r)} className="h-4 w-4" /> {l}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <div><label className={lbl} htmlFor="excess-note">Note (optional)</label><input id="excess-note" name="note" maxLength={300} className={input} /></div>
             <div className="flex flex-wrap gap-2">
               <SubmitButton label="Approve the extra" pendingLabel="Saving…" className={primary} name="decision" value="APPROVE" />
@@ -181,7 +194,7 @@ export default async function PurchaseRequestPage({ params, searchParams }: { pa
           <ul className="mt-2 divide-y divide-[var(--ejo-border)]" data-testid="purchase-movements">
             {r.movements.map((m) => (
               <li key={m.id} className="flex flex-wrap items-start justify-between gap-2 py-2 text-sm">
-                <span className="text-[var(--ejo-text)]">{KIND[m.kind] ?? m.kind}{m.personName ? ` · ${m.personName}` : ''}<span className="block text-xs text-[var(--ejo-text-muted)]">{formatDateTimeCompact(m.at)}{m.note ? ` · ${m.note}` : ''}</span></span>
+                <span className="text-[var(--ejo-text)]">{KIND[m.kind] ?? m.kind}{m.personName ? ` · ${m.personName}` : ''}<span className="block text-xs text-[var(--ejo-text-muted)]">{formatDateTimeCompact(m.at)}{m.method && HOW[m.method] ? ` · ${HOW[m.method]}` : ''}{m.note ? ` · ${m.note}` : ''}</span></span>
                 <span className="font-medium tabular-nums text-[var(--ejo-text)]">{money(m.amount)}</span>
               </li>
             ))}

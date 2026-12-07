@@ -4,14 +4,14 @@ import { guardAnyPage } from '@/lib/authz/server';
 import { getJobCard } from '@/lib/actions/workshop';
 import { getJobPurchases } from '@/lib/actions/purchase-requests';
 import { saveLineCostsFormAction } from '@/lib/actions/purchase-requests-form-handlers';
-import { defaultPurchaseType, expectedProfit, purchaseTypeLabel } from '@/lib/purchase-requests/rules';
+import { defaultPurchaseType, purchaseTypeLabel } from '@/lib/purchase-requests/rules';
 import { lineTypeWord } from '@/lib/estimate-line-types';
 import { formatDateTimeCompact } from '@/lib/utils/format-date';
 import { BackLink, PageTitle } from '@/components/ui';
 import { SubmitButton } from '@/components/SubmitButton';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { RaiseForm } from '@/components/purchase-requests/RaiseForm';
-import { card, input, money, plain, primary, ProfitText, StatusChip } from '@/components/purchase-requests/ui';
+import { card, input, money, plain, primary, PurchaseFigures, StatusChip } from '@/components/purchase-requests/ui';
 
 export const metadata = { title: 'Purchases and costs' };
 
@@ -82,13 +82,13 @@ export default async function JobPurchasesPage({ params, searchParams }: { param
                   </div>
                   {req ? (
                     <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                      <Link href={`/workshop/purchase-requests/${req.id}`} className="font-medium text-[var(--ejo-primary)] hover:underline" data-testid="line-request-link">Purchase Request {req.referenceNumber}</Link>
+                      <Link href={`/workshop/purchase-requests/${req.id}`} className="inline-flex min-h-11 items-center font-medium text-[var(--ejo-primary)] hover:underline" data-testid="line-request-link">Purchase Request {req.referenceNumber}</Link>
                       <StatusChip tone={req.tone}>{req.statusLabel}</StatusChip>
                     </p>
                   ) : canRaise ? (
                     <details className="mt-2" data-testid="purchase-raise">
                       <summary className="inline-flex min-h-11 cursor-pointer list-none items-center rounded-full border border-[var(--ejo-border)] px-4 text-sm font-semibold text-[var(--ejo-text)]">Raise a Purchase Request</summary>
-                      <RaiseForm jobCardId={id} lineItemId={l.id} defaultType={defaultPurchaseType(l.type)} sellingPrice={may.seeCost ? l.sellingPrice : null} needsReason={!data.customerApproved} />
+                      <RaiseForm jobCardId={id} lineItemId={l.id} defaultType={defaultPurchaseType(l.type)} sellingPrice={may.seeCost ? l.sellingPrice : null} showProfit={may.reconcile} needsReason={!data.customerApproved} />
                     </details>
                   ) : null}
                 </li>
@@ -119,25 +119,19 @@ export default async function JobPurchasesPage({ params, searchParams }: { param
         <h2 id="requests-h" className="text-base font-semibold text-[var(--ejo-text)]">Purchase Requests on this job</h2>
         {data.requests.length === 0 ? <p className="mt-2 text-sm text-[var(--ejo-text-muted)]">None yet.</p> : (
           <ul className="mt-3 space-y-3" data-testid="job-purchase-requests">
-            {data.requests.map((q) => {
-              const expected = q.sellingPrice !== null ? expectedProfit({ sellingPrice: q.sellingPrice, amount: q.cashGiven ?? q.amount }) : null;
-              return (
-                <li key={q.id} className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] p-3" data-testid="job-purchase-request" data-ref={q.referenceNumber}>
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <Link href={`/workshop/purchase-requests/${q.id}`} className="text-sm font-semibold text-[var(--ejo-primary)] hover:underline">{q.referenceNumber}</Link>
-                      <p className="text-sm text-[var(--ejo-text)]">{purchaseTypeLabel(q.purchaseType)}: {q.description}</p>
-                      <p className="text-xs text-[var(--ejo-text-muted)]">Raised by {q.requestedBy}, {formatDateTimeCompact(q.createdAt)}{q.collectedByName ? ` · cash with ${q.collectedByName}` : ''}</p>
-                    </div>
-                    <div className="text-right">
-                      <StatusChip tone={q.tone}>{q.statusLabel}</StatusChip>
-                      <p className="mt-1 text-sm tabular-nums text-[var(--ejo-text)]">{money(q.cashGiven ?? q.amount)}</p>
-                      {expected ? <p className="text-xs">Expected profit <ProfitText profit={expected.profit} margin={expected.margin} testId="request-expected-profit" /></p> : null}
-                    </div>
+            {data.requests.map((q) => (
+              // The whole card opens the request, not only its number.
+              <li key={q.id} className="relative rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] p-3 hover:border-[var(--ejo-primary)]" data-testid="job-purchase-request" data-ref={q.referenceNumber}>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                  <div className="min-w-0">
+                    <Link href={`/workshop/purchase-requests/${q.id}`} className="text-sm font-semibold text-[var(--ejo-primary)] after:absolute after:inset-0 after:rounded-[var(--ejo-radius-md)] after:content-[''] hover:underline">{q.referenceNumber}</Link>
+                    <p className="text-sm text-[var(--ejo-text)]">{purchaseTypeLabel(q.purchaseType)}: {q.description}</p>
+                    <p className="text-xs text-[var(--ejo-text-muted)]">Raised by {q.requestedBy}, {formatDateTimeCompact(q.createdAt)}{q.collectedByName ? ` · cash with ${q.collectedByName}` : ''}</p>
                   </div>
-                </li>
-              );
-            })}
+                  <PurchaseFigures q={q} />
+                </div>
+              </li>
+            ))}
           </ul>
         )}
       </section>

@@ -54,5 +54,6 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 export { answerEstimateRevision, revisionRemovals, RevisionAnswerRefused, type RevisionAnswerVia, type RevisionRemoval } from './estimate-revision';
+export { jobHasOpenPartsRequests, partsStatusReason, partsStatusTarget, settleJobPartsStatus, type PartsStatusMove } from './job-parts';
 export { setAuditActor, getAuditActor, currentAuditActor, setAuditActorResolver, redactForJournal } from './audit-journal';
 export * from '@prisma/client';

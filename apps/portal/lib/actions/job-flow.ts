@@ -6,6 +6,7 @@ import { authorize, refuseDuringAssist } from '@/lib/authz/server';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { requireUser, updateJobCardStatus } from './workshop';
 import { releaseVehicle } from './release';
+import { syncJobPartsStatusQuietly } from '@/lib/job-parts-status';
 import { flowReason, FLOW_REASON_MIN } from '@/lib/job-flow';
 
 /**
@@ -107,6 +108,8 @@ export async function startWork(jobCardId: string, reasonRaw?: string): Promise<
   const { job } = await runningThe(jobCardId, 'jobFlow.startWork');
   if (job.status === 'IN_PROGRESS') return;
   await updateJobCardStatus(job.id, JobCardStatus.IN_PROGRESS, undefined, undefined, reasonRaw?.trim() || undefined);
+  // A request still open on the job (a part being bought): it waits for that part.
+  await syncJobPartsStatusQuietly(job.id, 'jobFlow.startWork.parts_status');
   done(job.id);
 }
 

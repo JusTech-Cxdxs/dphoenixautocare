@@ -9,15 +9,17 @@ import { input, lbl, primary } from './ui';
 
 /**
  * Raise a Purchase Request on one estimate line: a part bought outside or an
- * outside job, and the cash needed. The expected profit (the line's selling
- * price less the cash) shows as the amount is typed. Before the customer's
- * approval the MD gives the reason.
+ * outside job, and the cash needed. The line's (locked) selling price shows;
+ * for the MD alone the expected profit (the selling price less the cash)
+ * shows as the amount is typed. Before the customer's approval the MD gives
+ * the reason.
  */
-export function RaiseForm({ jobCardId, lineItemId, defaultType, sellingPrice, needsReason }: { jobCardId: string; lineItemId: string; defaultType: PurchaseType; sellingPrice: number | null; needsReason: boolean }) {
+export function RaiseForm({ jobCardId, lineItemId, defaultType, sellingPrice, showProfit, needsReason }: { jobCardId: string; lineItemId: string; defaultType: PurchaseType; sellingPrice: number | null; showProfit: boolean; needsReason: boolean }) {
   const id = useId();
   const [amount, setAmount] = useState('');
   const value = cleanAmount(amount);
-  const p = value !== null && sellingPrice !== null ? expectedProfit({ sellingPrice, amount: value }) : null;
+  // Profit and margin are the MD's alone (the page passes showProfit only to them).
+  const p = showProfit && value !== null && sellingPrice !== null ? expectedProfit({ sellingPrice, amount: value }) : null;
   return (
     <form action={raisePurchaseRequestFormAction} className="mt-3 grid gap-3" data-testid="purchase-raise-form">
       <input type="hidden" name="jobCardId" value={jobCardId} />

@@ -57,7 +57,8 @@ export async function GET(request: NextRequest): Promise<Response> {
         period: `Jobs invoiced ${formatDateOnly(r.period.gte)} to ${formatDateOnly(new Date(r.period.lt.getTime() - 1))}`,
         tiles: [['Charged', nairaText(t.charged)], ['Cost', nairaText(t.cost)], ['Profit', nairaText(t.profit)], ['Margin', marginText(t.margin)]],
         note: `${r.jobs} ${r.jobs === 1 ? 'job' : 'jobs'}. Charged is after discounts and credit notes; VAT is left out.${t.missingCost ? ` ${t.missingCost} line${t.missingCost === 1 ? ' has' : 's have'} no cost price (₦0.00).` : ''}`,
-        columns: [{ header: per, width: 19 }, { header: CUSTOMER_GROUP_LABEL.services, width: 14, right: true }, { header: CUSTOMER_GROUP_LABEL.labour, width: 12, right: true }, { header: CUSTOMER_GROUP_LABEL.sundry, width: 11, right: true }, { header: 'Charged', width: 13, right: true }, { header: 'Cost', width: 12, right: true }, { header: 'Profit (margin)', width: 19, right: true }],
+        // The name column is the widest: names wrap at spaces only (money-report-pdf wholeWords).
+        columns: [{ header: per, width: 23 }, { header: CUSTOMER_GROUP_LABEL.services, width: 13, right: true }, { header: CUSTOMER_GROUP_LABEL.labour, width: 11, right: true }, { header: CUSTOMER_GROUP_LABEL.sundry, width: 11, right: true }, { header: 'Charged', width: 13, right: true }, { header: 'Cost', width: 12, right: true }, { header: 'Profit (margin)', width: 17, right: true }],
         rows: r.rows.map((row) => [
           r.by === 'month' ? monthLabel(row.label) : `${row.label}${row.sub ? `\n${row.sub}` : ''}`,
           ...(['services', 'labour', 'sundry'] as const).map((g) => `${nairaText(row.profit.groups[g].charged)}\ncost ${nairaText(row.profit.groups[g].cost)}`),

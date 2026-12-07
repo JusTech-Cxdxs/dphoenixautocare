@@ -10,15 +10,20 @@ import { expectStatus, jcForm, recordPayment } from './workflows';
 /**
  * Stage 6, Purchase Requests and profit, on one job as the two people who
  * run D'Phoenix use them:
- *  - the customer approves the estimate; Front Desk raises a Part (bought
- *    outside) request and an Outside job request from its lines, each
- *    line's selling price locks and the expected profit shows as the cash
- *    is typed;
- *  - the MD approves (Front Desk's own try is refused on the server);
+ *  - before the customer approves, the MD raises a Part (bought outside)
+ *    request with a reason (the expected profit shows at once); once the
+ *    customer approves the job waits for that part (Awaiting parts);
+ *  - Front Desk raises an Outside job request: the line's selling price
+ *    locks; Front Desk sees the selling price and the cash, never the
+ *    profit (the MD's alone);
+ *  - the MD approves (Front Desk's own try and a technician's are refused on
+ *    the server);
  *  - Front Desk gives the cash with the collector and prints the Purchase
  *    Slip; the purchases are retired with the change and a receipt photo;
  *    one cost above the cash waits for the MD (refused to Front Desk on the
- *    server) and the MD approves the extra;
+ *    server) and the MD approves the extra, paid by transfer like the cash;
+ *  - the requests list shows the expected profit while open, the actual
+ *    profit once retired and none for a request turned down (the MD only);
  *  - the reconciliation and profit on the job card; the reports on screen,
  *    in Excel and as PDF;
  *  - Front Desk and a technician are refused the MD's parts (pages, the PDF
@@ -31,6 +36,7 @@ test.describe.configure({ mode: 'serial' });
 const J = { url: '', id: '', number: '', plate: '', invoiceId: '' };
 const A = { id: '', ref: '' }; // the part bought outside
 const B = { id: '', ref: '' }; // the outside job, which costs more than the cash
+const C = { id: '', ref: '' }; // a request on the labour line, turned down
 const people = [SOLO_DESK.email, SOLO_OWNER.email];
 const TECH_EMAIL = 'staff-e2e-solo-tech@no-login.invalid';
 const COLLECTOR = 'Bayo Bench';
@@ -156,88 +162,110 @@ test('the estimate: a part bought outside, an outside job and labour; only once 
   await expect(page.getByTestId('purchase-raise')).toHaveCount(0);
   await as(page, SOLO_OWNER);
   await open(page, `${J.url}/purchases`);
+  // The MD raises the part now (it is scarce), with the reason; the expected profit shows at once (item 32).
   const mdPart = page.getByTestId('purchase-line').filter({ hasText: LINES.part });
   await mdPart.getByText('Raise a Purchase Request').click();
-  await expect(mdPart.getByLabel(/The customer has not approved yet\. Why raise it now\?/)).toBeVisible();
+  const mf = mdPart.getByTestId('purchase-raise-form');
+  await mf.getByLabel('Cash needed (₦)').fill('45000');
+  await expect(mf.getByTestId('purchase-expected-profit')).toContainText('Selling price ₦60,000.00 · expected profit ₦15,000.00 (25.0%)');
+  await mf.getByLabel(/The customer has not approved yet\. Why raise it now\?/).fill('Alternators are scarce; the customer agreed on the phone');
+  await mf.getByLabel('Where from, or a note (optional)').fill('Ladipo market');
+  await mf.getByRole('button', { name: 'Raise the Purchase Request' }).click();
+  await waitOutcome(page, /status=raised/);
+  await expect(mdPart).toContainText('price locked');
+  const a = await db().externalProcurementRequest.findFirstOrThrow({ where: { jobCardId: J.id }, select: { id: true, referenceNumber: true, status: true, overrideReason: true } });
+  expect(a.status, 'the MD’s own request is approved at once').toBe('APPROVED');
+  expect(a.overrideReason).toContain('scarce');
+  Object.assign(A, { id: a.id, ref: a.referenceNumber });
+  // Still waiting for the customer: the job is not moved.
+  expect((await db().jobCard.findUniqueOrThrow({ where: { id: J.id }, select: { status: true } })).status).toBe('AWAITING_CUSTOMER_APPROVAL');
 
-  // The customer approves on WhatsApp (recorded by Front Desk).
+  // The customer approves on WhatsApp (recorded by Front Desk): work starts, and the job waits for the part being bought.
   await as(page, SOLO_DESK);
   await open(page, J.url);
   await page.getByText('Customer approved by phone or WhatsApp').click();
   await page.locator('input[name="via"][value="WHATSAPP"]').check();
   await page.locator('input[name="spokeWith"]').fill(PORTAL_CUSTOMER.name);
   await page.getByRole('button', { name: 'Record the approval' }).click();
-  await expectStatus(page, 'In Progress');
+  await expectStatus(page, 'Awaiting Parts');
+  expect((await db().jobCard.findUniqueOrThrow({ where: { id: J.id }, select: { status: true } })).status).toBe('AWAITING_PARTS');
 });
 
-test('Front Desk raises a Part request and an Outside job request: the price locks and the expected profit shows at once', async ({ page }) => {
+test('Front Desk raises an Outside job request: the price locks; Front Desk sees the selling price and the cash, never the profit', async ({ page }) => {
   await as(page, SOLO_DESK);
   await open(page, `${J.url}/purchases`);
   await expect(page.getByTestId('purchase-not-approved')).toHaveCount(0);
+  await expect(page.getByTestId('purchase-line').filter({ hasText: LINES.part }).getByTestId('line-request-link')).toBeVisible();
 
-  const part = page.getByTestId('purchase-line').filter({ hasText: LINES.part });
-  await part.getByText('Raise a Purchase Request').click();
-  const pf = part.getByTestId('purchase-raise-form');
-  await expect(pf.getByLabel('Part (bought outside)')).toBeChecked();
-  await pf.getByLabel('Cash needed (₦)').fill('45000');
-  await expect(pf.getByTestId('purchase-expected-profit')).toContainText('Selling price ₦60,000.00 · expected profit ₦15,000.00 (25.0%)');
-  await pf.getByLabel('Where from, or a note (optional)').fill('Ladipo market');
-  await pf.getByRole('button', { name: 'Raise the Purchase Request' }).click();
-  await waitOutcome(page, /status=raised/);
-  await expect(part).toContainText('price locked');
-  await expect(part.getByTestId('line-request-link')).toBeVisible();
-
-  // A fresh page, so the next "?status=raised" is this request's own.
-  await open(page, `${J.url}/purchases`);
   const job = page.getByTestId('purchase-line').filter({ hasText: LINES.job });
   await job.getByText('Raise a Purchase Request').click();
   const jf = job.getByTestId('purchase-raise-form');
   await expect(jf.getByLabel('Outside job')).toBeChecked();
   await jf.getByLabel('Cash needed (₦)').fill('30000');
-  await expect(jf.getByTestId('purchase-expected-profit')).toContainText('expected profit ₦10,000.00 (25.0%)');
+  // The locked selling price, never the profit (only the MD sees profit).
+  await expect(jf.getByTestId('purchase-expected-profit')).toHaveText('Selling price ₦40,000.00');
+  await expect(jf).not.toContainText(/profit|10,000/i);
   await jf.getByRole('button', { name: 'Raise the Purchase Request' }).click();
   await waitOutcome(page, /status=raised/);
   await expect(job).toContainText('price locked');
 
   const reqs = await db().externalProcurementRequest.findMany({ where: { jobCardId: J.id }, orderBy: { createdAt: 'asc' }, select: { id: true, referenceNumber: true, status: true, purchaseType: true, sellingPrice: true, estimatedAmount: true } });
-  expect(reqs.map((r) => [r.purchaseType, r.status, Number(r.sellingPrice), Number(r.estimatedAmount)])).toEqual([['PART', 'PENDING_MANAGER_APPROVAL', 60_000, 45_000], ['OUTSIDE_JOB', 'PENDING_MANAGER_APPROVAL', 40_000, 30_000]]);
-  Object.assign(A, { id: reqs[0]!.id, ref: reqs[0]!.referenceNumber });
+  expect(reqs.map((r) => [r.purchaseType, r.status, Number(r.sellingPrice), Number(r.estimatedAmount)])).toEqual([['PART', 'APPROVED', 60_000, 45_000], ['OUTSIDE_JOB', 'PENDING_MANAGER_APPROVAL', 40_000, 30_000]]);
+  expect(reqs[0]!.id).toBe(A.id);
   Object.assign(B, { id: reqs[1]!.id, ref: reqs[1]!.referenceNumber });
   expect(A.ref).toMatch(/^EPR-\d{4}-\d{6}$/);
-  // The job now waits for the parts (EJO 100's Awaiting parts), until both are retired.
+  // The job still waits for the parts (EJO 100's Awaiting parts), until both are retired.
   expect((await db().jobCard.findUniqueOrThrow({ where: { id: J.id }, select: { status: true } })).status).toBe('AWAITING_PARTS');
 
+  // No profit for Front Desk anywhere: the job's purchases, the list and each request.
+  await expect(page.getByTestId('job-purchase-request')).toHaveCount(2);
+  await expect(page.getByTestId('job-purchase-requests')).not.toContainText(/profit/i);
+  await open(page, '/workshop/purchase-requests?show=all');
+  await expect(page.getByTestId('purchase-row').filter({ hasText: A.ref })).toContainText('₦45,000.00');
+  await expect(page.getByTestId('purchase-list')).not.toContainText(/profit/i);
+  await expect(page.getByTestId('purchase-row-profit')).toHaveCount(0);
+
   // The labour line is free; the two bought lines show their requests on the job card.
+  await open(page, `${J.url}/purchases`);
   await expect(page.getByTestId('purchase-line').filter({ hasText: LINES.labour }).getByText('Raise a Purchase Request')).toBeVisible();
   await open(page, J.url);
   await expect(page.getByTestId('job-purchases-panel').getByTestId('job-purchase-row')).toHaveCount(2);
-  // Front Desk waits for the MD: no approve button.
-  await open(page, `/workshop/purchase-requests/${A.id}`);
+  // Front Desk waits for the MD: no approve button, and no profit on the request.
+  await open(page, `/workshop/purchase-requests/${B.id}`);
   await expect(page.getByTestId('purchase-waiting-md')).toBeVisible();
   await expect(page.getByTestId('purchase-approve')).toHaveCount(0);
+  await expect(page.getByTestId('purchase-selling')).toHaveText('₦40,000.00');
+  await expect(page.getByTestId('purchase-expected')).toHaveCount(0);
+  await expect(page.getByTestId('purchase-facts')).not.toContainText(/profit/i);
 });
 
-test('the MD approves; Front Desk posting the approval is refused on the server', async ({ page }) => {
+test('the MD approves; Front Desk or a technician posting the approval is refused on the server', async ({ page }) => {
   await as(page, SOLO_OWNER);
-  await open(page, '/workshop/purchase-requests');
-  await expect(page.getByTestId('purchase-row').filter({ hasText: A.ref })).toBeVisible();
-  await open(page, `/workshop/purchase-requests/${A.id}`);
-  await expect(page.getByTestId('purchase-expected')).toContainText('₦15,000.00');
+  await open(page, '/workshop/purchase-requests?show=all');
+  await expect(page.getByTestId('purchase-row').filter({ hasText: B.ref }).getByTestId('purchase-row-profit')).toHaveText('Expected profit ₦10,000.00 (25.0%)');
+  await open(page, `/workshop/purchase-requests/${B.id}`);
+  await expect(page.getByTestId('purchase-expected')).toContainText('₦10,000.00');
   const approve = await actionFields(page, 'purchase-approve');
 
   await as(page, SOLO_DESK);
-  await open(page, `/workshop/purchase-requests/${A.id}`);
-  const res = await postAction(page, `/workshop/purchase-requests/${A.id}`, approve);
+  await open(page, `/workshop/purchase-requests/${B.id}`);
+  const res = await postAction(page, `/workshop/purchase-requests/${B.id}`, approve);
   expect(res.headers()['location'] ?? '', 'sent back with the refusal').toContain('error=');
-  expect((await db().externalProcurementRequest.findUniqueOrThrow({ where: { id: A.id }, select: { status: true } })).status).toBe('PENDING_MANAGER_APPROVAL');
+  // A technician: a plain refusal too (not a server error), and nothing changes.
+  await as(page, 'technician');
+  await open(page, '/workshop');
+  const tech = await postAction(page, `/workshop/purchase-requests/${B.id}`, approve);
+  expect(tech.status(), 'a refusal, not a server error').toBeLessThan(500);
+  expect(tech.headers()['location'] ?? '').toContain('error=');
+  expect((await db().externalProcurementRequest.findUniqueOrThrow({ where: { id: B.id }, select: { status: true } })).status).toBe('PENDING_MANAGER_APPROVAL');
 
   await as(page, SOLO_OWNER);
-  for (const r of [A, B]) {
-    await open(page, `/workshop/purchase-requests/${r.id}`);
-    await page.getByTestId('purchase-approve').getByRole('button', { name: 'Approve', exact: true }).click();
-    await waitOutcome(page, /status=approved/);
-    await expect(page.getByTestId('purchase-approved-by')).toContainText(SOLO_OWNER.name);
-  }
+  await open(page, `/workshop/purchase-requests/${B.id}`);
+  await page.getByTestId('purchase-approve').getByRole('button', { name: 'Approve', exact: true }).click();
+  await waitOutcome(page, /status=approved/);
+  await expect(page.getByTestId('purchase-approved-by')).toContainText(SOLO_OWNER.name);
+  await open(page, `/workshop/purchase-requests/${A.id}`);
+  await expect(page.getByTestId('purchase-approved-by')).toContainText(SOLO_OWNER.name);
 });
 
 test('Front Desk gives the cash with the collector; the Purchase Slip prints', async ({ page }) => {
@@ -308,10 +336,13 @@ test('retiring: the change and a receipt photo; a cost above the cash waits for 
 
   await as(page, SOLO_OWNER);
   await open(page, `/workshop/purchase-requests/${B.id}`);
+  // How the extra is paid: the way the cash was given (a transfer) unless the MD says otherwise.
+  await expect(page.getByTestId('purchase-excess-decide').locator('input[name="method"][value="TRANSFER"]')).toBeChecked();
   await page.getByTestId('purchase-excess-decide').getByRole('button', { name: 'Approve the extra' }).click();
   await waitOutcome(page, /status=excess-approved/);
   await expect(page.getByTestId('purchase-excess')).toContainText('approved and paid to the collector');
   await expect(page.getByTestId('purchase-movements')).toContainText('Extra paid (cost above the cash)');
+  expect(await db().purchaseCashMovement.findMany({ where: { requestId: B.id, kind: 'EXTRA_PAID' }, select: { method: true, amount: true } })).toEqual([{ method: 'TRANSFER', amount: expect.anything() }]);
   // Both retired: the job is back in progress.
   expect((await db().jobCard.findUniqueOrThrow({ where: { id: J.id }, select: { status: true } })).status).toBe('IN_PROGRESS');
 
@@ -319,6 +350,43 @@ test('retiring: the change and a receipt photo; a cost above the cash waits for 
   await open(page, `${J.url}/purchases`);
   await expect(page.getByTestId('purchase-line').filter({ hasText: LINES.part }).getByTestId('line-cost')).toHaveText('Cost ₦42,000.00 (from the purchase)');
   await expect(page.getByTestId('purchase-line').filter({ hasText: LINES.job }).getByTestId('line-cost')).toHaveText('Cost ₦32,000.00 (from the purchase)');
+  // Retired: the actual profit (the selling price less what it cost), for the MD.
+  await expect(page.getByTestId('job-purchase-request').filter({ hasText: A.ref }).getByTestId('purchase-row-profit')).toHaveText('Profit ₦18,000.00 (30.0%)');
+  await open(page, `/workshop/purchase-requests/${A.id}`);
+  await expect(page.getByTestId('purchase-profit')).toContainText('₦18,000.00');
+  await expect(page.getByTestId('purchase-expected')).toContainText('₦15,000.00');
+});
+
+test('a request turned down: the job goes back in progress, and the list shows the profit only where there is one', async ({ page }) => {
+  await as(page, SOLO_OWNER);
+  await open(page, `${J.url}/purchases`);
+  const labour = page.getByTestId('purchase-line').filter({ hasText: LINES.labour });
+  await labour.getByText('Raise a Purchase Request').click();
+  const f = labour.getByTestId('purchase-raise-form');
+  await f.getByLabel('Outside job').check();
+  await f.getByLabel('Cash needed (₦)').fill('5000');
+  await f.getByRole('button', { name: 'Raise the Purchase Request' }).click();
+  await waitOutcome(page, /status=raised/);
+  const c = await db().externalProcurementRequest.findFirstOrThrow({ where: { jobCardId: J.id, id: { notIn: [A.id, B.id] } }, select: { id: true, referenceNumber: true } });
+  Object.assign(C, { id: c.id, ref: c.referenceNumber });
+  expect((await db().jobCard.findUniqueOrThrow({ where: { id: J.id }, select: { status: true } })).status, 'raising one: the job waits for it').toBe('AWAITING_PARTS');
+
+  await open(page, '/workshop/purchase-requests?show=all');
+  const row = (ref: string) => page.getByTestId('purchase-row').filter({ hasText: ref });
+  await expect(row(C.ref).getByTestId('purchase-row-profit')).toHaveText('Expected profit ₦15,000.00 (75.0%)');
+  await expect(row(A.ref).getByTestId('purchase-row-profit')).toHaveText('Profit ₦18,000.00 (30.0%)');
+  await expect(row(B.ref).getByTestId('purchase-row-profit')).toHaveText('Profit ₦8,000.00 (20.0%)');
+
+  await open(page, `/workshop/purchase-requests/${C.id}`);
+  await page.getByText('Turn it down', { exact: true }).first().click();
+  await page.locator('#reject-reason').fill('We will do the work in-house');
+  await page.getByRole('button', { name: 'Turn it down' }).click();
+  await waitOutcome(page, /status=rejected/);
+  expect((await db().jobCard.findUniqueOrThrow({ where: { id: J.id }, select: { status: true } })).status, 'turned down: back in progress').toBe('IN_PROGRESS');
+  await expect(page.getByTestId('purchase-expected')).toHaveCount(0);
+  await open(page, '/workshop/purchase-requests?show=all');
+  await expect(row(C.ref)).toContainText('Rejected');
+  await expect(row(C.ref).getByTestId('purchase-row-profit')).toHaveCount(0);
 });
 
 test('the reconciliation and profit on the job card (the MD only)', async ({ page }) => {
@@ -376,6 +444,12 @@ test('the MD’s reports: profit per job, vehicle, customer and month; daily cas
   await page.getByTestId('profit-by-month').click();
   await expect(page.getByTestId('profit-row').first()).toBeVisible();
   await page.getByTestId('profit-by-job').click();
+  // The date boxes start with the period shown (this month so far), and the page prints days as dd/mm/yyyy.
+  await expect(page.locator('#from')).toHaveValue(/^\d{4}-\d{2}-01$/);
+  await expect(page.locator('#to')).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+  const [y, m] = (await page.locator('#from').inputValue()).split('-');
+  await expect(page.getByTestId('profit-period')).toContainText(`Jobs invoiced 01/${m}/${y} to `);
+  await expect(page.getByTestId('profit-period')).toHaveText(/\d{2}\/\d{2}\/\d{4} to \d{2}\/\d{2}\/\d{4}\.$/);
 
   // Excel: the same rows.
   await page.getByRole('button', { name: 'Excel', exact: true }).click();
@@ -385,6 +459,8 @@ test('the MD’s reports: profit per job, vehicle, customer and month; daily cas
   const sheets = Object.keys(xlsx).filter((k) => k.startsWith('xl/worksheets/')).map((k) => strFromU8(xlsx[k]!)).join('\n');
   const shared = xlsx['xl/sharedStrings.xml'] ? strFromU8(xlsx['xl/sharedStrings.xml']) : '';
   expect(`${sheets}${shared}`).toContain(J.number);
+  // …and a total row, as on the PDF.
+  expect(`${sheets}${shared}`).toMatch(/>Total</);
   // PDF: on the letterhead.
   for (const tab of ['profit', 'cash', 'outstanding']) {
     const pdf = await page.request.get(`/api/reports/profit?tab=${tab}&download=1`);
@@ -398,9 +474,14 @@ test('the MD’s reports: profit per job, vehicle, customer and month; daily cas
   await page.getByTestId('report-tab-cash').click();
   const entries = page.getByTestId('cash-entries');
   for (const t of [`Payment on ${J.number}`, `Cash for ${A.ref}`, `Change back on ${A.ref}`, `Cash for ${B.ref}`, `Extra paid on ${B.ref}`]) await expect(entries).toContainText(t);
+  await expect(page.locator('#from')).toHaveValue(/^\d{4}-\d{2}-01$/);
+  await expect(page.getByTestId('cash-period')).toHaveText(/\d{2}\/\d{2}\/\d{4} to \d{2}\/\d{2}\/\d{4}\.$/);
+  await expect(entries).toContainText(/\d{2}\/\d{2}\/\d{4}, \d{1,2}:\d{2}/);
   await page.getByTestId('cash-only').click();
   await expect(page.getByTestId('cash-entries')).toContainText(`Cash for ${A.ref}`);
   await expect(page.getByTestId('cash-entries')).not.toContainText(`Cash for ${B.ref}`);
+  // The extra on B was paid by transfer like its cash: not in the cash-only figures.
+  await expect(page.getByTestId('cash-entries')).not.toContainText(`Extra paid on ${B.ref}`);
 
   // Cash outstanding: ₦1,000.00 still with the collector.
   await page.getByTestId('report-tab-outstanding').click();
@@ -463,6 +544,20 @@ test('the new screens fit a phone', async ({ page }) => {
   await as(page, SOLO_OWNER);
   await phone(page, `${J.url}/purchases`, 'stage6-job-purchases');
   await phone(page, '/workshop/purchase-requests?show=all', 'stage6-purchase-requests');
+  // On a phone the whole card is the tap target, not only its number.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, '/workshop/purchase-requests?show=all');
+  const card = page.getByTestId('purchase-row').filter({ hasText: B.ref });
+  const box = (await card.boundingBox())!;
+  expect(box.height, 'the card is thumb-sized').toBeGreaterThanOrEqual(44);
+  const amount = (await card.getByTestId('purchase-row-amount').boundingBox())!;
+  await page.mouse.click(amount.x + amount.width / 2, amount.y + amount.height / 2);
+  await page.waitForURL(new RegExp(`/workshop/purchase-requests/${B.id}$`));
+  await open(page, `${J.url}/purchases`);
+  const jobCard = page.getByTestId('job-purchase-request').filter({ hasText: A.ref });
+  expect((await jobCard.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect((await page.getByTestId('line-request-link').first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await page.setViewportSize({ width: 1280, height: 800 });
   await phone(page, `/workshop/purchase-requests/${A.id}`, 'stage6-purchase-request');
   await phone(page, `${J.url}/reconciliation`, 'stage6-reconciliation');
   await phone(page, '/workshop/profit', 'stage6-profit');

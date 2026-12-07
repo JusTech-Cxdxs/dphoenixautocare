@@ -2,6 +2,7 @@
 
 import { jobsAssignedOnly } from '@/lib/authz/server';
 import { friendlyError } from '@/lib/errors';
+import { syncJobPartsStatusQuietly } from '@/lib/job-parts-status';
 
 /**
  * <form action={...}> wrappers around lib/actions/workshop.ts: FormData in,
@@ -177,6 +178,8 @@ export async function updateJobCardStatusFormAction(formData: FormData) {
   try {
     const status = str(formData, 'status') as JobCardStatus;
     await updateJobCardStatus(id, status, str(formData, 'collectedByName'), str(formData, 'reworkReason'), str(formData, 'skipReason'));
+    // Back to In progress while a request on the job is still open: it waits for that part.
+    if (status === 'IN_PROGRESS') await syncJobPartsStatusQuietly(id, 'job_card.status.parts_status');
   } catch (err) {
     const message = friendlyError(err, 'Could not update status.', 'workshop-form-handlers');
     redirect(`/workshop/job-cards/${id}?error=${encodeURIComponent(message)}`);

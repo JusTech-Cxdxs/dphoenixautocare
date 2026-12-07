@@ -2,11 +2,11 @@ import Link from 'next/link';
 import { allows, guardAnyPage } from '@/lib/authz/server';
 import { PURCHASE_REQUEST_KEYS } from '@/lib/authz/catalogue';
 import { listPurchaseRequests, type PurchaseListShow } from '@/lib/actions/purchase-requests';
-import { expectedProfit, purchaseTypeLabel } from '@/lib/purchase-requests/rules';
+import { purchaseTypeLabel } from '@/lib/purchase-requests/rules';
 import { formatDateTimeCompact } from '@/lib/utils/format-date';
 import { PageHeader } from '@/components/ui';
 import { Empty } from '@/components/crm/ui';
-import { money, plain, ProfitText, StatusChip } from '@/components/purchase-requests/ui';
+import { plain, PurchaseFigures } from '@/components/purchase-requests/ui';
 
 export const metadata = { title: 'Purchase Requests' };
 
@@ -51,28 +51,21 @@ export default async function PurchaseRequestsPage({ searchParams }: { searchPar
       <div className="mt-5">
         {rows.length === 0 ? <Empty icon="check" title={EMPTY[show]} /> : (
           <ul className="space-y-3" data-testid="purchase-list">
-            {rows.map((q) => {
-              const expected = q.sellingPrice !== null ? expectedProfit({ sellingPrice: q.sellingPrice, amount: q.cashGiven ?? q.amount }) : null;
-              return (
-                <li key={q.id} className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-4" data-testid="purchase-row" data-ref={q.referenceNumber}>
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <Link href={`/workshop/purchase-requests/${q.id}`} className="text-sm font-semibold text-[var(--ejo-primary)] hover:underline">{q.referenceNumber}</Link>
-                      <p className="text-sm text-[var(--ejo-text)]">{purchaseTypeLabel(q.purchaseType)}: {q.description}</p>
-                      <p className="text-xs text-[var(--ejo-text-muted)]">
-                        <Link href={`/workshop/job-cards/${q.job.id}/purchases`} className="hover:underline">Job Card {q.job.jobNumber}</Link> · {q.job.plate ?? 'no plate'} · {formatDateTimeCompact(q.createdAt)}{q.collectedByName ? ` · cash with ${q.collectedByName}` : ''}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <StatusChip tone={q.tone}>{q.statusLabel}</StatusChip>
-                      <p className="mt-1 text-sm font-semibold tabular-nums text-[var(--ejo-text)]">{money(q.cashGiven ?? q.amount)}</p>
-                      {q.outstanding > 0 ? <p className="text-xs tabular-nums text-[var(--ejo-warning,#b45309)]">{money(q.outstanding)} still out</p> : null}
-                      {expected ? <p className="text-xs">Profit <ProfitText profit={expected.profit} margin={expected.margin} /></p> : null}
-                    </div>
+            {rows.map((q) => (
+              // The whole card opens the request (a tap anywhere on it, not only on its number); the job's link sits above it.
+              <li key={q.id} className="relative rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-4 hover:border-[var(--ejo-primary)]" data-testid="purchase-row" data-ref={q.referenceNumber}>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                  <div className="min-w-0">
+                    <Link href={`/workshop/purchase-requests/${q.id}`} className="text-sm font-semibold text-[var(--ejo-primary)] after:absolute after:inset-0 after:rounded-[var(--ejo-radius-lg)] after:content-[''] hover:underline" data-testid="purchase-row-link">{q.referenceNumber}</Link>
+                    <p className="text-sm text-[var(--ejo-text)]">{purchaseTypeLabel(q.purchaseType)}: {q.description}</p>
+                    <p className="text-xs text-[var(--ejo-text-muted)]">
+                      <Link href={`/workshop/job-cards/${q.job.id}/purchases`} className="relative z-10 inline-flex min-h-6 items-center hover:underline">Job Card {q.job.jobNumber}</Link> · {q.job.plate ?? 'no plate'} · {formatDateTimeCompact(q.createdAt)}{q.collectedByName ? ` · cash with ${q.collectedByName}` : ''}
+                    </p>
                   </div>
-                </li>
-              );
-            })}
+                  <PurchaseFigures q={q} />
+                </div>
+              </li>
+            ))}
           </ul>
         )}
       </div>

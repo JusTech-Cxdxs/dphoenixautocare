@@ -39,6 +39,7 @@ import { isCustomerLine, coveredLabel, vatSettingFor, BILLING_SETTINGS_SELECT, j
 import { findReworkOriginal, mdPeopleOf, type ReworkOriginal } from '@/lib/workshop/rework';
 import { creditedOnJobCard, ensureInvoice, sendInvoiceEmail, setInvoiceDueDate, setInvoiceDueNow } from '@/lib/invoices';
 import { creditStanding } from '@/lib/credit';
+import { syncJobPartsStatusQuietly } from '@/lib/job-parts-status';
 import { CLEARED_CUSTOMER_ANSWER, issueApprovalLink, revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
 import { approvalLinkUrl } from '@ejo/utils/approval-link';
 import { lineQuantity, wholeQuantity } from '@ejo/utils/billing';
@@ -3822,6 +3823,8 @@ export async function recordPayment(
       metadata: { totalPaid: newTotal },
     });
   }
+  // Work started: a part already being bought (raised before the approval) means it waits for that part.
+  if (shouldAutoApprove) await syncJobPartsStatusQuietly(jobCardId, 'payment.recorded.parts_status');
 
   // "Payment recorded" goes to Finance and the Manager only. Other parties
   // only hear about the milestones below.

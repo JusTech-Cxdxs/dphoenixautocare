@@ -95,8 +95,8 @@ export const PERMISSIONS = {
   'procurement.epr.override': { module: 'Procurement', label: 'Raise a Purchase Request before the customer has approved the line, with a reason (the MD; another role only if switched on here)' },
   'procurement.epr.excess_approve': { module: 'Procurement', label: 'Approve a purchase that cost more than the cash given (the MD; another role only if switched on here)' },
   'procurement.epr.disburse': { module: 'Procurement', label: 'Purchase Requests: give the cash, print the Purchase Slip and record what was spent and the change (front desk)' },
-  'workshop.cost.view': { module: 'Workshop', label: 'See and enter cost prices on estimate lines, and the expected profit on a Purchase Request (staff only; never shown to customers)' },
-  'finance.profit.view': { module: 'Finance', label: 'See the purchase reconciliation and profit on a job, the profit reports, the daily cash summary and cash outstanding per person (the MD; another role only if switched on here)' },
+  'workshop.cost.view': { module: 'Workshop', label: 'See and enter cost prices on estimate lines, and the locked selling price on a Purchase Request (staff only; never shown to customers). Profit and margin are the MD’s (see the purchase reconciliation and profit)' },
+  'finance.profit.view': { module: 'Finance', label: 'See the expected and actual profit on a Purchase Request, the purchase reconciliation and profit on a job, the profit reports, the daily cash summary and cash outstanding per person (the MD; another role only if switched on here)' },
   // Warranty
   'warranty.view': { module: 'Warranty', label: 'View warranties and claims' },
   'warranty.manage': { module: 'Warranty', label: 'Register warranties and prepare claims' },

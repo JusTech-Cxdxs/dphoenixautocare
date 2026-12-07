@@ -34,6 +34,9 @@ const s = StyleSheet.create({
   footer: { position: 'absolute', bottom: 16, left: 28, right: 28, textAlign: 'center', fontSize: 7, color: '#94A3B8' },
 });
 
+/** Names and figures wrap at spaces only, never mid-word ("Kemi Por-/tal"). */
+export const wholeWords = (word: string): string[] => [word];
+
 export type MoneyReportColumn = { header: string; width: number; right?: boolean };
 export type MoneyReportPdfProps = Letterhead & {
   title: string;
@@ -73,17 +76,17 @@ export function MoneyReportPdf({ organisation, logoUrl, title, period, tiles, no
         {rows.length === 0 ? <Text style={s.empty}>Nothing in this period.</Text> : (
           <>
             <View style={s.thead} fixed>
-              {columns.map((c) => <Text key={c.header} style={[s.th, w(c)]}>{c.header}</Text>)}
+              {columns.map((c) => <Text key={c.header} style={[s.th, w(c)]} hyphenationCallback={wholeWords}>{c.header}</Text>)}
             </View>
             {rows.map((r, i) => (
               // eslint-disable-next-line react/no-array-index-key
               <View key={i} style={s.row} wrap={false}>
-                {r.map((cell, j) => <Text key={columns[j]!.header} style={[s.td, w(columns[j]!)]}>{cell}</Text>)}
+                {r.map((cell, j) => <Text key={columns[j]!.header} style={[s.td, w(columns[j]!)]} hyphenationCallback={wholeWords}>{cell}</Text>)}
               </View>
             ))}
             {total ? (
               <View style={s.total} wrap={false}>
-                {total.map((cell, j) => <Text key={columns[j]!.header} style={[s.td, s.bold, w(columns[j]!)]}>{cell}</Text>)}
+                {total.map((cell, j) => <Text key={columns[j]!.header} style={[s.td, s.bold, w(columns[j]!)]} hyphenationCallback={wholeWords}>{cell}</Text>)}
               </View>
             ) : null}
           </>

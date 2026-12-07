@@ -109,6 +109,26 @@ export function expectedProfit(o: { sellingPrice: number; amount: number }): { p
   return profitOf(o.sellingPrice, o.amount);
 }
 
+export type RequestProfit = { kind: 'expected' | 'actual'; profit: number; margin: number | null };
+
+/**
+ * The profit on one Purchase Request as it stands: while it is open, the
+ * expected profit (the line's selling price less the cash asked for, or
+ * given); once retired, the actual profit (the selling price less what the
+ * purchase cost the business); none for a request turned down. Profit is the
+ * MD's to see (finance.profit.view), checked by the caller on the server.
+ */
+export function requestProfit(q: { status: string; sellingPrice: number | null; amount: number; cashGiven: number | null; actualCost: number | null; retiredAt?: Date | null; excessStatus?: string | null }): RequestProfit | null {
+  if (q.status === 'REJECTED' || q.sellingPrice === null) return null;
+  if (q.retiredAt && q.actualCost !== null) {
+    return { kind: 'actual', ...profitOf(q.sellingPrice, purchaseCost({ cashGiven: q.cashGiven ?? q.actualCost, actualCost: q.actualCost, excessStatus: q.excessStatus })) };
+  }
+  return { kind: 'expected', ...expectedProfit({ sellingPrice: q.sellingPrice, amount: q.cashGiven ?? q.amount }) };
+}
+
+/** "Expected profit" while the request is open; "Profit" once retired. */
+export const requestProfitLabel = (p: RequestProfit): string => (p.kind === 'actual' ? 'Profit' : 'Expected profit');
+
 // ── The selling price lock ────────────────────────────────────────────
 
 export const PRICE_LOCKED = 'A Purchase Request has been raised on this line, so its selling price is locked. Reject or finish the request first.';
@@ -169,6 +189,27 @@ export function excessRefusal(o: { mayDecide: boolean; excessStatus: string | nu
   if (!o.mayDecide) return 'Only the MD approves a purchase that cost more than the cash given.';
   if (o.excessStatus !== 'PENDING') return 'This purchase is not waiting for a decision on its cost. Refresh the page.';
   return null;
+}
+
+// ── How the cash moved ────────────────────────────────────────────────
+
+export type PurchasePayMethod = 'CASH' | 'TRANSFER';
+export const PURCHASE_PAY_METHODS: readonly (readonly [PurchasePayMethod, string])[] = [['CASH', 'Cash'], ['TRANSFER', 'Transfer']];
+
+/** How the cash for a request was given ('CASH' or 'TRANSFER'), from its movements or its recorded method; cash when unknown. */
+export function givenMethodOf(r: { method?: string | null; movements?: readonly { kind: string; method: string | null }[] }): PurchasePayMethod {
+  const m = r.movements?.find((x) => x.kind === 'CASH_GIVEN')?.method ?? r.method ?? '';
+  return /^transfer$/i.test(m) || m === 'BANK_TRANSFER' ? 'TRANSFER' : 'CASH';
+}
+
+/**
+ * How the extra (a cost above the cash given, approved by the MD) was or will
+ * be paid: the MD's choice, else the way the cash was given. Only "Cash"
+ * counts in the cash-only daily figures.
+ */
+export function excessPaymentMethod(chosen: unknown, given: PurchasePayMethod): PurchasePayMethod {
+  const c = String(chosen ?? '').toUpperCase();
+  return c === 'CASH' || c === 'TRANSFER' ? c : given;
 }
 
 /**

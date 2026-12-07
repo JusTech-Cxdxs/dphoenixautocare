@@ -56,7 +56,7 @@ export async function recordPurchaseChangeFormAction(f: FormData) {
 export async function decidePurchaseExcessFormAction(f: FormData) {
   const id = str(f, 'requestId');
   const decision = str(f, 'decision') === 'APPROVE' ? 'APPROVE' : 'DECLINE';
-  await run(back(f, `/workshop/purchase-requests/${encodeURIComponent(id)}`), () => decidePurchaseExcess(id, decision, str(f, 'note')), 'Could not record the decision.', decision === 'APPROVE' ? 'excess-approved' : 'excess-declined');
+  await run(back(f, `/workshop/purchase-requests/${encodeURIComponent(id)}`), () => decidePurchaseExcess(id, decision, str(f, 'note'), str(f, 'method')), 'Could not record the decision.', decision === 'APPROVE' ? 'excess-approved' : 'excess-declined');
 }
 export async function saveLineCostsFormAction(f: FormData) {
   const jobCardId = str(f, 'jobCardId');

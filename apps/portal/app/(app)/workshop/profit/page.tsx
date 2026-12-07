@@ -1,9 +1,9 @@
 import Link from 'next/link';
 import { guardPage } from '@/lib/authz/server';
 import { dailyCashReportFor, outstandingReportFor, profitReportFor, type ProfitBy } from '@/lib/purchase-requests/server';
-import { marginText, monthLabel, purchaseTypeLabel } from '@/lib/purchase-requests/rules';
+import { marginText, monthLabel, purchaseTypeLabel, reportPeriod } from '@/lib/purchase-requests/rules';
 import { CUSTOMER_GROUP_LABEL } from '@/lib/estimate-line-types';
-import { formatDateOnly, formatDateTimeCompact } from '@/lib/utils/format-date';
+import { formatDateOnly, formatDayAndTime } from '@/lib/utils/format-date';
 import { nairaText } from '@/lib/whatsapp-messages';
 import { PageHeader } from '@/components/ui';
 import { Empty } from '@/components/crm/ui';
@@ -38,6 +38,8 @@ export default async function ProfitPage({ searchParams }: { searchParams: Promi
     for (const [k, v] of Object.entries({ ...sp, ...over })) if (v) u.set(k, v);
     return `/workshop/profit?${u.toString()}`;
   };
+  // The period being shown (this month so far unless chosen): the date boxes start with it.
+  const period = reportPeriod({ from: sp.from, to: sp.to });
   const pdfHref = `/api/reports/profit?${new URLSearchParams(Object.entries({ ...sp, tab }).filter(([, v]) => Boolean(v)) as [string, string][]).toString()}`;
 
   return (
@@ -59,8 +61,8 @@ export default async function ProfitPage({ searchParams }: { searchParams: Promi
           <input type="hidden" name="tab" value={tab} />
           {sp.by ? <input type="hidden" name="by" value={sp.by} /> : null}
           {sp.cash ? <input type="hidden" name="cash" value={sp.cash} /> : null}
-          <div><label className={lbl} htmlFor="from">From</label><input id="from" name="from" type="date" defaultValue={sp.from ?? ''} className={input} /></div>
-          <div><label className={lbl} htmlFor="to">To</label><input id="to" name="to" type="date" defaultValue={sp.to ?? ''} className={input} /></div>
+          <div><label className={lbl} htmlFor="from">From</label><input id="from" name="from" type="date" defaultValue={period.from} className={input} /></div>
+          <div><label className={lbl} htmlFor="to">To</label><input id="to" name="to" type="date" defaultValue={period.to} className={input} /></div>
           <button type="submit" className={`${primary} col-span-2 sm:col-span-1`}>Show</button>
         </form>
       ) : null}
@@ -83,7 +85,7 @@ async function ProfitTab({ sp, q, pill }: { sp: Record<string, string | undefine
   const head = BY.find((b) => b.key === r.by)!.head;
   return (
     <>
-      <p className="mb-3 text-sm text-[var(--ejo-text-muted)]">Jobs invoiced {formatDateOnly(r.period.gte)} to {formatDateOnly(new Date(r.period.lt.getTime() - 1))}.</p>
+      <p className="mb-3 text-sm text-[var(--ejo-text-muted)]" data-testid="profit-period">Jobs invoiced {formatDateOnly(r.period.gte)} to {formatDateOnly(new Date(r.period.lt.getTime() - 1))}.</p>
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="profit-figures">
         <Figure label="Charged" value={nairaText(t.charged)} hint={`${r.jobs} ${r.jobs === 1 ? 'job' : 'jobs'}`} testId="profit-charged" />
         <Figure label="Cost" value={nairaText(t.cost)} testId="profit-cost" />
@@ -129,6 +131,7 @@ async function CashTab({ sp, q, pill }: { sp: Record<string, string | undefined>
   const t = r.total;
   return (
     <>
+      <p className="mb-3 text-sm text-[var(--ejo-text-muted)]" data-testid="cash-period">Money in and out {formatDateOnly(r.period.gte)} to {formatDateOnly(new Date(r.period.lt.getTime() - 1))}.</p>
       <div className="mb-4 flex flex-wrap gap-2" role="navigation" aria-label="Which money">
         <Link href={q({ tab: 'cash', cash: undefined })} className={pill(!r.cashOnly)} data-testid="cash-all">Cash and transfers</Link>
         <Link href={q({ tab: 'cash', cash: 'only' })} className={pill(r.cashOnly)} data-testid="cash-only">Cash only</Link>
@@ -168,7 +171,7 @@ async function CashTab({ sp, q, pill }: { sp: Record<string, string | undefined>
             {r.entries.slice(0, 200).map((e, i) => (
               // eslint-disable-next-line react/no-array-index-key
               <li key={i} className="flex flex-wrap items-start justify-between gap-2 py-2 text-sm">
-                <span className="min-w-0 text-[var(--ejo-text)]">{e.what}{e.who ? ` · ${e.who}` : ''}<span className="block text-xs text-[var(--ejo-text-muted)]">{formatDateTimeCompact(e.at)}{e.method ? ` · ${e.method === 'CASH' ? 'cash' : e.method === 'BANK_TRANSFER' || e.method === 'TRANSFER' ? 'transfer' : e.method.toLowerCase()}` : ''}</span></span>
+                <span className="min-w-0 text-[var(--ejo-text)]">{e.what}{e.who ? ` · ${e.who}` : ''}<span className="block text-xs text-[var(--ejo-text-muted)]">{formatDayAndTime(e.at)}{e.method ? ` · ${e.method === 'CASH' ? 'cash' : e.method === 'BANK_TRANSFER' || e.method === 'TRANSFER' ? 'transfer' : e.method.toLowerCase()}` : ''}</span></span>
                 <span className={`font-medium tabular-nums ${e.kind === 'FROM_CUSTOMER' || e.kind === 'CHANGE_RETURNED' ? 'text-[var(--ejo-success)]' : 'text-[var(--ejo-text)]'}`}>{e.kind === 'FROM_CUSTOMER' || e.kind === 'CHANGE_RETURNED' ? '+' : '-'}{nairaText(e.amount)}</span>
               </li>
             ))}

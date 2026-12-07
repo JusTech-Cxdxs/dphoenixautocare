@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { nairaText } from '@/lib/whatsapp-messages';
-import { marginText } from '@/lib/purchase-requests/rules';
+import { marginText, requestProfitLabel, type RequestProfit } from '@/lib/purchase-requests/rules';
 
 /** Shared look for the Purchase Request screens (staff only). */
 export const input = 'min-h-11 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
@@ -53,6 +53,23 @@ export function Figure({ label, value, hint, tone, testId }: { label: string; va
       <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--ejo-text-muted)]">{label}</p>
       <p className={`mt-1 break-words text-lg font-bold tabular-nums sm:text-xl ${colour}`} data-testid={testId}>{value}</p>
       {hint ? <p className="mt-0.5 text-xs text-[var(--ejo-text-muted)]">{hint}</p> : null}
+    </div>
+  );
+}
+
+/**
+ * The right-hand side of a request's card: its state, the cash, what is still
+ * out and (for the MD only: the caller passes no profit to anyone else) the
+ * expected profit while open, the actual profit once retired. Below the text
+ * on a phone, a neat right-aligned column from a tablet up.
+ */
+export function PurchaseFigures({ q }: { q: { tone: string; statusLabel: string; cashGiven: number | null; amount: number; outstanding: number; profit?: RequestProfit | null } }) {
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 sm:flex-col sm:items-end sm:text-right">
+      <StatusChip tone={q.tone}>{q.statusLabel}</StatusChip>
+      <p className="text-sm font-semibold tabular-nums text-[var(--ejo-text)]" data-testid="purchase-row-amount">{money(q.cashGiven ?? q.amount)}</p>
+      {q.outstanding > 0 ? <p className="text-xs tabular-nums text-[var(--ejo-warning,#b45309)]">{money(q.outstanding)} still out</p> : null}
+      {q.profit ? <p className="text-xs" data-testid="purchase-row-profit">{requestProfitLabel(q.profit)} <ProfitText profit={q.profit.profit} margin={q.profit.margin} /></p> : null}
     </div>
   );
 }

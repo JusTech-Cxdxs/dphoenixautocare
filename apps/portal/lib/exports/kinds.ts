@@ -993,7 +993,7 @@ const headquarters: ExportKind<import('@/lib/actions/headquarters').HqRow> = {
 type ProfitExportRow = import('@/lib/purchase-requests/server').ProfitRow & { by: string };
 const profit: ExportKind<ProfitExportRow> = {
   key: 'profit', label: 'Profit', view: ['finance.profit.view'], sensitive: true, page: '/workshop/profit',
-  note: 'Jobs invoiced in the period (Lagos days), per job, vehicle, customer or month as on the page. Charged is after line discounts, the whole-estimate discount and credit notes; VAT is left out. A line with no cost price counts as ₦0.00.',
+  note: 'Jobs invoiced in the period (Lagos days), per job, vehicle, customer or month as on the page, then a total row. Charged is after line discounts, the whole-estimate discount and credit notes; VAT is left out. A line with no cost price counts as ₦0.00.',
   columns: [
     { header: 'Per', type: 'text', width: 9, get: (r) => r.by },
     { header: 'Name', type: 'text', width: 22, get: (r) => r.label },
@@ -1017,7 +1017,9 @@ const profit: ExportKind<ProfitExportRow> = {
   async *rows(_ctx, p, from) {
     const { profitReportFor } = await import('@/lib/purchase-requests/server');
     const r = await profitReportFor(p);
-    yield* slices(r.rows.map((row) => ({ ...row, by: r.by })), from);
+    // The rows, then the total row (as on the PDF).
+    const total: ProfitExportRow = { key: 'total', label: 'Total', sub: null, href: null, jobs: r.jobs, profit: r.total, by: 'Total' };
+    yield* slices([...r.rows.map((row) => ({ ...row, by: r.by })), ...(r.rows.length ? [total] : [])], from);
   },
 };
 
@@ -1056,7 +1058,10 @@ const cashOutstanding: ExportKind<OutstandingExportRow> = {
   ],
   async *rows(_ctx, _p, from) {
     const { outstandingReportFor } = await import('@/lib/purchase-requests/server');
-    yield* slices((await outstandingReportFor()).people, from);
+    const r = await outstandingReportFor();
+    // The people, then the total row (as on the PDF).
+    const total: OutstandingExportRow = { personId: 'total', personName: 'Total', amount: r.total, requests: r.people.reduce((n, x) => n + x.requests, 0), oldest: null };
+    yield* slices([...r.people, ...(r.people.length ? [total] : [])], from);
   },
 };
 

@@ -17,8 +17,8 @@ import { lagosYear } from '@/lib/utils/format-date';
 import { nairaText } from '@/lib/whatsapp-messages';
 import { MAX_PHOTO_BYTES, photoObjectPath, sniffImage } from '@/lib/workshop/photo-rules';
 import {
-  approveRefusal, changeTopUpRefusal, cleanAmount, cleanMoney, defaultPurchaseType, excessRefusal, expectedProfit, firstStatus, isPurchaseType,
-  lineSellingPrice, outstandingOf, purchaseCost, purchaseTypeLabel, raiseCheck, retireCheck,
+  approveRefusal, changeTopUpRefusal, cleanAmount, cleanMoney, defaultPurchaseType, excessPaymentMethod, excessRefusal, expectedProfit, givenMethodOf, firstStatus, isPurchaseType,
+  lineSellingPrice, outstandingOf, purchaseCost, purchaseTypeLabel, raiseCheck, requestProfit, retireCheck, type RequestProfit,
 } from '@/lib/purchase-requests/rules';
 import { customerApproved, jobLines, lockedLineIds, purchaseById, purchasesWhere, reconciliationOf, type JobLine, type PurchaseView, type Reconciliation } from '@/lib/purchase-requests/server';
 import { requireUser } from './workshop';
@@ -108,8 +108,10 @@ export type JobPurchases = {
   customerApproved: boolean;
   financeReview: boolean;
   lines: (Omit<JobLine, 'cost' | 'costSource'> & { cost: number | null; costSource: string | null; locked: boolean; activeRequestId: string | null })[];
-  requests: PurchaseView[];
+  /** Each request with its profit, which is the MD's alone (finance.profit.view): null for everyone else. */
+  requests: (PurchaseView & { profit: RequestProfit | null })[];
   staff: { id: string; fullName: string }[];
+  /** reconcile: the MD's profit view (the reconciliation, and profit and margin anywhere on these pages). */
   may: { raise: boolean; override: boolean; approve: boolean; give: boolean; seeCost: boolean; excess: boolean; reconcile: boolean };
 };
 
@@ -137,14 +139,14 @@ export async function getJobPurchases(jobCardId: string): Promise<JobPurchases> 
     customerApproved: customerApproved(estimate),
     financeReview: job.branch.businessUnit.organisation.purchaseFinanceReview,
     lines: lines.map((l) => ({ ...l, cost: seeCost ? l.cost : null, costSource: seeCost ? l.costSource : null, locked: active.has(l.id), activeRequestId: active.get(l.id) ?? null })),
-    requests: seeCost ? requests : requests.map((q) => ({ ...q, sellingPrice: null })),
+    requests: requests.map((q) => ({ ...q, sellingPrice: seeCost ? q.sellingPrice : null, profit: reconcile ? requestProfit(q) : null })),
     staff: staff.map((s) => ({ id: s.id, fullName: s.fullName })),
     may: { raise, override, approve, give, seeCost, excess, reconcile },
   };
 }
 
 /** One Purchase Request, for those who work them. */
-export async function getPurchaseRequest(requestId: string): Promise<{ r: PurchaseView; staff: { id: string; fullName: string }[]; may: JobPurchases['may'] & { review: boolean }; financeReview: boolean; expected: { profit: number; margin: number | null } | null }> {
+export async function getPurchaseRequest(requestId: string): Promise<{ r: PurchaseView; staff: { id: string; fullName: string }[]; may: JobPurchases['may'] & { review: boolean }; financeReview: boolean; expected: { profit: number; margin: number | null } | null; profit: RequestProfit | null }> {
   await requireUser();
   const { r, job } = await requestWithJob(requestId, 'getPurchaseRequest');
   const record = rec(job);
@@ -159,14 +161,16 @@ export async function getPurchaseRequest(requestId: string): Promise<{ r: Purcha
     staff,
     may: { raise, override, approve, give, seeCost, excess, reconcile, review },
     financeReview: job.branch.businessUnit.organisation.purchaseFinanceReview,
-    expected: seeCost && r.sellingPrice !== null ? expectedProfit({ sellingPrice: r.sellingPrice, amount: r.cashGiven ?? r.amount }) : null,
+    // Profit and margin are the MD's alone: never computed for anyone else, so never sent to their browser.
+    expected: reconcile && r.sellingPrice !== null ? expectedProfit({ sellingPrice: r.sellingPrice, amount: r.cashGiven ?? r.amount }) : null,
+    profit: reconcile ? requestProfit(r) : null,
   };
 }
 
 export type PurchaseListShow = 'waiting' | 'cash' | 'out' | 'all';
 
 /** Purchase Requests on the jobs this person may open. */
-export async function listPurchaseRequests(show: PurchaseListShow = 'waiting'): Promise<{ rows: PurchaseView[]; counts: Record<PurchaseListShow, number> }> {
+export async function listPurchaseRequests(show: PurchaseListShow = 'waiting'): Promise<{ rows: (PurchaseView & { profit: RequestProfit | null })[]; counts: Record<PurchaseListShow, number> }> {
   await requireUser();
   const principalMay = (await Promise.all(PURCHASE_KEYS.map((k) => allows(k)))).some(Boolean);
   if (!principalMay) throw new PurchaseError(NOT_AVAILABLE);
@@ -178,8 +182,9 @@ export async function listPurchaseRequests(show: PurchaseListShow = 'waiting'): 
     out: (q) => q.status === 'DISBURSED' && (!q.retiredAt || q.outstanding > 0),
     all: () => true,
   };
-  const seeCost = await allows('workshop.cost.view');
-  const rows = all.filter(is[show]).map((q) => (seeCost ? q : { ...q, sellingPrice: null }));
+  const [seeCost, seeProfit] = await Promise.all([allows('workshop.cost.view'), allows('finance.profit.view')]);
+  // The locked selling price for those who see cost prices; profit only for the MD (finance.profit.view).
+  const rows = all.filter(is[show]).map((q) => ({ ...q, sellingPrice: seeCost ? q.sellingPrice : null, profit: seeProfit ? requestProfit(q) : null }));
   return { rows, counts: { waiting: all.filter(is.waiting).length, cash: all.filter(is.cash).length, out: all.filter(is.out).length, all: all.length } };
 }
 
@@ -305,6 +310,7 @@ export async function approvePurchaseRequest(requestId: string, note?: string): 
   });
   if (moved.count !== 1) throw new PurchaseError('This request was changed by someone else just now. Refresh the page.');
   await writeAuditLog({ userId: user.id, action: 'purchase_request.approved', entityType: 'JobCard', entityId: job.id, metadata: { referenceNumber: r.referenceNumber, amount: r.amount } });
+  await partsStatus(job.id);
   emailColleaguesLater({
     branchId: job.branchId, userIds: [r.requestedById], exceptUserId: user.id,
     path: `/workshop/purchase-requests/${r.id}`, where: 'purchase_request.approved',
@@ -375,6 +381,7 @@ export async function givePurchaseCash(input: { requestId: string; method: strin
     await tx.purchaseCashMovement.create({ data: { requestId: r.id, branchId: job.branchId, jobCardId: job.id, kind: 'CASH_GIVEN', amount, personId: collector.id, personName: collector.fullName, method, recordedById: user.id, at: now } });
   });
   await writeAuditLog({ userId: user.id, action: 'purchase_request.cash_given', entityType: 'JobCard', entityId: job.id, metadata: { referenceNumber: r.referenceNumber, amount, method, collectedBy: collector.fullName } });
+  await partsStatus(job.id);
   done(job.id, r.id);
 }
 
@@ -475,7 +482,7 @@ export async function recordPurchaseChange(requestId: string, amount: unknown): 
  * to the collector and the line costs what was spent; declined, the line
  * costs only the cash given.
  */
-export async function decidePurchaseExcess(requestId: string, decision: 'APPROVE' | 'DECLINE', note?: string): Promise<void> {
+export async function decidePurchaseExcess(requestId: string, decision: 'APPROVE' | 'DECLINE', note?: string, methodRaw?: string): Promise<void> {
   await refuseDuringAssist('decidePurchaseExcess');
   const user = await requireUser();
   const { r, job } = await requestWithJob(requestId, 'decidePurchaseExcess');
@@ -484,14 +491,17 @@ export async function decidePurchaseExcess(requestId: string, decision: 'APPROVE
   if (why) throw new PurchaseError(why);
   if (decision !== 'APPROVE' && decision !== 'DECLINE') throw new PurchaseError('Choose approve or decline.');
   const words = String(note ?? '').replace(/\s+/g, ' ').trim().slice(0, 300) || null;
+  // How the extra was (or will be) paid: chosen by the MD, the way the cash was given unless they say otherwise.
+  const method = excessPaymentMethod(methodRaw, givenMethodOf(r));
   const now = new Date();
   await prisma.$transaction(async (tx) => {
     const moved = await tx.externalProcurementRequest.updateMany({ where: { id: r.id, excessStatus: 'PENDING' }, data: { excessStatus: decision === 'APPROVE' ? 'APPROVED' : 'DECLINED', excessDecidedById: user.id, excessDecidedAt: now, excessNote: words } });
     if (moved.count !== 1) throw new PurchaseError('This was just decided by someone else. Refresh the page.');
-    if (decision === 'APPROVE') await tx.purchaseCashMovement.create({ data: { requestId: r.id, branchId: job.branchId, jobCardId: job.id, kind: 'EXTRA_PAID', amount: r.excess, personId: r.collectedById, personName: r.collectedByName, method: 'CASH', recordedById: user.id, at: now, note: words } });
+    if (decision === 'APPROVE') await tx.purchaseCashMovement.create({ data: { requestId: r.id, branchId: job.branchId, jobCardId: job.id, kind: 'EXTRA_PAID', amount: r.excess, personId: r.collectedById, personName: r.collectedByName, method, recordedById: user.id, at: now, note: words } });
     await fillLineCost(tx, r.lineId, purchaseCost({ cashGiven: r.cashGiven ?? 0, actualCost: r.actualCost ?? 0, excessStatus: decision === 'APPROVE' ? 'APPROVED' : 'DECLINED' }), user.id);
   });
-  await writeAuditLog({ userId: user.id, action: decision === 'APPROVE' ? 'purchase_request.excess_approved' : 'purchase_request.excess_declined', entityType: 'JobCard', entityId: job.id, metadata: { referenceNumber: r.referenceNumber, excess: r.excess, note: words } });
+  await writeAuditLog({ userId: user.id, action: decision === 'APPROVE' ? 'purchase_request.excess_approved' : 'purchase_request.excess_declined', entityType: 'JobCard', entityId: job.id, metadata: { referenceNumber: r.referenceNumber, excess: r.excess, note: words, ...(decision === 'APPROVE' ? { method } : {}) } });
+  await partsStatus(job.id);
   done(job.id, r.id);
 }
 

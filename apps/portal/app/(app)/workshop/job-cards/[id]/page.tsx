@@ -9,7 +9,10 @@ import { getEnyoSettings } from '@/lib/enyo/settings';
 import { ReadyEstimate, UnusualPrice } from '@/components/enyo/EnyoInsights';
 import { RoadTestsPanel } from '@/components/RoadTestsPanel';
 import { listRoadTestsFor } from '@/lib/actions/security';
-import { securityActionDetail } from '@/lib/security-labels';
+import { securityActionDetail, securityActionLabel } from '@/lib/security-labels';
+import { workshopActionLabel } from '@/lib/activity-labels';
+import { activityHidden } from '@/lib/activity-visibility';
+import { activityMayFor } from '@/lib/activity-may';
 import { LoadingLink } from '@/components/LoadingLink';
 import { depositDueOn, vatIsFixed, discountNeedsManager, discountPercent, isCustomerLine, jobCardTotals, paidInFull } from '@/lib/estimate-billing';
 import { creditStanding } from '@/lib/credit';
@@ -22,7 +25,6 @@ import { listCreditNotes } from '@/lib/actions/credit-notes';
 import { CreditNotesPanel } from '@/components/CreditNotesPanel';
 import { getJobCardBilling } from '@/lib/actions/estimate-billing';
 import { JobCardBillingPanel } from '@/components/JobCardBillingPanel';
-import { humanizeAction } from '@/lib/humanize-action';
 import { listWarrantiesFor, getPartWarrantyBadges } from '@/lib/actions/warranty';
 import { WarrantyList } from '@/components/WarrantyList';
 import { JobCardStatusForm } from '@/components/JobCardStatusForm';
@@ -111,97 +113,8 @@ const STATUS_LABEL: Record<string, string> = {
   CANCELLED: 'Cancelled',
 };
 
-// Unlisted actions fall back to humanizeAction(), so a new audit action
-// only needs an entry here for a nicer label.
-const AUDIT_ACTION_LABEL: Record<string, string> = {
-  'job_card.moved_to_recycle_bin': 'Moved to the Recycle bin',
-  'job_card.restored_from_recycle_bin': 'Restored from the Recycle bin',
-  'road_test.requested': 'Road test requested',
-  'road_test.approved': 'Road test approved by the Manager',
-  'road_test.declined': 'Road test declined',
-  'road_test.cancelled': 'Road test cancelled',
-  'road_test.gate_out': 'Out on road test',
-  'road_test.gate_in': 'Back from road test',
-  'vehicle.gate_exit': 'Left through the gate',
-  'job_card.line_bill_to_set': 'Who pays changed',
-  'warranty.issued': 'Warranties issued',
-  'job_card.created': 'Job Card created',
-  'job_card.created_from_vehicle_service': 'Created from Vehicle Service',
-  'job_card.approved': 'Job Card approved',
-  'job_card.rejected': 'Job Card rejected',
-  'job_card.supervisor_reassigned': 'Supervisor reassigned',
-  'job_card.status_updated': 'Status updated',
-  'assignment.accepted': 'Technician accepted',
-  'assignment.rejected': 'Technician declined',
-  'estimate.saved': 'Estimate saved',
-  'estimate.approved_alone': 'Estimate approved (one person runs this job)',
-  'job_card.run_alone': 'Run by one person: no supervisor or technician steps',
-  'job_card.step_skipped': 'A step was skipped',
-  'job_card.inspection_recorded': 'Inspection done',
-  'job_card.inspection_skipped': 'Inspection skipped',
-  'job_card.people_set': 'Supervisor and technician chosen',
-  'job_card.supervisor_signed_on_behalf': "Supervisor's approval recorded on their behalf",
-  'job_card.technician_signed_on_behalf': "Technician's \"work done\" recorded on their behalf",
-  'estimate.line_item_added': 'Estimate line added',
-  'estimate.line_item_updated': 'Estimate line updated',
-  'estimate.line_item_removed': 'Estimate line removed',
-  'estimate.submitted': 'Estimate submitted for validation',
-  'estimate.approved': 'Estimate approved',
-  'estimate.manager_approved': 'Estimate approved by manager',
-  'estimate.customer_notified': 'Customer notified of approved estimate',
-  'estimate.nudge_to_technician': 'Supervisor notified technician about estimate',
-  'estimate.nudge_to_supervisor': 'Technician notified supervisor about estimate',
-  'payment.recorded': 'Payment recorded',
-  'payment.approved': 'Payment approved — work can proceed',
-  'estimate.customer_approved': 'The customer approved the estimate',
-  'estimate.customer_declined': 'The customer declined the estimate',
-  'estimate.approval_link_sent': 'Approval link sent to the customer',
-  'credit.closed_over_limit': 'Closed on credit over the credit limit (Manager)',
-  'estimate.discount_set': 'Discount given on the estimate',
-  'estimate.discount_removed': 'Discount on the estimate removed',
-  'estimate.line_discount_set': 'Discount given on a line',
-  'estimate.line_discount_removed': 'Discount on a line removed',
-  'estimate.discount_approved': 'Discount approved by the Manager',
-  'invoice.issued': 'Invoice issued',
-  'invoice.emailed': 'Invoice emailed to the customer',
-  'whatsapp.prepared': 'Message prepared for WhatsApp (sent from staff phone)',
-  'cancellation.requested': 'Cancellation requested',
-  'cancellation.approved': 'Cancellation approved',
-  'cancellation.declined': 'Cancellation declined',
-  'close.requested': 'Close requested',
-  'close.declined': 'Close declined',
-  'job_card.rework_requested': 'Sent back for rework',
-  'job_card.technician_assigned': 'Technician assigned',
-  'job_card.technician_removed': 'Technician removed',
-  'refund.recorded': 'Refund recorded',
-  'refund.completed': 'Refund completed — all money returned',
-  'approval.reminder_sent': 'Approval reminder sent',
-  'collection.overdue_notice_sent': 'Collection overdue notice sent',
-  'collection.ready_reminder_sent': 'Ready-for-collection reminder sent',
-  'part_request_slip.requested': 'Parts request raised',
-  'part_request_slip.hod_approved': 'Parts request approved by HOD',
-  'part_request_slip.store_approved': 'Parts request approved by Store',
-  'part_request_slip.released': 'Parts request released',
-  'part_request_slip.rejected': 'Parts request rejected',
-  'external_procurement.requested': 'Purchase Request raised',
-  'external_procurement.sent_to_manager': 'Purchase Request checked by Finance',
-  'external_procurement.approved': 'Purchase Request approved',
-  'external_procurement.disbursed': 'Purchase Request: cash given',
-  'external_procurement.rejected': 'Purchase Request turned down',
-  'purchase_request.raised': 'Purchase Request raised',
-  'purchase_request.reviewed': 'Purchase Request checked by Finance',
-  'purchase_request.approved': 'Purchase Request approved by the MD',
-  'purchase_request.rejected': 'Purchase Request turned down',
-  'purchase_request.cash_given': 'Purchase Request: cash given',
-  'purchase_request.retired': 'Purchase retired (receipt and change)',
-  'purchase_request.change_returned': 'Purchase: change brought back',
-  'purchase_request.excess_approved': 'Purchase: extra cost approved by the MD',
-  'purchase_request.excess_declined': 'Purchase: extra cost declined by the MD',
-  'estimate.line_cost_set': 'Cost price entered',
-  'estimate.store_matching_requested': 'Store matching requested',
-  'estimate.store_matching_completed': 'Store matching completed',
-  'estimate_line.store_matched': 'Store Part line matched',
-};
+// The trail's words: lib/activity-labels.ts (shared with the news bar), then
+// the Security labels (road tests), then humanizeAction() for anything new.
 
 const PART_REQUEST_STATUS_LABEL: Record<string, string> = {
   PENDING_HOD_APPROVAL: 'Awaiting HOD approval',
@@ -495,6 +408,8 @@ export default async function JobCardDetailPage({
   const runsAlone = !isPlatformAdmin && (await actsForAnyRole(jobCard.branchId));
   const isMasterAdmin = isPlatformAdmin || runsAlone;
   const viewerIsOwner = isPlatformAdmin || (await getPrincipal()).roleSlugs.includes('owner');
+  // The trail below leaves out money entries (cost, Purchase Requests, profit, payments) for people without those rights, e.g. a technician.
+  const activityMay = await activityMayFor(isMasterAdmin);
   const flowStaff = runsAlone ? await listJobStaff(id).catch(() => []) : [];
   // Parts requests (PRS) need the Store. Outside purchases are Purchase
   // Requests (Stage 6): their own panel below, not the older Sourcing steps.
@@ -2283,9 +2198,9 @@ export default async function JobCardDetailPage({
           <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">No recorded activity yet.</p>
         ) : (
           <AuditTrail
-            entries={auditTrail.map((entry) => ({
+            entries={auditTrail.filter((entry) => !activityHidden(entry.action, activityMay)).map((entry) => ({
               id: entry.id,
-              actionLabel: AUDIT_ACTION_LABEL[entry.action] ?? humanizeAction(entry.action),
+              actionLabel: workshopActionLabel(entry.action) ?? securityActionLabel(entry.action),
               userName: actorLabel(entry.user?.fullName ?? null, entry.metadata),
               detail: formatAuditDetail(entry),
               dateLabel: formatDateTime(entry.createdAt),

@@ -13,7 +13,9 @@ import { actorLabel } from '@/lib/assist/rules';
 import { nameWithRole } from '@/lib/authz/catalogue';
 import { scopeFor } from '@/lib/authz/catalogue';
 import { getDashboardNotifications, type DashboardNotification } from './dashboard';
-import { securityActionLabel, securityActionDetail } from '@/lib/security-labels';
+import { activityTitle, securityActionDetail } from '@/lib/security-labels';
+import { activityHidden } from '@/lib/activity-visibility';
+import { activityMayFor } from '@/lib/activity-may';
 import {
   entityTypesForRoles, recordUrl, areaOf, HIDDEN_ACTIONS, describeApiEntry, BROADCAST_CATEGORIES, DURATIONS,
   broadcastEnd, durationLabel, broadcastState, reaches, isCustomerAudience, type BroadcastState,
@@ -119,7 +121,11 @@ export async function getActivityFeed(opts: { unreadOnly?: boolean; take?: numbe
   // (the same rule as the pages the links open).
   const principal = await getPrincipal();
   const myBranch = !principal.isSuperAdmin && scopeFor(principal, 'workshop.job_card.view') !== 'ALL' ? principal.branchId : null;
+  // Money stays with the people who hold it: a technician on a job hears about its work, not its
+  // cost or selling prices, Purchase Requests, profit, payments or credit (activity-visibility.ts).
+  const may = await activityMayFor(m.isMaster);
   const items = rows.flatMap((r: (typeof rows)[number]) => {
+    if (activityHidden(r.action, may)) return [];
     if (myBranch && r.entityId) {
       const b = resolved.get(`${r.entityType}:${r.entityId}`)?.branchId;
       if (b && b !== myBranch) return [];
@@ -135,7 +141,7 @@ export async function getActivityFeed(opts: { unreadOnly?: boolean; take?: numbe
     return [{
       key: `audit:${r.id}`,
       id: r.id,
-      title: `${securityActionLabel(r.action)}${number ? ` — ${number}` : ''}`,
+      title: activityTitle(r.action, number),
       detail: securityActionDetail(r.action, meta),
       area: areaOf(r.entityType),
       url: r.entityId && r.entityType === 'SupportTicket' && myHelp.has(r.entityId) ? `/support/help/${r.entityId}` : r.entityId ? resolved.get(`${r.entityType}:${r.entityId}`)?.url ?? recordUrl(r.entityType, r.entityId) : '/audit-logs',
