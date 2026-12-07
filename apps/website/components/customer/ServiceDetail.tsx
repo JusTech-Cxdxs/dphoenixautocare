@@ -107,7 +107,7 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
           {/* Kept in the same place once approved, so the answer (and, after
               "Approve and pay", the amount and bank details) stays on screen
               when the page refreshes; on a later visit it shows nothing. */}
-          <EstimateAnswerForm className="mt-4" jobCardId={item.id} declined={Boolean(item.answer?.declinedAt)} answered={Boolean(item.answer?.approvedAt)} mayPay={mayPay} />
+          <EstimateAnswerForm jobCardId={item.id} declined={Boolean(item.answer?.declinedAt)} answered={Boolean(item.answer?.approvedAt)} mayPay={mayPay} className="mt-4" />
         </Notice>
       ) : item.awaitingApproval ? (
         <Notice tone="attention" icon="receipt">

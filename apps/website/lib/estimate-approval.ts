@@ -119,7 +119,9 @@ export async function answerRevisionInPortal(_prev: AnswerState, f: FormData): P
   try {
     const r = await recordRevisionAnswer({ via: 'PORTAL', answer, note: noteFrom(f), revisionId, customerId: me.id, ipAddress: await ip() });
     if (!r.ok) return { ok: false, message: REVISION_PROBLEM[r.reason] };
-    revalidatePath('/customer-portal/dashboard', 'layout');
+    // No page refresh here: the refreshed job card page has no extra work
+    // waiting, so it would drop the form and the customer would never see
+    // this answer. Every page is read afresh on the next visit.
     return { ok: true, message: revisionThanks(answer), answered: answer };
   } catch (err) {
     const ref = await logCustomerError('estimate.revision_answer.portal', err);
