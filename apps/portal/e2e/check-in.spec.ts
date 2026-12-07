@@ -40,7 +40,7 @@ async function photo(page: Page, colour: string): Promise<{ name: string; mimeTy
 
 /** Signs in the box with a few strokes of the mouse (a finger on a phone). */
 async function sign(page: Page, name: string) {
-  const pad = page.getByTestId(`signature-${name}`).locator('canvas');
+  const pad = page.getByTestId(`signature-${name}`); // the canvas itself
   await pad.scrollIntoViewIfNeeded();
   const box = (await pad.boundingBox())!;
   await page.mouse.move(box.x + 20, box.y + box.height / 2);
