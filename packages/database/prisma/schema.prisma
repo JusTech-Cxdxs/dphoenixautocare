@@ -563,6 +563,8 @@ model User {
   assistsGiven      AssistSession[]    @relation("AssistSessionAssistant")
   assistsReceived   AssistSession[]    @relation("AssistSessionSubject")
   notificationPreference NotificationPreference? @relation("NotificationPreference")
+  /// Stage 7: the devices where this person switched on notifications (Web Push).
+  pushSubscriptions PushSubscription[] @relation("PushSubscriptionUser")
   importJobsCreated  ImportJob[] @relation("ImportJobCreatedBy")
   importJobsApproved ImportJob[] @relation("ImportJobApprovedBy")
   importMappingProfilesCreated ImportMappingProfile[] @relation("ImportMappingProfileCreatedBy")
@@ -769,6 +771,8 @@ model Customer {
   warrantyClaims WarrantyClaim[]
   notes           CustomerNote[]
   notificationReads CustomerNotificationRead[]
+  /// Stage 7: the devices where the customer switched on notifications (Web Push).
+  pushSubscriptions PushSubscription[] @relation("PushSubscriptionCustomer")
 }
 
 // Optional company details when the customer is a business (fleet account).
@@ -3847,6 +3851,36 @@ model NotificationPreference {
   user User @relation("NotificationPreference", fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("notification_preferences")
+}
+
+/// Stage 7: a phone, tablet or computer where someone switched on
+/// notifications for the installed app (Web Push, free). A staff member's
+/// (userId) or a customer's (customerId), never both. The endpoint is the
+/// browser's push service address for that device; p256dh and auth encrypt
+/// what is sent. Removed when the person turns notifications off or signs
+/// out on that device, or when the push service says the device is gone.
+model PushSubscription {
+  id             String    @id @default(cuid())
+  organisationId String
+  userId         String?
+  customerId     String?
+  endpoint       String    @unique
+  p256dh         String
+  auth           String
+  /// "Android · Chrome": which device, so a person can tell them apart. Never the whole user agent.
+  device         String?
+  createdAt      DateTime  @default(now())
+  lastSentAt     DateTime?
+  /// Sends in a row that failed; the subscription is dropped after several.
+  failures       Int       @default(0)
+
+  user     User?     @relation("PushSubscriptionUser", fields: [userId], references: [id], onDelete: Cascade)
+  customer Customer? @relation("PushSubscriptionCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([customerId])
+  @@index([organisationId])
+  @@map("push_subscriptions")
 }
 
 /// Everyone going out on a road test besides the driver — staff (linked to

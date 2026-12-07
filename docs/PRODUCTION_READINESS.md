@@ -36,13 +36,34 @@ records what is verified, what was fixed, what is deliberately deferred, and wha
 | Queues / workers | Emails and reminders are small and logged; cron covers schedules | Bulk work (mass emails, exports, imports) exceeds request time |
 | Read replicas / partitioning | Data volume is small | Analytics queries slow live work, or tables pass tens of millions of rows |
 | Kubernetes | Managed platforms already scale | Never, unless self-hosting is required |
-| Service worker / offline mode | The staff portal and the customer portal are installable (see "Installable app" below) but have no service worker, so no page is kept on the phone. Pages carry personal and business data; caching them offline needs its own design (what may be stored, encryption, clearing on sign-out, stale approvals) | Offline use is a business need, with that design reviewed |
+| Offline pages | Both apps have a service worker (Stage 7, see "Installable app" below), but it keeps only the build's static files, the icons, the logo and an offline notice: never a page or any data. Pages carry personal and business data; keeping them offline needs its own design (what may be stored, encryption, clearing on sign-out, stale approvals) | Offline use is a business need, with that design reviewed |
 
 ### Installable app
-Both apps can be added to a phone's home screen and open full screen. The staff portal's
-`apps/portal/app/manifest.ts` starts on `/dashboard`; the website's `apps/website/app/manifest.ts`
-installs the customer portal (start `/customer-portal/dashboard`, scope `/customer-portal`). Names
-come from `NEXT_PUBLIC_ORGANISATION_NAME`. Icons in each app's `public/icons/` were made from
+Both apps install on Android, iPhone and iPad, and computers (Chrome, Edge), and open full screen:
+"<Brand> Staff" (the staff portal, `apps/portal/app/manifest.ts`, start `/dashboard`) and
+"<Brand> Client" (the Client Portal, `apps/website/app/manifest.ts`, start
+`/customer-portal/dashboard`, scope `/customer-portal`). The brand is the first word of
+`NEXT_PUBLIC_ORGANISATION_NAME` (D'Phoenix Staff, D'Phoenix Client); the rules are in
+`packages/utils/src/pwa.ts`.
+
+- **Install pages**: `/install` on the staff portal; `/customer-portal/install` on the website
+  (`/install` there redirects to it). Open without signing in; the steps for the device first.
+  Every staff and customer email links to them in its footer (`installAppLink`, email layout).
+- **Banner**: after sign-in a slim "Install the app" strip under the header; "Not now" is
+  remembered on that browser; never shown in the installed app or the Install page.
+- **Service worker** (`public/sw.js`, the same file in both apps, checked by a unit test): keeps
+  only `/_next/static`, `/icons`, `/images/logo` and `/offline.html`. It never answers anything
+  that is not a GET (sign-in, server actions, forms), `/api/` (sign-in, PDFs, downloads), `/d/`
+  (document links) or other sites, and never keeps a page: pages always come from the server and,
+  with no connection, the offline notice shows. Registered in production only; on the website for
+  `/customer-portal` only. `sw.js` is served with `Cache-Control: no-cache` so updates arrive.
+- **Notifications** (Web Push, free, optional): with `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`
+  set (the same pair in both projects; `VAPID_SUBJECT` optional), an installed app can turn
+  notifications on (iPhone and iPad: iOS 16.4 or later, from the installed app). A push goes out
+  beside each staff notice and each customer message (`apps/portal/lib/push.ts`). Devices are kept
+  in `push_subscriptions` and forgotten on sign-out, when the push service drops them, or after
+  five failures. Unset, nothing is offered and nothing errors. Generate the pair once with
+  `npx web-push generate-vapid-keys` (or the Node one-liner in `packages/utils/src/web-push.ts`). Icons in each app's `public/icons/` were made from
 `public/images/logo/logo.png` with sharp (192/512 px, maskable versions with a safe margin, a
 180 px Apple touch icon); regenerate them the same way if the logo changes. The manifest
 (`/manifest.webmanifest`) and the icons are plain GET files, open without a session, and fall

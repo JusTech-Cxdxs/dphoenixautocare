@@ -24,6 +24,10 @@ const nextConfig: NextConfig = {
   ...(serverActionOrigins.length > 0 ? { experimental: { serverActions: { allowedOrigins: serverActionOrigins } } } : {}),
   // The same security headers as the staff portal, e.g. the customer sign-in
   // page can never be framed by another site (clickjacking).
+  // The Client Portal app's Install page, by its short address (the link in every customer email).
+  async redirects() {
+    return [{ source: '/install', destination: '/customer-portal/install', permanent: false }];
+  },
   async headers() {
     return [
       {
@@ -45,6 +49,8 @@ const nextConfig: NextConfig = {
         source: '/:path((?!customer-portal(?:/|$)|api/customer(?:/|$)).*)',
         headers: [{ key: 'Content-Security-Policy', value: STATIC_CSP }],
       },
+      // The installed app's service worker: always checked for a new version, never kept by a cache.
+      { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache, max-age=0' }] },
       // The logo is shown inside emails, which load it from another site.
       { source: '/images/:path*', headers: [{ key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' }] },
       // Customer portal pages and data are personal: never kept by a shared

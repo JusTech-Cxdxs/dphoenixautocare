@@ -18,6 +18,9 @@ import { SelectSearch } from '@/components/SelectSearch';
 import { BranchLensBar } from '@/components/BranchLensBar';
 import { featureOn } from '@/lib/modules';
 import { getBranchLensOptions } from '@/lib/actions/branch-lens';
+import { InstallBanner } from '@/components/install/AppInstall';
+import { pushPublicKey } from '@/lib/push';
+import { appNames } from '@ejo/utils/pwa';
 
 /**
  * Signed-in shell. The user's name and role come from Prisma (`fullName`),
@@ -82,6 +85,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         roleName={roleName}
         initialCollapsed={collapsed}
         banner={assist ? <AssistBanner colleague={assist.subject.name} role={assist.subject.roleLabel} expiresAt={assist.expiresAt.toISOString()} /> : null}
+        // Stage 7: "Install the app" after sign-in (never while working for a colleague); in the installed app, notifications.
+        installBanner={assist ? null : <InstallBanner appName={appNames(user.organisation?.name ?? portalConfig.organisationName).staff} installHref="/install" publicKey={pushPublicKey()} api="/api/push" home="/dashboard" />}
         lensBar={lens && lens.branches.length ? <BranchLensBar options={lens} /> : null}
       >
         {children}

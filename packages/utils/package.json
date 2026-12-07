@@ -13,7 +13,9 @@
     "./whatsapp-templates": "./src/whatsapp-templates.ts",
     "./estimate-sections": "./src/estimate-sections.ts",
     "./photo-storage": "./src/photo-storage.ts",
-    "./job-order": "./src/job-order.ts"
+    "./job-order": "./src/job-order.ts",
+    "./pwa": "./src/pwa.ts",
+    "./web-push": "./src/web-push.ts"
   },
   "typesVersions": {
     "*": {
@@ -40,6 +42,12 @@
       ],
       "job-order": [
         "src/job-order.ts"
+      ],
+      "pwa": [
+        "src/pwa.ts"
+      ],
+      "web-push": [
+        "src/web-push.ts"
       ]
     }
   }

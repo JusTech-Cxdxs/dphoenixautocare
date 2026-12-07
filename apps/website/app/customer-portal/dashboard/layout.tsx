@@ -4,6 +4,10 @@ import { requireCustomer } from '@/lib/customer-portal/session';
 import { loadNotices } from '@/lib/customer-portal/notifications';
 import { firstName, initials } from '@/lib/customer-portal/format';
 import { PortalShell } from '@/components/customer/PortalShell';
+import { InstallBanner } from '@/components/install/AppInstall';
+import { pushPublicKey } from '@/lib/push';
+import { siteConfig } from '@/lib/site-config';
+import { appNames } from '@ejo/utils/pwa';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,6 +41,7 @@ export default async function CustomerDashboardLayout({ children }: { children: 
     <PortalShell
       who={{ fullName: me.fullName, firstName: firstName(me.fullName), email: me.email, initials: initials(me.fullName), greeting: greeting() }}
       initialUnread={unread}
+      installBanner={<InstallBanner appName={appNames(siteConfig.organisationName).client} installHref="/customer-portal/install" publicKey={pushPublicKey()} api="/api/customer/push" home="/customer-portal/dashboard" />}
     >
       {children}
     </PortalShell>

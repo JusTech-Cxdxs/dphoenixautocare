@@ -98,6 +98,8 @@ digits). On a computer: `openssl rand -base64 48`.
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | step 1.4 (optional, recommended) |
 | `MAILBOX_ENCRYPTION_KEY` | a random secret of 32 bytes (`openssl rand -base64 32`) — only if you use Mail in the portal |
 | `ENYO_LLM_PROVIDER`, `ENYO_LLM_API_KEY`, `ENYO_LLM_MODEL`, `ENYO_LLM_FAST_MODEL`, `ENYO_LLM_PROVIDER_LABEL` | see step 6 (optional) |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | optional: notifications in the installed apps. Generate one pair once (`npx web-push generate-vapid-keys`); mark the private key **Sensitive**. **The same pair in both projects** |
+| `VAPID_SUBJECT` | optional: `mailto:` your IT address (default: the staff portal address) |
 
 Leave these **unset**: `DEMO_STAFF_PASSWORD` (the old demo), `RESET_MASTER_ADMIN_PASSWORD`,
 `MAILBOX_ALLOW_INSECURE`, `NEXT_PUBLIC_DEALER_BRANDS`.
@@ -120,6 +122,7 @@ Leave these **unset**: `DEMO_STAFF_PASSWORD` (the old demo), `RESET_MASTER_ADMIN
 | `WEBSITE_ORGANISATION_SLUG` | `dphoenix-autocare` (lets Enyo answer customers) |
 | `ENYO_IP_HASH_KEY` | a random secret (only for rate limits) |
 | `ENYO_LLM_PROVIDER`, `ENYO_LLM_API_KEY`, `ENYO_LLM_MODEL`, `ENYO_LLM_FAST_MODEL`, `ENYO_LLM_PROVIDER_LABEL` | the same as the staff portal (optional, step 6) |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | **the same values** as the staff portal (optional) |
 
 ### 2.3 Deploy
 

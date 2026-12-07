@@ -15,6 +15,7 @@
  * here. That makes it hard to put unescaped customer input into an email.
  */
 import { PLATFORM } from '../brand';
+import { appNames } from '@ejo/utils/pwa';
 
 /* ------------------------------------------------------------------ */
 /* Safe HTML building                                                  */
@@ -301,7 +302,23 @@ export type EmailLayoutOptions = {
   reason?: string;
   /** The branch's public contact details, shown in the footer. */
   branchContact?: BranchContact;
+  /**
+   * The "Install the app" link (Stage 7). By default every staff email links
+   * to the staff app's Install page and every customer email to the Client
+   * Portal's; null leaves it out.
+   */
+  installUrl?: string | null;
 };
+
+/**
+ * The Install page for the email's audience: the staff portal's /install or
+ * the website's /install (the Client Portal app). Nothing when the site's
+ * address is not set (a link must be a full address in an email).
+ */
+export function installAppLink(audience: 'staff' | 'customer' | undefined, env: Record<string, string | undefined> = process.env): string | null {
+  const base = (audience === 'staff' ? env.NEXT_PUBLIC_PORTAL_URL : audience === 'customer' ? env.NEXT_PUBLIC_WEBSITE_URL : '')?.trim().replace(/\/+$/, '');
+  return base && /^https?:\/\//.test(base) ? `${base}/install` : null;
+}
 
 /**
  * The vehicle brands the organisation represents, shown as a quiet line at the
@@ -462,6 +479,8 @@ export function renderEmailLayout(opts: EmailLayoutOptions): string {
         ? `You are receiving this because of your role at ${name}.`
         : `This email was sent by ${name}.`);
   const contactLine = contactFooterHtml(opts.branchContact);
+  const installUrl = opts.installUrl === undefined ? installAppLink(opts.audience) : opts.installUrl;
+  const appName = opts.audience === 'customer' ? appNames(name).client : appNames(name).staff;
   const tone = opts.status ? TONES[opts.status.tone] : null;
 
   const chip = opts.status && tone
@@ -557,6 +576,8 @@ ${raw('<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96
           <tr>
             <td class="ejo-px" align="center" style="padding: 24px 40px 0 40px; font-family: ${raw(EMAIL_FONT)}; font-size: 12px; line-height: 1.6; color: ${raw(C.muted)};">
               <p class="ejo-body" style="margin: 0 0 2px 0; font-size: 13px; font-weight: 700; color: ${raw(C.body)};">${name}${context[0] ? html`<span class="ejo-muted" style="font-weight: 400; color: ${raw(C.muted)};"> &middot; ${context[0]}</span>` : ''}</p>${raw(contactLine || CONTACT_MARKER)}
+${installUrl ? html`
+              <p class="ejo-body" data-footer="install" style="margin: 12px 0 0 0; color: ${raw(C.body)};"><a href="${installUrl}" class="ejo-link" style="color: ${raw(C.link)}; font-weight: 600; text-decoration: underline;">Install the app</a>: ${appName} on your phone, tablet or computer, free.</p>` : ''}
               <p class="ejo-muted" style="margin: 10px 0 0 0; color: ${raw(C.muted)};">${reason}</p>
 ${opts.noReply === false ? '' : html`
               <p class="ejo-muted" data-footer="no-reply" style="margin: 6px 0 0 0; color: ${raw(C.muted)};">${NO_REPLY_LINE}</p>`}${brandsLine(dealerBrands())}

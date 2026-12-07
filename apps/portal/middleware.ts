@@ -16,7 +16,9 @@ const AUTH_PAGES = ['/login', '/forgot-password', '/reset-password', '/verify-em
 // /api/error-report stores the reference a browser-side failure shows, even
 // on the sign-in pages; it checks the origin and limits itself.
 // /api/ml: the trainer's machine door, protected by its own token (lib/enyo/ml/service.ts).
-const ALWAYS_PUBLIC = ['/api/auth', '/api/cron', '/api/health', '/api/error-report', '/api/ml', '/signed-out'];
+// /install: how to install the app on this phone or computer (linked from
+// every welcome and invitation email, so it opens before signing in).
+const ALWAYS_PUBLIC = ['/api/auth', '/api/cron', '/api/health', '/api/error-report', '/api/ml', '/signed-out', '/install'];
 // /d/<token>: a customer's document (estimate, invoice, receipt PDF) opened
 // from a WhatsApp message. Only paths under /d/ — the route checks the token
 // itself and refuses anything else (app/d/[token]/route.ts).
@@ -60,6 +62,9 @@ function tooManyPosts(request: NextRequest): boolean {
 // path still reaches the server actions, so it is signed-in checked and
 // flood-limited like any other (SEC-03).
 const STATIC_FILE = /\.(?:png|jpg|jpeg|gif|webp|svg|ico|css|js|woff2?|ttf|txt|json|map|xml|webmanifest)$/i;
+// The installed app's offline page (public/offline.html), kept by the
+// service worker: a plain file, the same for everyone, never a signed-in page.
+const OFFLINE_PAGE = '/offline.html';
 
 /**
  * Every request gets an id (x-request-id, LOG-02): passed to the server code
@@ -89,7 +94,7 @@ function tagged(res: NextResponse, requestId: string): NextResponse {
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  if ((request.method === 'GET' || request.method === 'HEAD') && STATIC_FILE.test(pathname)) return NextResponse.next();
+  if ((request.method === 'GET' || request.method === 'HEAD') && (STATIC_FILE.test(pathname) || pathname === OFFLINE_PAGE)) return NextResponse.next();
   const requestId = crypto.randomUUID();
   if (tooManyPosts(request)) {
     return tagged(new NextResponse('Too many requests — please wait a moment and try again.', { status: 429, headers: { 'Retry-After': '60' } }), requestId);

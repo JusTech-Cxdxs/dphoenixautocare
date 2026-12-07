@@ -1,5 +1,6 @@
 import type { Viewport } from 'next';
 import type { ReactNode } from 'react';
+import { ServiceWorkerRegister } from '@/components/install/AppInstall';
 
 // Rendered per request so every customer-portal page carries that response's
 // Content-Security-Policy nonce (middleware.ts). A page built ahead of time
@@ -23,5 +24,11 @@ export const viewport: Viewport = {
 };
 
 export default function CustomerPortalLayout({ children }: { children: ReactNode }) {
-  return children;
+  return (
+    <>
+      {children}
+      {/* The installed Client Portal's service worker (public/sw.js), for the Client Portal only: static files, the offline page and notifications. */}
+      <ServiceWorkerRegister home="/customer-portal/dashboard" api="/api/customer/push" scope="/customer-portal" />
+    </>
+  );
 }

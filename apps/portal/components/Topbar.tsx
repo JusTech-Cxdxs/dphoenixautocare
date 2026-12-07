@@ -13,6 +13,7 @@ import { Avatar } from '@/components/Avatar';
 import { Icon } from '@/components/ui/Icon';
 import { Wordmark } from '@/components/Wordmark';
 import { featureOn } from '@/lib/modules';
+import { forgetThisDevice } from '@/components/install/AppInstall';
 
 /**
  * The sticky header: menu button and logo (phones/tablets), the master
@@ -29,6 +30,8 @@ export function Topbar({ userName, roleName, organisationName, onMenu, menuOpen 
     setLeaving(true);
     // An assisted session never outlives the assistant's sign-in.
     if (assisting) await endAssistSession().catch(() => undefined);
+    // This device's notifications stop with the sign-out (a shared phone never gets someone else's).
+    await forgetThisDevice('/api/push');
     await authClient.signOut();
     router.push('/login');
     router.refresh();
@@ -112,6 +115,9 @@ export function Topbar({ userName, roleName, organisationName, onMenu, menuOpen 
                 </Link>
                 <Link href="/support/help" onClick={() => setAccount(false)} className="flex items-center gap-3 rounded-[var(--ejo-radius-md)] px-3 py-2 text-sm text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]">
                   <span className="text-[var(--ejo-primary)]"><Icon name="help" size={17} /></span>Help centre
+                </Link>
+                <Link href="/install" onClick={() => setAccount(false)} className="flex items-center gap-3 rounded-[var(--ejo-radius-md)] px-3 py-2 text-sm text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]" data-testid="menu-install">
+                  <span className="text-[var(--ejo-primary)]"><Icon name="download" size={17} /></span>Install the app
                 </Link>
                 {/* Editions without a roadmap page (lib/modules.ts) leave the link out. */}
                 {featureOn('roadmap') ? (

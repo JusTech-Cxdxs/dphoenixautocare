@@ -6,6 +6,9 @@ import { issueDocumentLink } from '@/lib/document-links';
 import { documentPdfFileName, type DocumentKind } from '@/lib/document-links-core';
 import { logFailure } from '@/lib/log';
 import { VERIFIED_STAFF_WHERE } from '@/lib/staff-status';
+import { pushToCustomer, pushToStaff } from '@/lib/push';
+import { customerPush, staffPush } from '@/lib/push-messages';
+import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
 
 /**
  * Automatic WhatsApp messages from the staff portal (server only, never a
@@ -52,6 +55,8 @@ type StaffMessage<K extends StaffTemplateKey> = {
   related: Related;
   /** Never the person who acted. */
   exceptUserId?: string | null;
+  /** Stage 7: false when the caller sends the installed app's notification itself (lib/workflow-notify). */
+  push?: boolean;
 };
 
 async function record(o: { organisationId: string; key: string; number: string | null; status: 'SENT' | 'FAILED' | 'SKIPPED'; error?: string | null; providerMessageId?: string | null; related: Related }): Promise<void> {
@@ -109,6 +114,9 @@ const SKIP_WORDS = { NO_CONSENT: 'The customer has not agreed to WhatsApp messag
  * email as before). Never throws.
  */
 export async function whatsAppToCustomer<K extends CustomerTemplateKey>(m: CustomerMessage<K>): Promise<WhatsAppSent> {
+  // Stage 7: the same moment as a notification in the installed Client Portal (free, when push is set up).
+  const note = customerPush(m.key, m.values as Record<string, string>, websiteBaseUrl());
+  if (note && m.customerId) await pushToCustomer({ customerId: m.customerId, message: note });
   const cfg = whatsAppCloudConfig();
   if (!cfg || !m.customerId) return OFF;
   try {
@@ -137,6 +145,8 @@ export async function whatsAppToCustomer<K extends CustomerTemplateKey>(m: Custo
  * them. A few at a time; never throws.
  */
 export async function whatsAppToStaff<K extends StaffTemplateKey>(m: StaffMessage<K>): Promise<number> {
+  // Stage 7: the same notice as a notification in the installed staff app (free, when push is set up).
+  if (m.push !== false) await pushToStaff({ to: m.to, exceptUserId: m.exceptUserId, message: staffPush(m.key, m.values as Record<string, string>, portalBaseUrl()) });
   const cfg = whatsAppCloudConfig();
   if (!cfg) return 0;
   try {

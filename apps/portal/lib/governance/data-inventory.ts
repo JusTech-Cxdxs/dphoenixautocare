@@ -91,6 +91,8 @@ export const DATA_INVENTORY: Record<string, DataEntry> = {
   Session: { tenancy: 'USER', owner: 'userId', classification: ['SECRET'], lifecycle: 'EXPIRES', retention: 'Until signed out or expired', ai: 'NEVER' },
   Account: { tenancy: 'USER', owner: 'userId', classification: ['SECRET'], lifecycle: 'CASCADE', retention: 'Life of the user account', ai: 'NEVER' },
   NotificationRead: { tenancy: 'USER', owner: 'userId', classification: ['INTERNAL'], lifecycle: 'EDITABLE', retention: '90 days (screen state)', ai: 'NEVER' },
+  // Stage 7: where a staff member or customer switched on notifications (Web Push).
+  PushSubscription: { tenancy: 'ORGANISATION', owner: 'organisationId', classification: ['PERSONAL', 'SECRET'], lifecycle: 'EXPIRES', retention: 'Until notifications are turned off, the person signs out on that device, or the push service drops it', ai: 'NEVER' },
   NotificationPreference: { tenancy: 'USER', owner: 'userId', classification: ['INTERNAL'], lifecycle: 'EDITABLE', retention: 'Life of the user account', ai: 'NEVER' },
   CalendarDelegate: { tenancy: 'USER', owner: 'ownerId', classification: ['INTERNAL'], lifecycle: 'EDITABLE', retention: 'While the delegation stands', ai: 'AUTHORISED_USER' },
 

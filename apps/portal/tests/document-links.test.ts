@@ -146,7 +146,7 @@ test('the portal lets /d/<token> through without signing in, and nothing else un
   assert.equal(re.test('/d/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_abcde'), true);
   for (const p of ['/d', '/d/', '/d/x/y', '/dashboard', '/documents/x', '/api/d/x']) assert.equal(re.test(p), false, p);
   assert.match(mw, /if \(DOCUMENT_LINK\.test\(pathname\)\) \{\s*return tagged\(NextResponse\.next\(\), requestId\);/);
-  assert.match(mw, /ALWAYS_PUBLIC = \['\/api\/auth', '\/api\/cron', '\/api\/health', '\/api\/error-report', '\/api\/ml', '\/signed-out'\]/, 'nothing else became public');
+  assert.match(mw, /ALWAYS_PUBLIC = \['\/api\/auth', '\/api\/cron', '\/api\/health', '\/api\/error-report', '\/api\/ml', '\/signed-out', '\/install'\]/, 'nothing else became public (Stage 7: the Install page, which shows only how to install)');
   const config = read('next.config.ts');
   assert.match(config, /'\/d\/\[token\]': \['\.\.\/\.\.\/node_modules\/pdfkit\/js\/standard-fonts\/\*\*', '\.\/lib\/pdf\/fonts\/\*\*'\]/, 'the fonts are traced for the route');
   assert.match(config, /source: '\/d\/:token', headers: \[\{ key: 'Referrer-Policy', value: 'no-referrer' \}/);
@@ -230,7 +230,7 @@ test('the invoice and the receipt carry their PDF link, their numbers and the ri
   assert.match(inv, /^Hello Tolu,/);
   assert.match(inv, /invoice INV-2026-000012 for job card JC-2026-000123 is ₦403,125\.00/);
   assert.match(inv, /Balance to pay: ₦103,125\.50, by 20 December 2026\./);
-  assert.ok(inv.includes(`Your invoice (PDF): ${PDF}`));
+  assert.ok(inv.includes(`View or download your invoice (PDF): ${PDF}`));
   assert.match(inv, /The link works for 30 days\./);
   assert.match(inv, /client portal: https:\/\/my\.example\.com\//);
   assert.match(inv, /Demo Autocare\nCall or WhatsApp us: 0800 000 0001$/);
@@ -240,7 +240,7 @@ test('the invoice and the receipt carry their PDF link, their numbers and the ri
   assert.match(rct, /^Hello Example Fleet Limited,/);
   assert.match(rct, /received ₦50,000\.00 on 20 November 2026 for job card JC-2026-000123\. Your receipt number is RCT-2026-000077\./);
   assert.match(rct, /Balance still to pay: ₦12,500\.00\./);
-  assert.ok(rct.includes(`Your receipt (PDF): ${PDF}`));
+  assert.ok(rct.includes(`View or download your receipt (PDF): ${PDF}`));
   // The whole message, link and ₦ included, survives the wa.me address.
   assert.equal(decode(customerWhatsAppUrl({ phone: '0803 123 4567' }, rct)!), rct);
 });
@@ -249,7 +249,7 @@ test('the estimate carries both links — the PDF and the approval — with the 
   const approval = 'https://my.example.com/estimate/approve/ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543210_-abcde';
   const m = estimateMessage({ customerName: 'Tolu Example', vehicle: { make: 'Toyota', model: 'Camry', plateNumber: 'EKY 482 KJ' }, jobNumber: 'JC-2026-000123', total: 116_000, deposit: 81_200, approvalUrl: approval, approvalExpiresOn: new Date('2026-11-28T10:00:00Z'), pdfUrl: PDF, portalUrl: 'https://my.example.com/customer-portal/dashboard/services/jc/abc', workshop });
   assert.match(m, /estimate for your Toyota Camry \(EKY 482 KJ\) is ready: job card JC-2026-000123, total ₦116,000\.00, deposit to start the work ₦81,200\.00\./);
-  assert.ok(m.includes(`Your estimate (PDF): ${PDF}`));
+  assert.ok(m.includes(`View or download your estimate (PDF): ${PDF}`));
   assert.ok(m.includes(`Approve or decline it here: ${approval}`));
   assert.match(m, /works once, until 28 November 2026\. It replaces any approval link we sent you before\./);
   assert.ok(m.indexOf(PDF) < m.indexOf(approval), 'the PDF first, then the answer');
@@ -372,7 +372,9 @@ test('the welcome on WhatsApp: the same set-password mechanism as the email, the
 test('the buttons: next to each email, a real link to tap (no pop-up), only with a usable phone', () => {
   const btn = read('components/WhatsAppSendButton.tsx');
   assert.match(btn, /^'use client';/);
-  assert.match(btn, /<a href=\{state\.url\} target="_blank" rel="noopener noreferrer"/);
+  // Stage 7: the link (and, on a computer, WhatsApp Web beside it) is drawn by WhatsAppLinks.
+  assert.match(btn, /<WhatsAppLinks url=\{state\.url\}/);
+  assert.match(btn, /<a href=\{url\} target="_blank" rel="noopener noreferrer"/);
   assert.match(btn, /Open WhatsApp/);
   assert.doesNotMatch(btn, /window\.open|location\.href\s*=/, 'the colleague taps the link: nothing for a pop-up blocker to stop');
   const jc = read('app/(app)/workshop/job-cards/[id]/page.tsx');
