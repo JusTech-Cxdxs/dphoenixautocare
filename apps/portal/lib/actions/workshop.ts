@@ -1032,7 +1032,8 @@ export async function createJobCard(input: CreateJobCardInput) {
   // MD accept it on the job card).
   let tech: Awaited<ReturnType<typeof assignableStaff>> = null;
   if (input.technicianId) {
-    if (!(await allows('workshop.technician.assign', { branchId }))) {
+    // The new job's own record: a supervisor (on their own jobs only) may choose it too.
+    if (!(await allows('workshop.technician.assign', { branchId, assigneeIds: [supervisorId], ownerIds: [user.id] }))) {
       return refuse('workshop.technician.assign', 'createJobCard', 'Only the supervisor, Front Desk or the MD can choose the technician.');
     }
     tech = await assignableStaff(branchId, input.technicianId);
@@ -2063,11 +2064,11 @@ export async function rejectTechnicianAssignment(jobCardId: string, reason?: str
 
 /** The staff records a technician can be picked from (anyone active in the organisation; a login is not needed). */
 export async function listAssignableStaff(jobCardId: string): Promise<{ id: string; fullName: string; department: string | null; jobTitle: string | null; verified: boolean }[]> {
-  const job = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true, supervisorId: true, branch: { select: { businessUnit: { select: { organisationId: true } } } } } });
+  const job = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true, branch: { select: { businessUnit: { select: { organisationId: true } } } } } });
   if (!job) return [];
   const user = await requireUser();
-  // Fenced to the job's own branch (and so its organisation).
-  if (!(await allows('workshop.technician.assign', { branchId: job.branchId }))) return [];
+  // Fenced to the job's own branch (and so its organisation); a supervisor's reach is the jobs they supervise.
+  if (!(await allows('workshop.technician.assign', { branchId: job.branchId, assigneeIds: [job.supervisorId, job.assignedTechnicianId], ownerIds: [job.createdById] }))) return [];
   if (!(await mayRunAssignment(job, user.id))) return [];
   const rows = await prisma.user.findMany({
     where: { organisationId: job.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null },
@@ -2082,7 +2083,8 @@ export async function listAssignableStaff(jobCardId: string): Promise<{ id: stri
 export async function listStaffForNewJobCard(): Promise<{ id: string; fullName: string; department: string | null; jobTitle: string | null; verified: boolean }[]> {
   await requireUser();
   const branchId = await getWorkshopBranchId().catch(() => null);
-  if (!branchId || !(await allows('workshop.technician.assign', { branchId }))) return [];
+  // A supervisor opening a job supervises it, so their own reach counts here too.
+  if (!branchId || !(await allows('workshop.technician.assign', { branchId, ownerIds: [(await getPrincipal()).userId] }))) return [];
   const org = (await getPrincipal()).organisationId;
   if (!org) return [];
   const rows = await prisma.user.findMany({

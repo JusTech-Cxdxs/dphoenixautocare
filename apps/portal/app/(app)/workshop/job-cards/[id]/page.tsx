@@ -525,7 +525,8 @@ export default async function JobCardDetailPage({
   // Emails go to Verified staff only; a technician without a login is told at the desk.
   const technicianVerified = Boolean(jobCard.assignedTechnician && isVerifiedStaff(jobCard.assignedTechnician));
   // Who picks, changes and answers for the technician: the job's supervisor, Front Desk (acting supervisor) or the MD.
-  const mayRunTechnician = (isMasterAdmin || jobCard.supervisorId === viewerId) && assignableStaff.length > 0 && (await allows('workshop.technician.assign', { branchId: jobCard.branchId }));
+  // The staff list comes back only for someone who may run the assignment here (the supervisor, Front Desk acting for any role, or the MD).
+  const mayRunTechnician = assignableStaff.length > 0;
   const isAssignedTechnician = isMasterAdmin || jobCard.assignedTechnician?.id === viewerId;
   const isCreator = isMasterAdmin || jobCard.createdBy.id === viewerId;
   const isEstimateContributor = isMasterAdmin || jobCard.supervisor?.id === viewerId || jobCard.assignedTechnician?.id === viewerId;

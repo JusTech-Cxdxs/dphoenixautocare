@@ -141,3 +141,13 @@ test('Front Desk acts as supervisor only while the MD leaves the setting on', ()
   assert.match(w, /frontDeskActsAsSupervisor !== false/);
   assert.match(read('app/(app)/organisation/page.tsx'), /Front Desk acts as the workshop supervisor/);
 });
+
+test('a supervisor may assign on the jobs they supervise: the check is given the job itself', () => {
+  // The supervisor role reaches only its own jobs, so a check made with the branch alone always said no.
+  const list = fn('lib/actions/workshop.ts', 'listAssignableStaff');
+  assert.match(list, /allows\('workshop\.technician\.assign', \{ branchId: job\.branchId, assigneeIds: \[job\.supervisorId, job\.assignedTechnicianId\], ownerIds: \[job\.createdById\] \}\)/);
+  const create = fn('lib/actions/workshop.ts', 'createJobCard');
+  assert.match(create, /allows\('workshop\.technician\.assign', \{ branchId, assigneeIds: \[supervisorId\], ownerIds: \[user\.id\] \}\)/);
+  const page = read('app/(app)/workshop/job-cards/[id]/page.tsx');
+  assert.match(page, /const mayRunTechnician = assignableStaff\.length > 0;/);
+});
