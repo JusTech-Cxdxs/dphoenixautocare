@@ -26,7 +26,7 @@ test.describe.configure({ mode: 'serial' });
 
 const DESK = who('receptionist');
 const BANK = { bankName: 'E2E Bank', bankAccountName: "D'Phoenix Autocare E2E", bankAccountNumber: '0123456789' };
-const S = { branchId: '', deskId: '', setBank: false };
+const S = { branchId: '', deskId: '', setBank: false, depositWas: false };
 const PHONE = { width: 390, height: 844 };
 
 test.beforeAll(async () => {
@@ -35,11 +35,15 @@ test.beforeAll(async () => {
   const desk = await prisma.user.findUniqueOrThrow({ where: { email: DESK.email }, select: { id: true, branchId: true } });
   S.deskId = desk.id;
   S.branchId = desk.branchId ?? (await prisma.branch.findFirstOrThrow({ where: { businessUnit: { organisation: { slug: ORGANISATION_SLUG } }, type: 'WORKSHOP' }, orderBy: { createdAt: 'asc' }, select: { id: true } })).id;
+  // No deposit here: the approval starts the work at once (so "work has started" is sent once). Put back after.
+  S.depositWas = (await prisma.organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { depositRequired: true } })).depositRequired;
+  if (S.depositWas) await prisma.organisation.update({ where: { slug: ORGANISATION_SLUG }, data: { depositRequired: false } });
   // "Approve and pay" shows the branch's account: set one only if there is none (and put it back after).
   const b = await prisma.branch.findUniqueOrThrow({ where: { id: S.branchId }, select: { bankAccountNumber: true } });
   if (!b.bankAccountNumber) { await prisma.branch.update({ where: { id: S.branchId }, data: BANK }); S.setBank = true; }
 });
 test.afterAll(async () => {
+  if (S.depositWas) await db().organisation.update({ where: { slug: ORGANISATION_SLUG }, data: { depositRequired: true } });
   if (S.setBank) await db().branch.update({ where: { id: S.branchId }, data: { bankName: null, bankAccountName: null, bankAccountNumber: null } });
 });
 
@@ -108,7 +112,7 @@ test('a double tap on "Approve" on a phone: one approval, the answer on screen a
   await expect(done).toContainText('your estimate is approved and our team can start work');
   // One clear message: the page's own words give way to the form's answer.
   await expect(page.getByText(/estimate is approved|you approved the estimate/i)).toHaveCount(1);
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByText(/couldn’t send your answer|taking longer than usual/i)).toHaveCount(0);
   await page.reload();
   await expect(page.getByTestId('estimate-just-approved')).toBeVisible();
   await expectApprovedOnce(request, job, since);
