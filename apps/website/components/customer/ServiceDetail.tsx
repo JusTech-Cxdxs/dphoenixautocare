@@ -102,9 +102,12 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
             <>
               <strong>Your approval is needed.</strong> Please look over the estimate below and approve it{item.approvalDeadline ? <> by <strong>{fmtDate(item.approvalDeadline)}</strong></> : null}
               {(m.depositDue ?? 0) > 0 ? <>, and pay the deposit of <strong>{naira(m.depositDue ?? 0)}</strong> ({m.depositPercent}% of the estimate) — details on how to pay are below. We start as soon as both are in.</> : <> and we’ll start straight away.</>}
-              <div className="mt-4"><EstimateAnswerForm jobCardId={item.id} declined={Boolean(item.answer?.declinedAt)} mayPay={mayPay} /></div>
             </>
           )}
+          {/* Kept in the same place once approved, so the answer (and, after
+              "Approve and pay", the amount and bank details) stays on screen
+              when the page refreshes; on a later visit it shows nothing. */}
+          <EstimateAnswerForm className="mt-4" jobCardId={item.id} declined={Boolean(item.answer?.declinedAt)} answered={Boolean(item.answer?.approvedAt)} mayPay={mayPay} />
         </Notice>
       ) : item.awaitingApproval ? (
         <Notice tone="attention" icon="receipt">

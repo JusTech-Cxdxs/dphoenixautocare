@@ -11,12 +11,12 @@ const btn = 'inline-flex min-h-12 items-center justify-center rounded-xl px-5 te
  * the customer's own Job Card page (`jobCardId`). Nothing happens until a
  * button is pressed; declining asks for an optional note.
  */
-export function EstimateAnswerForm({ token, jobCardId, revisionId, declined, approveLabel = 'Approve the estimate', declineLabel = 'Decline the estimate', mayPay = false }: { token?: string; jobCardId?: string; revisionId?: string; declined?: boolean; approveLabel?: string; declineLabel?: string; /** Show "Approve and pay" (individual customers; never fleet customers, who approve without paying). */ mayPay?: boolean }) {
+export function EstimateAnswerForm({ token, jobCardId, revisionId, declined, answered = false, className = '', approveLabel = 'Approve the estimate', declineLabel = 'Decline the estimate', mayPay = false }: { token?: string; jobCardId?: string; revisionId?: string; declined?: boolean; /** Already approved: nothing to show unless the answer was just given here. */ answered?: boolean; className?: string; approveLabel?: string; declineLabel?: string; /** Show "Approve and pay" (individual customers; never fleet customers, who approve without paying). */ mayPay?: boolean }) {
   const [state, action, pending] = useActionState<AnswerState, FormData>(token ? answerByLink : revisionId ? answerRevisionInPortal : answerInPortal, null);
   const [declining, setDeclining] = useState(false);
   if (state?.ok) {
     return (
-      <div className="space-y-3">
+      <div className={`space-y-3 ${className}`}>
         <p role="status" className="rounded-xl bg-[var(--ejo-primary)]/10 px-4 py-3 text-sm font-medium text-[var(--ejo-primary-dark,var(--ejo-primary))]" data-testid="estimate-answer-done">{state.message}</p>
         {state.pay ? (
           <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800" data-testid="estimate-pay-details">
@@ -34,9 +34,10 @@ export function EstimateAnswerForm({ token, jobCardId, revisionId, declined, app
       </div>
     );
   }
+  if (answered && !state) return null;
   const hidden = token ? <input type="hidden" name="token" value={token} /> : revisionId ? <input type="hidden" name="revisionId" value={revisionId} /> : <input type="hidden" name="jobCardId" value={jobCardId} />;
   return (
-    <div className="space-y-4" data-testid="estimate-answer">
+    <div className={`space-y-4 ${className}`} data-testid="estimate-answer">
       {state && !state.ok ? <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700">{state.message}</p> : null}
       {declined ? <p className="text-sm text-[var(--ejo-text-muted,#475569)]">You told us you do not want this work. Changed your mind? You can still approve it below.</p> : null}
       {!declining ? (
