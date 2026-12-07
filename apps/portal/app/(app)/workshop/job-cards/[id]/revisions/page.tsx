@@ -13,6 +13,8 @@ import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { BackLink, PageTitle } from '@/components/ui';
 import { nairaText } from '@/lib/whatsapp-messages';
 import { SaveForm } from '@/components/SaveForm';
+import { ENTRY_TYPES, ENTRY_TYPE_LABEL } from '@/lib/estimate-entry';
+import { revisionName } from '@/lib/workshop/revisions';
 
 const input = 'min-h-11 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
 const card = 'rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-4 sm:p-5';
@@ -36,13 +38,8 @@ const MESSAGES: Record<string, string> = {
   'customer-declined': 'Saved: the customer declined the extra work. Do only the work already approved.',
 };
 
-const TYPE_OPTIONS = [
-  { code: 'EXTERNAL_PART', label: 'Part' },
-  { code: 'LABOUR', label: 'Labour' },
-  { code: 'INTERNAL_JOB', label: 'Workshop job' },
-  { code: 'EXTERNAL_JOB', label: 'Outside job' },
-  { code: 'SUNDRY', label: 'Sundry' },
-];
+// The staff words of the estimate editor (lib/estimate-entry), so a kind reads the same on every staff screen.
+const TYPE_OPTIONS = ENTRY_TYPES.map((code) => ({ code, label: ENTRY_TYPE_LABEL[code] }));
 const TYPE_WORD: Record<string, string> = Object.fromEntries(TYPE_OPTIONS.map((t) => [t.code, t.label]));
 
 const STATUS_TONE: Record<string, string> = {
@@ -73,7 +70,7 @@ export default async function RevisionsPage({ params, searchParams }: { params: 
   const open = data?.revisions.find((r) => r.open) ?? null;
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-6 sm:px-8">
+    <div className="mx-auto max-w-4xl px-4 pb-28 pt-6 sm:px-8">
       <BackLink href={`/workshop/job-cards/${id}`} label={<>Back to Job Card {jobCard.jobNumber}</>} className="mb-4" />
       <PageTitle icon="file">Estimate versions and extra work</PageTitle>
       <p className="mb-5 mt-1 text-sm text-[var(--ejo-text-muted)]">Job Card {jobCard.jobNumber} · {jobCard.vehicle.plateNumber ?? 'no plate'} · {jobCard.customer.fullName}</p>
@@ -86,12 +83,12 @@ export default async function RevisionsPage({ params, searchParams }: { params: 
       ) : (
         <>
           <section className={`${card} mb-5`} data-testid="revision-current">
-            <h2 className="text-base font-semibold text-[var(--ejo-text)]">The approved estimate (version {data.version})</h2>
+            <h2 className="text-base font-semibold text-[var(--ejo-text)]">The approved estimate{data.revisions.some((r) => r.status === 'APPROVED') ? ', with the extra work approved' : ''}</h2>
             <p className="mt-1 text-sm text-[var(--ejo-text-muted)]">These lines were approved by the customer and never change. Extra work is added as a revision.</p>
             <ul className="mt-3 divide-y divide-[var(--ejo-border)]">
               {data.approvedLines.map((l) => (
                 <li key={l.id} className="flex items-start justify-between gap-3 py-2 text-sm">
-                  <span className="text-[var(--ejo-text)]">{l.description}{l.revisionNumber > 1 ? <span className="ml-2 text-xs text-[var(--ejo-text-muted)]">(added in revision {l.revisionNumber})</span> : null}</span>
+                  <span className="text-[var(--ejo-text)]">{l.description}{l.revisionNumber > 1 ? <>{' '}<span className="ml-1 text-xs text-[var(--ejo-text-muted)]">(added in {revisionName(l.revisionNumber).toLowerCase()})</span></> : null}</span>
                   <span className="shrink-0 font-medium tabular-nums text-[var(--ejo-text)]">{nairaText(l.amount)}</span>
                 </li>
               ))}
@@ -116,7 +113,7 @@ export default async function RevisionsPage({ params, searchParams }: { params: 
           {open ? <OpenRevision rev={open} jobCardId={id} data={data} /> : null}
 
           <h2 className="mb-2 mt-6 text-base font-semibold text-[var(--ejo-text)]">All versions</h2>
-          {data.revisions.length === 0 ? <p className="text-sm text-[var(--ejo-text-muted)]">No revisions yet. Version 1 is the estimate the customer approved.</p> : (
+          {data.revisions.length === 0 ? <p className="text-sm text-[var(--ejo-text-muted)]">No revisions yet. The estimate the customer approved is above; extra work found later is added as Revision 1, Revision 2 and so on.</p> : (
             <ul className="space-y-3">
               {data.revisions.map((r) => (
                 <li key={r.id} className={card} data-testid="revision">

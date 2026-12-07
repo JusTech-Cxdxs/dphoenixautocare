@@ -286,9 +286,21 @@ test('the invoice is issued once; a part-payment gets a receipt; a credit note n
   await expect(page.locator('#customer-invoice')).not.toContainText('HOW TO PAY');
   await expect(page.locator('#customer-invoice')).toContainText(/Balance due\s*₦0\.00/);
   await expect(page.getByTestId('invoice-warranty')).toHaveCount(0);
+
+  // A receipt is the balance at the time it was given: the first one came before the credit note,
+  // the last one after it, so only the last shows the credit note line, and ends at ₦0.00.
+  const last = await db().payment.findFirstOrThrow({ where: { jobCardId: J.id }, orderBy: { recordedAt: 'desc' }, select: { id: true } });
+  await page.goto(`${WEB}/customer-portal/dashboard/services/jc/${J.id}/receipt/${last.id}`);
+  await expect(page.getByTestId('receipt-credit-note')).toContainText(`Credit note ${cn.creditNoteNumber}`);
+  await expect(page.getByTestId('receipt-balance')).toHaveText('₦0.00');
+  await page.goto(`${WEB}/customer-portal/dashboard/services/jc/${J.id}/receipt/${paid.id}`);
+  await expect(page.getByTestId('receipt-credit-note')).toHaveCount(0);
+  // The Payments card names the credit note on its own line.
+  await page.goto(`${WEB}/customer-portal/dashboard/services/jc/${J.id}`);
+  await expect(page.getByTestId('payments-credit-note')).toContainText('₦2,500.00');
 });
 
-test('the workmanship warranty line is a setting, off by default; the MD turns it on and the invoice shows it', async ({ page, request }) => {
+test('the workmanship warranty line is a setting, off by default; an invoice already issued keeps the wording it was issued with', async ({ page, request }) => {
   test.skip(!J.id, 'needs the invoice above');
   await as(page, SOLO_OWNER);
   await open(page, '/organisation');
@@ -300,16 +312,38 @@ test('the workmanship warranty line is a setting, off by default; the MD turns i
   await waitOutcome(page, /status=billing-updated/);
   await expect(page.getByTestId('warranty-setting')).toContainText('Labour on this job is guaranteed for 60 days.');
 
+  // The invoice was issued with the line off: an issued invoice is locked, so it never gains the line.
+  const issued = await db().invoice.findFirstOrThrow({ where: { jobCardId: J.id }, select: { id: true, invoiceNumber: true, warrantyText: true } });
+  expect(issued.warrantyText).toBeNull();
+  await open(page, `/print/invoices/${issued.id}`);
+  await expect(page.getByText(issued.invoiceNumber).first()).toBeVisible();
+  await expect(page.getByTestId('invoice-warranty')).toHaveCount(0);
+
   test.skip(!(await websiteUp(request)), 'the client portal (apps/website) is not running');
   await customerSignedIn(page, PORTAL_CUSTOMER);
   await page.goto(`${WEB}/customer-portal/dashboard/services/jc/${J.id}/invoice`);
-  await expect(page.getByTestId('invoice-warranty')).toHaveText('Labour on this job is guaranteed for 60 days.');
+  await expect(page.locator('#customer-invoice')).toBeVisible();
+  await expect(page.getByTestId('invoice-warranty')).toHaveCount(0);
 });
 
 test('a fleet customer gets a proforma and approves on WhatsApp without paying; an individual has no proforma', async ({ page }) => {
   await as(page, SOLO_DESK);
   F.url = await openJob(page, FLEET.name, F.plate, 'Fleet service');
   await writeAndSend(page, [{ description: 'Fleet service labour', price: 35000, type: 'Labour' }]);
+  // The proforma is drawn from the approved estimate: none until the customer approves.
+  await expect(page.getByTestId('proforma-print')).toHaveCount(0);
+  await page.goto(`/print/job-cards/${new URL(F.url, 'http://x').pathname.split('/').pop()}/estimate?variant=proforma`);
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+
+  await open(page, F.url);
+  await page.getByText('Customer approved by phone or WhatsApp').click();
+  await page.locator('input[name="via"][value="WHATSAPP"]').check();
+  await page.locator('input[name="spokeWith"]').fill('Transport manager');
+  await page.getByRole('button', { name: 'Record the approval' }).click();
+  await expectStatus(page, 'In Progress');
+  await expect(page.getByTestId('customer-approval')).toContainText('on WhatsApp');
+  await expect(page.getByTestId('customer-approval')).toContainText('Transport manager');
+
   const link = page.getByTestId('proforma-print');
   await expect(link).toBeVisible();
   const href = (await link.getAttribute('href'))!;
@@ -322,15 +356,33 @@ test('a fleet customer gets a proforma and approves on WhatsApp without paying; 
   await page.goto(`/print/job-cards/${J.id}/estimate?variant=proforma`);
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
   await expect(page.getByTestId('proforma-notice')).toHaveCount(0);
+});
 
-  await open(page, F.url);
-  await page.getByText('Customer approved by phone or WhatsApp').click();
-  await page.locator('input[name="via"][value="WHATSAPP"]').check();
-  await page.locator('input[name="spokeWith"]').fill('Transport manager');
-  await page.getByRole('button', { name: 'Record the approval' }).click();
-  await expectStatus(page, 'In Progress');
-  await expect(page.getByTestId('customer-approval')).toContainText('on WhatsApp');
-  await expect(page.getByTestId('customer-approval')).toContainText('Transport manager');
+test('one workshop: the MD keeps the bank details on Organisation → Workshop details; the Front Desk cannot open it', async ({ page }) => {
+  test.skip(!J.branchId, 'needs the job above');
+  await as(page, SOLO_OWNER);
+  await open(page, '/organisation');
+  // The test database holds other specs' branches too: this job's workshop is the one to edit.
+  const edit = page.locator(`[data-testid="branch-bank-edit"][href="/organisation/workshop/${J.branchId}"]`);
+  await expect(edit).toBeVisible();
+  await expect(page.locator('[data-testid="branch-bank-edit"][href^="/branches/"]')).toHaveCount(0);
+  await edit.click();
+  await expect(page).toHaveURL(new RegExp(`/organisation/workshop/${J.branchId}`));
+  const form = page.getByTestId('workshop-details-form');
+  await expect(form).toBeVisible();
+  await form.locator('input[name="bankName"]').fill(BANK.bankName);
+  await form.locator('input[name="bankAccountName"]').fill(BANK.bankAccountName);
+  await form.locator('input[name="bankAccountNumber"]').fill(BANK.bankAccountNumber);
+  await page.getByRole('button', { name: 'Save Workshop Details' }).click();
+  await waitOutcome(page, /status=workshop-updated/);
+  await expect(page.getByText('Workshop details saved.')).toBeVisible();
+  const b = await db().branch.findUniqueOrThrow({ where: { id: J.branchId }, select: { bankName: true, bankAccountNumber: true } });
+  expect(b).toEqual({ bankName: BANK.bankName, bankAccountNumber: BANK.bankAccountNumber });
+  // The Front Desk never had the settings areas (unless the MD grants them): no new way in.
+  await db().user.update({ where: { email: SOLO_DESK.email }, data: { accessGrants: [] } });
+  await as(page, SOLO_DESK);
+  await page.goto(`/organisation/workshop/${J.branchId}`);
+  await expect(page).toHaveURL(/access-denied/);
 });
 
 test('customers never hear about the quality check, and every customer email says not to reply', async ({ request }) => {

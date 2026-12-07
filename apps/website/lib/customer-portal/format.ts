@@ -85,6 +85,8 @@ export type Money = {
   netPaid: number;
   /** What is still owed (never negative); null with no estimate. */
   balance: number | null;
+  /** Stage 4: approved credit notes on the invoice, added up (0 when none); shown as their own line. */
+  credited: number;
   /** The deposit due before work starts (0 when none applies). */
   minDeposit: number | null;
   /** How much more is needed to reach the deposit. */
@@ -113,7 +115,7 @@ export function moneyFor(o: { notified: boolean; lines: { amount: unknown; disco
   const paid = round2(o.payments.reduce((s, p) => s + num(p.amount), 0));
   const refunded = round2(o.refunds.reduce((s, r) => s + num(r.amount), 0));
   const netPaid = round2(paid - refunded);
-  if (!o.notified) return { estimateTotal: null, paid, refunded, netPaid, balance: null, minDeposit: null, depositDue: null, depositPercent: 0, discount: 0, vatRate: 0, vatAmount: 0 };
+  if (!o.notified) return { estimateTotal: null, paid, refunded, netPaid, balance: null, credited: 0, minDeposit: null, depositDue: null, depositPercent: 0, discount: 0, vatRate: 0, vatAmount: 0 };
   const t = billingTotals({ lines: o.lines, discountAmount: o.discountAmount, vat: o.vat });
   const total = t.total;
   const fraction = o.depositFraction ?? 0;
@@ -124,6 +126,7 @@ export function moneyFor(o: { notified: boolean; lines: { amount: unknown; disco
     refunded,
     netPaid,
     balance: Math.max(0, round2(total - (o.credited ?? 0) - netPaid)),
+    credited: round2(o.credited ?? 0),
     minDeposit,
     depositDue: Math.max(0, round2(minDeposit - netPaid)),
     depositPercent: minDeposit > 0 ? Math.round(fraction * 100) : 0,

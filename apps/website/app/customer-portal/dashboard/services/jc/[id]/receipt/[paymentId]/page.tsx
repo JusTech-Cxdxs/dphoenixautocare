@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import { prisma } from '@ejo/database';
+import { jobTotalAt, receiptFigures } from '@ejo/utils/billing';
 import { requireCustomer } from '@/lib/customer-portal/session';
 import { fmtDateTime, naira, num } from '@/lib/customer-portal/format';
 import { BackLink } from '@/components/customer/ui';
@@ -8,7 +9,6 @@ import { PrintButton } from '@/components/customer/PrintButton';
 export const metadata = { title: 'Receipt' };
 
 const METHOD: Record<string, string> = { CASH: 'Cash', BANK_TRANSFER: 'Bank transfer' };
-const r2 = (n: number) => Math.round(n * 100) / 100;
 const PRINT_ONLY_RECEIPT = '@media print { body * { visibility: hidden; } #customer-receipt, #customer-receipt * { visibility: visible; } #customer-receipt { position: absolute; inset: 0 auto auto 0; width: 100%; box-shadow: none; border: 0; } }';
 
 /**
@@ -30,10 +30,12 @@ export default async function CustomerReceiptPage({ params }: { params: Promise<
         select: {
           jobNumber: true,
           vehicle: { select: { make: true, model: true, year: true, plateNumber: true } },
-          branch: { select: { name: true, address: true, businessUnit: { select: { organisation: { select: { name: true, legalName: true, hqAddress: true, rcNumber: true, hotlines: true, email: true } } } } } },
+          branch: { select: { name: true, address: true, businessUnit: { select: { organisation: { select: { name: true, legalName: true, hqAddress: true, rcNumber: true, hotlines: true, email: true, vatEnabled: true, vatRate: true } } } } } },
           payments: { select: { id: true, amount: true, recordedAt: true } },
-          refunds: { select: { amount: true } },
-          invoice: { select: { invoiceNumber: true, total: true, creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } } } },
+          refunds: { select: { amount: true, recordedAt: true } },
+          // Only what the customer pays counts; each approved revision keeps the lines it replaced.
+          estimate: { select: { customerNotifiedAt: true, discountAmount: true, vatRate: true, lineItems: { where: { billTo: 'CUSTOMER' }, select: { amount: true, discountAmount: true } }, revisions: { where: { status: 'APPROVED' }, select: { customerApprovedAt: true, before: true } } } },
+          invoice: { select: { invoiceNumber: true, total: true, issuedAt: true, creditNotes: { where: { status: 'APPROVED' }, orderBy: { decidedAt: 'asc' }, select: { creditNoteNumber: true, amount: true, decidedAt: true } } } },
         },
       },
     },
@@ -41,11 +43,17 @@ export default async function CustomerReceiptPage({ params }: { params: Promise<
   if (!pay?.jobCard) notFound();
   const jc = pay.jobCard;
   const org = jc.branch.businessUnit.organisation;
-  // Paid up to and including this payment (later payments are not on this receipt).
-  const upTo = jc.payments.filter((p) => p.recordedAt.getTime() <= pay.recordedAt.getTime());
-  const paidToDate = Math.max(0, r2(upTo.reduce((s, p) => s + num(p.amount), 0) - jc.refunds.reduce((s, r) => s + num(r.amount), 0)));
-  const owedOnInvoice = jc.invoice ? r2(num(jc.invoice.total) - jc.invoice.creditNotes.reduce((s, c) => s + num(c.amount), 0)) : null;
-  const left = owedOnInvoice !== null ? Math.max(0, r2(owedOnInvoice - paidToDate)) : null;
+  // A receipt is a record of one moment: the money as it stood when this payment was recorded (the one
+  // rule in @ejo/utils/billing, as on the receipt's PDF, its email and WhatsApp). Later payments, refunds
+  // and credit notes are not on it.
+  const at = pay.recordedAt;
+  const invoiced = Boolean(jc.invoice && jc.invoice.issuedAt.getTime() <= at.getTime());
+  const notes = (jc.invoice?.creditNotes ?? []).filter((c) => c.decidedAt && c.decidedAt.getTime() <= at.getTime());
+  const priced = Boolean(jc.estimate?.customerNotifiedAt) || invoiced;
+  const total = jobTotalAt({ at, estimate: jc.estimate, vat: org, revisions: jc.estimate?.revisions ?? [], invoice: jc.invoice });
+  const m = receiptFigures({ at, total, payments: jc.payments, refunds: jc.refunds, creditNotes: notes });
+  const paidToDate = m.paidToDate;
+  const left = priced ? m.balance : null;
   const v = jc.vehicle;
   const billTo = me.customerType === 'ORGANIZATION' && me.companyName ? me.companyName : me.fullName;
   const row = 'flex justify-between gap-3 py-1';
@@ -82,8 +90,10 @@ export default async function CustomerReceiptPage({ params }: { params: Promise<
 
         <dl className="ml-auto mt-6 max-w-xs text-sm">
           <div className={`${row} text-base font-bold`}><dt>Amount received</dt><dd className="tabular-nums" data-testid="receipt-amount">{naira(num(pay.amount))}</dd></div>
+          {priced ? <div className={row}><dt className="text-[#475569]">{invoiced ? 'Invoice total' : 'Estimate total'}</dt><dd className="tabular-nums">{naira(m.total)}</dd></div> : null}
+          {notes.map((c) => <div key={c.creditNoteNumber ?? String(c.decidedAt)} className={row} data-testid="receipt-credit-note"><dt className="text-[#475569]">Credit note {c.creditNoteNumber}</dt><dd className="tabular-nums">−{naira(num(c.amount))}</dd></div>)}
           <div className={row}><dt className="text-[#475569]">Paid to date</dt><dd className="tabular-nums">{naira(paidToDate)}</dd></div>
-          {left !== null ? <div className={`${row} border-t border-[#E2E8F0] font-bold`}><dt>Balance left on the invoice</dt><dd className="tabular-nums" data-testid="receipt-balance">{naira(left)}</dd></div> : null}
+          {left !== null ? <div className={`${row} border-t border-[#E2E8F0] font-bold`}><dt>Balance after this payment</dt><dd className="tabular-nums" data-testid="receipt-balance">{naira(left)}</dd></div> : null}
         </dl>
         {left === 0 ? <p className="mt-3 text-right text-2xl font-extrabold tracking-[0.3em] text-[#15803D]" data-testid="receipt-paid">PAID</p> : null}
 

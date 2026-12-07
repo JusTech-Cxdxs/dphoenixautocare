@@ -228,3 +228,78 @@ export function quantityText(quantity: unknown): string {
   if (!Number.isFinite(n)) return '';
   return n.toLocaleString('en-GB', { maximumFractionDigits: QUANTITY_DECIMALS });
 }
+
+// ── Stage 4: what a receipt (and the customer's money picture) shows ─────
+
+type When = Date | string | number;
+const timeOf = (d: When): number => new Date(d).getTime();
+
+/**
+ * The job's total as it stood at a moment: the invoice's (frozen at issue)
+ * when it had been issued by then; otherwise the estimate as it was, i.e.
+ * the lines from just before the first revision the customer approved
+ * after that moment (each approved revision keeps them in `before`), or the
+ * estimate as it is now when no revision came later. Lines the customer
+ * does not pay for count for nothing, as everywhere.
+ */
+export function jobTotalAt(o: {
+  at: When;
+  estimate: { lineItems: readonly BillingLine[]; discountAmount?: unknown; vatRate?: unknown } | null | undefined;
+  /** The organisation's live VAT setting (the estimate's own frozen rate wins, as in vatSettingFor). */
+  vat?: VatSetting | null;
+  /** The estimate's revisions the customer approved, each with the lines it replaced. */
+  revisions?: readonly { customerApprovedAt: When | null; before: unknown }[];
+  invoice?: { total: unknown; issuedAt: When } | null;
+}): number {
+  const at = timeOf(o.at);
+  if (o.invoice && timeOf(o.invoice.issuedAt) <= at) return naira(toKobo(o.invoice.total));
+  if (!o.estimate) return 0;
+  const later = (o.revisions ?? [])
+    .filter((r) => r.customerApprovedAt && timeOf(r.customerApprovedAt) > at && Array.isArray(r.before))
+    .sort((a, b) => timeOf(a.customerApprovedAt!) - timeOf(b.customerApprovedAt!))[0];
+  const lines = later ? (later.before as BillingLine[]) : o.estimate.lineItems;
+  return billingTotals({ lines, discountAmount: o.estimate.discountAmount, vat: vatSettingFor(o.estimate, o.vat ?? null) }).total;
+}
+
+export type ReceiptFigures = {
+  /** The job's total then (the invoice total, or the estimate total before an invoice). */
+  total: number;
+  /** Credit notes approved by then. */
+  credited: number;
+  /** total − credited: what was to be paid. */
+  owed: number;
+  /** Payments up to and including this moment, less refunds by then (never below 0). */
+  paidToDate: number;
+  /** What was left to pay then (never below 0). */
+  balance: number;
+  paidInFull: boolean;
+};
+
+/**
+ * The one reading of a receipt, for every copy (the PDF, the printed
+ * receipt, the email, the WhatsApp message and the client portal): a
+ * receipt is a record of one moment, so it shows the money as it stood when
+ * the payment was recorded. Later payments, refunds and credit notes are not
+ * on it; a credit note approved before it is. With `at` = now it is the job's
+ * money picture today.
+ */
+export function receiptFigures(o: {
+  at: When;
+  total: number;
+  payments: readonly { amount: unknown; recordedAt: When }[];
+  refunds?: readonly { amount: unknown; recordedAt: When }[];
+  /** Approved credit notes (a pending or declined one never counts). */
+  creditNotes?: readonly { amount: unknown; decidedAt: When | null }[];
+}): ReceiptFigures {
+  const at = timeOf(o.at);
+  const by = <T extends { amount: unknown }>(rows: readonly T[] | undefined, when: (r: T) => When | null) => (rows ?? []).reduce((s, r) => {
+    const w = when(r);
+    return w !== null && timeOf(w) <= at ? s + Math.max(0, toKobo(r.amount)) : s;
+  }, 0);
+  const total = Math.max(0, toKobo(o.total));
+  const credited = Math.min(total, by(o.creditNotes, (c) => c.decidedAt));
+  const owed = total - credited;
+  const paidToDate = Math.max(0, by(o.payments, (p) => p.recordedAt) - by(o.refunds, (r) => r.recordedAt));
+  const balance = Math.max(0, owed - paidToDate);
+  return { total: naira(total), credited: naira(credited), owed: naira(owed), paidToDate: naira(paidToDate), balance: naira(balance), paidInFull: balance === 0 };
+}

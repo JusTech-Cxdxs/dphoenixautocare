@@ -37,6 +37,7 @@ import { notifyGateOfRelease } from '@/lib/security-notify';
 import { readQcAnswers } from '@/lib/workshop/qc-checklist';
 import { isCustomerLine, coveredLabel, vatSettingFor, BILLING_SETTINGS_SELECT, jobCardTotals, billingOf, paidInFull, balanceDue, depositDueOn, depositFractionFor, paymentApproves, discountNeedsManager, discountPercent, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT, type BillingTotals } from '@/lib/estimate-billing';
 import { creditedOnJobCard, ensureInvoice, sendInvoiceEmail, setInvoiceDueDate } from '@/lib/invoices';
+import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT, receiptMoney } from '@/lib/receipt-money';
 import { creditStanding } from '@/lib/credit';
 import { CLEARED_CUSTOMER_ANSWER, issueApprovalLink, revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
 import { approvalLinkUrl } from '@ejo/utils/approval-link';
@@ -3938,7 +3939,14 @@ export async function recordPayment(
   try {
     const orgContext = await getWorkshopOrgContext(jobCard.department?.name);
     const websiteUrl = websiteBaseUrl();
-    const balance = balanceDue(settled.totalNow, newTotal);
+    // The receipt's own reading (lib/receipt-money), as its PDF, the printed receipt, WhatsApp and the
+    // client portal show it: the total, each credit note approved by then, paid so far, the balance then.
+    const paid = await prisma.payment.findUnique({
+      where: { id: settled.paymentId },
+      select: { recordedAt: true, jobCard: { select: { estimate: { select: ESTIMATE_RECEIPT_SELECT }, invoice: { select: INVOICE_RECEIPT_SELECT }, payments: { select: { amount: true, recordedAt: true } }, refunds: { select: { amount: true, recordedAt: true } }, ...JOB_CARD_BILLING_SELECT } } },
+    });
+    const m = paid?.jobCard ? receiptMoney({ ...paid.jobCard, vat: billingOf(paid.jobCard) }, paid.recordedAt) : null;
+    const balance = m ? m.balance : balanceDue(settled.totalNow, newTotal);
     // On WhatsApp too (when the customer agreed), with the receipt PDF.
     await whatsAppPaymentReceipt(settled.paymentId, user.id);
     await sendEmail(
@@ -3949,8 +3957,10 @@ export async function recordPayment(
         jobNumber: jobCard.jobNumber,
         receiptNumber: settled.receiptNumber,
         amountReceived: formatNaira(roundedAmount),
-        totalPaidSoFar: formatNaira(newTotal),
-        totalEstimate: formatNaira(settled.totalNow),
+        totalPaidSoFar: formatNaira(m ? m.paidToDate : newTotal),
+        totalEstimate: formatNaira(m ? m.total : settled.totalNow),
+        totalLabel: m?.totalLabel,
+        credits: m?.credits.map((c) => ({ label: `Credit note ${c.number}`, amount: `−${formatNaira(c.amount)}` })),
         balanceRemaining: balance > 0 ? formatNaira(balance) : undefined,
         dashboardUrl: `${customerLinks(websiteUrl).jobCard(jobCardId)}`,
         logoUrl: `${websiteUrl}/images/logo/email-logo.png`,
@@ -3969,6 +3979,12 @@ export async function recordPayment(
 // Manager approves or declines it. JobCard.status only changes on
 // approval, so a decline has nothing to revert.
 // ---------------------------------------------------------------------------
+
+/** Does this branch's organisation tell customers about internal steps (off in this edition)? */
+async function customerHearsInternalSteps(branchId: string): Promise<boolean> {
+  const b = await prisma.branch.findUnique({ where: { id: branchId }, select: { businessUnit: { select: { organisation: { select: { customerHearsInternalSteps: true } } } } } }).catch(() => null);
+  return b?.businessUnit.organisation.customerHearsInternalSteps === true;
+}
 
 async function requireJobCardCreatorOrSupervisor(jobCard: {
   createdById: string;
@@ -4549,20 +4565,26 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
     const portalUrl = portalBaseUrl();
     const vehicleDescription = [request.jobCard.vehicle.make, request.jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle';
 
-    await whatsAppToCustomer({ customerId: request.jobCard.customerId, key: 'job_closed', related: { type: 'JobCard', id: request.jobCardId }, values: { record: jobRecord(request.jobCard.jobNumber), vehicle: vehicleText(request.jobCard.vehicle), link: `${websiteUrl}/customer-portal/dashboard` } });
-    await sendEmail(
-      request.jobCard.customer.email,
-      `Your job card ${request.jobCard.jobNumber} is closed`,
-      renderCustomerJobCardClosedEmail({
-        customerName: request.jobCard.customer.fullName,
-        jobNumber: request.jobCard.jobNumber,
-        vehicleDescription,
-        dashboardUrl: `${websiteUrl}/customer-portal/dashboard`,
-        logoUrl: `${websiteUrl}/images/logo/email-logo.png`,
-        companyName: orgContext.companyName,
-        branchName: orgContext.branchName,
-      }),
-    );
+    // Closing the Job Card is the workshop's own step (Stage 4, item 19): the customer hears "ready for
+    // collection", the invoice and receipts, and "collected" at check-out. "Closed" reaches them only
+    // when the organisation tells customers about internal steps (Organisation.customerHearsInternalSteps,
+    // off in this edition).
+    if (await customerHearsInternalSteps(request.jobCard.branchId)) {
+      await whatsAppToCustomer({ customerId: request.jobCard.customerId, key: 'job_closed', related: { type: 'JobCard', id: request.jobCardId }, values: { record: jobRecord(request.jobCard.jobNumber), vehicle: vehicleText(request.jobCard.vehicle), link: `${websiteUrl}/customer-portal/dashboard` } });
+      await sendEmail(
+        request.jobCard.customer.email,
+        `Your job card ${request.jobCard.jobNumber} is closed`,
+        renderCustomerJobCardClosedEmail({
+          customerName: request.jobCard.customer.fullName,
+          jobNumber: request.jobCard.jobNumber,
+          vehicleDescription,
+          dashboardUrl: `${websiteUrl}/customer-portal/dashboard`,
+          logoUrl: `${websiteUrl}/images/logo/email-logo.png`,
+          companyName: orgContext.companyName,
+          branchName: orgContext.branchName,
+        }),
+      );
+    }
 
     const recipientIds = new Set<string>();
     if (request.jobCard.createdById) recipientIds.add(request.jobCard.createdById);

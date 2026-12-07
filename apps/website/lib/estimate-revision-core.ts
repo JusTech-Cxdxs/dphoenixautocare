@@ -219,7 +219,7 @@ function tellStaff(r: RevisionRow, o: { via: 'LINK' | 'PORTAL'; answer: 'approve
       await whatsAppToStaff({
         to: people, key: 'staff_update', related: { type: 'JobCard', id: jc.id },
         values: {
-          what: `${jc.customer.fullName} ${o.answer === 'approve' ? 'approved' : 'declined'} the extra work (revision ${r.number}) on job card ${jc.jobNumber}`,
+          what: `${jc.customer.fullName} ${o.answer === 'approve' ? 'approved' : 'declined'} the extra work (revision ${Math.max(1, r.number - 1)}) on job card ${jc.jobNumber}`,
           details: o.answer === 'approve' ? 'The new items are now on the estimate; the work can go ahead.' : (o.note ? `Their note: ${o.note.slice(0, 300)}` : 'Only the work approved before goes ahead.'),
           link: `${portalBaseUrl()}/workshop/job-cards/${jc.id}/revisions`,
         },
@@ -229,7 +229,7 @@ function tellStaff(r: RevisionRow, o: { via: 'LINK' | 'PORTAL'; answer: 'approve
           companyName: jc.branch.businessUnit.organisation.name, logoUrl: `${websiteBaseUrl()}/images/logo/email-logo.png`,
           recipientName: p.fullName, jobNumber: jc.jobNumber, customerName: jc.customer.fullName, branchName: jc.branch.name,
           answer: o.answer === 'approve' ? 'approved' : 'declined', via: o.via, note: o.note, workStarted: false,
-          url: `${portalBaseUrl()}/workshop/job-cards/${jc.id}/revisions`, what: `the extra work (revision ${r.number})`,
+          url: `${portalBaseUrl()}/workshop/job-cards/${jc.id}/revisions`, what: `the extra work (revision ${Math.max(1, r.number - 1)})`,
         });
         await sendEmail(p.email, m.subject, m.html);
       }

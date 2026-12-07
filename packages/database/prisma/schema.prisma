@@ -1422,6 +1422,10 @@ model Invoice {
   // When payment is due: issuedAt + the customer's payment terms, for an
   // organisation on credit. Null = due before collection.
   dueDate           DateTime?
+  // Stage 4: the workmanship warranty wording as it stood when the invoice was
+  // issued (null = no warranty line). Frozen: changing the setting later does
+  // not change an issued invoice.
+  warrantyText      String?
   // [{ description, type, quantity, unitOfMeasure, unitPrice, lineDiscount, amount, billTo }]
   lines             Json
   issuedAt          DateTime @default(now())

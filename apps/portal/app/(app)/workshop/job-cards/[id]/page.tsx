@@ -74,7 +74,7 @@ import { getExamination } from '@/lib/actions/examination';
 import { listRepairs } from '@/lib/actions/repairs';
 import { getQualityCheck } from '@/lib/actions/quality-check';
 import { JobWorkCards } from '@/components/JobWorkCards';
-import { revisionStatusLabel } from '@/lib/workshop/revisions';
+import { revisionName, revisionStatusLabel } from '@/lib/workshop/revisions';
 import { WhatsAppLink } from '@/components/WhatsAppLink';
 import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
 import { SendEstimatePanel } from '@/components/SendEstimatePanel';
@@ -1062,8 +1062,8 @@ export default async function JobCardDetailPage({
                       align="right"
                     />
                   ) : null}
-                  {estimate.status === 'MANAGER_APPROVED' && jobCard.customer.customerType === 'ORGANIZATION' && !invoice ? (
-                    // Stage 4: the fleet customer's proforma invoice (not a tax invoice), from the approved estimate.
+                  {estimate.status === 'MANAGER_APPROVED' && estimate.customerApprovedAt && jobCard.customer.customerType === 'ORGANIZATION' && !invoice ? (
+                    // Stage 4: the fleet customer's proforma invoice (not a tax invoice), from the estimate the customer approved.
                     <a href={`/print/job-cards/${jobCard.id}/estimate?variant=proforma`} target="_blank" rel="noopener" data-testid="proforma-print"
                       className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-xs font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]">
                       Proforma invoice
@@ -1079,7 +1079,7 @@ export default async function JobCardDetailPage({
               return (
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2" data-testid="estimate-revisions-bar">
                   <p className="text-sm text-[var(--ejo-text)]">
-                    {openRev ? <>Revision {openRev.number}: {revisionStatusLabel(openRev.status).toLowerCase()} ({openRev.reason})</> : estimate.revisions.length ? <>Version {estimate.version}. {estimate.revisions.length} revision{estimate.revisions.length === 1 ? '' : 's'} so far.</> : <>Extra work found? Add it as a revision: the approved lines stay as they are.</>}
+                    {openRev ? <>{revisionName(openRev.number)}: {revisionStatusLabel(openRev.status).toLowerCase()} ({openRev.reason})</> : estimate.revisions.length ? <>{estimate.revisions.length} revision{estimate.revisions.length === 1 ? '' : 's'} so far.</> : <>Extra work found? Add it as a revision: the approved lines stay as they are.</>}
                   </p>
                   <LoadingLink href={`/workshop/job-cards/${jobCard.id}/revisions`} className="inline-flex min-h-10 items-center rounded-full border border-[var(--ejo-border)] px-3 text-sm font-semibold text-[var(--ejo-text)]" data-testid="estimate-revisions-open">
                     {openRev ? 'Open the revision' : estimate.revisions.length ? 'Versions and extra work' : 'Extra work found'}

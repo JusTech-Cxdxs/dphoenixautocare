@@ -89,7 +89,8 @@ test('no deposit wording when none applies: the estimate PDF has no deposit box'
     billing: { depositFraction: depositFractionFor({ depositRequired: true, depositPercent: 70 }, 'ORGANIZATION') },
   });
   assert.equal(p.minimumDepositAmount, null);
-  assert.match(read('lib/pdf/estimate-pdf.tsx'), /\{minimumDepositAmount \? \(/);
+  // Once approved, the approval box takes its place (never asks for the deposit again).
+  assert.match(read('lib/pdf/estimate-pdf.tsx'), /\) : minimumDepositAmount \? \(/);
   assert.match(read('lib/email-templates/customer-estimate-approved.ts'), /\$\{deposit \? highlight\(depositCaption/);
 });
 

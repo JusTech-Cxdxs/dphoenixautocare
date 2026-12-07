@@ -46,7 +46,7 @@ async function jobFor(jobCardId: string) {
       invoice: { select: { id: true } },
       customer: { select: { fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
       vehicle: { select: { make: true, model: true, plateNumber: true } },
-      branch: { select: { businessUnit: { select: { organisationId: true } } } },
+      branch: { select: { name: true, businessUnit: { select: { organisationId: true } } } },
       estimate: { select: { id: true, status: true, customerApprovedAt: true, version: true, revisions: { select: { id: true, status: true, number: true } } } },
     },
   });
@@ -399,6 +399,8 @@ export async function sendEstimateRevisionToCustomer(revisionId: string): Promis
         customerName: job.customer.fullName, organisation, companyName: workshop.name, jobNumber: job.jobNumber,
         vehicleDescription: [job.vehicle.make, job.vehicle.model].filter(Boolean).join(' ') || 'your vehicle', plateNumber: job.vehicle.plateNumber,
         reason: rev.reason, added: nairaText(change.added), removed: change.removed ? nairaText(change.removed) : null,
+        removals: change.removals.map((r) => ({ description: r.description, amount: nairaText(r.amount) })),
+        branchName: job.branch.name,
         items: rev.lines.map((l) => ({ description: l.description, group: customerGroupLabel(l.type), amount: nairaText(Number(l.amount)) })),
         approvalUrl: url, expiresOn, portalUrl: customerLinks(website).jobCard(job.id), logoUrl: `${website}/images/logo/email-logo.png`,
       });
@@ -410,7 +412,7 @@ export async function sendEstimateRevisionToCustomer(revisionId: string): Promis
   }
   const whatsAppUrl = customerWhatsAppUrl(job.customer, revisionMessage({
     customerName: job.customer.fullName, organisation, vehicle: job.vehicle, jobNumber: job.jobNumber,
-    reason: rev.reason, added: change.added, removed: change.removed, approvalUrl: url, workshop: { name: workshop.name, phone: workshop.phone },
+    reason: rev.reason, added: change.added, removed: change.removed, removals: change.removals, approvalUrl: url, workshop: { name: workshop.name, phone: workshop.phone },
   }));
   await writeAuditLog({ userId: user.id, action: 'estimate.revision_sent', entityType: 'JobCard', entityId: job.id, metadata: { revision: rev.number, emailed, whatsApp: Boolean(whatsAppUrl), expiresAt: expiresAt.toISOString() } });
   done(job.id);

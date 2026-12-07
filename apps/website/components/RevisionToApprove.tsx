@@ -10,7 +10,7 @@ import type { RevisionView } from '@/lib/estimate-revision-core';
 export function RevisionToApprove({ view, token, revisionId }: { view: RevisionView; token?: string; revisionId?: string }) {
   return (
     <div data-testid="revision-to-approve">
-      <p className="text-sm text-slate-700">While working on your vehicle we found something else that needs attention: <strong>{view.reason}</strong>.</p>
+      <p className="text-sm text-slate-700">While working on your vehicle we found something else that needs attention: <strong>{view.reason.trim().replace(/[.!\s]+$/, '')}</strong>.</p>
       <p className="mt-1 text-sm text-slate-600">You are only approving the new items below. The work you approved before is not affected.</p>
       <table className="mt-4 w-full text-sm">
         <thead>

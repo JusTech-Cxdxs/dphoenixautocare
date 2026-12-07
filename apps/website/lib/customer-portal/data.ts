@@ -8,7 +8,7 @@ import {
   JOB_CARD_STEPS, SERVICE_STEPS, warrantyState, type Phase, type StatusInfo, type WarrantyState,
 } from './status';
 import {
-  addWorkingDays, daysBetween, moneyFor, num, round2, vehicleLabel,
+  addWorkingDays, daysBetween, moneyFor, naira, num, round2, vehicleLabel,
   APPROVAL_DEADLINE_WORKING_DAYS, READY_FOR_COLLECTION_GRACE_WORKING_DAYS, type Money,
 } from './format';
 
@@ -31,7 +31,7 @@ const refundSelect = { id: true, amount: true, method: true, recordedAt: true, r
 /** receipt: the RCT-number (Job Card payments from phase 3 on; null on older ones and on services). */
 export type PaymentRow = { id: string; amount: number; method: string; recordedAt: Date; receipt: string | null };
 /** The Job Card's invoice, once issued. */
-export type InvoiceRow = { id: string; number: string; issuedAt: Date; total: number };
+export type InvoiceRow = { id: string; number: string; issuedAt: Date; total: number; /** Stage 4: approved credit notes, each with its number. */ credits: { number: string; amount: number }[] };
 export type RefundRow = { id: string; amount: number; method: string; recordedAt: Date; reference: string };
 
 export type ServiceItem = {
@@ -95,7 +95,7 @@ export const jobCardItemSelect = {
   branch: { select: { name: true, businessUnit: { select: { organisation: { select: { primaryServiceIntervalKm: true, primaryServiceIntervalDays: true, vatEnabled: true, vatRate: true, depositRequired: true, depositPercent: true } } } } } },
   customer: { select: { customerType: true } },
   estimate: { select: { customerNotifiedAt: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerApprovedVia: true, customerDeclinedAt: true, customerDeclineNote: true, lineItems: { where: { billTo: 'CUSTOMER' as const }, select: { amount: true, discountAmount: true } } } },
-  invoice: { select: { id: true, invoiceNumber: true, issuedAt: true, total: true, creditNotes: { where: { status: 'APPROVED' as const }, select: { amount: true } } } },
+  invoice: { select: { id: true, invoiceNumber: true, issuedAt: true, total: true, creditNotes: { where: { status: 'APPROVED' as const }, orderBy: { decidedAt: 'asc' as const }, select: { amount: true, creditNoteNumber: true } } } },
   payments: { select: paySelect, orderBy: { recordedAt: 'asc' as const } },
   refunds: { select: refundSelect, orderBy: { recordedAt: 'asc' as const } },
   cancellationRequests: { where: { status: 'APPROVED' as const }, select: { decidedAt: true }, orderBy: { decidedAt: 'desc' as const }, take: 1 },
@@ -170,7 +170,7 @@ export function jobCardItem(jc: JobCardRow, now = new Date()): ServiceItem {
     nextServiceFrom: due?.from ?? null,
     isServiceJobCard: jc.isService,
     answer: jc.estimate && (jc.estimate.customerApprovedAt || jc.estimate.customerDeclinedAt) ? { approvedAt: jc.estimate.customerApprovedAt, via: jc.estimate.customerApprovedVia, declinedAt: jc.estimate.customerDeclinedAt, declineNote: jc.estimate.customerDeclineNote } : null,
-    invoice: jc.invoice ? { id: jc.invoice.id, number: jc.invoice.invoiceNumber, issuedAt: jc.invoice.issuedAt, total: num(jc.invoice.total) } : null,
+    invoice: jc.invoice ? { id: jc.invoice.id, number: jc.invoice.invoiceNumber, issuedAt: jc.invoice.issuedAt, total: num(jc.invoice.total), credits: jc.invoice.creditNotes.map((c) => ({ number: c.creditNoteNumber ?? 'Credit note', amount: num(c.amount) })) } : null,
   };
 }
 
@@ -227,6 +227,23 @@ export const loadServices = cache(async (customerId: string, take = 100): Promis
 export function outstanding(i: ServiceItem): number {
   if (i.phase === 'cancelled' || i.status === 'ESCALATED') return 0;
   return i.money.balance ?? 0;
+}
+
+/**
+ * What a visit with something to pay is waiting for, in words: the
+ * customer's approval (and the deposit with it), the deposit alone once they
+ * have approved, or the rest of the bill, with any credit note as its own
+ * figure so the numbers add up.
+ */
+export function balanceLine(i: ServiceItem): string {
+  const deposit = i.money.depositDue ?? 0;
+  if (i.awaitingApproval) {
+    if (i.answer?.approvedAt) return deposit > 0 ? `You approved the estimate. Waiting for your deposit of ${naira(deposit)}` : 'You approved the estimate. Work starts soon';
+    return deposit > 0 ? `Waiting for your approval and the deposit of ${naira(deposit)}` : 'Waiting for your approval';
+  }
+  const total = i.invoice ? i.invoice.total : (i.money.estimateTotal ?? 0);
+  if (i.money.credited > 0) return `${i.invoice ? 'Invoice total' : 'Estimate'} ${naira(total)} · Credit note −${naira(i.money.credited)} · Paid ${naira(i.money.netPaid)}`;
+  return `Paid ${naira(i.money.netPaid)} of ${naira(total)}`;
 }
 
 // ------------------------------------------------------------------ Vehicles

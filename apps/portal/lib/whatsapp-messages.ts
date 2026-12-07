@@ -213,11 +213,15 @@ export function feedbackRequestMessage(o: {
 export function revisionMessage(o: {
   customerName: string; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
   jobNumber: string; reason: string; added: number; removed: number; approvalUrl: string; workshop: WorkshopContact;
+  /** The approved lines coming off, named. */
+  removals?: { description: string }[];
 }): string {
+  const named = (o.removals ?? []).map((r) => r.description.trim()).filter(Boolean);
+  const takenOff = o.removed > 0 ? (named.length ? ` We are also taking ${named.join(', ')} off the estimate (${nairaText(o.removed)}).` : ` We are also taking ${nairaText(o.removed)} off the estimate.`) : '';
   return [
     greeting(o.customerName, Boolean(o.organisation)),
     `While working on your ${vehicleText(o.vehicle)} (job card ${o.jobNumber}), we found something else that needs attention: ${o.reason.trim().replace(/[.!\s]+$/, '')}.`,
-    `The extra work comes to ${nairaText(o.added)}.${o.removed > 0 ? ` We are also taking ${nairaText(o.removed)} off the estimate.` : ''} You are only approving the new items; the work you approved before is not affected.`,
+    `The extra work comes to ${nairaText(o.added)}.${takenOff} You are only approving the new items; the work you approved before is not affected.`,
     `Please approve or decline it here: ${o.approvalUrl}`,
     signOff(o.workshop),
   ].join('\n');

@@ -9,6 +9,7 @@ import { retryOnNumberClash } from '@/lib/integrity-core';
 import { highestSequence } from '@/lib/recycle-bin/numbers';
 import { lagosYear } from '@/lib/utils/format-date';
 import { nairaText } from '@/lib/whatsapp-messages';
+import { sendCreditNoteEmail } from '@/lib/invoices';
 import { requireUser } from './workshop';
 
 /**
@@ -119,6 +120,8 @@ export async function decideCreditNote(creditNoteId: string, decision: 'approve'
       return n;
     });
     await writeAuditLog({ userId: user.id, action: 'credit_note.approved', entityType: 'JobCard', entityId: cn.invoice.jobCardId, metadata: { invoiceNumber: cn.invoice.invoiceNumber, creditNoteNumber: number, amount: Number(cn.amount) } });
+    // The customer hears of it: the credit note's number, the amount and the new balance (never throws).
+    await sendCreditNoteEmail(cn.id);
   } else {
     if (!note) throw new CreditNoteError('Say why the credit note is declined.');
     const moved = await prisma.creditNote.updateMany({ where: { id: cn.id, status: 'REQUESTED' }, data: { status: 'DECLINED', decidedById: user.id, decidedAt: new Date(), declineNote: note } });

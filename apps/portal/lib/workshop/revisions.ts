@@ -71,5 +71,10 @@ export function revisionChange(lines: readonly { amount: unknown }[], removalsRa
   return { added: added / 100, removed: removed / 100, net: (added - removed) / 100, removals };
 }
 
-/** "Revision 2" — the estimate the customer first approved is version 1. */
-export const revisionName = (n: number) => `Revision ${n}`;
+/**
+ * "Revision 1" for the first extra work, "Revision 2" for the next, on every
+ * screen, email and notice. The estimate the customer first approved is the
+ * estimate (stored as version 1), so a revision's stored number (2, 3…) reads
+ * one less; lines keep the stored number (revisionNumber 1 = the estimate).
+ */
+export const revisionName = (n: number) => `Revision ${Math.max(1, n - 1)}`;

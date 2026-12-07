@@ -11,7 +11,7 @@ import { invoiceLinesFrom, invoicePdfProps, letterhead, nairaForPdf, type Invoic
 import { InvoicePdf } from '@/lib/pdf/invoice-pdf';
 import { bankDetailsFor, writeAuditLog } from '@/lib/workshop-core';
 import { sendEmail } from '@/lib/email';
-import { renderCustomerInvoiceEmail } from '@/lib/email-templates/customer-invoice';
+import { renderCustomerCreditNoteEmail, renderCustomerInvoiceEmail } from '@/lib/email-templates/customer-invoice';
 import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
 import { customerLinks } from '@/lib/customer-links-core';
 import { logFailure } from '@/lib/log';
@@ -60,7 +60,7 @@ export async function ensureInvoice(jobCardId: string, issuedById: string): Prom
         select: {
           status: true, branchId: true, customerId: true,
           customer: { select: { customerType: true, customerCompany: { select: { paymentTermsDays: true, creditApprovedAt: true } } } },
-          branch: { select: { businessUnit: { select: { organisationId: true, organisation: { select: BILLING_SETTINGS_SELECT } } } } },
+          branch: { select: { businessUnit: { select: { organisationId: true, organisation: { select: { ...BILLING_SETTINGS_SELECT, invoiceWarrantyOn: true, invoiceWarrantyText: true } } } } } },
           payments: { select: { amount: true } },
           refunds: { select: { amount: true } },
           estimate: {
@@ -97,6 +97,8 @@ export async function ensureInvoice(jobCardId: string, issuedById: string): Prom
           lines: invoiceLinesFrom(jc.estimate.lineItems) as unknown as Prisma.InputJsonValue,
           issuedAt,
           dueDate,
+          // The warranty wording is frozen at issue: an issued invoice is locked.
+          warrantyText: warrantyLineOf(settings),
           issuedById,
         },
         select: { id: true, invoiceNumber: true },
@@ -128,10 +130,18 @@ export async function setInvoiceDueDate(invoiceId: string, paymentTermsDays: num
   await prisma.invoice.updateMany({ where: { id: invoiceId, dueDate: null }, data: { dueDate: invoiceDueDate(inv.issuedAt, paymentTermsDays) } });
 }
 
+/** An organisation customer on credit now, whose invoice has no due date yet: it gets one (issued date + its terms). */
+async function dueDateIfOnCredit(invoiceId: string): Promise<void> {
+  const inv = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { dueDate: true, customer: { select: { customerType: true, customerCompany: { select: { paymentTermsDays: true, creditApprovedAt: true } } } } } });
+  if (!inv || inv.dueDate) return;
+  const company = inv.customer.customerCompany;
+  if (isOnCredit(String(inv.customer.customerType), company)) await setInvoiceDueDate(invoiceId, company!.paymentTermsDays!);
+}
+
 /** Everything a printed or PDF invoice shows. */
 export const INVOICE_DOCUMENT_SELECT = {
   id: true, invoiceNumber: true, issuedAt: true, dueDate: true, subtotal: true, lineDiscounts: true, discountAmount: true, discountReason: true,
-  vatRate: true, vatAmount: true, vatNumber: true, total: true, amountPaidAtIssue: true, lines: true,
+  vatRate: true, vatAmount: true, vatNumber: true, total: true, amountPaidAtIssue: true, lines: true, warrantyText: true,
   issuedBy: { select: { fullName: true } },
   jobCard: {
     select: {
@@ -143,7 +153,7 @@ export const INVOICE_DOCUMENT_SELECT = {
   },
   customer: { select: { fullName: true, phone: true, email: true, address: true, customerType: true, customerCompany: { select: { companyName: true } } } },
   branch: { select: { id: true, name: true, address: true, hotlines: true, email: true } },
-  organisation: { select: { name: true, legalName: true, hqAddress: true, poBox: true, rcNumber: true, hotlines: true, website: true, email: true, invoiceWarrantyOn: true, invoiceWarrantyText: true } },
+  organisation: { select: { name: true, legalName: true, hqAddress: true, poBox: true, rcNumber: true, hotlines: true, website: true, email: true } },
   // Stage 4: approved credit notes lower what is owed on the invoice (the invoice itself never changes).
   creditNotes: { where: { status: 'APPROVED' }, orderBy: { decidedAt: 'asc' }, select: { creditNoteNumber: true, amount: true, reason: true, decidedAt: true } },
 } satisfies Prisma.InvoiceSelect;
@@ -192,7 +202,7 @@ export async function invoicePdfBuffer(inv: InvoiceDocument): Promise<Buffer> {
     figures: inv,
     amountPaid: paidTowards(inv),
     credits: inv.creditNotes.map((c) => ({ number: c.creditNoteNumber ?? 'pending', amount: Number(c.amount) })),
-    warrantyText: warrantyLineOf(inv.organisation),
+    warrantyText: inv.warrantyText,
   })));
 }
 
@@ -203,6 +213,9 @@ export async function invoicePdfBuffer(inv: InvoiceDocument): Promise<Buffer> {
  * email). Never throws: a failure is logged and the invoice stands.
  */
 export async function sendInvoiceEmail(invoiceId: string): Promise<boolean> {
+  // An organisation on credit pays by the due date: an invoice issued before its terms were set gets it now (as at check-out),
+  // so the email, the PDF and WhatsApp all carry it.
+  await dueDateIfOnCredit(invoiceId).catch((err) => logFailure('Failed to set the invoice due date', invoiceId, err));
   await whatsAppInvoice(invoiceId, null);
   try {
     const inv = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: INVOICE_DOCUMENT_SELECT });
@@ -228,6 +241,7 @@ export async function sendInvoiceEmail(invoiceId: string): Promise<boolean> {
         vehicleDescription: [inv.jobCard.vehicle.make, inv.jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
         issuedOn: invoiceDate(inv.issuedAt),
         dueOn: inv.dueDate ? invoiceDate(inv.dueDate) : null,
+        organisation: inv.customer.customerType === 'ORGANIZATION',
         totalAmount: nairaForPdf(total),
         amountPaid: nairaForPdf(paid),
         credited: creditedOn(inv) > 0 ? nairaForPdf(creditedOn(inv)) : null,
@@ -243,6 +257,39 @@ export async function sendInvoiceEmail(invoiceId: string): Promise<boolean> {
     return true;
   } catch (err) {
     logFailure('Failed to send the invoice email', invoiceId, err);
+    return false;
+  }
+}
+
+/**
+ * Stage 4: tells the customer a credit note against their invoice was
+ * approved (its number, the amount, the new balance), by email when they
+ * have an address. Never throws: a failure is logged and the credit note stands.
+ */
+export async function sendCreditNoteEmail(creditNoteId: string): Promise<boolean> {
+  try {
+    const cn = await prisma.creditNote.findUnique({ where: { id: creditNoteId }, select: { status: true, creditNoteNumber: true, amount: true, invoiceId: true } });
+    if (!cn || cn.status !== 'APPROVED' || !cn.creditNoteNumber) return false;
+    const inv = await prisma.invoice.findUnique({ where: { id: cn.invoiceId }, select: INVOICE_DOCUMENT_SELECT });
+    if (!inv?.customer.email) return false;
+    const websiteUrl = websiteBaseUrl();
+    const balance = invoiceBalance(inv);
+    const m = renderCustomerCreditNoteEmail({
+      customerName: inv.customer.fullName,
+      creditNoteNumber: cn.creditNoteNumber,
+      invoiceNumber: inv.invoiceNumber,
+      jobNumber: inv.jobCard.jobNumber,
+      amount: nairaForPdf(Number(cn.amount)),
+      balanceDue: balance > 0 ? nairaForPdf(balance) : null,
+      dashboardUrl: customerLinks(websiteUrl).invoice(inv.jobCard.id),
+      logoUrl: `${websiteUrl}/images/logo/email-logo.png`,
+      companyName: inv.organisation.name,
+      branchName: inv.branch.name,
+    });
+    await sendEmail(inv.customer.email, m.subject, m.html);
+    return true;
+  } catch (err) {
+    logFailure('Failed to send the credit note email', creditNoteId, err);
     return false;
   }
 }
