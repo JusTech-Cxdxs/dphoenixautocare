@@ -1849,7 +1849,9 @@ export default async function JobCardDetailPage({
             {/* Automatic stages — nothing to click; say what moves them on. */}
             {jobCard.status === 'CHECKED_IN' ? (
               <p className="mt-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-xs text-[var(--ejo-text)]">
-                Next: write the estimate → supervisor validates → manager approves → notify the customer. The status then moves on by itself.
+                {runsAlone
+                  ? 'Next: write the estimate, approve it and send it to the customer. The status then moves on by itself.'
+                  : 'Next: write the estimate → supervisor validates → manager approves → notify the customer. The status then moves on by itself.'}
               </p>
             ) : null}
             {jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' ? (
@@ -1884,7 +1886,7 @@ export default async function JobCardDetailPage({
             {!isCheckedOut ? (
               <div className="mt-3 space-y-2">
                 {/* Front Desk and the MD take every forward step from the Job timeline at the top: not repeated here. */}
-                {runsAlone && !isCancelled ? <p className="text-xs text-[var(--ejo-text-muted)]" data-testid="status-next-in-timeline">The next step is in the Job timeline at the top.</p> : null}
+                {runsAlone && !isCancelled && jobCard.status !== 'READY_FOR_COLLECTION' ? <p className="text-xs text-[var(--ejo-text-muted)]" data-testid="status-next-in-timeline">The next step is in the Job timeline at the top.</p> : null}
                 {nextSteps
                   .filter((to) => !runsAlone && to !== 'CHECKED_OUT' && !isReworkTransition(jobCard.status, to))
                   .map((to) => (

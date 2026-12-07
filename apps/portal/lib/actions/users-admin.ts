@@ -60,7 +60,7 @@ export async function listUsersForAdmin(q?: string, filters: UserFilters = {}): 
   const scope = { binnedAt: null, ...(organisationId ? { organisationId } : {}), ...(branchOnly ? { branchId: branchOnly } : {}), ...(p.isSuperAdmin ? {} : { NOT: { roles: { some: { role: { isSuperAdmin: true } } } } }) };
   const extra = await extraRolesOf(organisationId);
   // Each figure at the top of the Users page opens exactly the people it counts.
-  const status = filters.status === 'active' ? { isActive: true } : filters.status === 'off' ? { isActive: false } : filters.status === 'no-id' ? { employeeId: null, branchId: { not: null } } : filters.status === 'verified' ? { ...VERIFIED_STAFF_WHERE } : filters.status === 'not-verified' ? { NOT: { ...VERIFIED_STAFF_WHERE } } : {};
+  const status = filters.status === 'active' ? { isActive: true } : filters.status === 'off' ? { isActive: false } : filters.status === 'no-id' ? { employeeId: null, branchId: { not: null } } : filters.status === 'verified' ? { ...VERIFIED_STAFF_WHERE } : filters.status === 'not-verified' ? { isActive: true, NOT: { ...VERIFIED_STAFF_WHERE } } : {};
   // A branch asked for, or the branch lens (headquarters looking at one branch).
   const wanted = filters.branchId || p.lensBranchId || '';
   const branch = wanted && !branchOnly ? { branchId: wanted.slice(0, 40) } : {};
