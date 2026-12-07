@@ -56,3 +56,9 @@ test('lists, counts and search add "assigned to me" for a technician', () => {
   // The vehicle page lists the vehicle's other jobs: not for a technician.
   assert.match(read('app/(app)/workshop/vehicles/[id]/edit/page.tsx'), /if \(await jobsAssignedOnly\(\)\) notFound\(\);/);
 });
+
+test('a technician who declines a job goes back to their list (the job is no longer theirs)', () => {
+  const h = read('lib/actions/workshop-form-handlers.ts');
+  assert.match(h, /if \(await jobsAssignedOnly\(\)\) redirect\('\/workshop\/job-cards\?status=technician-declined'\);/);
+  assert.match(read('app/(app)/workshop/job-cards/page.tsx'), /sp\.status === 'technician-declined'/);
+});

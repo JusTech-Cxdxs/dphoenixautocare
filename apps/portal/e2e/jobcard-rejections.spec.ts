@@ -70,8 +70,14 @@ test('a technician turns the assignment down; it is reassigned and accepted', as
   await respond.locator('summary', { hasText: 'Decline' }).click();
   await respond.locator('input[name="reason"]').fill('On leave tomorrow');
   await respond.getByRole('button', { name: 'Decline', exact: true }).click();
-  await expect(page.getByTestId('technician-answer')).toHaveCount(0);
+  // The job leaves the technician's list (they see only the jobs assigned to them).
+  await page.waitForURL(/\/workshop\/job-cards\?status=technician-declined/);
+  await expect(page.getByText('You declined the job.')).toBeVisible();
+  await open(page, S.url);
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
   // The assignment is handed back (who declined and why is kept on the trail).
+  await as(page, SUPERMANAGER);
+  await open(page, S.url);
   await expect(page.getByTestId('technician-main')).toContainText('not assigned yet');
   const trail = page.getByRole('heading', { name: 'Audit trail' }).locator('..');
   await expect(trail).toContainText('Technician declined');
