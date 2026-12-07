@@ -2,7 +2,7 @@
  * Public addresses of the two sites, from the environment only:
  *
  *   NEXT_PUBLIC_WEBSITE_URL  this website and its customer portal
- *   NEXT_PUBLIC_PORTAL_URL   the staff portal (the "Employee login" link)
+ *   NEXT_PUBLIC_PORTAL_URL   the staff portal (links in staff notifications only; no public button)
  *
  * In development a missing value falls back to the local dev port. In
  * production a missing value is a configuration error: it is logged once and

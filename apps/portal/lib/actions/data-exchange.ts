@@ -22,7 +22,7 @@
  * person's own organisation (myImportJob / exchangeOrg).
  */
 import { prisma, Prisma } from '@ejo/database';
-import { allows, authorize, getPrincipal, myOrganisationId, refuse, refuseDuringAssist } from '@/lib/authz/server';
+import { allows, authorize, financeConfirmsImports, getPrincipal, myOrganisationId, refuse, refuseDuringAssist } from '@/lib/authz/server';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { requireUser } from '@/lib/actions/workshop';
 import { lagosYear } from '@/lib/utils/format-date';
@@ -118,7 +118,7 @@ async function approverOf(entity: EntityKey): Promise<boolean> {
 }
 /** Finance confirms the opening stock value (Finance, or the master administrator while the role is empty). */
 async function financeSignatory(userId: string): Promise<boolean> {
-  if (await allows('workshop.payment.record')) return true;
+  if (await financeConfirmsImports()) return true;
   return Boolean(await prisma.userRole.findFirst({ where: { userId, role: { isSuperAdmin: true } }, select: { userId: true } }));
 }
 /** The kinds of record this person approves (their department's). */
@@ -232,7 +232,7 @@ export type ImportJobDetail = ImportJobRow & {
 };
 
 export async function getImportJob(jobId: string): Promise<ImportJobDetail> {
-  const [run, approve, finance] = await Promise.all([canRun(), canApprove(), allows('workshop.payment.record')]);
+  const [run, approve, finance] = await Promise.all([canRun(), canApprove(), financeConfirmsImports()]);
   if (!run && !approve && !finance) await authorize('dataexchange.import.run', undefined, 'getImportJob', 'Only the people who bring records into the system can see imports.');
   const job = await myImportJob(jobId);
   // Finance opens the imports whose totals it confirms (opening stock, invoice history) — never a file of customers.
@@ -1191,7 +1191,7 @@ export async function signOffImportTotals(jobId: string): Promise<void> {
   const job = await myImportJob(jobId);
   const { userId } = await exchangeOrg();
   if (!financeSigned(job.entity)) throw new DataExchangeError('Only opening stock, invoice history and the open job cards’ opening payments are signed off by Finance.');
-  if (!(await financeSignatory(userId))) await authorize('workshop.payment.record', undefined, 'signOffImportTotals', 'Only Finance can confirm these totals.');
+  if (!(await financeSignatory(userId))) await refuse('workshop.payment.record', 'signOffImportTotals', 'Only Finance can confirm these totals.');
   if (job.status !== 'COMPLETED') throw new DataExchangeError('The totals are confirmed once the import has loaded.');
   if (userId === job.createdById || userId === job.approvedById) {
     if (!(await secondSignatureAsMaster(userId, job.id))) throw new DataExchangeError('You prepared or approved this import, so someone else in Finance confirms its totals.');
@@ -1361,7 +1361,7 @@ export async function getImportOrigin(importJobId: string): Promise<{ number: st
 
 /** Imports waiting on this person: approval (for approvers, never their own), and their own sent back or ready to load. */
 export async function getDataExchangeDashboardItems(): Promise<{ id: string; title: string; detail: string; url: string; createdAt: Date }[]> {
-  const [run, approve, finance, admin] = await Promise.all([canRun(), canApprove(), allows('workshop.payment.record'), allows('admin.settings.manage')]);
+  const [run, approve, finance, admin] = await Promise.all([canRun(), canApprove(), financeConfirmsImports(), allows('admin.settings.manage')]);
   if (!run && !approve && !finance) return [];
   const { userId, organisationId } = await exchangeOrg();
   // Administrators are told while there is still time to act (80% of the database plan, and again when nearly full).
@@ -1390,7 +1390,7 @@ export async function getDataExchangeDashboardItems(): Promise<{ id: string; tit
 
 /** One page of an import's rows for a download (kind: rejects = rejected and duplicates; possible = possible duplicates; all = every row with its outcome). */
 export async function importRowsPage(jobId: string, kind: 'rejects' | 'possible' | 'all', afterRow: number): Promise<{ headers: string[]; rows: { rowNumber: number; status: string; cells: string[]; issues: Issue[]; matchedBy: string | null; resultId: string | null }[]; number: string; entity: EntityKey }> {
-  const [run, approve, finance] = await Promise.all([canRun(), canApprove(), allows('workshop.payment.record')]);
+  const [run, approve, finance] = await Promise.all([canRun(), canApprove(), financeConfirmsImports()]);
   if (!run && !approve && !finance) await authorize('dataexchange.import.run', undefined, 'importRowsPage', 'Only the people who bring records into the system can download import files.');
   const job = await myImportJob(jobId);
   if (!run && !approve && !financeSigned(job.entity)) throw new DataExchangeError('This import was not found.');

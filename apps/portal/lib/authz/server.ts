@@ -244,6 +244,18 @@ export async function guardAnyPage(keys: PermissionKey[], where: string): Promis
   redirect(`/access-denied?area=${encodeURIComponent(PERMISSIONS[keys[0]!].label)}`);
 }
 
+/**
+ * Finance's own corner of Data Exchange: confirming the value of opening
+ * stock and invoice history after an import. Never for someone whose Data
+ * Exchange access is held back (the Front Desk in this edition: Data Exchange
+ * is the MD's), however much they do with payments.
+ */
+export async function financeConfirmsImports(): Promise<boolean> {
+  const p = await getPrincipal();
+  if (p.withheld?.includes('dataexchange.import.run')) return false;
+  return decide(p, 'workshop.payment.record').allowed;
+}
+
 /** The reach of the FIRST permission this person holds — for lists shared by
  * two departments (Deliveries: the gate and the Store). */
 export async function firstReach(keys: PermissionKey[]): Promise<{ branchId?: string | { in: string[] } }> {
