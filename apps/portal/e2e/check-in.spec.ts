@@ -206,6 +206,8 @@ test('a technician reads the check-in and its photos but cannot change it', asyn
   await expect(page.getByTestId('check-in-form')).toHaveCount(0);
   await expect(page.getByTestId('check-in-sign')).toHaveCount(0);
   await expect(page.getByTestId('job-card-photos').getByTestId('photo')).toHaveCount(3);
+  // A signed check-in keeps its photos: no adding to it, by anyone.
+  await expect(page.getByTestId('job-card-photo-input')).toHaveCount(0);
 });
 
 test('the customer sees the signed check-in and its photos in their portal; nobody else gets the photos', async ({ page, browser }) => {

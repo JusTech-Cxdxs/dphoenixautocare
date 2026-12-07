@@ -148,7 +148,7 @@ export function CustomerVehiclePicker({
           >
             {vehicles.map((v) => (
               <option key={v.id} value={v.id}>
-                {v.plateNumber || v.chassisNumber} — {[v.year, v.make, v.model].filter(Boolean).join(' ') || 'Vehicle'}
+                {v.plateNumber || v.chassisNumber || 'No plate'} — {[v.year, v.make, v.model].filter(Boolean).join(' ') || 'Vehicle'}
               </option>
             ))}
           </select>

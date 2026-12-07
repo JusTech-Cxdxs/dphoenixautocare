@@ -63,7 +63,7 @@ export function SelectSearch() {
     const sheet = window.innerWidth < 640;
     const below = window.innerHeight - r.bottom;
     const up = !sheet && below < 280 && r.top > below;
-    setBox({ left: Math.max(8, Math.min(r.left, window.innerWidth - Math.max(r.width, 260) - 8)), top: up ? r.top : r.bottom, width: Math.max(r.width, 260), up, sheet, maxH: Math.max(180, Math.min(360, (up ? r.top : below) - 16)) });
+    setBox({ left: Math.max(8, Math.min(r.left, window.innerWidth - Math.max(r.width, 260) - 8)), top: up ? r.top : r.bottom, width: Math.max(r.width, 260), up, sheet, maxH: Math.max(160, Math.min(420, (up ? r.top : below) - 12)) }); // the whole panel (search box and list) stays on the screen
     setQ('');
     setTarget(sel);
     openedAt.current = Date.now();
@@ -172,11 +172,11 @@ export function SelectSearch() {
         ref={panel}
         role="dialog"
         aria-label={name}
-        style={box.sheet ? undefined : { position: 'fixed', left: box.left, width: box.width, ...(box.up ? { bottom: window.innerHeight - box.top + 4 } : { top: box.top + 4 }) }}
+        style={box.sheet ? undefined : { position: 'fixed', left: box.left, width: box.width, maxHeight: box.maxH, ...(box.up ? { bottom: window.innerHeight - box.top + 4 } : { top: box.top + 4 }) }}
         className={`z-[90] flex flex-col overflow-hidden border border-[var(--ejo-border)] bg-[var(--ejo-surface)] shadow-2xl ${box.sheet ? 'max-h-[75dvh] w-full rounded-t-2xl pb-[env(safe-area-inset-bottom)]' : 'rounded-[var(--ejo-radius-md)]'}`}
         data-testid="select-search"
       >
-        <div className="border-b border-[var(--ejo-border)] p-2">
+        <div className="shrink-0 border-b border-[var(--ejo-border)] p-2">
           {box.sheet ? <p className="px-1 pb-2 text-sm font-semibold text-[var(--ejo-text)]">{name}</p> : null}
           <input
             ref={search}
@@ -197,7 +197,7 @@ export function SelectSearch() {
             className="min-h-10 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 text-base text-[var(--ejo-text)] focus:border-[var(--ejo-primary)] focus:outline-none sm:text-sm"
           />
         </div>
-        <ul ref={list} id="select-search-list" role="listbox" aria-label={name} className="relative overflow-y-auto py-1" style={box.sheet ? undefined : { maxHeight: box.maxH }}>
+        <ul ref={list} id="select-search-list" role="listbox" aria-label={name} className="relative min-h-0 flex-1 overflow-y-auto py-1">
           {shown.length === 0 ? <li className="px-3 py-2 text-sm text-[var(--ejo-text-muted)]">Nothing matches “{q.trim()}”.</li> : null}
           {shown.map((o) => {
             const head = o.group && o.group !== lastGroup ? o.group : '';
