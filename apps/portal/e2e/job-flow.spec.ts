@@ -40,8 +40,9 @@ test('the examination is skipped with a reason, kept in the history', async ({ p
   await as(page, FLOW_DESK);
   await open(page, J.url);
   const f = page.getByTestId('flow-inspection-skip');
-  await f.getByLabel('Reason for skipping').fill('Customer described the fault clearly');
+  // The skip form sits behind "Skip the examination": open it first.
   if (!(await f.isVisible())) await step(page, 'inspection').getByText('Skip the examination').first().click();
+  await f.getByLabel('Reason for skipping').fill('Customer described the fault clearly');
   await f.getByRole('button', { name: 'Skip the examination' }).click();
   await waitOutcome(page, /status=flow-inspection-skipped/);
   await expect(step(page, 'inspection')).toHaveAttribute('data-state', 'skipped');
