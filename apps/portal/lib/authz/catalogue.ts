@@ -22,6 +22,7 @@ export const PERMISSIONS = {
   'admin.organisation.manage': { module: 'Administration', label: 'Manage the organisation profile' },
   'admin.structure.manage': { module: 'Administration', label: 'Manage business units, locations, branches, departments and teams' },
   'admin.users.manage': { module: 'Administration', label: 'Manage people and give them roles' },
+  'staff.records.manage': { module: 'Administration', label: 'Add staff records (name, phones, address, department, job title) and send a record its invitation: no roles, no switching off, no deleting' },
   'admin.roles.manage': { module: 'Administration', label: 'Manage roles and permissions' },
   'admin.settings.manage': { module: 'Administration', label: 'Manage settings, branding and modules' },
   'audit.view': { module: 'Administration', label: 'View the full audit trail' },
@@ -517,7 +518,7 @@ export function nameWithRole(name: string, slugs: string[], opts: { isSuperAdmin
  */
 export const ROLE_DESCRIPTIONS: Record<string, string> = {
   owner: 'The owner or managing director. Sees and can do everything: every job from check-in to collection, estimates, invoices and payments, the fleets, the figures, people and settings. Gives the final word on an estimate when "The MD approves estimates" is switched on.',
-  'front-desk-admin': 'The front desk, who also looks after the system. Runs a whole job alone: registers the customer and vehicle, opens the Job Card, writes and sends the estimate, records progress, completes and closes. A step that normally waits for someone else can be done or skipped with a short reason, which is kept in the job\'s history. Also does the daily workshop and fleet work; people, roles, the Recycle bin and Data Exchange stay with the MD.',
+  'front-desk-admin': 'The front desk, who also looks after the system. Runs a whole job alone: registers the customer and vehicle, opens the Job Card, writes and sends the estimate, records progress, completes and closes. A step that normally waits for someone else can be done or skipped with a short reason, which is kept in the job\'s history. Also does the daily workshop and fleet work, and adds staff records (Workshop, Staff records); Users, roles, the Recycle bin and Data Exchange stay with the MD.',
   administrator: 'Sets up the organisation for every branch: people, roles, structure, settings and branding. Sees every module read-only, the audit trail and all analytics. Does not open jobs, approve money or record payments.',
   'branch-administrator': 'Looks after one branch: adds people and gives them roles, and keeps an eye on the branch (workshop, store, warranty, security and analytics) without doing the departments\' work.',
   receptionist: 'The front desk. Registers customers and vehicles, opens Job Cards and Vehicle Services, tells customers when estimates are approved, asks for jobs to be closed, and receives visitors.',

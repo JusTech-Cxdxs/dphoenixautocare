@@ -171,6 +171,18 @@ test('the customer signs on the screen; the check-in is finished and their copy 
   await expect(page.getByTestId('check-in-summary')).toContainText('Not in the boot');
   await expect(page.getByRole('img', { name: 'Customer signature' })).toBeVisible();
   await expect(page.getByRole('img', { name: 'Service consultant signature' })).toBeVisible();
+  // The free one-tap WhatsApp: the customer's copy, written for the colleague to send from their own phone.
+  const job = await db().jobCard.findUniqueOrThrow({ where: { id: S.id }, select: { jobNumber: true, customer: { select: { phone: true, altPhone: true } } } });
+  const wa = page.getByTestId('check-in-whatsapp');
+  if (job.customer.phone || job.customer.altPhone) {
+    const href = (await wa.getAttribute('href')) ?? '';
+    expect(href).toMatch(/^https:\/\/wa\.me\/\d+\?text=/);
+    const text = decodeURIComponent(href.split('?text=')[1] ?? '');
+    expect(text).toContain(`under Job Card ${job.jobNumber} is signed`);
+    expect(text).toMatch(/Your copy is in your customer portal: https?:\/\/\S+/);
+  } else {
+    await expect(wa).toHaveCount(0);
+  }
 });
 
 test('the printable check-in sheet has the signature lines and the inventory ticks', async ({ page }) => {

@@ -136,16 +136,17 @@ export async function collectAndClose(jobCardId: string, collectedByName: string
 }
 
 /** The staff records to pick a supervisor or technician from (no login needed), for the person running the job. */
-export async function listJobStaff(jobCardId: string): Promise<{ id: string; fullName: string; department: string | null; hasLogin: boolean }[]> {
+export async function listJobStaff(jobCardId: string): Promise<{ id: string; fullName: string; department: string | null; jobTitle: string | null; hasLogin: boolean }[]> {
   const job = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true, branch: { select: { businessUnit: { select: { organisationId: true } } } } } });
   if (!job) return [];
   await authorize('workshop.job.run_alone', { branchId: job.branchId }, 'jobFlow.listJobStaff', 'Only the person running the job can see the staff list here.');
   const organisationId = job?.branch.businessUnit.organisationId;
   if (!organisationId) return [];
   const rows = await prisma.user.findMany({
-    where: { organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null },
+    // The platform team is invisible to organisations.
+    where: { organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } } },
     orderBy: { fullName: 'asc' },
-    select: { id: true, fullName: true, hasLogin: true, department: { select: { name: true } } },
+    select: { id: true, fullName: true, hasLogin: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
   });
-  return rows.map((r) => ({ id: r.id, fullName: r.fullName, hasLogin: r.hasLogin, department: r.department?.name ?? null }));
+  return rows.map((r) => ({ id: r.id, fullName: r.fullName, hasLogin: r.hasLogin, department: r.department?.name ?? null, jobTitle: r.employeeProfile?.jobTitle ?? null }));
 }

@@ -52,7 +52,8 @@ test('front desk opens the Job Card; the supervisor approves and assigns; the te
     await eventually(page, async () => expect(await bellText(page)).toContain(S.number));
   });
   await technicianAccepts(page, S.url);
-  await expect(page.getByText('Accepted', { exact: true })).toBeVisible();
+  // One line says who the technician is and where they stand: "<name>, accepted".
+  await expect(page.getByTestId('technician-line').first()).toContainText('accepted');
 });
 
 test(`the estimate is drafted by the technician and the supervisor${INVENTORY_ENABLED ? ', and Store prices the part' : ''}`, async ({ page }) => {
@@ -338,8 +339,8 @@ test('the whole story is on the audit trail and in the Audit Logs', async ({ pag
   await open(page, S.url);
   const trail = page.getByRole('heading', { name: 'Audit trail' }).locator('..');
   await trail.getByRole('button', { name: /^Show all/ }).click();
-  for (const label of ['Job Card created', 'Job Card approved', 'Technician accepted assignment', 'Estimate submitted for validation', 'Estimate approved by manager', 'Customer notified of approved estimate', 'Payment recorded', ...(INVENTORY_ENABLED ? ['Parts request released'] : []), 'Close requested', 'Left through the gate']) {
-    await expect(trail.getByText(label).first(), label).toBeVisible();
+  for (const label of ['Job Card created', 'Job Card approved', /^Accepted by /, 'Estimate submitted for validation', 'Estimate approved by manager', 'Customer notified of approved estimate', 'Payment recorded', ...(INVENTORY_ENABLED ? ['Parts request released'] : []), 'Close requested', ...(SECURITY_ENABLED ? ['Left through the gate'] : [])]) {
+    await expect(trail.getByText(label).first(), String(label)).toBeVisible();
   }
   await as(page, 'administrator');
   await expectAuditEntry(page, S.number);

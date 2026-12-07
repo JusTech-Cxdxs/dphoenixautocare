@@ -239,6 +239,19 @@ export function paymentReminderMessage(o: {
   ].filter(Boolean).join('\n');
 }
 
+/** The signed check-in Job Order, as its email: what was recorded, and where the customer's copy is. */
+export function checkInRecordMessage(o: {
+  customerName: string; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+  jobNumber: string; portalUrl: string | null; workshop: WorkshopContact;
+}): string {
+  return [
+    greeting(o.customerName, Boolean(o.organisation)),
+    `The check-in for your ${vehicleText(o.vehicle)} under Job Card ${o.jobNumber} is signed. The fuel level, warning lights, the items we noted and the photos are recorded.`,
+    o.portalUrl ? `Your copy is in your customer portal: ${o.portalUrl}` : null,
+    signOff(o.workshop),
+  ].filter(Boolean).join('\n');
+}
+
 /** The wa.me link for a customer (their main phone, then the other one), or null: then no button. */
 export function customerWhatsAppUrl(customer: { phone?: string | null; altPhone?: string | null }, text: string): string | null {
   return whatsAppShareUrlFor([customer.phone, customer.altPhone], text);
