@@ -345,8 +345,13 @@ test('other roles are switched off until switched on; a role people hold cannot 
     await expect(suggestion(page, 'Front Desk (Admin)')).toBeVisible();
     await firstRole.fill('Calendar');
     await expect(suggestion(page, 'Calendar User')).toHaveCount(0);
-    await page.goto('/roles');
-    await page.locator('#other-roles').getByRole('button', { name: 'Switch on Calendar User' }).click();
+    await open(page, '/roles');
+    // A click made while the page is still starting up can be lost: click again until the switch answers.
+    const switchOn = page.locator('#other-roles').getByRole('button', { name: 'Switch on Calendar User' });
+    await expect(async () => {
+      if (!/status=role-on/.test(page.url())) await switchOn.click({ timeout: 5_000 });
+      await page.waitForURL(/status=(role-on|role-off)|error=/, { timeout: 10_000 });
+    }).toPass({ timeout: 45_000 });
     await waitOutcome(page, /status=role-on/);
     expect((await db().organisation.findUniqueOrThrow({ where: { id: org.id }, select: { extraRoles: true } })).extraRoles).toContain('calendar-user');
     // A role with people in it stays on.
