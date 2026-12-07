@@ -1,0 +1,166 @@
+import { notFound } from 'next/navigation';
+import { portalBaseUrl } from '@/lib/portal-url';
+import { getJobCard } from '@/lib/actions/workshop';
+import { getOrganisation } from '@/lib/actions/organisation';
+import { getCheckIn } from '@/lib/actions/check-in';
+import { listJobCardPhotos } from '@/lib/actions/job-card-photos';
+import { DocumentHeader, DocumentFooter } from '@/components/print/DocumentHeader';
+import { PrintOnLoad } from '@/components/print/PrintOnLoad';
+import { formatDateTime } from '@/lib/utils/format-date';
+import {
+  FUEL_LEVELS, INVENTORY_SECTIONS, OBSERVATIONS_TITLE, WARNING_LIGHTS, inventoryItem, isOtherItem, photoSlotLabel,
+} from '@/lib/check-in/job-order';
+
+const small = { fontSize: '10px', color: '#94A3B8', fontWeight: 600, letterSpacing: '0.02em' } as const;
+const heading = { fontSize: '11px', fontWeight: 700, color: '#475569', margin: '16px 0 6px' } as const;
+const box = (on: boolean) => <span style={{ display: 'inline-block', width: '11px', height: '11px', border: '1px solid #0F172A', marginRight: '4px', verticalAlign: '-1px', textAlign: 'center', lineHeight: '10px', fontSize: '10px' }}>{on ? '✓' : ''}</span>;
+
+function Field({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <div style={small}>{label}</div>
+      <div style={{ fontSize: '12px', fontWeight: 600, marginTop: '1px', minHeight: '15px', borderBottom: value ? 'none' : '1px dotted #94A3B8' }}>{value}</div>
+    </div>
+  );
+}
+
+/**
+ * The printable check-in sheet (their Job Order, page 1): customer and
+ * vehicle, warning lights, fuel, the inventory with ticks, observations,
+ * the check-in photos, and the customer's and service consultant's
+ * signature lines (with the signatures drawn on the screen, when there are).
+ * Works before the check-in is filled in too: a blank form to fill by hand.
+ */
+export default async function PrintCheckInPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const [jobCard, organisation] = await Promise.all([getJobCard(id), getOrganisation()]);
+  if (!jobCard || !organisation) notFound();
+  const [v, photoData] = await Promise.all([getCheckIn(id), listJobCardPhotos(id)]);
+  if (!v) notFound();
+  const photos = photoData.photos.filter((p) => p.stage === 'CHECK_IN');
+  const otherLight = v.warningOther ?? '';
+
+  return (
+    <div style={{ maxWidth: '780px', margin: '0 auto', padding: '28px 24px', fontFamily: 'Arial, Helvetica, sans-serif', color: '#0F172A' }}>
+      <PrintOnLoad />
+      <DocumentHeader
+        organisation={organisation}
+        branch={jobCard.branch}
+        logoUrl={`${portalBaseUrl()}/images/logo/logo.png`}
+        documentTitle="Job Order: Vehicle Check-in"
+        referenceNumber={jobCard.jobNumber}
+        statusLabel={v.completedAt ? 'Signed' : 'Not signed yet'}
+        accentColor="#D6890B"
+      />
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px 20px', marginTop: '16px' }}>
+        <Field label="CUSTOMER" value={v.customer.fullName} />
+        <Field label="ADDRESS" value={v.customer.address ?? ''} />
+        <Field label="EMAIL" value={v.customer.email && !v.customer.email.endsWith('.invalid') ? v.customer.email : ''} />
+        <Field label="PHONE (WORK)" value={v.customer.phone ?? ''} />
+        <Field label="PHONE (HOME)" value={v.customer.altPhone ?? ''} />
+        <Field label="DATE IN" value={formatDateTime(new Date(jobCard.createdAt))} />
+        <Field label="REGISTRATION" value={v.vehicle.plateNumber ?? ''} />
+        <Field label="MAKE / MODEL" value={[v.vehicle.make, v.vehicle.model].filter(Boolean).join(' ')} />
+        <Field label="YEAR" value={v.vehicle.year ? String(v.vehicle.year) : ''} />
+        <Field label="VIN" value={v.vehicle.chassisNumber ?? ''} />
+        <Field label="ODOMETER (KM)" value={v.mileageAtCheckIn != null ? v.mileageAtCheckIn.toLocaleString('en-NG') : ''} />
+        <Field label="COLOUR" value={v.vehicle.colour ?? ''} />
+        <Field label="ENGINE CAPACITY" value={v.vehicle.engineCapacity ?? ''} />
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr', gap: '20px' }}>
+        <div>
+          <div style={heading}>DASHBOARD WARNING LIGHTS (IGNITION ON)</div>
+          <div style={{ fontSize: '12px', lineHeight: '20px' }}>
+            {WARNING_LIGHTS.map((w) => <span key={w.code} style={{ marginRight: '12px', whiteSpace: 'nowrap' }}>{box(v.warningLights.includes(w.code))}{w.label}</span>)}
+            <span style={{ whiteSpace: 'nowrap' }}>{box(Boolean(otherLight))}Others: {otherLight || '________'}</span>
+          </div>
+        </div>
+        <div>
+          <div style={heading}>FUEL LEVEL</div>
+          <div style={{ fontSize: '12px', lineHeight: '20px' }}>
+            {FUEL_LEVELS.map((f) => <span key={f.code} style={{ marginRight: '12px', whiteSpace: 'nowrap' }}>{box(v.fuelLevel === f.code)}{f.label}</span>)}
+          </div>
+        </div>
+      </div>
+
+      <div style={heading}>SERVICE REQUESTED AND COMPLAINTS</div>
+      <div style={{ fontSize: '12px', minHeight: '34px', border: '1px solid #E2E8F0', borderRadius: '4px', padding: '6px 8px' }}>
+        {v.complaints.length ? <ol style={{ margin: 0, paddingLeft: '16px' }}>{v.complaints.map((c, i) => <li key={i}>{c}</li>)}</ol> : null}
+        {v.serviceRequested ? <div style={{ whiteSpace: 'pre-line', marginTop: v.complaints.length ? '4px' : 0 }}>{v.serviceRequested}</div> : null}
+      </div>
+
+      <div style={heading}>VEHICLE INVENTORY (P = PRESENT, M = MISSING, D = DAMAGED)</div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px 20px' }}>
+        {INVENTORY_SECTIONS.map((s) => (
+          <table key={s.key} role="presentation" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
+            <thead>
+              <tr style={{ borderBottom: '1px solid #0F172A', textAlign: 'left' }}>
+                <th style={{ padding: '3px 2px' }}>{s.title}</th>
+                <th style={{ padding: '3px 2px', width: '18px', textAlign: 'center' }}>P</th>
+                <th style={{ padding: '3px 2px', width: '18px', textAlign: 'center' }}>M</th>
+                <th style={{ padding: '3px 2px', width: '18px', textAlign: 'center' }}>D</th>
+              </tr>
+            </thead>
+            <tbody>
+              {s.items.map((i) => {
+                const a = v.inventory[i.code];
+                return (
+                  <tr key={i.code} style={{ borderBottom: '1px solid #E2E8F0' }}>
+                    <td style={{ padding: '3px 2px' }}>{i.label}{a?.note ? <span style={{ color: '#475569' }}> ({a.note})</span> : isOtherItem(i.code) ? ': ____________' : ''}</td>
+                    <td style={{ textAlign: 'center' }}>{a?.state === 'PRESENT' ? '✓' : ''}</td>
+                    <td style={{ textAlign: 'center' }}>{a?.state === 'MISSING' ? '✓' : ''}</td>
+                    <td style={{ textAlign: 'center' }}>{a?.state === 'DAMAGED' ? '✓' : ''}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ))}
+      </div>
+      <div style={heading}>{OBSERVATIONS_TITLE.toUpperCase()}</div>
+      <div style={{ fontSize: '12px', minHeight: '40px', border: '1px solid #E2E8F0', borderRadius: '4px', padding: '6px 8px', whiteSpace: 'pre-line' }}>{v.observations ?? ''}</div>
+
+      {photos.length ? (
+        <>
+          <div style={heading}>CHECK-IN PHOTOS ({photos.length})</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
+            {photos.slice(0, 12).map((p) => (
+              <figure key={p.id} style={{ margin: 0, breakInside: 'avoid' }}>
+                {/* eslint-disable-next-line @next/next/no-img-element -- served by the portal's own access-checked route */}
+                <img src={`/api/job-cards/${id}/photos/${p.id}`} alt="" style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', borderRadius: '3px' }} />
+                <figcaption style={{ fontSize: '9px', color: '#475569' }}>{photoSlotLabel(p.slot) || inventoryItem(p.slot ?? '')?.label || 'Photo'} · {formatDateTime(new Date(p.takenAt))}{p.takenBy ? ` · ${p.takenBy}` : ''}</figcaption>
+              </figure>
+            ))}
+          </div>
+        </>
+      ) : null}
+
+      <p style={{ fontSize: '11px', color: '#475569', marginTop: '18px' }}>
+        I confirm the condition of the vehicle, the items listed above and the work requested. Valuables left in the vehicle are at the owner’s risk.
+      </p>
+      <table role="presentation" style={{ width: '100%', borderCollapse: 'collapse', marginTop: '8px', breakInside: 'avoid' }}>
+        <tbody>
+          <tr>
+            {[
+              { label: 'Customer signature', name: v.customerSignedName ?? '', img: v.customerSignature, at: v.customerSignedAt },
+              { label: 'Service consultant signature', name: v.consultant?.fullName ?? '', img: v.consultantSignature, at: v.consultantSignedAt },
+            ].map((s, i) => (
+              <td key={s.label} style={{ width: '48%', verticalAlign: 'bottom', paddingLeft: i ? '4%' : 0 }}>
+                {/* eslint-disable-next-line @next/next/no-img-element -- a small drawn signature */}
+                {s.img ? <img src={s.img} alt={s.label} style={{ height: '56px', display: 'block' }} /> : <div style={{ height: '56px' }} />}
+                <div style={{ borderTop: '1px solid #0F172A', paddingTop: '4px' }}>
+                  <div style={{ fontSize: '11px', color: '#475569' }}>{s.label}</div>
+                  <div style={{ fontSize: '12px', fontWeight: 600 }}>{s.name || 'Name: ____________________'}</div>
+                  <div style={{ fontSize: '10px', color: '#94A3B8' }}>{s.at ? formatDateTime(new Date(s.at)) : 'Date: ____________'}</div>
+                </div>
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+      <DocumentFooter organisation={organisation} />
+    </div>
+  );
+}

@@ -219,7 +219,7 @@ export default async function SupportTicketPage({ params, searchParams }: { para
                 <form action={assignSupportTicketAction} className="space-y-2">
                   <input type="hidden" name="ticketId" value={t.id} />
                   <label htmlFor="support-assignee" className="block text-xs font-medium text-[var(--ejo-text-muted)]">Give it to a colleague</label>
-                  <select id="support-assignee" name="assignee" defaultValue={t.assignedToId ?? ''} className={select}>
+                  <select data-search="person" id="support-assignee" name="assignee" defaultValue={t.assignedToId ?? ''} className={select}>
                     <option value="">Nobody</option>
                     {t.colleagues.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>

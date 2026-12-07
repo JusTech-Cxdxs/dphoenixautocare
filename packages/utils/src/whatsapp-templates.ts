@@ -65,6 +65,13 @@ export const WHATSAPP_TEMPLATES = [
     footer: CUSTOMER_FOOTER,
   },
   {
+    key: 'check_in_record', name: 'dpa_check_in_record', category: 'UTILITY', audience: 'customer', header: null,
+    when: 'The customer signs the check-in Job Order: their copy (fuel, warning lights, items noted, photos) is in the portal.',
+    body: 'Hello {{1}}, the check-in for your {{2}} under {{3}} is signed. The fuel level, warning lights, the items we noted and the photos are in your customer portal: {{4}}\n\nThank you.',
+    params: [SAMPLE.name, SAMPLE.vehicle, SAMPLE.record, SAMPLE.jobLink],
+    footer: CUSTOMER_FOOTER,
+  },
+  {
     key: 'job_work_started', name: 'dpa_job_work_started', category: 'UTILITY', audience: 'customer', header: null,
     when: 'Work starts on the vehicle (the Job Card moves to In progress).',
     body: 'Hello {{1}}, our technicians have started work on your {{2}} under {{3}}. There is nothing you need to do for now.\n\nFollow each step in your customer portal: {{4}}\n\nThank you.',
@@ -319,6 +326,7 @@ const OFF_PROCUREMENT = 'Outside-purchase approvals are switched off in this edi
 export const EMAIL_COVERAGE: Record<string, EmailCoverage> = {
   // Customers — the Job Card
   'portal:customer-job-card-acknowledgment': { whatsapp: ['job_checked_in'] },
+  'portal:customer-check-in-summary': { whatsapp: ['check_in_record'] },
   'portal:customer-job-in-progress': { whatsapp: ['job_work_started'] },
   'portal:customer-job-work-update': { whatsapp: ['job_work_update'] },
   'portal:customer-quality-check': { whatsapp: ['job_quality_check'] },

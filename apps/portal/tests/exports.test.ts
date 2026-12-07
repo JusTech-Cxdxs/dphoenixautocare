@@ -204,5 +204,5 @@ test('every Export button names a real list; the file is built at download, for 
   assert.match(actions, /refuseDuringAssist\('createExport'\)/);
   assert.match(actions, /EXPORTS_PER_HOUR/);
   // No copy of the data is stored: the export holds its filters only.
-  assert.doesNotMatch(read('../../packages/database/prisma/schema.prisma').slice(read('../../packages/database/prisma/schema.prisma').indexOf('model ExportJob')), /Bytes\b|content\s+String/);
+  { const schema = read('../../packages/database/prisma/schema.prisma'); const from = schema.indexOf('model ExportJob'); assert.doesNotMatch(schema.slice(from, schema.indexOf('\n}', from)), /Bytes\b|content\s+String/, 'the ExportJob row keeps no file'); }
 });

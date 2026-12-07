@@ -3,6 +3,8 @@ import { prisma } from '@ejo/database';
 import { requireCustomer } from '@/lib/customer-portal/session';
 import { customerEstimateLines, jobCardEstimateSelect, jobCardItem, jobCardItemSelect } from '@/lib/customer-portal/data';
 import { ServiceDetail } from '@/components/customer/ServiceDetail';
+import { CheckInRecord } from '@/components/customer/CheckInRecord';
+import { customerCheckIn } from '@/lib/customer-portal/check-in';
 
 export const metadata = { title: 'Job Card' };
 
@@ -33,7 +35,9 @@ export default async function JobCardPage({ params }: { params: Promise<{ id: st
   });
   if (!jc) notFound();
   const item = jobCardItem(jc);
+  const checkIn = await customerCheckIn(jc.id, me.id);
   return (
+    <div className="space-y-6">
     <ServiceDetail
       item={item}
       complaints={jc.complaints.length ? jc.complaints.map((c) => c.description) : jc.complaint ? [jc.complaint] : []}
@@ -42,5 +46,7 @@ export default async function JobCardPage({ params }: { params: Promise<{ id: st
       mileage={jc.mileageAtCheckIn}
       warranties={jc.warranties.map((w) => ({ id: w.id, number: w.warrantyNumber, subject: w.subjectDescription, endsAt: w.endsAt, status: String(w.status) }))}
     />
+    {checkIn ? <CheckInRecord jobCardId={jc.id} record={checkIn} /> : null}
+    </div>
   );
 }

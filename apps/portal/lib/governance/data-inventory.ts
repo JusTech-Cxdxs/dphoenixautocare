@@ -115,6 +115,11 @@ export const DATA_INVENTORY: Record<string, DataEntry> = {
   // ── Workshop: Job Cards ────────────────────────────────────────────
   JobCard: { tenancy: 'BRANCH', owner: 'branchId', classification: ['INTERNAL', 'FINANCIAL'], lifecycle: 'STATE_MACHINE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER', recycleBin: true },
   JobCardComplaint: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['INTERNAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
+  // The check-in Job Order: the customer's details as signed, and their drawn signature (personal data). Never given to AI.
+  JobCardCheckIn: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['PERSONAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'NEVER' },
+  JobCardInventoryItem: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['INTERNAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
+  // Photos of the vehicle (the image itself is in the private storage bucket; this row says who took it, when and at which stage).
+  JobCardPhoto: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['PERSONAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'NEVER' },
   Estimate: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['FINANCIAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   // D'Phoenix phase 4: the customer's approval link — only the token's SHA-256, usable once within 7 days.
   EstimateApprovalLink: { tenancy: 'VIA_PARENT', owner: 'estimateId', classification: ['SECRET'], lifecycle: 'CASCADE', retention: 'Kept with the estimate (usable once, within 7 days)', ai: 'NEVER' },

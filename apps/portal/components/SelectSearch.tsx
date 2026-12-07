@@ -14,14 +14,20 @@ import { createPortal } from 'react-dom';
  *
  * Left alone: short lists (fewer than MIN choices), multi-selects, list
  * boxes (size > 1), disabled selects, and any <select data-plain>.
+ *
+ * A person picker (<select data-search="person">: technician, examined by,
+ * QC, supervisor, collector…) always opens the search, however short the
+ * list, and asks for a few letters of the name: a name is picked from the
+ * staff list, never typed freehand, and never scrolled for.
  */
 const MIN = 6;
+const isPersonPicker = (el: HTMLSelectElement) => el.dataset.search === 'person';
 
 type Opt = { value: string; label: string; group: string; disabled: boolean };
 
 function wants(el: EventTarget | null): el is HTMLSelectElement {
   // Not inside an open modal <dialog>: the list lives in <body>, which a modal makes unreachable.
-  return el instanceof HTMLSelectElement && !el.multiple && !el.disabled && el.size <= 1 && el.dataset.plain === undefined && el.options.length >= MIN && !el.closest('dialog[open]');
+  return el instanceof HTMLSelectElement && !el.multiple && !el.disabled && el.size <= 1 && el.dataset.plain === undefined && el.options.length >= (isPersonPicker(el) ? 2 : MIN) && !el.closest('dialog[open]');
 }
 
 function optionsOf(sel: HTMLSelectElement): Opt[] {
@@ -48,15 +54,19 @@ export function SelectSearch() {
   const [box, setBox] = useState<{ left: number; top: number; width: number; up: boolean; sheet: boolean; maxH: number } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  // When the list opened: the page settling just after (the search box taking focus) is not the user scrolling away.
+  const openedAt = useRef(0);
 
   const open = useCallback((sel: HTMLSelectElement) => {
     const r = sel.getBoundingClientRect();
     const sheet = window.innerWidth < 640;
     const below = window.innerHeight - r.bottom;
     const up = !sheet && below < 280 && r.top > below;
-    setBox({ left: Math.max(8, Math.min(r.left, window.innerWidth - Math.max(r.width, 260) - 8)), top: up ? r.top : r.bottom, width: Math.max(r.width, 260), up, sheet, maxH: Math.max(180, Math.min(360, (up ? r.top : below) - 16)) });
+    setBox({ left: Math.max(8, Math.min(r.left, window.innerWidth - Math.max(r.width, 260) - 8)), top: up ? r.top : r.bottom, width: Math.max(r.width, 260), up, sheet, maxH: Math.max(160, Math.min(420, (up ? r.top : below) - 12)) }); // the whole panel (search box and list) stays on the screen
     setQ('');
     setTarget(sel);
+    openedAt.current = Date.now();
     const at = Math.max(0, sel.selectedIndex);
     setActive(at);
   }, []);
@@ -71,7 +81,7 @@ export function SelectSearch() {
     const onDown = (e: MouseEvent) => {
       if (e.button !== 0 || !wants(e.target)) return;
       e.preventDefault();
-      (e.target as HTMLSelectElement).focus();
+      (e.target as HTMLSelectElement).focus({ preventScroll: true });
       open(e.target as HTMLSelectElement);
     };
     const onTouchStart = (e: TouchEvent) => {
@@ -110,7 +120,11 @@ export function SelectSearch() {
   useEffect(() => {
     if (!target) return;
     const out = (e: MouseEvent) => { if (panel.current && !panel.current.contains(e.target as Node) && e.target !== target) close(false); };
-    const away = (e: Event) => { if (!panel.current?.contains(e.target as Node)) close(false); };
+    const away = (e: Event) => {
+      if (panel.current?.contains(e.target as Node)) return;
+      if (e.type === 'scroll' && Date.now() - openedAt.current < 400) return;
+      close(false);
+    };
     document.addEventListener('mousedown', out);
     document.addEventListener('touchstart', out as unknown as EventListener, { passive: true });
     // A floating list follows nothing: it closes when the page moves. The phone sheet stays (the keyboard opening resizes and scrolls the page).
@@ -129,7 +143,16 @@ export function SelectSearch() {
   const shown = useMemo(() => all.map((o, i) => ({ ...o, i })).filter((o) => !words.length || words.every((w) => `${o.label} ${o.group}`.toLowerCase().includes(w))), [all, words]);
 
   useEffect(() => { if (q) setActive(shown.find((o) => !o.disabled)?.i ?? -1); }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { list.current?.querySelector<HTMLElement>(`[data-i="${active}"]`)?.scrollIntoView({ block: 'nearest' }); }, [active, target]);
+  // Keep the highlighted name in view by scrolling the list only, never the page behind it.
+  useEffect(() => {
+    const ul = list.current;
+    const li = ul?.querySelector<HTMLElement>(`[data-i="${active}"]`);
+    if (!ul || !li) return;
+    if (li.offsetTop < ul.scrollTop) ul.scrollTop = li.offsetTop;
+    else if (li.offsetTop + li.offsetHeight > ul.scrollTop + ul.clientHeight) ul.scrollTop = li.offsetTop + li.offsetHeight - ul.clientHeight;
+  }, [active, target]);
+  // The search box takes the focus without moving the page.
+  useEffect(() => { if (target) search.current?.focus({ preventScroll: true }); }, [target]);
 
   if (!target || !box) return null;
   const pick = (o: Opt) => { if (o.disabled) return; const sel = target; close(); choose(sel, o.value); };
@@ -149,14 +172,14 @@ export function SelectSearch() {
         ref={panel}
         role="dialog"
         aria-label={name}
-        style={box.sheet ? undefined : { position: 'fixed', left: box.left, width: box.width, ...(box.up ? { bottom: window.innerHeight - box.top + 4 } : { top: box.top + 4 }) }}
+        style={box.sheet ? undefined : { position: 'fixed', left: box.left, width: box.width, maxHeight: box.maxH, ...(box.up ? { bottom: window.innerHeight - box.top + 4 } : { top: box.top + 4 }) }}
         className={`z-[90] flex flex-col overflow-hidden border border-[var(--ejo-border)] bg-[var(--ejo-surface)] shadow-2xl ${box.sheet ? 'max-h-[75dvh] w-full rounded-t-2xl pb-[env(safe-area-inset-bottom)]' : 'rounded-[var(--ejo-radius-md)]'}`}
         data-testid="select-search"
       >
-        <div className="border-b border-[var(--ejo-border)] p-2">
+        <div className="shrink-0 border-b border-[var(--ejo-border)] p-2">
           {box.sheet ? <p className="px-1 pb-2 text-sm font-semibold text-[var(--ejo-text)]">{name}</p> : null}
           <input
-            autoFocus
+            ref={search}
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -167,14 +190,14 @@ export function SelectSearch() {
               else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
               else if (e.key === 'Tab') close();
             }}
-            placeholder="Type to search…"
+            placeholder={isPersonPicker(target) ? 'Type a few letters of the name…' : 'Type to search…'}
             aria-label={`Search ${name}`}
             aria-controls="select-search-list"
             aria-activedescendant={active >= 0 ? `select-search-opt-${active}` : undefined}
             className="min-h-10 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 text-base text-[var(--ejo-text)] focus:border-[var(--ejo-primary)] focus:outline-none sm:text-sm"
           />
         </div>
-        <ul ref={list} id="select-search-list" role="listbox" aria-label={name} className="overflow-y-auto py-1" style={box.sheet ? undefined : { maxHeight: box.maxH }}>
+        <ul ref={list} id="select-search-list" role="listbox" aria-label={name} className="relative min-h-0 flex-1 overflow-y-auto py-1">
           {shown.length === 0 ? <li className="px-3 py-2 text-sm text-[var(--ejo-text-muted)]">Nothing matches “{q.trim()}”.</li> : null}
           {shown.map((o) => {
             const head = o.group && o.group !== lastGroup ? o.group : '';

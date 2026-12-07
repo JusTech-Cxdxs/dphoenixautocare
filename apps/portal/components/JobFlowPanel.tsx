@@ -37,6 +37,8 @@ export const FLOW_STATUS_MESSAGE: Record<string, string> = {
   'technician-saved': 'Technician saved.',
   'technician-accepted': 'Accepted. It is in the job history.',
   'technician-declined': 'Declined. The job has no technician now: choose another.',
+  'check-in-done': 'Check-in signed. The customer can see it in their portal.',
+  'check-in-done-sent': 'Check-in signed. The customer has their copy by email and in their portal.',
 };
 
 /**
@@ -81,7 +83,7 @@ export function JobFlowPanel({
   const staffSelect = (id: string, name: string, text: string, required: boolean, defaultValue = '') => (
     <div>
       <label htmlFor={id} className={label}>{text}</label>
-      <select id={id} name={name} required={required} defaultValue={defaultValue} className={input}>
+      <select data-search="person" id={id} name={name} required={required} defaultValue={defaultValue} className={input}>
         <option value="">{required ? 'Choose from the staff list…' : 'Nobody'}</option>
         {staff.map((p) => <option key={p.id} value={p.id}>{p.fullName}{p.jobTitle || p.department ? ` (${[p.jobTitle, p.department].filter(Boolean).join(', ')})` : ''}</option>)}
       </select>

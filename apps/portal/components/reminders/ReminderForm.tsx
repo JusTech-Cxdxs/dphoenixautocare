@@ -43,7 +43,7 @@ export function ReminderForm({
       {forChoices && forChoices.length > 1 ? (
         <div>
           <label htmlFor="reminder-for" className={label}>Who is it for?</label>
-          <select id="reminder-for" name="forUserId" defaultValue={values.forUserId ?? forChoices[0]!.id} className={input}>
+          <select data-search="person" id="reminder-for" name="forUserId" defaultValue={values.forUserId ?? forChoices[0]!.id} className={input}>
             {forChoices.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
           </select>
           <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">Only colleagues who have allowed you are listed.</p>
