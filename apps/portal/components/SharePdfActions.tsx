@@ -1,21 +1,25 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { canShareFile, messageInWhatsAppUrl, pdfAddress, shareNote, sharePdf, type ShareKind, type ShareNavigator } from '@/lib/share-pdf';
+import { canShareFile, messageInWhatsAppUrl, pdfAddress, shareNote, sharePdf, whatsAppWays, whatsAppWebUrl, WHATSAPP_WEB_NOTE, type ShareKind, type ShareNavigator } from '@/lib/share-pdf';
+import { detectDevice } from '@ejo/utils/pwa';
 
 const green = 'inline-flex min-h-9 items-center rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-60';
 const plain = 'inline-flex min-h-9 items-center rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-xs font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]';
 
 /**
  * The ways to get a customer document onto WhatsApp, free, from the
- * colleague's own phone (lib/share-pdf has the rules):
+ * colleague's own phone or computer (lib/share-pdf has the rules and the
+ * order, whatsAppWays):
  *
- *   Share PDF on WhatsApp   on phones: the share sheet opens with the real
- *                           PDF file and the message. The file is fetched
- *                           as soon as this shows, so the press goes
+ *   Share PDF on WhatsApp   phones and tablets: the share sheet opens with
+ *                           the real PDF file and the message. The file is
+ *                           fetched as soon as this shows, so the press goes
  *                           straight to the share sheet.
+ *   Send on WhatsApp Web    computers: WhatsApp Web opens with the message
+ *                           and its secure link, and the PDF downloads.
  *   Open WhatsApp           the written message with a secure link to the
- *                           PDF (wa.me): the only way on most computers.
+ *                           PDF (wa.me), in the WhatsApp app.
  *   Download PDF            always.
  *
  * `whatsAppUrl` is the prepared wa.me message (null: no usable number, so
@@ -35,13 +39,20 @@ export function SharePdfActions({ doc, address, whatsAppUrl, message, testId }: 
   const download = address?.download ?? (doc ? pdfAddress(doc.kind, doc.id, true) : '');
   const [file, setFile] = useState<File | null>(null);
   const [canShare, setCanShare] = useState(false);
+  // A computer until the browser says otherwise (decided after the page loads, so the server and the browser agree).
+  const [mobile, setMobile] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const asked = useRef('');
 
   useEffect(() => {
+    setMobile(detectDevice(navigator.userAgent, { maxTouchPoints: navigator.maxTouchPoints }).mobile);
+  }, []);
+
+  useEffect(() => {
     const nav = navigator as unknown as ShareNavigator;
     // Only phones and tablets that can share a PDF fetch the file at all.
+    if (!detectDevice(navigator.userAgent, { maxTouchPoints: navigator.maxTouchPoints }).mobile) return;
     let probe: File;
     try {
       probe = new File([new Uint8Array([37, 80, 68, 70])], 'document.pdf', { type: 'application/pdf' });
@@ -77,22 +88,42 @@ export function SharePdfActions({ doc, address, whatsAppUrl, message, testId }: 
     setBusy(false);
   };
 
+  // On a computer: WhatsApp Web with the message, and the PDF downloads at the same time.
+  const web = whatsAppWebUrl(whatsAppUrl, message);
+  const openWeb = () => {
+    if (!download) return;
+    const a = document.createElement('a');
+    a.href = download;
+    a.download = '';
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setNote(WHATSAPP_WEB_NOTE);
+  };
+
+  const ways = whatsAppWays({ mobile, canShareFile: canShare, whatsAppUrl, message });
+  const look = (way: (typeof ways)[number]) => (ways[0] === way ? green : plain);
   return (
-    <span className="inline-flex flex-col items-start gap-1" data-testid={`${testId}-share`}>
+    <span className="inline-flex flex-col items-start gap-1" data-testid={`${testId}-share`} data-device={mobile ? 'mobile' : 'desktop'}>
       <span className="inline-flex flex-wrap items-center gap-2">
-        {canShare ? (
-          <button type="button" onClick={share} disabled={!file || busy} data-testid={`${testId}-share-pdf`} className={green}>
+        {ways.map((way) => way === 'share-file' ? (
+          <button key={way} type="button" onClick={share} disabled={!file || busy} data-testid={`${testId}-share-pdf`} className={look(way)}>
             {file ? 'Share PDF on WhatsApp' : 'Getting the PDF ready…'}
           </button>
-        ) : null}
-        {whatsAppUrl ? (
-          <a href={whatsAppUrl} target="_blank" rel="noopener noreferrer" data-testid={`${testId}-open`} className={canShare ? plain : green}>
+        ) : way === 'whatsapp-web' && web ? (
+          <a key={way} href={web} target="_blank" rel="noopener noreferrer" onClick={openWeb} data-testid={`${testId}-web`} className={look(way)}>
+            Send on WhatsApp Web
+          </a>
+        ) : way === 'open-whatsapp' && whatsAppUrl ? (
+          <a key={way} href={whatsAppUrl} target="_blank" rel="noopener noreferrer" data-testid={`${testId}-open`} className={look(way)}>
             Open WhatsApp
           </a>
-        ) : null}
-        <a href={download} download data-testid={`${testId}-download`} className={plain}>
-          Download PDF
-        </a>
+        ) : way === 'download' ? (
+          <a key={way} href={download} download data-testid={`${testId}-download`} className={look(way)}>
+            Download PDF
+          </a>
+        ) : null)}
       </span>
       {note ? <span role="status" className="max-w-xs text-[11px] text-[var(--ejo-text-muted)]">{note}</span> : null}
     </span>

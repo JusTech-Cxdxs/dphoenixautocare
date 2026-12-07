@@ -1,18 +1,44 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import { makeWelcomeWhatsAppMessage, makeWhatsAppMessage, sendWhatsAppNow, type WhatsAppPrepared, type WhatsAppSentNow } from '@/lib/actions/whatsapp';
+import { staffSetPasswordOnWhatsApp } from '@/lib/actions/users-admin';
+import { whatsAppWebUrl } from '@/lib/share-pdf';
+import { detectDevice } from '@ejo/utils/pwa';
 import { SharePdfActions } from './SharePdfActions';
 
 type Prepare =
   | { document: { kind: 'ESTIMATE' | 'INVOICE' | 'RECEIPT'; id: string } }
-  | { access: { customerId: string; kind: 'welcome' | 'access' } };
+  | { access: { customerId: string; kind: 'welcome' | 'access' } }
+  /** A staff member's set-password link (Stage 7): the same link as the email. */
+  | { staff: { userId: string } };
+
+const plain = 'inline-flex items-center rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-xs font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]';
+
+/**
+ * A prepared message without a PDF (a set-password link): on a phone the
+ * WhatsApp app (wa.me); on a computer WhatsApp Web first, the app beside it.
+ */
+function WhatsAppLinks({ url, testId, className }: { url: string; testId: string; className: string }) {
+  const [mobile, setMobile] = useState(false);
+  useEffect(() => { setMobile(detectDevice(navigator.userAgent, { maxTouchPoints: navigator.maxTouchPoints }).mobile); }, []);
+  const web = mobile ? null : whatsAppWebUrl(url);
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      {web ? <a href={web} target="_blank" rel="noopener noreferrer" data-testid={`${testId}-web`} className={className}>Send on WhatsApp Web</a> : null}
+      <a href={url} target="_blank" rel="noopener noreferrer" data-testid={`${testId}-open`} className={web ? plain : className}>
+        Open WhatsApp
+      </a>
+    </span>
+  );
+}
 
 const green = 'inline-flex items-center rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-60';
 
 /**
- * "Send on WhatsApp" for a document (with its PDF as a secure link) or the
- * portal set-password link. Two steps, so it works on phones and past
+ * "Send on WhatsApp" for a document (with its PDF as a secure link), the
+ * portal set-password link, or a staff member's set-password link (the same
+ * link as their email; Stage 7). Two steps, so it works on phones and past
  * pop-up blockers: the press asks the server to prepare the message (a new
  * link each time, audited), then "Open WhatsApp" appears as an ordinary link
  * the colleague taps; WhatsApp opens with the message written and they send
@@ -34,7 +60,7 @@ export function WhatsAppSendButton({ prepare, label = 'Send on WhatsApp', testId
   const [pending, start] = useTransition();
   const run = () => start(async () => {
     setState(null);
-    setState('document' in prepare ? await makeWhatsAppMessage(prepare.document) : await makeWelcomeWhatsAppMessage(prepare.access));
+    setState('document' in prepare ? await makeWhatsAppMessage(prepare.document) : 'staff' in prepare ? await staffSetPasswordOnWhatsApp(prepare.staff) : await makeWelcomeWhatsAppMessage(prepare.access));
   });
   const runNow = () => start(async () => {
     if (!('document' in prepare)) return;
@@ -57,9 +83,7 @@ export function WhatsAppSendButton({ prepare, label = 'Send on WhatsApp', testId
       {state?.ok && 'document' in prepare ? (
         <SharePdfActions doc={prepare.document} whatsAppUrl={state.url} testId={testId} />
       ) : state?.ok ? (
-        <a href={state.url} target="_blank" rel="noopener noreferrer" data-testid={`${testId}-open`} className={green}>
-          Open WhatsApp
-        </a>
+        <WhatsAppLinks url={state.url} testId={testId} className={green} />
       ) : (
         <button type="button" onClick={run} disabled={pending} data-testid={testId} className={green}>
           {pending ? 'Preparing the message…' : label}

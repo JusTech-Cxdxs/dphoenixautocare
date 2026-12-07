@@ -333,6 +333,6 @@ test('password links: staff reset 1 h, staff welcome 72 h, customer reset 1 h, c
 
   // Registration sends the right link: staff "Add" → welcome (72 h), customer register → welcome with set-password link.
   assert.ok(read('lib/actions/users-admin.ts').includes("sendStaffAccessEmail(created.id, 'welcome')"));
-  assert.ok(onboarding.includes("kind === 'welcome' ? await issueSetPasswordLink(userId)"));
+  assert.ok(onboarding.includes("kind === 'welcome' ? (givenLink ?? await issueSetPasswordLink(userId))"));
   assert.ok(customerAccess.includes('const setPasswordUrl = await issueCustomerSetPasswordLink(customer.id);'));
 });

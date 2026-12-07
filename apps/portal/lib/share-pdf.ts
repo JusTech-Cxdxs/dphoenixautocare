@@ -3,12 +3,19 @@
  * what to do where a browser cannot: the plain rules, with nothing from the
  * browser imported, so they are tested as they are.
  *
- *   "Share PDF on WhatsApp"  the phone's share sheet opens with the PDF file
- *                            and the message; the colleague picks WhatsApp
- *                            and the customer. Free: nothing is sent by us.
- *   "Open WhatsApp"          where files cannot be shared (most computers):
- *                            the wa.me message with the secure document link.
- *   "Download PDF"           always there.
+ *   "Share PDF on WhatsApp"     phones and tablets that can share files: the
+ *                               share sheet opens with the PDF file and the
+ *                               message; the colleague picks WhatsApp and the
+ *                               customer. Free: nothing is sent by us.
+ *   "Send on WhatsApp Web"      computers (Stage 7): WhatsApp Web opens with
+ *                               the message and its secure link, and the PDF
+ *                               downloads, to attach in the chat if wanted.
+ *   "Open WhatsApp"             the wa.me message with the secure document
+ *                               link: the WhatsApp app on a phone that cannot
+ *                               share files, or on a computer.
+ *   "Download PDF"              always there.
+ *
+ * whatsAppWays gives the order for each device.
  */
 
 export const SHARE_KINDS = ['ESTIMATE', 'INVOICE', 'RECEIPT'] as const;
@@ -77,3 +84,57 @@ export function shareNote(outcome: ShareOutcome): string | null {
   if (outcome === 'cancelled') return null;
   return 'This device could not share the file. Use “Open WhatsApp” (it carries a link to the PDF) or “Download PDF”.';
 }
+
+/** The ways to send a document, in the order they are offered (the first is the main button). */
+export type WhatsAppWay = 'share-file' | 'whatsapp-web' | 'open-whatsapp' | 'download';
+
+/**
+ * The order for this device (Stage 7):
+ *   phone or tablet that can share files  share the PDF, then the wa.me link, then download
+ *   phone or tablet that cannot           the wa.me link, then download
+ *   computer                              WhatsApp Web (and the PDF downloads), the wa.me link, download
+ * Without a prepared message there is no WhatsApp link; a computer still
+ * gets WhatsApp Web when there are words to send (the colleague picks the
+ * chat there).
+ */
+export function whatsAppWays(o: { mobile: boolean; canShareFile: boolean; whatsAppUrl: string | null | undefined; message?: string | null }): WhatsAppWay[] {
+  const ways: WhatsAppWay[] = [];
+  if (o.mobile) {
+    if (o.canShareFile) ways.push('share-file');
+    if (o.whatsAppUrl) ways.push('open-whatsapp');
+  } else {
+    if (o.whatsAppUrl || o.message) ways.push('whatsapp-web');
+    if (o.whatsAppUrl) ways.push('open-whatsapp');
+  }
+  ways.push('download');
+  return ways;
+}
+
+/**
+ * WhatsApp Web with the same message as a wa.me address: to the same
+ * number with the same words (or, with no number, the words alone: the
+ * colleague picks the chat). Null when there is nothing to send.
+ */
+export function whatsAppWebUrl(waUrl: string | null | undefined, message?: string | null): string | null {
+  let phone = '';
+  let text = message ?? '';
+  if (waUrl) {
+    try {
+      const u = new URL(waUrl);
+      if (u.hostname === 'wa.me' || u.hostname === 'api.whatsapp.com') {
+        phone = (u.hostname === 'wa.me' ? u.pathname.slice(1) : u.searchParams.get('phone') ?? '').replace(/\D/g, '');
+        text = u.searchParams.get('text') ?? text;
+      }
+    } catch {
+      // not an address: the words alone
+    }
+  }
+  if (!phone && !text) return null;
+  const q = new URLSearchParams();
+  if (phone) q.set('phone', phone);
+  if (text) q.set('text', text);
+  return `https://web.whatsapp.com/send?${q.toString().replace(/\+/g, '%20')}`;
+}
+
+/** What to tell the colleague after WhatsApp Web opened (the PDF downloads at the same time). */
+export const WHATSAPP_WEB_NOTE = 'WhatsApp Web opened with the message and the secure link. The PDF is downloading: attach it in the chat if you want to send the file too.';

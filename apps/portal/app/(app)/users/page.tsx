@@ -10,6 +10,7 @@ import { Avatar } from '@/components/Avatar';
 import { redirect } from 'next/navigation';
 import { PageTitle } from '@/components/ui';
 import { ExportAction } from '@/components/ExportAction';
+import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
 
 const chip = 'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium';
 const field = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
@@ -59,12 +60,12 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
 
   const notice: Notice | null = error ? { kind: 'error', title: 'That didn’t work', text: error }
     : status === 'saved' ? { kind: 'success', title: 'Saved', text: 'The person has been emailed their updated access.' }
-    : status === 'added' ? { kind: 'success', title: `Staff member added${id ? ` — employee ID ${id}` : ''}`, text: 'Their welcome email is on its way: employee ID, role, branch, what they can do, the rules, and a link to set their own password (valid 72 hours).' }
+    : status === 'added' ? { kind: 'success', title: `Staff member added${id ? ` — employee ID ${id}` : ''}`, text: 'Their welcome email is on its way: employee ID, role, branch, what they can do, the rules, and a link to set their own password (valid 72 hours). To send the same link on WhatsApp, use “Send the link on WhatsApp” on their card.' }
     : status === 'added_no_email' ? { kind: 'warning', title: `Staff member added${id ? ` — employee ID ${id}` : ''}, but the welcome email was not sent`, text: 'The mail server refused it — see Settings → Email delivery for the reason. Use “Send the welcome email again” on their card once mail is working.' }
     : status === 'deleted' ? { kind: 'success', title: 'Staff member deleted', text: 'The account is switched off and in the Recycle bin; it can be restored from there. Their name stays on the work they did.' }
     : status === 'company_email_saved' ? { kind: 'success', title: 'Company email saved' }
     : status === 'added_record' ? { kind: 'success', title: `Staff record added${id ? ` — employee ID ${id}` : ''}`, text: 'Not verified: no login and no emails. They can be chosen on any job now. Add their email from their card when they need a login.' }
-    : status === 'login_given' ? { kind: 'success', title: 'Login given', text: 'Their welcome email is on its way, with a link to set their own password (valid 72 hours).' }
+    : status === 'login_given' ? { kind: 'success', title: 'Login given', text: 'Their welcome email is on its way, with a link to set their own password (valid 72 hours). To send the same link on WhatsApp, use “Send the link on WhatsApp” on their card.' }
     : status === 'login_given_no_email' ? { kind: 'warning', title: 'Login given, but the welcome email was not sent', text: 'The mail server refused it — see Settings → Email delivery. Use “Send the welcome email again” on their card once mail is working.' }
     : status === 'department_saved' ? { kind: 'success', title: 'Department saved' }
     : status === 'details_saved' ? { kind: 'success', title: 'Details saved' }
@@ -247,10 +248,14 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                       <SubmitButton label="Save email" pendingLabel="…" className={ghost} />
                     </form>
                     {u.isActive && u.hasLogin ? (
-                      <form action={resendWelcomeFormAction}>
-                        <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="q" value={q ?? ''} />
-                        <SubmitButton label="Send the welcome email again" pendingLabel="Sending…" className={ghost} />
-                      </form>
+                      <div className="flex flex-wrap items-start gap-1.5" data-testid="set-password-ways">
+                        <form action={resendWelcomeFormAction}>
+                          <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="q" value={q ?? ''} />
+                          <SubmitButton label="Send the welcome email again" pendingLabel="Sending…" className={ghost} />
+                        </form>
+                        {/* Stage 7: the same set-password link, on WhatsApp (to the phone on their record). */}
+                        {u.phone || u.secondPhone ? <WhatsAppSendButton prepare={{ staff: { userId: u.id } }} label="Send the link on WhatsApp" testId="staff-link-whatsapp" /> : null}
+                      </div>
                     ) : null}
                     <form action={setStaffActiveFormAction} className="flex flex-wrap items-center gap-1.5">
                       <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="active" value={u.isActive ? 'false' : 'true'} /><input type="hidden" name="q" value={q ?? ''} />

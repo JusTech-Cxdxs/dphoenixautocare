@@ -5,6 +5,7 @@ import { StaffRecordForm } from '@/components/StaffRecordForm';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { SubmitButton } from '@/components/SubmitButton';
 import { PageHeader } from '@/components/ui';
+import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
 
 export const metadata = { title: 'Staff records' };
 
@@ -14,7 +15,7 @@ const chip = 'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] fo
 
 const STATUS: Record<string, { kind: 'success' | 'warning'; text: string }> = {
   record_added: { kind: 'success', text: 'Staff record added. Not verified: no login and no emails. They can be chosen on any job now.' },
-  record_invited: { kind: 'success', text: 'Invitation sent. Once they set their password they are Verified.' },
+  record_invited: { kind: 'success', text: 'Invitation sent. Once they set their password they are Verified. To send the same link on WhatsApp, use “Send the link on WhatsApp” on their card.' },
   record_invite_failed: { kind: 'warning', text: 'Saved, but the invitation email was not sent. The MD can send it again from Users.' },
   record_saved: { kind: 'success', text: 'Details saved.' },
 };
@@ -60,7 +61,13 @@ export default async function StaffRecordsPage({ searchParams }: { searchParams:
                 <span className={`${chip} ${s.verification.label === 'Verified' ? 'bg-[var(--ejo-success)]/15 text-[var(--ejo-success)]' : 'bg-[var(--ejo-warning)]/15 text-[var(--ejo-warning)]'}`} title={s.verification.hint} data-testid="staff-verification">{s.verification.label}</span>
               </div>
               {s.hasLogin ? (
-                <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Has a login{s.email ? ` (${s.email})` : ''}. {s.verification.label === 'Verified' ? '' : `${s.verification.hint} `}The MD changes their details on Users.</p>
+                <>
+                  <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Has a login{s.email ? ` (${s.email})` : ''}. {s.verification.label === 'Verified' ? '' : `${s.verification.hint} `}The MD changes their details on Users.</p>
+                  {/* Stage 7: invited but not set up yet: their set-password link (the same as the email) on WhatsApp. */}
+                  {s.verification.label !== 'Verified' && (s.phone || s.secondPhone) ? (
+                    <div className="mt-2"><WhatsAppSendButton prepare={{ staff: { userId: s.id } }} label="Send the link on WhatsApp" testId="staff-link-whatsapp" /></div>
+                  ) : null}
+                </>
               ) : (
                 <details className="mt-3">
                   <summary className="cursor-pointer text-sm font-medium text-[var(--ejo-primary)]">Change details or send an invitation</summary>

@@ -45,7 +45,33 @@ export async function issueSetPasswordLink(userId: string, hours = SET_PASSWORD_
   await prisma.verification.deleteMany({ where: { value: userId, identifier: { startsWith: 'reset-password:' } } });
   const token = randomBytes(32).toString('base64url');
   await ctx.internalAdapter.createVerificationValue({ value: userId, identifier: `reset-password:${token}`, expiresAt: new Date(Date.now() + hours * 3600_000) });
-  return `${ctx.baseURL}/reset-password/${token}?callbackURL=${encodeURIComponent('/reset-password')}`;
+  return setPasswordAddress(ctx.baseURL, token);
+}
+
+const setPasswordAddress = (baseURL: string, token: string) => `${baseURL}/reset-password/${token}?callbackURL=${encodeURIComponent('/reset-password')}`;
+
+/** A link with less time left than this is not sent again: a new one is made (and emailed). */
+const SHORTEST_LINK_MS = 30 * 60_000;
+
+/**
+ * The set-password link for WhatsApp (Stage 7): the SAME single-use,
+ * expiring link the email carries. The person's current unused link is
+ * sent as it is; when there is none (or it is about to run out), a new one
+ * is made and emailed first, so the email and the WhatsApp message always
+ * carry one and the same link. Only the newest link works.
+ */
+export async function setPasswordLinkForWhatsApp(userId: string): Promise<{ url: string; expiresAt: Date; emailed: boolean | null }> {
+  const ctx = await auth.$context;
+  const live = await prisma.verification.findFirst({
+    where: { value: userId, identifier: { startsWith: 'reset-password:' }, expiresAt: { gt: new Date(Date.now() + SHORTEST_LINK_MS) } },
+    orderBy: { expiresAt: 'desc' },
+    select: { identifier: true, expiresAt: true },
+  });
+  const token = live?.identifier.slice('reset-password:'.length) ?? '';
+  if (live && token) return { url: setPasswordAddress(ctx.baseURL, token), expiresAt: live.expiresAt, emailed: null };
+  const url = await issueSetPasswordLink(userId);
+  const emailed = await sendStaffAccessEmail(userId, 'welcome', undefined, url);
+  return { url, expiresAt: new Date(Date.now() + SET_PASSWORD_HOURS * 3600_000), emailed };
 }
 
 /** Everything the email needs about a person, built from the same catalogue the system enforces. */
@@ -73,12 +99,13 @@ async function accessOf(userId: string) {
 
 /** Welcome email (with the set-password link) or access-changed email. Returns
  * whether the mail server accepted it; never throws. */
-export async function sendStaffAccessEmail(userId: string, kind: 'welcome' | 'updated', changeNote?: string): Promise<boolean> {
+export async function sendStaffAccessEmail(userId: string, kind: 'welcome' | 'updated', changeNote?: string, givenLink?: string): Promise<boolean> {
   try {
     const a = await accessOf(userId);
     // Nobody without a login is emailed (a staff record only, with a placeholder address).
     if (!a || !a.user.isActive || !a.user.hasLogin) return false;
-    const setPasswordUrl = kind === 'welcome' ? await issueSetPasswordLink(userId) : undefined;
+    // A link just made for WhatsApp too (setPasswordLinkForWhatsApp): the email carries that same link.
+    const setPasswordUrl = kind === 'welcome' ? (givenLink ?? await issueSetPasswordLink(userId)) : undefined;
     const base = portalUrl();
     const { subject, html } = renderStaffAccessEmail({
       kind,

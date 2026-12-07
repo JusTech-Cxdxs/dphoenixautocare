@@ -153,8 +153,9 @@ test('writes the estimate, approves it and tells the customer, all in one sittin
   await expect(page.getByTestId('estimate-sent')).toContainText('Emailed to the customer with the estimate PDF attached.');
   await expect(page.getByText(/^Customer notified on /)).toBeVisible();
   await expectStatus(page, 'Awaiting Customer Approval');
-  // This computer cannot share a file, so: the WhatsApp message with a link to the PDF, and the download.
+  // A computer: WhatsApp Web (or the WhatsApp app) with the message and a link to the PDF, and the download; no share sheet.
   await expect(page.getByTestId('send-estimate-share-pdf')).toHaveCount(0);
+  await expect(page.getByTestId('send-estimate-web')).toHaveAttribute('href', /^https:\/\/web\.whatsapp\.com\/send\?phone=\d+&text=/);
   const href = (await page.getByTestId('send-estimate-open').getAttribute('href')) ?? '';
   expect(href).toMatch(/^https:\/\/wa\.me\/\d+\?text=/);
   const text = decodeURIComponent(href.split('?text=')[1] ?? '');
@@ -173,6 +174,8 @@ test('on a phone that can share files, "Share PDF on WhatsApp" hands over the re
   // A stand-in for the phone's share sheet: it records what it was given.
   await page.addInitScript(() => {
     const w = window as unknown as { __shared?: unknown };
+    // A phone (Stage 7: a computer gets WhatsApp Web instead of the share sheet).
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36' });
     Object.defineProperty(navigator, 'canShare', { configurable: true, value: (d: { files?: File[] }) => Boolean(d?.files?.length) });
     Object.defineProperty(navigator, 'share', { configurable: true, value: async (d: { files?: File[]; text?: string }) => { w.__shared = { files: (d.files ?? []).map((f) => ({ name: f.name, type: f.type, size: f.size })), text: d.text ?? '' }; } });
   });

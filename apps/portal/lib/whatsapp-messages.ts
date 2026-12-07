@@ -75,8 +75,8 @@ export function readyForCollectionMessage(o: {
   ].filter(Boolean).join('\n');
 }
 
-/** The line that carries a document's PDF, and how long it opens. */
-const pdfLine = (what: string, url: string | null | undefined) => (url ? `Your ${what} (PDF): ${url}\nThe link works for 30 days.` : null);
+/** The line that carries a document's secure link (view or download its PDF), and how long it opens. */
+const pdfLine = (what: string, url: string | null | undefined) => (url ? `View or download your ${what} (PDF): ${url}\nThe link works for 30 days.` : null);
 
 export function invoiceMessage(o: {
   customerName: string; organisation?: boolean; invoiceNumber: string; jobNumber: string; total: number; balance: number; dueOn: Date | null; portalUrl: string | null; workshop: WorkshopContact;
