@@ -130,7 +130,10 @@ test('the work: repair recorded with its old part returned; work done goes to QC
   await open(page, `${J.url}/qc`);
   await expect(page.getByTestId('qc-read-only')).toBeVisible();
   await expect(page.getByTestId('qc-form')).toHaveCount(0);
-  expect((await page.goto(`${J.url}/release`))?.status()).toBe(404);
+  // Opened by its address, the release page is "Page not found" for Front Desk (shown in the page: job card pages stream).
+  await page.goto(`${J.url}/release`);
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  await expect(page.getByTestId('release-form')).toHaveCount(0);
 });
 
 test('the MD does QC from the queue: a Not OK blocks the release until it is rechecked OK', async ({ page }) => {
