@@ -32,6 +32,9 @@ test('every staff picker is marked as a person picker', () => {
     ['app/(app)/workshop/vehicle-service/book/page.tsx', 'id="vehicle-service-book-supervisorId"'],
     ['app/(app)/workshop/job-cards/[id]/check-in/page.tsx', 'name="consultantId"'],
     ['components/reminders/ReminderForm.tsx', 'name="forUserId"'],
+    ['components/QcChecklistForm.tsx', 'id="qc-by"'],
+    ['app/(app)/workshop/job-cards/[id]/examination/page.tsx', 'id="exam-by"'],
+    ['components/AppointmentForm.tsx', 'id="appointment-form-ownerId"'],
   ];
   for (const [file, marker] of pickers) {
     const src = read(file);

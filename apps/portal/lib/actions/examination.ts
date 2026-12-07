@@ -259,16 +259,17 @@ export async function bringFindingForward(jobCardId: string, earlierFindingId: s
 }
 
 /** The staff records to pick "Examined by" (or "QC by") from: anyone on the staff of this job's organisation, login or not. */
-export async function listJobStaffFor(jobCardId: string): Promise<{ id: string; fullName: string; department: string | null }[]> {
+export async function listJobStaffFor(jobCardId: string): Promise<{ id: string; fullName: string; department: string | null; jobTitle: string | null }[]> {
   await requireUser();
   await seeJobCard(jobCardId, 'listJobStaffFor');
   const j = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branch: { select: { businessUnit: { select: { organisationId: true } } } } } });
   if (!j) return [];
   const rows = await prisma.user.findMany({
-    where: { organisationId: j.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null },
+    // The platform team is invisible to organisations.
+    where: { organisationId: j.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } } },
     orderBy: { fullName: 'asc' },
     take: 300,
-    select: { id: true, fullName: true, department: { select: { name: true } } },
+    select: { id: true, fullName: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
   });
-  return rows.map((r) => ({ id: r.id, fullName: r.fullName, department: r.department?.name ?? null }));
+  return rows.map((r) => ({ id: r.id, fullName: r.fullName, department: r.department?.name ?? null, jobTitle: r.employeeProfile?.jobTitle ?? null }));
 }
