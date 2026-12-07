@@ -255,8 +255,12 @@ test('work done goes to QC by the MD; Front Desk marks it ready and takes the pa
   await expect(page.getByTestId('flow-release-waiting')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Release the vehicle' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Request close' })).toHaveCount(0);
-  const refused = await page.goto(`/workshop/job-cards/${S.id}/release`);
-  expect(refused?.status(), 'Front Desk never sees the release page').toBe(404);
+  // Front Desk never sees the release page: opened by its address, it is "Page not found" (the job card
+  // pages stream behind a loading screen, so the answer is shown in the page rather than as a 404 status).
+  await page.goto(`/workshop/job-cards/${S.id}/release`);
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  await expect(page.getByTestId('release-form')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Release the vehicle' })).toHaveCount(0);
 
   // The MD releases: who and when are recorded.
   await as(page, SOLO_OWNER);
@@ -341,8 +345,13 @@ test('other roles are switched off until switched on; a role people hold cannot 
     await expect(suggestion(page, 'Front Desk (Admin)')).toBeVisible();
     await firstRole.fill('Calendar');
     await expect(suggestion(page, 'Calendar User')).toHaveCount(0);
-    await page.goto('/roles');
-    await page.locator('#other-roles').getByRole('button', { name: 'Switch on Calendar User' }).click();
+    await open(page, '/roles');
+    // A click made while the page is still starting up can be lost: click again until the switch answers.
+    const switchOn = page.locator('#other-roles').getByRole('button', { name: 'Switch on Calendar User' });
+    await expect(async () => {
+      if (!/status=role-on/.test(page.url())) await switchOn.click({ timeout: 5_000 });
+      await page.waitForURL(/status=(role-on|role-off)|error=/, { timeout: 10_000 });
+    }).toPass({ timeout: 45_000 });
     await waitOutcome(page, /status=role-on/);
     expect((await db().organisation.findUniqueOrThrow({ where: { id: org.id }, select: { extraRoles: true } })).extraRoles).toContain('calendar-user');
     // A role with people in it stays on.

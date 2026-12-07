@@ -32,10 +32,18 @@ async function qcByFor(branchId: string): Promise<QcBy> {
   return b?.businessUnit.organisation.qcBy === 'FRONT_DESK' ? 'FRONT_DESK' : 'MD';
 }
 
-/** May this person do the QC on this job? The MD always; Front Desk too when the setting says so. */
+/**
+ * May this person do the QC on this job? The MD always, and a role whose own
+ * work is QC (the Workshop Manager where it is used); Front Desk only when
+ * the "Who does QC" setting says so. Releasing is not part of this: QC and
+ * release are separate permissions.
+ */
 async function mayDoQc(rec: { branchId: string; assigneeIds?: (string | null)[]; ownerIds?: (string | null)[] }, qcBy: QcBy): Promise<boolean> {
   if (!(await allows('workshop.qc.perform', rec))) return false;
   if (await allows('workshop.vehicle.release', rec)) return true;
+  const p = await getPrincipal();
+  const frontDeskOnly = p.roleSlugs.length > 0 && p.roleSlugs.every((r) => r === 'front-desk-admin' || r === 'receptionist');
+  if (!frontDeskOnly) return true;
   return qcBy === 'FRONT_DESK' && (await allows('workshop.job.run_alone', rec));
 }
 

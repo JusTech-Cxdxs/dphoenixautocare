@@ -93,7 +93,8 @@ export function QcChecklistForm({ jobCardId, values, staff, photosOn, photoCount
 
       {QC_SECTIONS.map((s) => (
         <section key={s.key} className={card} data-testid={`qc-section-${s.key}`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* On a phone the button sits under the heading on the left, clear of the floating Enyo button. */}
+          <div className="flex flex-col items-start gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <h2 className="text-base font-semibold text-[var(--ejo-text)]">{s.title}</h2>
             <button type="button" onClick={() => markAllOk(s.key)} className={chip(false)} data-testid={`qc-all-ok-${s.key}`}>Mark all OK</button>
           </div>

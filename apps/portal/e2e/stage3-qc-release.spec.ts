@@ -79,6 +79,9 @@ test('Front Desk examines the vehicle: graded findings, one to the estimate, one
     if (remark) await f.locator('#finding-remark').fill(remark);
     await f.getByRole('button', { name: 'Add the finding' }).click();
     await waitOutcome(page, /status=finding-added/);
+    // The page has finished refreshing (the finding is listed, the form is empty) before the next one is typed.
+    await expect(page.getByTestId('finding').filter({ hasText: title })).toBeVisible();
+    await expect(f.locator('#finding-title')).toHaveValue('');
   };
   await add('RED', 'Front brake pads worn', '2 mm left');
   await add('AMBER', 'Wiper blades streaking');
@@ -104,7 +107,7 @@ test('the work: repair recorded with its old part returned; work done goes to QC
   // The estimate was approved and the customer said yes (Stages 1 and 4 cover those screens).
   const now = new Date();
   const est = await db().estimate.findUniqueOrThrow({ where: { jobCardId: J.id }, select: { id: true } });
-  await db().estimateLineItem.updateMany({ where: { estimateId: est.id }, data: { unitPrice: 15000 } });
+  await db().estimateLineItem.updateMany({ where: { estimateId: est.id }, data: { unitPrice: 15000, quantity: 1, amount: 15000 } });
   await db().estimate.update({ where: { id: est.id }, data: { status: 'MANAGER_APPROVED', managerApprovedAt: now, customerNotifiedAt: now, customerApprovedAt: now, customerApprovedVia: 'PHONE' } });
   await db().jobCard.update({ where: { id: J.id }, data: { status: 'IN_PROGRESS' } });
 
@@ -130,7 +133,10 @@ test('the work: repair recorded with its old part returned; work done goes to QC
   await open(page, `${J.url}/qc`);
   await expect(page.getByTestId('qc-read-only')).toBeVisible();
   await expect(page.getByTestId('qc-form')).toHaveCount(0);
-  expect((await page.goto(`${J.url}/release`))?.status()).toBe(404);
+  // Opened by its address, the release page is "Page not found" for Front Desk (shown in the page: job card pages stream).
+  await page.goto(`${J.url}/release`);
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  await expect(page.getByTestId('release-form')).toHaveCount(0);
 });
 
 test('the MD does QC from the queue: a Not OK blocks the release until it is rechecked OK', async ({ page }) => {
@@ -205,6 +211,9 @@ test('the MD releases with the next service; who and when are kept; the Authorit
   expect(rel.feedbackDueAt!.getTime() - rel.releasedAt.getTime()).toBe(24 * 3600_000);
   // The free one-tap WhatsApp: the MD can ask for feedback from their own phone (when the customer has a phone).
   const cust = await db().jobCard.findUniqueOrThrow({ where: { id: J.id }, select: { customer: { select: { phone: true, altPhone: true } } } });
+  // On the release page, which now shows who released it and when.
+  await open(page, `${J.url}/release`);
+  await expect(page.getByTestId('release-done')).toContainText(`By ${SOLO_OWNER.name}`);
   const ask = page.getByTestId('release-feedback-whatsapp');
   if (cust.customer.phone || cust.customer.altPhone) {
     const text = decodeURIComponent(((await ask.getAttribute('href')) ?? '').split('?text=')[1] ?? '');
