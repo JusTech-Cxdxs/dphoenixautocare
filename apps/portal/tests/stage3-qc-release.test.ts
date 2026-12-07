@@ -18,7 +18,7 @@ import {
   dispositionLabel, feedbackDueAt, findingLineText, inventoryDifferences, isDisposition, isFindingGrade, isRating, isStage3Slot,
   mayGoToEstimate, nextServiceText, repairSlot,
 } from '../lib/workshop/examination';
-import { APPROVAL_PERMISSIONS, MD_ONLY_KEYS, withheldFor } from '../lib/authz/catalogue';
+import { APPROVAL_PERMISSIONS, MD_ONLY_KEYS, ROLE_GRANTS, decide, withheldFor } from '../lib/authz/catalogue';
 
 const root = join(__dirname, '..', '..');
 const repo = join(root, '..', '..');
@@ -295,4 +295,33 @@ test('whoever may release finishes the release: the close is part of it, checked
 test('"Examined by" starts on whoever examined it, or on a new examination the person at the desk', () => {
   const page = read('app/(app)/workshop/job-cards/[id]/examination/page.tsx');
   assert.match(page, /staff\.find\(\(s\) => s\.id === ex\.inspectedById\)\?\.id \?\? staff\.find\(\(s\) => s\.id === principal\.userId\)\?\.id \?\? ''/);
+});
+
+test('release is the MD’s alone in D’Phoenix: no other role holds it unless the MD switches it on (Roles)', () => {
+  const base = { userId: 'u1', isSuperAdmin: false, branchId: 'b1', departmentId: null, orgBranchIds: ['b1'] };
+  const holders = Object.keys(ROLE_GRANTS).filter((slug) =>
+    decide({ ...base, roleSlugs: [slug], withheld: withheldFor([slug], { frontDeskSeesMoney: true }) }, 'workshop.vehicle.release', { branchId: 'b1' }).allowed);
+  assert.deepEqual(holders, ['owner']);
+  // The Workshop Manager keeps the QC, and gets the release only when the organisation adds it to the role.
+  assert.equal(ROLE_GRANTS['workshop-manager']?.['workshop.vehicle.release'], undefined);
+  assert.ok(decide({ ...base, roleSlugs: ['workshop-manager'] }, 'workshop.qc.perform', { branchId: 'b1' }).allowed);
+  assert.ok(decide({ ...base, roleSlugs: ['workshop-manager'], extraGrants: { 'workshop.vehicle.release': 'BRANCH' } }, 'workshop.vehicle.release', { branchId: 'b1' }).allowed, 'switched on for the role on the Roles page');
+  // The platform's support account never releases a vehicle.
+  assert.equal(decide({ ...base, isSuperAdmin: true, roleSlugs: [] }, 'workshop.vehicle.release', { branchId: 'b1' }).allowed, false);
+});
+
+test('every way to release checks the release permission on the server, not only on the page', () => {
+  const rel = read('lib/actions/release.ts');
+  // releaseVehicle → releasing(): refuses before anything is written.
+  assert.match(rel, /if \(!\(await allows\('workshop\.vehicle\.release', rec\)\)\) await refuse\('workshop\.vehicle\.release'/);
+  const w = read('lib/actions/workshop.ts');
+  // The plain status change to Checked Out.
+  assert.match(w, /status === JobCardStatus\.CHECKED_OUT && priorStatus !== JobCardStatus\.CANCELLED\) \{\s*if \(!\(await allows\('workshop\.vehicle\.release'/);
+  // Closing at release: authorised on the release permission itself, and the self-approval bypass only with it.
+  assert.match(w, /await authorize\(opts\?\.byRelease \? 'workshop\.vehicle\.release' : 'workshop\.job\.run_alone'/);
+  assert.match(w, /opts\?\.byRelease && \(await allows\('workshop\.vehicle\.release', \{ branchId: jobCard\.branchId \}\)\) \? await requireUser\(\) : await requireJobCardCreatorOrSupervisor/);
+  assert.match(w, /const releasing = Boolean\(opts\?\.byRelease\) && \(await allows\('workshop\.vehicle\.release'/);
+  // The Authority to Release printout and the release page.
+  assert.match(rel, /if \(!\(await allows\('workshop\.vehicle\.release', \{ branchId: j\.branchId \}\)\)\) return null;/);
+  assert.match(read('app/(app)/workshop/job-cards/[id]/release/page.tsx'), /if \(!\(await allows\('workshop\.vehicle\.release', \{ branchId: jobCard\.branchId \}\)\)\) notFound\(\);/);
 });

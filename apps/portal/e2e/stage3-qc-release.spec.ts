@@ -107,7 +107,7 @@ test('the work: repair recorded with its old part returned; work done goes to QC
   // The estimate was approved and the customer said yes (Stages 1 and 4 cover those screens).
   const now = new Date();
   const est = await db().estimate.findUniqueOrThrow({ where: { jobCardId: J.id }, select: { id: true } });
-  await db().estimateLineItem.updateMany({ where: { estimateId: est.id }, data: { unitPrice: 15000 } });
+  await db().estimateLineItem.updateMany({ where: { estimateId: est.id }, data: { unitPrice: 15000, quantity: 1, amount: 15000 } });
   await db().estimate.update({ where: { id: est.id }, data: { status: 'MANAGER_APPROVED', managerApprovedAt: now, customerNotifiedAt: now, customerApprovedAt: now, customerApprovedVia: 'PHONE' } });
   await db().jobCard.update({ where: { id: J.id }, data: { status: 'IN_PROGRESS' } });
 

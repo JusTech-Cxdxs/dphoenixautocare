@@ -1,7 +1,7 @@
 'use server';
 
 import { prisma, type Prisma } from '@ejo/database';
-import { authorize, allows, getPrincipal, myOrganisationId, reachWhere, NOT_AVAILABLE } from '@/lib/authz/server';
+import { authorize, allows, getPrincipal, myOrganisationId, jobReach, reachWhere, NOT_AVAILABLE } from '@/lib/authz/server';
 import { decide, type Principal, PERMISSIONS, type PermissionKey } from '@/lib/authz/catalogue';
 import { requireUser } from './workshop';
 import { writeAuditLog } from '@/lib/workshop-core';
@@ -179,7 +179,7 @@ export async function getSupportTicket(ticketId: string): Promise<SupportTicketD
   if (!t) throw new SupportError(NOT_AVAILABLE);
   const authorIds = [...new Set([t.assignedToId, ...t.replies.map((r) => r.authorUserId)].filter((x): x is string => Boolean(x)))];
   const canJobs = await allows('workshop.job_card.view');
-  const jobReach = canJobs ? await reachWhere('workshop.job_card.view', { lens: false }) : null;
+  const jobsInReach = canJobs ? await jobReach({ lens: false }) : null;
   const [authors, customer, branch, transcript, colleagues, canCrm, queues] = await Promise.all([
     authorIds.length ? prisma.user.findMany({ where: { id: { in: authorIds } }, select: { id: true, fullName: true } }) : [],
     t.customerId ? prisma.customer.findFirst({ where: { id: t.customerId, organisationId: t.organisationId }, select: { id: true, fullName: true, email: true, vehicles: { take: 6, select: { id: true, make: true, model: true, plateNumber: true } } } }) : null,
@@ -194,7 +194,7 @@ export async function getSupportTicket(ticketId: string): Promise<SupportTicketD
     allows('crm.view'),
     prisma.supportQueue.findMany({ where: { organisationId: t.organisationId, active: true }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }], select: { id: true, name: true } }),
   ]);
-  const jobs = customer && jobReach ? await prisma.jobCard.findMany({ where: { AND: [{ customerId: customer.id }, jobReach as Prisma.JobCardWhereInput] }, orderBy: { createdAt: 'desc' }, take: 5, select: { id: true, jobNumber: true, status: true } }) : [];
+  const jobs = customer && jobsInReach ? await prisma.jobCard.findMany({ where: { AND: [{ customerId: customer.id }, jobsInReach as Prisma.JobCardWhereInput] }, orderBy: { createdAt: 'desc' }, take: 5, select: { id: true, jobNumber: true, status: true } }) : [];
   const who = new Map(authors.map((u) => [u.id, u.fullName]));
   const entities: Entities = t.entities && typeof t.entities === 'object' ? { plates: [], vins: [], records: [], ...(t.entities as Partial<Entities>) } : extractEntities(`${t.subject}\n${t.replies.filter((r) => r.fromCustomer).map((r) => r.body).join('\n')}`);
   const links = await resolveMailRefs([

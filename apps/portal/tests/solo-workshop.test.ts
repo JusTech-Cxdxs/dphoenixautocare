@@ -235,7 +235,7 @@ test('estimates export to Excel: one row per line, with each estimate’s totals
   const est = kinds.slice(kinds.indexOf("const estimates: ExportKind = {"), kinds.indexOf("const services: ExportKind = {"));
   assert.match(est, /key: 'estimates', label: 'Estimates', view: \['workshop\.job_card\.view'\]/);
   for (const header of ['Job Card', 'Customer', 'Plate', 'Type', 'Description', 'Quantity', 'Unit price', 'Line total', 'Subtotal', 'Discount', 'VAT', 'Total']) assert.ok(est.includes(`header: '${header}'`), header);
-  assert.match(est, /reachWhere\('workshop\.job_card\.view'\)/, 'only the Job Cards within reach');
+  assert.match(est, /jobReach\(\)/, 'only the Job Cards within reach (a technician: their own)');
   assert.match(est, /jobCardTotals\(e, billingOf\(jc\)\)/, 'the same totals as the estimate, the PDF and the invoice');
   assert.match(est, /i === 0 \? \{ subtotal: t\.subtotal, discount: t\.discountAmount, vatRate: t\.vatRate, vat: t\.vatAmount, total: t\.total \} : \{ subtotal: null/);
   assert.match(kinds, /\[customers, vehicles, parts, stock, suppliers, goodsReceipts, jobCards, estimates, services,/);

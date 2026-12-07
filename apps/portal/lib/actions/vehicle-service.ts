@@ -7,7 +7,7 @@ import { logFailure } from '@/lib/log';
 import { claimed, lockExisting } from '@/lib/integrity';
 import { retryOnNumberClash } from '@/lib/integrity-core';
 import { withdrawOpenSourcing } from '@/lib/sourcing-lifecycle';
-import { authorize, canSeeRecord, reachWhere, authorizeOnService, authorizeOnJobCard, refuse, branchWithinReach, orgWhere, seeService, seeVehicle, refuseDuringAssist, inMyOrganisation } from '@/lib/authz/server';
+import { authorize, canSeeRecord, jobReach, reachWhere, serviceVisible, authorizeOnService, authorizeOnJobCard, refuse, branchWithinReach, orgWhere, seeService, seeVehicle, refuseDuringAssist, inMyOrganisation } from '@/lib/authz/server';
 
 import { notifyGateOfRelease } from '@/lib/security-notify';
 import { billingOf, jobCardTotals, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT } from '@/lib/estimate-billing';
@@ -1090,7 +1090,7 @@ export async function listVehicleServices(branchId: string, search?: string, veh
   await requireUser();
   branchId = await branchWithinReach('workshop.job_card.view', branchId);
   const q = search?.trim();
-  const reach = await reachWhere('workshop.job_card.view');
+  const reach = await jobReach();
   return prisma.vehicleService.findMany({
     where: {
       // Both must hold: the requested branch, within this person's reach.
@@ -2331,6 +2331,7 @@ export async function updatePrimaryServiceInterval(
 export async function getVehicleService(serviceId: string) {
   const rec = await getVehicleServiceUnscoped(serviceId);
   if (!rec) return rec;
-  const allowed = await canSeeRecord('workshop.job_card.view', { branchId: (rec as { branchId?: string | null }).branchId ?? null }, `VehicleService:${serviceId}`);
+  // The people on the job count: a technician opens only the services assigned to them.
+  const allowed = await serviceVisible(serviceId, `VehicleService:${serviceId}`);
   return allowed ? rec : null;
 }

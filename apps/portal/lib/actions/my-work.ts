@@ -1,7 +1,7 @@
 'use server';
 
 import { prisma } from '@ejo/database';
-import { allows, getPrincipal, myOrganisationId, orgWhere, reachWhere } from '@/lib/authz/server';
+import { allows, getPrincipal, jobReach, myOrganisationId, orgWhere, reachWhere } from '@/lib/authz/server';
 import { ticketReachWhere } from '@/lib/support-rules';
 import { requireUser } from './workshop';
 import { lagosYmd } from '@/lib/nigeria-calendar';
@@ -33,7 +33,7 @@ function monthStart(): Date {
  * and their own approved exit pass to show at the gate. */
 export async function getMyWorkItems(): Promise<MyWorkItem[]> {
   const user = await requireUser();
-  const [work, mine] = await Promise.all([reachWhere('workshop.job_card.view', { lens: false }), reachWhere('security.exit_pass.request', { lens: false })]);
+  const [work, mine] = await Promise.all([jobReach({ lens: false }), reachWhere('security.exit_pass.request', { lens: false })]);
   const [jcs, svs, tests, passes, reminders] = await Promise.all([
     prisma.jobCard.findMany({ where: { ...work, supervisorId: user.id, approvalStatus: 'APPROVED', assignedTechnicianId: null, status: { in: [...JC_OPEN] } }, take: 20, select: { id: true, jobNumber: true, updatedAt: true } }),
     prisma.vehicleService.findMany({ where: { ...work, supervisorId: user.id, approvalStatus: 'APPROVED', assignedTechnicianId: null, escalatedToJobCardId: null, status: { in: [...SV_OPEN] } }, take: 20, select: { id: true, serviceNumber: true, createdAt: true } }),
@@ -87,7 +87,7 @@ async function supportItems(userId: string): Promise<MyWorkItem[]> {
 /** Open jobs where this person is the technician or the supervisor. */
 export async function getMyJobs(): Promise<MyJob[]> {
   const user = await requireUser();
-  const work = await reachWhere('workshop.job_card.view', { lens: false });
+  const work = await jobReach({ lens: false });
   const veh = { select: { plateNumber: true, make: true, model: true } } as const;
   const [jcs, svs] = await Promise.all([
     prisma.jobCard.findMany({ where: { ...work, status: { in: [...JC_OPEN, 'COMPLETED', 'READY_FOR_COLLECTION'] }, OR: [{ assignedTechnicianId: user.id }, { supervisorId: user.id }] }, orderBy: { updatedAt: 'desc' }, take: 12, select: { id: true, jobNumber: true, status: true, supervisorId: true, updatedAt: true, vehicle: veh } }),
@@ -112,7 +112,7 @@ export async function getMyNumbers(): Promise<MyNumber[]> {
     on('workshop.job.work'), on('workshop.job.supervise'), on('sourcing.request'), on('workshop.job_card.create'), on('workshop.close.approve'),
     on('store.prs.release'), on('workshop.payment.record'), on('procurement.epr.review'), on('warranty.manage'), on('security.gate.operate'),
   ]);
-  const [work, store, desk, mine] = await Promise.all([reachWhere('workshop.job_card.view', { lens: false }), reachWhere('store.view', { lens: false }), reachWhere('security.view', { lens: false }), reachWhere('security.exit_pass.request', { lens: false })]);
+  const [work, parts, store, desk, mine] = await Promise.all([jobReach({ lens: false }), reachWhere('workshop.job_card.view', { lens: false }), reachWhere('store.view', { lens: false }), reachWhere('security.view', { lens: false }), reachWhere('security.exit_pass.request', { lens: false })]);
   const n = (p: Promise<number>) => p.catch(() => 0);
   const out: MyNumber[] = [];
 
@@ -140,7 +140,7 @@ export async function getMyNumbers(): Promise<MyNumber[]> {
     out.push({ label: 'Jobs I supervise', value: sup, hint: 'Open jobs and services you are responsible for', icon: 'users' });
   }
   if (canSource) {
-    const prs = await n(prisma.partRequestSlip.count({ where: { ...work, requestedById: user.id, status: { in: ['PENDING_HOD_APPROVAL', 'PENDING_STORE_APPROVAL', 'APPROVED'] } } }));
+    const prs = await n(prisma.partRequestSlip.count({ where: { ...parts, requestedById: user.id, status: { in: ['PENDING_HOD_APPROVAL', 'PENDING_STORE_APPROVAL', 'APPROVED'] } } }));
     out.push({ label: 'My parts requests open', value: prs, hint: 'Waiting for approval or release', href: '/workshop/parts-requests', icon: 'package', tone: prs ? 'warning' : 'neutral' });
   }
   if (frontDesk) {

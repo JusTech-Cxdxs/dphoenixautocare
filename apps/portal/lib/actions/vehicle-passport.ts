@@ -19,7 +19,7 @@
  */
 import { modelByCode } from '@/lib/plant/pdi';
 import { prisma } from '@ejo/database';
-import { allows, authorize, getPrincipal, myOrganisationId, orgWhere, reachWhere, refuseDuringAssist } from '@/lib/authz/server';
+import { allows, authorize, getPrincipal, myOrganisationId, orgWhere, jobReach, reachWhere, refuseDuringAssist } from '@/lib/authz/server';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { requireUser } from '@/lib/actions/workshop';
 import { buildLife, currentStage, type LifeStage } from '@/lib/vehicle-life';
@@ -92,8 +92,8 @@ export async function getVehiclePassport(raw: string): Promise<VehiclePassport |
   ]);
   const vid = vehicle?.id ?? '__none__';
   const [jobCards, services, warranties, claims, roadTests, beforeEjo, gateExits] = await Promise.all([
-    canJobs ? prisma.jobCard.findMany({ where: { ...(await reachWhere('workshop.job_card.view')), vehicleId: vid }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, jobNumber: true, status: true, createdAt: true, complaint: true, branch: { select: { name: true } } } }) : null,
-    canJobs ? prisma.vehicleService.findMany({ where: { ...(await reachWhere('workshop.job_card.view')), vehicleId: vid }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, serviceNumber: true, status: true, createdAt: true, branch: { select: { name: true } } } }) : null,
+    canJobs ? prisma.jobCard.findMany({ where: { ...(await jobReach()), vehicleId: vid }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, jobNumber: true, status: true, createdAt: true, complaint: true, branch: { select: { name: true } } } }) : null,
+    canJobs ? prisma.vehicleService.findMany({ where: { ...(await jobReach()), vehicleId: vid }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, serviceNumber: true, status: true, createdAt: true, branch: { select: { name: true } } } }) : null,
     canWarranty ? prisma.warranty.findMany({ where: { customer: fence, vehicleId: vid }, orderBy: { startsAt: 'asc' }, take: 200, select: { id: true, warrantyNumber: true, kind: true, status: true, startsAt: true, endsAt: true, subjectDescription: true } }) : null,
     canWarranty ? prisma.warrantyClaim.findMany({ where: { customer: fence, vehicleId: vid }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, claimNumber: true, status: true, createdAt: true, complaint: true } }) : null,
     canSecurity || canJobs ? prisma.roadTestPermit.findMany({ where: { ...(await reachWhere(canSecurity ? 'security.view' : 'workshop.job_card.view')), vehicleId: vid }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, permitNumber: true, status: true, createdAt: true } }) : null,

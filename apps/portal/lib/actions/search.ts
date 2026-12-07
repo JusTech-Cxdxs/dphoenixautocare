@@ -4,7 +4,7 @@ import { AREA_BRANCH_TYPES } from '@/lib/branch-types';
 import { prisma, type Prisma } from '@ejo/database';
 import { requireUser } from './workshop';
 import { navigationFor } from '@/lib/authz/navigation';
-import { firstReach, getBranchView, getPrincipal, jobOrServiceReach, myOrganisationId, orgOwned, orgWhere, partsOfMyOrganisation, reachWhere, typedReach } from '@/lib/authz/server';
+import { firstReach, getBranchView, getPrincipal, jobOrServiceReach, jobReach as assignedJobReach, myOrganisationId, orgOwned, orgWhere, partsOfMyOrganisation, reachWhere, typedReach } from '@/lib/authz/server';
 import { ticketReachWhere } from '@/lib/support-rules';
 import { decide, STORE_COST_PERMISSIONS, type PermissionKey } from '@/lib/authz/catalogue';
 import { getSchedulingAccess } from './scheduling';
@@ -121,7 +121,8 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
   };
   const canWorkshop = allowed('workshop.view');
   const [jobReach, storeReach, securityReach, roadTestReach, deliveryReach, contractorReach, prsReach, eprReach, grnReach, refundReach] = await Promise.all([
-    canWorkshop ? reachAny(['workshop.job_card.view']) : null,
+    // Job Cards and Vehicle Services: a technician finds only the jobs assigned to them.
+    canWorkshop && allowed('workshop.job_card.view') ? assignedJobReach({ lens: false }) : null,
     storeOn ? reachAny(['store.view']) : null,
     reachAny(['security.view']),
     reachAny(['security.view', 'workshop.job_card.view']),
@@ -189,7 +190,7 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
     find(refundReach, { numbers: [['RF', 'referenceNumber']], text: ['paidToName'] },
       (w) => prisma.refund.findMany({ where: W<Prisma.RefundWhereInput>(w), take, orderBy: { recordedAt: 'desc' }, select: { referenceNumber: true, paidToName: true, jobCard: { select: { id: true, jobNumber: true, branchId: true } }, vehicleService: { select: { id: true, serviceNumber: true, branchId: true } } } })),
     // Invoices and receipts: within reach of their Job Card's branch, like the Job Card itself.
-    find(jobReach, { numbers: [['INV', 'invoiceNumber']] },
+    find(jobReach && { jobCard: jobReach }, { numbers: [['INV', 'invoiceNumber']] },
       (w) => prisma.invoice.findMany({ where: W<Prisma.InvoiceWhereInput>(w), take, orderBy: { issuedAt: 'desc' }, select: { invoiceNumber: true, branchId: true, customer: { select: { fullName: true } }, jobCard: { select: { id: true, jobNumber: true } } } })),
     find(jobReach && { jobCard: jobReach }, { numbers: [['RCT', 'receiptNumber']] },
       (w) => prisma.payment.findMany({ where: W<Prisma.PaymentWhereInput>(w), take, orderBy: { recordedAt: 'desc' }, select: { receiptNumber: true, amount: true, jobCard: { select: { id: true, jobNumber: true, branchId: true } } } })),
@@ -262,6 +263,9 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
   // department-scoped approver reaches their own branch only, though the query fence is wider).
   const opens = (keys: PermissionKey[], branchId: string | null | undefined) => keys.some((k) => decide(principal, k, { branchId: branchId ?? null }).allowed);
   const JOB: PermissionKey[] = ['workshop.job_card.view'];
+  // The rows above were already limited to this person's jobs (a technician: the jobs assigned to them).
+  const onlyMine = decide(principal, 'workshop.job_card.view').scope === 'ASSIGNED';
+  const opensJob = (branchId: string | null | undefined) => onlyMine || opens(JOB, branchId);
   const SEC: PermissionKey[] = ['security.view'];
   const words = (s: string) => s.toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
   const dot = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(' · ') || undefined;
@@ -269,19 +273,19 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
   const ref = (prefix: RefPrefix, group: string, hits: SearchHit[]): SearchGroup => ({ group, prefix, hits });
   const groups: SearchGroup[] = [
     { group: 'Pages', hits: pages },
-    ref('JC', 'Job Cards', jcs.filter((r) => opens(JOB, r.branchId)).map((r) => ({ label: r.jobNumber, sub: dot(r.customer.fullName, r.vehicle?.plateNumber, words(r.status)), href: referenceUrl('JC', r.id) }))),
-    ref('SV', 'Vehicle Services', svs.filter((r) => opens(JOB, r.branchId)).map((r) => ({ label: r.serviceNumber, sub: dot(r.customer.fullName, r.vehicle?.plateNumber, words(r.status)), href: referenceUrl('SV', r.id) }))),
+    ref('JC', 'Job Cards', jcs.filter((r) => opensJob(r.branchId)).map((r) => ({ label: r.jobNumber, sub: dot(r.customer.fullName, r.vehicle?.plateNumber, words(r.status)), href: referenceUrl('JC', r.id) }))),
+    ref('SV', 'Vehicle Services', svs.filter((r) => opensJob(r.branchId)).map((r) => ({ label: r.serviceNumber, sub: dot(r.customer.fullName, r.vehicle?.plateNumber, words(r.status)), href: referenceUrl('SV', r.id) }))),
     ref('PRS', 'Parts requests', prs.filter((r) => opens(['workshop.job_card.view', 'store.view'], r.branchId)).map((r) => ({ label: r.referenceNumber, sub: dot(r.jobCard?.jobNumber ?? r.vehicleService?.serviceNumber, words(r.status)), href: referenceUrl('PRS', r.id) }))),
     ref('EPR', 'External procurement', eprs.filter((r) => opens(['workshop.job_card.view', 'store.view', 'procurement.epr.review'], r.branchId)).map((r) => ({ label: r.referenceNumber, sub: dot(r.description, words(r.status)), href: referenceUrl('EPR', r.id) }))),
     ref('GRN', 'Goods receipts', grns.map((r) => ({ label: r.referenceNumber, sub: r.supplierName, href: referenceUrl('GRN', r.id) }))),
     // A refund opens on its Job Card or Vehicle Service.
     ref('RF', 'Refunds', refunds.flatMap((r) => {
-      if (!opens(JOB, r.jobCard?.branchId ?? r.vehicleService?.branchId)) return [];
+      if (!opensJob(r.jobCard?.branchId ?? r.vehicleService?.branchId)) return [];
       const parent = r.jobCard ? { n: r.jobCard.jobNumber, url: referenceUrl('JC', r.jobCard.id) } : r.vehicleService ? { n: r.vehicleService.serviceNumber, url: referenceUrl('SV', r.vehicleService.id) } : null;
       return parent ? [{ label: r.referenceNumber, sub: dot(`On ${parent.n}`, r.paidToName), href: parent.url }] : [];
     })),
-    ref('INV', 'Invoices', invoices.filter((r) => opens(JOB, r.branchId)).map((r) => ({ label: r.invoiceNumber, sub: dot(`On ${r.jobCard.jobNumber}`, r.customer.fullName), href: referenceUrl('JC', r.jobCard.id) }))),
-    ref('RCT', 'Receipts', receipts.flatMap((r) => (r.receiptNumber && r.jobCard && opens(JOB, r.jobCard.branchId) ? [{ label: r.receiptNumber, sub: dot(`On ${r.jobCard.jobNumber}`, `₦${Number(r.amount).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`), href: referenceUrl('JC', r.jobCard.id) }] : []))),
+    ref('INV', 'Invoices', invoices.filter((r) => opensJob(r.branchId)).map((r) => ({ label: r.invoiceNumber, sub: dot(`On ${r.jobCard.jobNumber}`, r.customer.fullName), href: referenceUrl('JC', r.jobCard.id) }))),
+    ref('RCT', 'Receipts', receipts.flatMap((r) => (r.receiptNumber && r.jobCard && opensJob(r.jobCard.branchId) ? [{ label: r.receiptNumber, sub: dot(`On ${r.jobCard.jobNumber}`, `₦${Number(r.amount).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`), href: referenceUrl('JC', r.jobCard.id) }] : []))),
     ref('WR', 'Warranties', warranties.map((r) => ({ label: r.warrantyNumber, sub: r.subjectDescription, href: referenceUrl('WR', r.id) }))),
     ref('WC', 'Warranty claims', claims.map((r) => ({ label: r.claimNumber, sub: dot(r.customer.fullName, words(r.status)), href: referenceUrl('WC', r.id) }))),
     ref('VIS', 'Visitors', visits.filter((r) => opens(SEC, r.branchId) || r.hostUserId === user.id).map((r) => ({ label: r.visitNumber, sub: dot(r.visitorName, r.company, r.passNumber ? `Pass ${r.passNumber}` : null), href: referenceUrl('VIS', r.id) }))),

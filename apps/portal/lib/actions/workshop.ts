@@ -8,7 +8,7 @@ import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
 import { emailColleaguesLater } from '@/lib/workflow-notify';
 
-import { allows, authorize, authorizeOnJobCard, getPrincipal, authorizeOnService, canSeeRecord, inMyOrganisation, myOrganisationId, orgWhere, reachWhere, refuse, seeJobCard, seeVehicle, seePart, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
+import { allows, authorize, authorizeOnJobCard, getPrincipal, authorizeOnService, canSeeRecord, inMyOrganisation, jobReach, mayOpenJobCard, myOrganisationId, orgWhere, reachWhere, refuse, seeJobCard, seeVehicle, seePart, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
 import { givesFinalEstimateWord } from '@/lib/authz/catalogue';
 import { cleanEmail, cleanName, cleanPhone, cleanPrimaryAddress, normaliseTags } from '@/lib/crm';
 import { sendCustomerAccessEmail } from '@/lib/customer-access';
@@ -835,7 +835,7 @@ async function generateJobNumber(): Promise<string> {
 export async function listJobCards(status?: JobCardStatus, search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', statuses?: readonly JobCardStatus[]) {
   await requireUser();
   const q = search?.trim();
-  const reach = await reachWhere('workshop.job_card.view');
+  const reach = await jobReach();
 
   return prisma.jobCard.findMany({
     where: {
@@ -2168,7 +2168,7 @@ export async function getWorkshopDashboardCounts() {
   // Uses the shared definitions in lib/custody.ts (the same "active" and
   // "still inside" as the custody pages and Security dashboard) and the same
   // reach (a branch-scoped person counts their branch).
-  const reach = await reachWhere('workshop.job_card.view');
+  const reach = await jobReach();
   const [activeJobCards, totalCustomers, totalVehicles, inWorkshop, servicesInWorkshop] = await Promise.all([
     prisma.jobCard.count({ where: { ...reach, ...jobCardActive() } }),
     prisma.customer.count({ where: await orgWhere() }),
@@ -4710,7 +4710,7 @@ export async function getWorkshopCustodySummary(search?: string): Promise<{
       // Only CHECKED_OUT means the vehicle has left. CLOSED is an administrative
       // sign-off and the vehicle may still be in the yard.
       status: { not: JobCardStatus.CHECKED_OUT },
-      ...(await reachWhere('workshop.job_card.view')),
+      ...(await jobReach()),
       ...(trimmedSearch
         ? {
             OR: [
@@ -5171,6 +5171,7 @@ export async function listEligibleManagersForBranch(branchId: string): Promise<E
 export async function getJobCard(id: string) {
   const rec = await getJobCardUnscoped(id);
   if (!rec) return rec;
-  const allowed = await canSeeRecord('workshop.job_card.view', { branchId: (rec as { branchId?: string | null }).branchId ?? null }, `JobCard:${id}`);
+  // The people on the job count: a technician opens only the jobs assigned to them.
+  const allowed = await mayOpenJobCard(id, `JobCard:${id}`);
   return allowed ? rec : null;
 }

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { CUSTOMER, SEED_PARTS, SUPERMANAGER, who } from './people';
+import { CUSTOMER, LIFE_MD, SEED_PARTS, SUPERMANAGER, who } from './people';
 import { as, open, eventually, bellText, countMail, expectAuditEntry, expectNoUrlError, latestMail, readStock, urlError, waitOutcome } from './helpers';
 import { db, freshVehicle, idOfPart, journalDiagnosis, paymentsOn } from './db';
 import {
@@ -303,15 +303,28 @@ test('quality check → completed → ready; balance paid; close approved; vehic
   await page.locator('#close-request').getByRole('button', { name: 'Approve close' }).click();
   await expectStatus(page, 'Closed');
 
-  // Collection: the release is the Manager's (Stage 3), on the release page, after QC passed and the payment.
+  // Collection: the release is the MD's alone (Stage 3), on the release page, after QC passed and the payment.
+  // The Manager closes but does not release unless the MD switches it on for the role.
   await open(page, S.url);
   await expect(page.getByRole('button', { name: 'Check out vehicle' })).toHaveCount(0);
-  await page.getByTestId('status-release-link').click();
-  await page.waitForURL(/\/release$/);
-  const release = page.getByTestId('release-form');
-  await expect(release.getByLabel('Name of the person collecting the vehicle')).toHaveValue(CUSTOMER.name);
-  await release.getByRole('button', { name: 'Release the vehicle' }).click();
-  await waitOutcome(page, /status=released/);
+  await expect(page.getByTestId('status-release-link')).toHaveCount(0);
+  await open(page, `${S.url}/release`);
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+
+  // The MD is switched on for this step only, so the other specs' counts of who is told stay as they were.
+  await db().user.updateMany({ where: { email: LIFE_MD.email }, data: { isActive: true } });
+  try {
+    await as(page, LIFE_MD);
+    await open(page, S.url);
+    await page.getByTestId('status-release-link').click();
+    await page.waitForURL(/\/release$/);
+    const release = page.getByTestId('release-form');
+    await expect(release.getByLabel('Name of the person collecting the vehicle')).toHaveValue(CUSTOMER.name);
+    await release.getByRole('button', { name: 'Release the vehicle' }).click();
+    await waitOutcome(page, /status=released/);
+  } finally {
+    await db().user.updateMany({ where: { email: LIFE_MD.email }, data: { isActive: false } });
+  }
   await expect(statusPanel(page).locator('span').first()).toHaveText('Checked Out', { timeout: 30_000 });
   await expect(page.getByText(new RegExp(`Checked out on .* collected by ${CUSTOMER.name}`))).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Vehicle Collection Receipt' })).toBeVisible();

@@ -2,7 +2,7 @@ import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { provenanceOf } from '@/lib/data-exchange/provenance-server';
 import { ProvenanceCard } from '@/components/ProvenanceCard';
 import { actorLabel } from '@/lib/assist/rules';
-import { guardAnyPage, allows } from '@/lib/authz/server';
+import { guardAnyPage, allows, jobsAssignedOnly } from '@/lib/authz/server';
 import { notFound } from 'next/navigation';
 import { listPartsFittedToVehicle, getVehicleCoveredValue, getVehicleHistoryBeforeEjo } from '@/lib/actions/vehicle-history';
 import { naira as nairaText } from '@/lib/crm';
@@ -93,6 +93,8 @@ export default async function VehiclePage({
   searchParams: Promise<{ error?: string; edit?: string; status?: string }>;
 }) {
   await guardAnyPage(['workshop.view'], '/workshop');
+  // The vehicle's history lists its other jobs: a technician sees only the jobs assigned to them.
+  if (await jobsAssignedOnly()) notFound();
   const { id } = await params;
   const { error, edit, status } = await searchParams;
   // Everything on this page needs only the vehicle's id — one round, all at once.

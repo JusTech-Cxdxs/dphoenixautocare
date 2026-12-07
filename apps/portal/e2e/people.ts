@@ -64,6 +64,10 @@ export const SOLO_DESK: Person = { email: 'desk@e2e.test', name: 'Dupe Desk', ro
 export const MATRIX_MD: Person = { email: 'md-matrix@e2e.test', name: 'Moji Mdmatrix', role: 'owner' };
 export const MATRIX_ADMIN: Person = { email: 'admin-matrix@e2e.test', name: 'Ade Adminmatrix', role: 'front-desk-admin' };
 export const FLOW_DESK: Person = { email: 'desk-flow@e2e.test', name: 'Funke Flowdesk', role: 'front-desk-admin' };
+/** The MD who releases the job-flow spec's vehicle (release is the MD's alone). */
+export const FLOW_MD: Person = { email: 'md-flow@e2e.test', name: 'Femi Flowmd', role: 'owner' };
+/** The MD who releases the jobcard-lifecycle spec's vehicle; switched on only for that step. */
+export const LIFE_MD: Person = { email: 'md-life@e2e.test', name: 'Lami Lifemd', role: 'owner' };
 export const NOTICE_DESK: Person = { email: 'desk-notice@e2e.test', name: 'Nike Noticedesk', role: 'front-desk-admin' };
 export const BIN_MD: Person = { email: 'md-bin@e2e.test', name: 'Bisi Mdbin', role: 'owner' };
 
