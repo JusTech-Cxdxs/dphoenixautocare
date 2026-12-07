@@ -8,9 +8,9 @@ import { whatsAppToCustomer } from '@/lib/whatsapp/send';
 import { jobRecord, vehicleText } from '@/lib/whatsapp/words';
 import { getWorkshopOrgContext } from '@/lib/workshop-core';
 import { renderCustomerFeedbackRequestEmail } from '@/lib/email-templates/customer-feedback-request';
+import { feedbackUrl } from '@/lib/workshop/feedback-link';
 
-/** The customer's feedback page on the website (the token is the permission). */
-export const feedbackUrl = (website: string, token: string) => `${website.replace(/\/$/, '')}/feedback/${token}`;
+export { feedbackUrl };
 
 /**
  * The daily run: a day after release, each customer is asked how we did

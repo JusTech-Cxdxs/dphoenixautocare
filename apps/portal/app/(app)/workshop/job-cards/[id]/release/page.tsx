@@ -1,7 +1,8 @@
 import { notFound } from 'next/navigation';
 import { allows, guardAnyPage } from '@/lib/authz/server';
 import { getJobCard } from '@/lib/actions/workshop';
-import { getReleaseView } from '@/lib/actions/release';
+import { feedbackWhatsApp, getReleaseView } from '@/lib/actions/release';
+import { WhatsAppLink } from '@/components/WhatsAppLink';
 import { releaseVehicleFormAction, signReleaseFormAction } from '@/lib/actions/stage3-form-handlers';
 import { SignaturePad } from '@/components/SignaturePad';
 import { SubmitButton } from '@/components/SubmitButton';
@@ -39,6 +40,8 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
   if (!(await allows('workshop.vehicle.release', { branchId: jobCard.branchId }))) notFound();
   const v = await getReleaseView(id);
   if (!v) notFound();
+  // The free one-tap WhatsApp: the feedback request from the MD's own phone, until the customer has answered.
+  const askFeedback = v.released && !v.released.feedbackRating ? await feedbackWhatsApp(id) : null;
   const finalYes = (code: string) => (v.qc.final[code] === 'YES' ? 'Yes' : v.qc.final[code] === 'NO' ? 'No' : v.qc.final[code] === 'NA' ? 'N/A' : 'Not answered');
 
   return (
@@ -71,6 +74,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
           <h2 className="text-base font-semibold text-[var(--ejo-success)]">Released</h2>
           <p className="mt-1 text-sm text-[var(--ejo-text)]">By {v.released.by}, {stamp(v.released.at)}, collected by {v.released.collectedByName}.</p>
           {nextServiceText({ date: v.released.nextServiceDate, km: v.released.nextServiceKm }) ? <p className="mt-1 text-sm text-[var(--ejo-text-muted)]">{nextServiceText({ date: v.released.nextServiceDate, km: v.released.nextServiceKm })}</p> : null}
+          {askFeedback ? <div className="mt-3"><WhatsAppLink href={askFeedback} label="Ask for feedback on WhatsApp" testId="release-feedback-whatsapp" /></div> : null}
           {v.released.feedbackRating ? <p className="mt-1 text-sm text-[var(--ejo-text-muted)]" data-testid="release-feedback">Customer feedback: {'★'.repeat(v.released.feedbackRating)}{'☆'.repeat(5 - v.released.feedbackRating)}{v.released.feedbackComment ? `: “${v.released.feedbackComment}”` : ''}</p> : null}
           {v.released.customerSignature ? (
             // eslint-disable-next-line @next/next/no-img-element

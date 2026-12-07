@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { prisma, JobCardStatus } from '@ejo/database';
 import { allows, refuse, refuseDuringAssist, seeJobCard, NOT_AVAILABLE } from '@/lib/authz/server';
-import { writeAuditLog } from '@/lib/workshop-core';
+import { workshopContactFor, writeAuditLog } from '@/lib/workshop-core';
 import { closeJobAlone, requireUser, updateJobCardStatus } from './workshop';
 import { creditStanding } from '@/lib/credit';
 import { BILLING_SETTINGS_SELECT, ESTIMATE_TOTALS_SELECT, billingOf, jobCardTotals, balanceDue, paidInFull } from '@/lib/estimate-billing';
@@ -12,6 +12,9 @@ import { computeServiceCycle } from '@/lib/vehicle-service-cycle';
 import { readQcAnswers, readQcFinal, releaseBlockers } from '@/lib/workshop/qc-checklist';
 import { dispositionLabel, feedbackDueAt, inventoryDifferences } from '@/lib/workshop/examination';
 import { inventoryItem } from '@/lib/check-in/job-order';
+import { websiteBaseUrl } from '@/lib/portal-url';
+import { feedbackUrl } from '@/lib/workshop/feedback-link';
+import { customerWhatsAppUrl, feedbackRequestMessage } from '@/lib/whatsapp-messages';
 
 /**
  * Releasing the vehicle (Stage 3): the MD's alone (Front Desk never sees
@@ -204,4 +207,25 @@ export async function signRelease(jobCardId: string, input: { customerSignature:
   if (!r.count) throw new ReleaseError('Release the vehicle first.');
   await writeAuditLog({ userId: user.id, action: 'job_card.release_signed', entityType: 'JobCard', entityId: job.id, metadata: { name } });
   revalidatePath(`/workshop/job-cards/${job.id}/release`);
+}
+
+/**
+ * The free one-tap WhatsApp for the feedback request: the MD (who released
+ * the vehicle) sends it from their own phone. Only while no feedback is in;
+ * the link (with its token) is built here for the release holder alone and
+ * never put in the release view the print page reads.
+ */
+export async function feedbackWhatsApp(jobCardId: string): Promise<string | null> {
+  await requireUser();
+  await seeJobCard(jobCardId, 'feedbackWhatsApp');
+  const j = await prisma.jobCard.findUnique({
+    where: { id: jobCardId },
+    select: { jobNumber: true, branchId: true, customer: { select: { fullName: true, phone: true, altPhone: true, customerType: true } }, vehicle: { select: { make: true, model: true, plateNumber: true } }, release: { select: { feedbackToken: true, feedbackAt: true } } },
+  });
+  if (!j?.release?.feedbackToken || j.release.feedbackAt) return null;
+  if (!(await allows('workshop.vehicle.release', { branchId: j.branchId }))) return null;
+  return customerWhatsAppUrl(j.customer, feedbackRequestMessage({
+    customerName: j.customer.fullName, organisation: j.customer.customerType === 'ORGANIZATION', vehicle: j.vehicle, jobNumber: j.jobNumber,
+    feedbackUrl: feedbackUrl(websiteBaseUrl(), j.release.feedbackToken), workshop: await workshopContactFor(j.branchId),
+  }));
 }

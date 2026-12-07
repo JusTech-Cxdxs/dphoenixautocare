@@ -189,6 +189,19 @@ export function jobCardNoticeMessage(o: {
   ].filter(Boolean).join('\n');
 }
 
+/** The feedback request after release, as its email: how did we do, 1 to 5 stars, with the link. */
+export function feedbackRequestMessage(o: {
+  customerName: string; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+  jobNumber: string; feedbackUrl: string; workshop: WorkshopContact;
+}): string {
+  return [
+    greeting(o.customerName, Boolean(o.organisation)),
+    `Thank you for bringing your ${vehicleText(o.vehicle)} to ${o.workshop.name}. How did we do on Job Card ${o.jobNumber}?`,
+    `Please rate your visit from 1 to 5 stars; it takes less than a minute: ${o.feedbackUrl}`,
+    signOff(o.workshop),
+  ].join('\n');
+}
+
 /** The wa.me link for a customer (their main phone, then the other one), or null: then no button. */
 export function customerWhatsAppUrl(customer: { phone?: string | null; altPhone?: string | null }, text: string): string | null {
   return whatsAppShareUrlFor([customer.phone, customer.altPhone], text);

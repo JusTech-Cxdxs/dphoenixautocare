@@ -200,6 +200,16 @@ test('the MD releases with the next service; who and when are kept; the Authorit
   expect(rel.collectedByName).toBe('Ada Driver');
   expect(rel.nextServiceKm).toBe(101000);
   expect(rel.feedbackDueAt!.getTime() - rel.releasedAt.getTime()).toBe(24 * 3600_000);
+  // The free one-tap WhatsApp: the MD can ask for feedback from their own phone (when the customer has a phone).
+  const cust = await db().jobCard.findUniqueOrThrow({ where: { id: J.id }, select: { customer: { select: { phone: true, altPhone: true } } } });
+  const ask = page.getByTestId('release-feedback-whatsapp');
+  if (cust.customer.phone || cust.customer.altPhone) {
+    const text = decodeURIComponent(((await ask.getAttribute('href')) ?? '').split('?text=')[1] ?? '');
+    expect(text).toContain(`/feedback/${rel.feedbackToken}`);
+    expect(text).toContain(`How did we do on Job Card ${J.number}?`);
+  } else {
+    await expect(ask).toHaveCount(0);
+  }
 
   const res = await page.goto(`/print/job-cards/${J.id}/release`);
   expect(res?.status()).toBeLessThan(400);
@@ -226,6 +236,8 @@ test('a day later the customer rates the visit from 1 to 5 stars; the MD sees it
   await as(page, SOLO_OWNER);
   await open(page, `${J.url}/release`);
   await expect(page.getByTestId('release-feedback')).toContainText('Quick and clear.');
+  // Answered: no more asking.
+  await expect(page.getByTestId('release-feedback-whatsapp')).toHaveCount(0);
 });
 
 test('the declined finding is shown again at the vehicle’s next visit', async ({ page }) => {
