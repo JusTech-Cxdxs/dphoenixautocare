@@ -156,8 +156,9 @@ test('the estimate: a part bought outside, an outside job and labour; only once 
   await expect(page.getByTestId('purchase-raise')).toHaveCount(0);
   await as(page, SOLO_OWNER);
   await open(page, `${J.url}/purchases`);
-  await page.getByTestId('purchase-line').filter({ hasText: LINES.part }).getByText('Raise a Purchase Request').click();
-  await expect(page.getByLabel(/The customer has not approved yet\. Why raise it now\?/)).toBeVisible();
+  const mdPart = page.getByTestId('purchase-line').filter({ hasText: LINES.part });
+  await mdPart.getByText('Raise a Purchase Request').click();
+  await expect(mdPart.getByLabel(/The customer has not approved yet\. Why raise it now\?/)).toBeVisible();
 
   // The customer approves on WhatsApp (recorded by Front Desk).
   await as(page, SOLO_DESK);

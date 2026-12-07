@@ -73,6 +73,11 @@ const MUST: { who: Account; url: string; allowed: boolean }[] = [
   ...['/it', '/settings', '/audit-logs'].map((url) => ({ who: PLATFORM, url, allowed: true })),
   ...['/analytics', '/workshop/job-cards', '/users', '/fleet', '/crm', '/notifications/broadcasts', '/recycle-bin', '/data-exchange'].map((url) => ({ who: PLATFORM, url, allowed: false })),
   ...ACCOUNTS.filter((a) => ['Supervisor', 'Technician', 'Accounts', 'Security'].includes(a.label)).flatMap((who) => ['/analytics', '/settings', '/users', '/it', '/notifications/broadcasts'].map((url) => ({ who, url, allowed: false }))),
+  // Stage 6: the profit and cash reports are the MD's alone; a technician never opens Purchase Requests.
+  { who: MD, url: '/workshop/profit', allowed: true },
+  ...ACCOUNTS.filter((a) => a !== MD).map((who) => ({ who, url: '/workshop/profit', allowed: false })),
+  { who: ADMIN, url: '/workshop/purchase-requests', allowed: true },
+  ...ACCOUNTS.filter((a) => a.label === 'Technician').map((who) => ({ who, url: '/workshop/purchase-requests', allowed: false })),
 ];
 
 test('the business rules agree with the catalogue', () => {
