@@ -129,6 +129,8 @@ export const PASSWORD_CUSTOMER = { email: 'portal-password@e2e.test', name: 'Tob
 export const SWITCH_CUSTOMER = { email: 'portal-switch@e2e.test', name: 'Funmi Switchoff', password: 'Portal-Switch-2026!', plate: 'E2E-PORTAL-4' };
 /** Every customer with a portal password, seeded with a vehicle each. */
 export const PORTAL_CUSTOMERS = [PORTAL_CUSTOMER, OTHER_PORTAL_CUSTOMER, PASSWORD_CUSTOMER, SWITCH_CUSTOMER] as const;
+/** A fleet company that signs in to the customer portal (for testing each role by hand; no spec changes it). */
+export const FLEET_PORTAL_CUSTOMER = { email: 'fleet-portal@e2e.test', name: 'Lagoon Haulage Ltd', password: 'Fleet-Portal-2026!', plate: 'E2E-FLEET-1' };
 
 /** Store data seeded for the workflow specs (each spec uses its own part, so stock numbers never collide) — only with E2E_INVENTORY=1. */
 export const SEED_PARTS = {
