@@ -54,6 +54,9 @@ export function SelectSearch() {
   const [box, setBox] = useState<{ left: number; top: number; width: number; up: boolean; sheet: boolean; maxH: number } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  // When the list opened: the page settling just after (the search box taking focus) is not the user scrolling away.
+  const openedAt = useRef(0);
 
   const open = useCallback((sel: HTMLSelectElement) => {
     const r = sel.getBoundingClientRect();
@@ -63,6 +66,7 @@ export function SelectSearch() {
     setBox({ left: Math.max(8, Math.min(r.left, window.innerWidth - Math.max(r.width, 260) - 8)), top: up ? r.top : r.bottom, width: Math.max(r.width, 260), up, sheet, maxH: Math.max(180, Math.min(360, (up ? r.top : below) - 16)) });
     setQ('');
     setTarget(sel);
+    openedAt.current = Date.now();
     const at = Math.max(0, sel.selectedIndex);
     setActive(at);
   }, []);
@@ -77,7 +81,7 @@ export function SelectSearch() {
     const onDown = (e: MouseEvent) => {
       if (e.button !== 0 || !wants(e.target)) return;
       e.preventDefault();
-      (e.target as HTMLSelectElement).focus();
+      (e.target as HTMLSelectElement).focus({ preventScroll: true });
       open(e.target as HTMLSelectElement);
     };
     const onTouchStart = (e: TouchEvent) => {
@@ -116,7 +120,11 @@ export function SelectSearch() {
   useEffect(() => {
     if (!target) return;
     const out = (e: MouseEvent) => { if (panel.current && !panel.current.contains(e.target as Node) && e.target !== target) close(false); };
-    const away = (e: Event) => { if (!panel.current?.contains(e.target as Node)) close(false); };
+    const away = (e: Event) => {
+      if (panel.current?.contains(e.target as Node)) return;
+      if (e.type === 'scroll' && Date.now() - openedAt.current < 400) return;
+      close(false);
+    };
     document.addEventListener('mousedown', out);
     document.addEventListener('touchstart', out as unknown as EventListener, { passive: true });
     // A floating list follows nothing: it closes when the page moves. The phone sheet stays (the keyboard opening resizes and scrolls the page).
@@ -135,7 +143,16 @@ export function SelectSearch() {
   const shown = useMemo(() => all.map((o, i) => ({ ...o, i })).filter((o) => !words.length || words.every((w) => `${o.label} ${o.group}`.toLowerCase().includes(w))), [all, words]);
 
   useEffect(() => { if (q) setActive(shown.find((o) => !o.disabled)?.i ?? -1); }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { list.current?.querySelector<HTMLElement>(`[data-i="${active}"]`)?.scrollIntoView({ block: 'nearest' }); }, [active, target]);
+  // Keep the highlighted name in view by scrolling the list only, never the page behind it.
+  useEffect(() => {
+    const ul = list.current;
+    const li = ul?.querySelector<HTMLElement>(`[data-i="${active}"]`);
+    if (!ul || !li) return;
+    if (li.offsetTop < ul.scrollTop) ul.scrollTop = li.offsetTop;
+    else if (li.offsetTop + li.offsetHeight > ul.scrollTop + ul.clientHeight) ul.scrollTop = li.offsetTop + li.offsetHeight - ul.clientHeight;
+  }, [active, target]);
+  // The search box takes the focus without moving the page.
+  useEffect(() => { if (target) search.current?.focus({ preventScroll: true }); }, [target]);
 
   if (!target || !box) return null;
   const pick = (o: Opt) => { if (o.disabled) return; const sel = target; close(); choose(sel, o.value); };
@@ -162,7 +179,7 @@ export function SelectSearch() {
         <div className="border-b border-[var(--ejo-border)] p-2">
           {box.sheet ? <p className="px-1 pb-2 text-sm font-semibold text-[var(--ejo-text)]">{name}</p> : null}
           <input
-            autoFocus
+            ref={search}
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -180,7 +197,7 @@ export function SelectSearch() {
             className="min-h-10 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 text-base text-[var(--ejo-text)] focus:border-[var(--ejo-primary)] focus:outline-none sm:text-sm"
           />
         </div>
-        <ul ref={list} id="select-search-list" role="listbox" aria-label={name} className="overflow-y-auto py-1" style={box.sheet ? undefined : { maxHeight: box.maxH }}>
+        <ul ref={list} id="select-search-list" role="listbox" aria-label={name} className="relative overflow-y-auto py-1" style={box.sheet ? undefined : { maxHeight: box.maxH }}>
           {shown.length === 0 ? <li className="px-3 py-2 text-sm text-[var(--ejo-text-muted)]">Nothing matches “{q.trim()}”.</li> : null}
           {shown.map((o) => {
             const head = o.group && o.group !== lastGroup ? o.group : '';
