@@ -288,3 +288,8 @@ test('whoever may release finishes the release: the close is part of it, checked
   const req = w.slice(w.indexOf('export async function requestJobCardClose'));
   assert.match(req, /opts\?\.byRelease && \(await allows\('workshop\.vehicle\.release', \{ branchId: jobCard\.branchId \}\)\) \? await requireUser\(\) : await requireJobCardCreatorOrSupervisor\(jobCard\)/);
 });
+
+test('"Examined by" starts on whoever examined it, or on a new examination the person at the desk', () => {
+  const page = read('app/(app)/workshop/job-cards/[id]/examination/page.tsx');
+  assert.match(page, /staff\.find\(\(s\) => s\.id === ex\.inspectedById\)\?\.id \?\? staff\.find\(\(s\) => s\.id === principal\.userId\)\?\.id \?\? ''/);
+});

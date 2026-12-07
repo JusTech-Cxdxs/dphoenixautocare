@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { guardAnyPage } from '@/lib/authz/server';
+import { getPrincipal, guardAnyPage } from '@/lib/authz/server';
 import { getJobCard } from '@/lib/actions/workshop';
 import { getExamination, listJobStaffFor } from '@/lib/actions/examination';
 import { listJobCardPhotos } from '@/lib/actions/job-card-photos';
@@ -68,13 +68,14 @@ export default async function ExaminationPage({ params, searchParams }: { params
   const sp = await searchParams;
   const jobCard = await getJobCard(id);
   if (!jobCard) notFound();
-  const [ex, staff, photoData] = await Promise.all([getExamination(id), listJobStaffFor(id), listJobCardPhotos(id)]);
+  const [ex, staff, photoData, principal] = await Promise.all([getExamination(id), listJobStaffFor(id), listJobCardPhotos(id), getPrincipal()]);
   if (!ex) notFound();
   const photosOn = photoData.canAdd && photoData.storageReady;
   const photoCount = (slot: string) => photoData.photos.filter((p) => p.slot === slot).length;
   const openForEstimate = ex.findings.filter(mayGoToEstimate);
   const message = sp.status ? (sp.lineLeft ? 'Saved: the customer declined it. Its line is on an estimate that is already approved: take it off the estimate too.' : MESSAGES[sp.status] ?? 'Saved.') : null;
-  const me = staff.find((s) => s.id === ex.inspectedById)?.id ?? '';
+  // Whoever examined it; on a new examination, the person at the desk (changed by a name search).
+  const me = staff.find((s) => s.id === ex.inspectedById)?.id ?? staff.find((s) => s.id === principal.userId)?.id ?? '';
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-6 sm:px-8">
