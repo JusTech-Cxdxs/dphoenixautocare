@@ -2848,16 +2848,17 @@ export async function approveEstimateAlone(jobCardId: string): Promise<{ waiting
  * money rules are the same: paid in full, or an organisation on credit with
  * its invoice (over its credit limit only with overCreditLimit).
  */
-export async function closeJobAlone(jobCardId: string, overCreditLimit = false): Promise<void> {
+export async function closeJobAlone(jobCardId: string, overCreditLimit = false, opts?: { byRelease?: boolean }): Promise<void> {
   await refuseDuringAssist('closeJobAlone');
   const jobCard = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true } });
   if (!jobCard) throw new WorkshopActionError('Job Card not found.');
-  await authorize('workshop.job.run_alone', { branchId: jobCard.branchId }, 'closeJobAlone');
+  // At the release, the person releasing (the MD, or a Manager where that role is used) closes the job as part of it.
+  await authorize(opts?.byRelease ? 'workshop.vehicle.release' : 'workshop.job.run_alone', { branchId: jobCard.branchId }, 'closeJobAlone');
   const pending = await prisma.closeRequest.findFirst({ where: { jobCardId, status: 'PENDING' }, select: { id: true } });
-  if (!pending) await requestJobCardClose(jobCardId, { alone: true });
+  if (!pending) await requestJobCardClose(jobCardId, { alone: true, byRelease: opts?.byRelease });
   const request = pending ?? (await prisma.closeRequest.findFirst({ where: { jobCardId, status: 'PENDING' }, orderBy: { requestedAt: 'desc' }, select: { id: true } }));
   if (!request) throw new WorkshopActionError('The close could not be started — refresh the page.');
-  await approveCloseRequest(request.id, 'Closed by the person running the job (one-person workshop).', overCreditLimit);
+  await approveCloseRequest(request.id, opts?.byRelease ? 'Closed at the release of the vehicle.' : 'Closed by the person running the job (one-person workshop).', overCreditLimit);
 }
 
 /** An informal "please take a look" email while the estimate is being
@@ -4315,7 +4316,7 @@ export async function getCloseRequests(jobCardId: string) {
 
 /** Logs a close request and notifies the branch's Managers. Status is
  * unchanged until a Manager approves. */
-export async function requestJobCardClose(jobCardId: string, opts?: { alone?: boolean }): Promise<void> {
+export async function requestJobCardClose(jobCardId: string, opts?: { alone?: boolean; byRelease?: boolean }): Promise<void> {
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
     select: {
@@ -4342,7 +4343,8 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
   if (jobCard.status !== JobCardStatus.READY_FOR_COLLECTION) {
     throw new WorkshopActionError('A close can only be requested once this Job Card is Ready for Collection. To stop a Job Card before then, request a cancellation instead.');
   }
-  const user = await requireJobCardCreatorOrSupervisor(jobCard);
+  // The person releasing the vehicle closes it as part of the release, whoever opened or supervised the job.
+  const user = opts?.byRelease && (await allows('workshop.vehicle.release', { branchId: jobCard.branchId })) ? await requireUser() : await requireJobCardCreatorOrSupervisor(jobCard);
   // Same full-payment rule as checkout, checked now so a request that could
   // never be approved isn't sent to a Manager. An organisation on credit:
   // its invoice is issued now, and the Manager deciding sees whether it fits
@@ -4379,7 +4381,7 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
   });
 
   // One person asking and deciding in the same step (closeJobAlone): nobody is waiting to be told.
-  if (opts?.alone && (await actsForAnyRole(jobCard.branchId))) return;
+  if (opts?.alone && (opts.byRelease || (await actsForAnyRole(jobCard.branchId)))) return;
   try {
     // Independent lookups for the email, run in parallel.
     const [requester, orgContext] = await Promise.all([prisma.user.findUnique({ where: { id: user.id }, select: { fullName: true } }), getWorkshopOrgContext(jobCard.department?.name)]);

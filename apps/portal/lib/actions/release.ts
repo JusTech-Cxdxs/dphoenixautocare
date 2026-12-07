@@ -185,7 +185,7 @@ export async function releaseVehicle(jobCardId: string, input: ReleaseInput): Pr
     throw err;
   });
   try {
-    if (view.status === 'READY_FOR_COLLECTION') await closeJobAlone(job.id, Boolean(input.overCreditLimit));
+    if (view.status === 'READY_FOR_COLLECTION') await closeJobAlone(job.id, Boolean(input.overCreditLimit), { byRelease: true });
     await updateJobCardStatus(job.id, JobCardStatus.CHECKED_OUT, who, undefined, undefined, true);
   } catch (err) {
     await prisma.jobCardRelease.delete({ where: { id: created.id } }).catch(() => undefined);

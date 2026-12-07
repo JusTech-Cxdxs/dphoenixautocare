@@ -278,3 +278,13 @@ test('examination, QC and release times are shown in Lagos time (the server runs
     }
   }
 });
+
+test('whoever may release finishes the release: the close is part of it, checked against the release itself', () => {
+  const release = read('lib/actions/release.ts');
+  assert.match(release, /closeJobAlone\(job\.id, Boolean\(input\.overCreditLimit\), \{ byRelease: true \}\)/);
+  const w = read('lib/actions/workshop.ts');
+  const alone = w.slice(w.indexOf('export async function closeJobAlone'), w.indexOf('export async function closeJobAlone') + 1400);
+  assert.match(alone, /authorize\(opts\?\.byRelease \? 'workshop\.vehicle\.release' : 'workshop\.job\.run_alone'/);
+  const req = w.slice(w.indexOf('export async function requestJobCardClose'));
+  assert.match(req, /opts\?\.byRelease && \(await allows\('workshop\.vehicle\.release', \{ branchId: jobCard\.branchId \}\)\) \? await requireUser\(\) : await requireJobCardCreatorOrSupervisor\(jobCard\)/);
+});
