@@ -346,7 +346,7 @@ async function WhereCustomersPay({ organisationId }: { organisationId: string })
  * Desk sees the money totals. The Owner / MD changes these; everyone else
  * with this page reads them.
  */
-function HowTheWorkshopRuns({ organisation, mayChange }: { organisation: { id: string; estimateNeedsMdApproval: boolean; frontDeskSeesMoney: boolean; frontDeskActsAsSupervisor: boolean }; mayChange: boolean }) {
+function HowTheWorkshopRuns({ organisation, mayChange }: { organisation: { id: string; estimateNeedsMdApproval: boolean; frontDeskSeesMoney: boolean; frontDeskActsAsSupervisor: boolean; qcBy?: string | null }; mayChange: boolean }) {
   const rows = [
     {
       name: 'estimateNeedsMdApproval', on: organisation.estimateNeedsMdApproval, label: 'The MD approves every estimate',
@@ -361,7 +361,7 @@ function HowTheWorkshopRuns({ organisation, mayChange }: { organisation: { id: s
     {
       name: 'frontDeskActsAsSupervisor', on: organisation.frontDeskActsAsSupervisor, label: 'Front Desk acts as the workshop supervisor',
       off: 'Off: on new jobs, only the MD assigns technicians, accepts or declines for them and records their steps. A job opened while this was on keeps the Front Desk as its supervisor.',
-      onText: 'On: the Front Desk assigns technicians, accepts or declines for them in one tap, and records their steps.',
+      onText: 'On: the Front Desk assigns technicians, accepts or declines for them in one tap, and records their steps. Releasing a vehicle stays with the MD.',
     },
   ];
   return (
@@ -382,6 +382,18 @@ function HowTheWorkshopRuns({ organisation, mayChange }: { organisation: { id: s
             <p className="mt-1 pl-6 text-xs text-[var(--ejo-text-muted)]">{r.on ? r.onText : r.off}</p>
           </div>
         ))}
+        <fieldset data-testid="qc-by-setting">
+          <legend className="text-sm font-medium text-[var(--ejo-text)]">Who does the quality check (QC)</legend>
+          <div className="mt-1 flex flex-col gap-1 pl-1 sm:flex-row sm:gap-6">
+            <label className="flex min-h-11 items-center gap-2 text-sm text-[var(--ejo-text)]">
+              <input type="radio" name="qcBy" value="MD" defaultChecked={organisation.qcBy !== 'FRONT_DESK'} disabled={!mayChange} className="h-4 w-4" /> The MD
+            </label>
+            <label className="flex min-h-11 items-center gap-2 text-sm text-[var(--ejo-text)]">
+              <input type="radio" name="qcBy" value="FRONT_DESK" defaultChecked={organisation.qcBy === 'FRONT_DESK'} disabled={!mayChange} className="h-4 w-4" /> Front Desk or the MD
+            </label>
+          </div>
+          <p className="mt-1 pl-1 text-xs text-[var(--ejo-text-muted)]">Jobs with the work done go to the QC queue, and these people are told. Releasing the vehicle stays with the MD.</p>
+        </fieldset>
         {mayChange ? (
           <SubmitButton label="Save" pendingLabel="Saving…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white hover:opacity-90" />
         ) : (

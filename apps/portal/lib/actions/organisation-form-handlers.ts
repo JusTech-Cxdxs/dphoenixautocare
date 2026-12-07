@@ -66,6 +66,7 @@ export async function updateWorkshopRulesFormAction(formData: FormData) {
       estimateNeedsMdApproval: formData.get('estimateNeedsMdApproval') === 'on',
       frontDeskSeesMoney: formData.get('frontDeskSeesMoney') === 'on',
       frontDeskActsAsSupervisor: formData.get('frontDeskActsAsSupervisor') === 'on',
+      qcBy: str(formData, 'qcBy') || undefined,
     });
   } catch (err) {
     const message = friendlyError(err, 'Could not save how the workshop runs.', 'organisation-form-handlers');

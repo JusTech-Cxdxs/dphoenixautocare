@@ -42,7 +42,7 @@ function actions(): Fn[] {
 /** Anything that checks the record (or scopes the query) counts as a fence. */
 const READ_FENCES = [
   'seeJobCard', 'seeService', 'seeBranch', 'seeVehicle', 'seePart', 'seeTarget', 'jobOrServiceReach', 'partsOfMyOrganisation',
-  'branchOwnedByMyOrganisation', 'myOrganisationBranches', 'reachWhere', 'canSeeRecord', 'seeOrNull', 'authorizeOn', 'orgWhere',
+  'branchOwnedByMyOrganisation', 'myOrganisationBranches', 'reachWhere', 'jobReach(', 'canSeeRecord', 'seeOrNull', 'authorizeOn', 'orgWhere',
   'orgOwned', 'inMyOrganisation', 'actingOrgWhere', 'visibleOrNull', 'branchWithinReach', 'firstReach', 'historyVisible',
   'getAppointment(', 'requireJobCardApprover', 'managerApprovers', 'me()', 'requireStoreStaff',
   // The person tied to the Job Card, or someone who runs jobs alone AT THE JOB'S BRANCH (allows('workshop.job.run_alone', { branchId })).
@@ -89,6 +89,8 @@ const READ_FENCES = [
   'runningThe(',
   // Staff records (lib/actions/users-admin.ts): the person found inside the administrator's own organisation.
   'manageableStaff(',
+  // Stage 3 (examination, repairs, QC, release): the job card (or the finding / repair through its job card) loaded, then allows() at its branch with the record.
+  'examiningThe(', 'workingOnThe(', 'qcOn(', 'releasing(',
 ];
 
 /** Reads that need no record fence, with the reason. */
@@ -216,13 +218,13 @@ test('adding a staff member never emails a password and stays inside the organis
 
 test('lists that used to read platform-wide are fenced', () => {
   assert.match(read('lib/actions/refunds.ts'), /export async function listAllRefunds[\s\S]{0,300}jobOrServiceReach\(\)/);
-  assert.match(read('lib/actions/workshop.ts'), /export async function getWorkshopCustodySummary[\s\S]{0,1600}reachWhere\('workshop\.job_card\.view'\)/);
+  assert.match(read('lib/actions/workshop.ts'), /export async function getWorkshopCustodySummary[\s\S]{0,1600}jobReach\(\)/);
   const wf = read('lib/actions/workflow-actions.ts');
   assert.doesNotMatch(wf, /const T = 40;/, 'never "the newest 40 platform-wide, then filtered"');
   for (const m of wf.matchAll(/prisma\.(\w+)\.findMany\(\{ where: \{([^]*?)\}, take: T/g)) {
     assert.match(m[2]!, /reach/, `${m[1]} action items must be scoped to the person's reach`);
   }
-  assert.match(read('lib/actions/visit-outcomes.ts'), /id: \{ in: ids \}, \.\.\.\(await reachWhere/);
+  assert.match(read('lib/actions/visit-outcomes.ts'), /id: \{ in: ids \}, \.\.\.\(await jobReach/);
   assert.match(read('lib/actions/scheduling.ts'), /export async function listRooms[\s\S]{0,300}branchOwnedByMyOrganisation\(\)/);
   assert.match(read('lib/actions/dashboard.ts'), /listActiveAnnouncements[\s\S]{0,300}mine !== organisationId\) return \[\]/);
 });

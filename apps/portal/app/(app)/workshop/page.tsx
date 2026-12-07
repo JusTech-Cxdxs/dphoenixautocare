@@ -10,6 +10,7 @@ const allSections: { name: string; href: string; desc: string; icon: IconName }[
   // With the separate Vehicle Service off, services are opened as a Job Card with Service ticked.
   { name: 'Job Cards', href: '/workshop/job-cards', icon: 'clipboard', desc: separateVehicleServiceOn() ? 'Repair jobs, open and past.' : 'Repairs and routine services, open and past.' },
   { name: 'Vehicle Service', href: '/workshop/vehicle-service', icon: 'droplet', desc: 'Routine maintenance and minor requests. Repairs are escalated to a Job Card.' },
+  { name: 'QC queue', href: '/workshop/qc', icon: 'shield-check', desc: 'Jobs with the work done, waiting for the quality check.' },
   { name: 'Vehicles In Custody — Job Card', href: '/workshop/custody', icon: 'garage', desc: 'Vehicles in the workshop under a Job Card, grouped by what needs attention.' },
   { name: 'Vehicles In Custody — Vehicle Service', href: '/workshop/vehicle-service-custody', icon: 'key', desc: 'Vehicles in for service, awaiting collection, or due and overdue for their next service.' },
   { name: 'Staff records', href: '/workshop/staff', icon: 'users', desc: 'The workshop\'s people: add someone with just a name, correct details, send an invitation.' },

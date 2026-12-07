@@ -376,3 +376,35 @@ export async function publishBroadcast(page: Page, opts: { category: RegExp; tit
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^BC-/);
   return new URL(page.url()).pathname;
 }
+
+/**
+ * Stage 3: the QC checklist passed in the browser by whoever is signed in
+ * (the MD by default): every section "Mark all OK", the road test, the final
+ * approval, the mileage out, the inventory as at check-in and no new damage.
+ */
+export async function passQc(page: Page, jobCardId: string, opts: { roadTestKm?: number } = {}) {
+  const j = await db().jobCard.findUniqueOrThrow({ where: { id: jobCardId }, select: { mileageAtCheckIn: true } });
+  await open(page, `/workshop/job-cards/${jobCardId}/qc`);
+  const form = page.getByTestId('qc-form');
+  await expect(form).toBeVisible();
+  for (const s of ['1', '2', '3', '4', '5']) await form.getByTestId(`qc-all-ok-${s}`).click();
+  await form.locator('#qc-road-test').fill(String(opts.roadTestKm ?? 5));
+  await form.getByTestId('qc-final-f-work-matches').getByRole('button', { name: 'Yes', exact: true }).click();
+  await form.getByTestId('qc-final-f-complaint-resolved').getByRole('button', { name: 'Yes', exact: true }).click();
+  await form.getByTestId('qc-final-f-old-parts-returned').getByRole('button', { name: 'N/A', exact: true }).click();
+  await form.locator('#qc-mileage-out').fill(String((j.mileageAtCheckIn ?? 50000) + 7));
+  const asCheckIn = form.getByTestId('qc-inventory-as-check-in');
+  if (await asCheckIn.count()) await asCheckIn.click();
+  await form.getByRole('group', { name: 'New damage' }).getByRole('button', { name: 'No', exact: true }).click();
+  await form.getByRole('button', { name: 'Save the QC' }).click();
+  await expect(page.getByText('QC passed. The job can be marked ready for collection.')).toBeVisible();
+}
+
+/** Stage 3: the MD releases the vehicle from the release page. */
+export async function releaseVehicle(page: Page, jobCardId: string, collectedBy = 'Driver Collector') {
+  await open(page, `/workshop/job-cards/${jobCardId}/release`);
+  const form = page.getByTestId('release-form');
+  await form.getByLabel('Name of the person collecting the vehicle').fill(collectedBy);
+  await form.getByRole('button', { name: 'Release the vehicle' }).click();
+  await waitOutcome(page, /status=released/);
+}

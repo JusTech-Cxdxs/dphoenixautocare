@@ -2,6 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import { friendlyError } from '@/lib/errors';
+import { sendToQc } from './quality-check';
 import { collectAndClose, markReady, recordInspection, setJobPeople, signOffOnBehalf, skipInspection, startWork } from './job-flow';
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
@@ -33,4 +34,7 @@ export async function markReadyFormAction(f: FormData) {
 }
 export async function collectAndCloseFormAction(f: FormData) {
   await run(f, (id) => collectAndClose(id, str(f, 'collectedByName'), f.get('overCreditLimit') === 'on'), 'Could not close the job.', 'flow-collected');
+}
+export async function sendToQcFormAction(f: FormData) {
+  await run(f, (id) => sendToQc(id), 'Could not send it to QC.', 'flow-qc-sent');
 }

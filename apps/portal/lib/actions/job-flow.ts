@@ -4,7 +4,8 @@ import { revalidatePath } from 'next/cache';
 import { prisma, JobCardStatus } from '@ejo/database';
 import { authorize, refuseDuringAssist } from '@/lib/authz/server';
 import { writeAuditLog } from '@/lib/workshop-core';
-import { closeJobAlone, requireUser, updateJobCardStatus } from './workshop';
+import { requireUser, updateJobCardStatus } from './workshop';
+import { releaseVehicle } from './release';
 import { flowReason, FLOW_REASON_MIN } from '@/lib/job-flow';
 
 /**
@@ -110,36 +111,28 @@ export async function startWork(jobCardId: string, reasonRaw?: string): Promise<
 }
 
 /**
- * Ready for collection: the work is finished (the invoice is issued, as at
- * "completed") and the customer is told the vehicle is ready.
+ * Ready for collection, once QC has passed: the work is finished (the invoice
+ * is issued, as at "completed") and the customer is told the vehicle is ready.
  */
 export async function markReady(jobCardId: string, reasonRaw?: string): Promise<void> {
   const { job } = await runningThe(jobCardId, 'jobFlow.markReady');
-  let status = job.status;
+  const status = job.status;
   if (status === 'READY_FOR_COLLECTION') return;
+  if (status === 'IN_PROGRESS' || status === 'AWAITING_PARTS') throw new JobFlowError('Send the job to QC first: it is ready once QC has passed.');
   const reason = reasonRaw?.trim() || undefined;
-  if (status === 'AWAITING_PARTS') { await updateJobCardStatus(job.id, JobCardStatus.IN_PROGRESS); status = JobCardStatus.IN_PROGRESS; }
   if (status !== 'COMPLETED') await updateJobCardStatus(job.id, JobCardStatus.COMPLETED, undefined, undefined, reason);
   await updateJobCardStatus(job.id, JobCardStatus.READY_FOR_COLLECTION, undefined, undefined, reason);
   done(job.id);
 }
 
 /**
- * Collected and closed, in one tap: the job is closed (the same money rules:
- * paid in full, or an organisation on credit) and the vehicle checked out to
- * the person collecting it.
+ * Collected: the MD's release (lib/actions/release.ts), which checks QC and
+ * payment, closes the job and checks the vehicle out to the person
+ * collecting it.
  */
 export async function collectAndClose(jobCardId: string, collectedByName: string, overCreditLimit = false): Promise<void> {
-  const { job } = await runningThe(jobCardId, 'jobFlow.collectAndClose');
-  const who = collectedByName.trim().slice(0, 120);
-  if (who.length < 2) throw new JobFlowError('Write the name of the person collecting the vehicle.');
-  if (job.status === 'CHECKED_OUT') return;
-  if (job.status !== 'CLOSED') {
-    if (job.status !== 'READY_FOR_COLLECTION') throw new JobFlowError('Mark the vehicle ready for collection first.');
-    await closeJobAlone(job.id, overCreditLimit);
-  }
-  await updateJobCardStatus(job.id, JobCardStatus.CHECKED_OUT, who);
-  done(job.id);
+  await releaseVehicle(jobCardId, { collectedByName, overCreditLimit });
+  done(jobCardId);
 }
 
 /** The staff records to pick a supervisor or technician from (no login needed), for the person running the job. */

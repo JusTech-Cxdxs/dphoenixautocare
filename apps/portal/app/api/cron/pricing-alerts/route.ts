@@ -21,6 +21,7 @@ import { prisma } from '@ejo/database';
 import { runDemoPulseForAll } from '@/lib/demo/pulse';
 import { runDueExportSchedules } from '@/lib/exports/schedule-server';
 import { moduleIsOn } from '@/lib/modules';
+import { sendDueFeedbackRequests } from '@/lib/workshop/feedback';
 
 // The daily run does many jobs one after another, the demo's day last.
 export const maxDuration = 60;
@@ -90,6 +91,10 @@ export async function GET(request: NextRequest) {
 
   await recordJobRun('pricing-alerts', { branchesWithOpenAlerts: groups.length, emailsSent, emailsFailed });
   // Scheduled exports due today: a fresh export recorded for each owner, who is told it is ready (A4c3).
+  // A day after release, the customer is asked how we did (Stage 3).
+  const feedback = await sendDueFeedbackRequests().catch((err) => { logFailure('Feedback requests failed', err); return null; });
+  if (feedback !== null) await recordJobRun('feedback-requests', { requestsSent: feedback.sent, requestsFailed: feedback.failed });
+
   const scheduled = await runDueExportSchedules().catch((err) => { logFailure('Scheduled exports failed', err); return null; });
   if (scheduled !== null) await recordJobRun('export-schedules', scheduled);
   // Error references are kept for 90 days (data inventory: ErrorEvent).

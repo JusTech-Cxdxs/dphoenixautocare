@@ -34,6 +34,9 @@ const GUARDS = [
   'exportScheduler(',
   // The short job flow (lib/actions/job-flow.ts): authorize('workshop.job.run_alone', { branchId }) with the job's branch.
   'runningThe(',
+  // Stage 3 (lib/actions/examination.ts, repairs.ts, quality-check.ts, release.ts): allows() on the job card's record
+  // (run_alone, inspection.perform or job.work; qc.perform with the QC setting; vehicle.release, the MD's), else refuse().
+  'examiningThe(', 'deskOn(', 'workingOnThe(', 'qcOn(', 'releasing(',
 ];
 /** Acting only on the person's OWN data (their read marks, their passes) — checked inside by user id. */
 const SELF_SCOPED = new Set(['markNotificationsRead', 'markNotificationsUnread', 'markAllRead', 'setNotificationsMuted', 'cancelExitPass', 'createExitPass', 'getJobCardSourcingNeeds',

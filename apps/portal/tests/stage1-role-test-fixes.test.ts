@@ -62,6 +62,8 @@ test('the technician and "Examined by" pickers never list the platform team, and
   }
   const flow = read('lib/actions/job-flow.ts');
   assert.ok(flow.slice(flow.indexOf('export async function listJobStaff')).includes(NOT));
+  const exam = read('lib/actions/examination.ts');
+  assert.ok(exam.slice(exam.indexOf('export async function listJobStaffFor')).includes(NOT), 'the examination and QC list too (Stage 3)');
   assert.match(read('components/JobFlowPanel.tsx'), /\[p\.jobTitle, p\.department\]\.filter\(Boolean\)/);
 });
 
@@ -75,10 +77,10 @@ test('release refusals in workshop words, and the invitation names the company',
   assert.ok(!/Welcome to EJO 100/.test(mail));
 });
 
-test('the setting says what it does: off applies to new jobs; release is not promised to the MD here', () => {
+test('the setting says what it does: off applies to new jobs; releasing stays with the MD (Stage 3)', () => {
   const org = read('app/(app)/organisation/page.tsx');
   assert.ok(org.includes('Off: on new jobs, only the MD assigns technicians'));
-  assert.ok(!org.includes('Releasing a vehicle stays with the MD.'));
+  assert.ok(org.includes('Releasing a vehicle stays with the MD.'));
 });
 
 test('a staff record without a login is not told it can request exit passes', () => {

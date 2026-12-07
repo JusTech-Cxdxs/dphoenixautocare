@@ -32,6 +32,9 @@ test('every staff picker is marked as a person picker', () => {
     ['app/(app)/workshop/vehicle-service/book/page.tsx', 'id="vehicle-service-book-supervisorId"'],
     ['app/(app)/workshop/job-cards/[id]/check-in/page.tsx', 'name="consultantId"'],
     ['components/reminders/ReminderForm.tsx', 'name="forUserId"'],
+    ['components/QcChecklistForm.tsx', 'id="qc-by"'],
+    ['app/(app)/workshop/job-cards/[id]/examination/page.tsx', 'id="exam-by"'],
+    ['components/AppointmentForm.tsx', 'id="appointment-form-ownerId"'],
   ];
   for (const [file, marker] of pickers) {
     const src = read(file);
@@ -67,6 +70,9 @@ test('no <select> that lists staff is left as a plain list', () => {
 test('the health check says whether photo storage is set up, never how', () => {
   const src = read('app/api/health/route.ts');
   assert.match(src, /photos: photoStorage\(\) \? 'ready' : 'not set up'/);
+  assert.match(src, /\{ photosMissing: photoStorageMissing\(\) \}/, 'names the missing settings, never values');
+  const web = read('../website/app/api/health/route.ts');
+  assert.match(web, /photos: photoStorage\(\) \? 'ready' : 'not set up', \.\.\.\(photoStorage\(\) \? \{\} : \{ photosMissing: photoStorageMissing\(\) \}\)/, 'the Client Portal says it too');
   assert.ok(!/SUPABASE|bucket|\.key\b|\.url\b/.test(src.replace(/\/\*[\s\S]*?\*\//g, '')), 'no address, bucket or key in the answer');
 });
 

@@ -9,6 +9,7 @@ import { requireUser } from './workshop';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { isPhotoStage, MAX_PHOTO_BYTES, MAX_PHOTOS_PER_JOB, photoObjectPath, sniffImage } from '@/lib/workshop/photo-rules';
 import { CHECK_IN_PHOTO_SLOTS, inventoryItem } from '@/lib/check-in/job-order';
+import { isStage3Slot } from '@/lib/workshop/examination';
 
 /**
  * Photos on a Job Card (taken from Rock Foundation's job-card-photos.ts):
@@ -60,11 +61,11 @@ export async function listJobCardPhotos(jobCardId: string): Promise<{ photos: Jo
   };
 }
 
-/** A slot is a guided check-in photo or an inventory item (or nothing). */
+/** A slot is a guided check-in photo, an inventory item, or Stage 3's (a finding, a repair, the QC photos), or nothing. */
 function cleanSlot(raw: unknown): string | null {
   const s = typeof raw === 'string' ? raw.trim() : '';
   if (!s) return null;
-  if (CHECK_IN_PHOTO_SLOTS.some((x) => x.slot === s) || inventoryItem(s)) return s;
+  if (CHECK_IN_PHOTO_SLOTS.some((x) => x.slot === s) || inventoryItem(s) || isStage3Slot(s)) return s;
   return null;
 }
 

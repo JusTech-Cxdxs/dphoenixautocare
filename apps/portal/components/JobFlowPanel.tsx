@@ -2,9 +2,9 @@ import type { FlowStep, FlowStepKey } from '@/lib/job-flow';
 import { formatDateTime } from '@/lib/utils/format-date';
 import { SubmitButton } from '@/components/SubmitButton';
 import {
-  collectAndCloseFormAction,
   markReadyFormAction,
   recordInspectionFormAction,
+  sendToQcFormAction,
   setJobPeopleFormAction,
   signOffOnBehalfFormAction,
   skipInspectionFormAction,
@@ -34,6 +34,10 @@ export const FLOW_STATUS_MESSAGE: Record<string, string> = {
   'flow-work': 'Work in progress.',
   'flow-ready': 'Ready for collection. The invoice is issued.',
   'flow-collected': 'Released to the customer.',
+  'flow-qc-sent': 'Sent to QC. It is in the QC queue and the person who does QC has been told.',
+  'qc-saved': 'QC saved.',
+  'qc-passed': 'QC passed. Mark the vehicle ready for collection.',
+  'released': 'Released. The release and the Authority to Release are kept on the job.',
   'technician-saved': 'Technician saved.',
   'technician-accepted': 'Accepted. It is in the job history.',
   'technician-declined': 'Declined. The job has no technician now: choose another.',
@@ -58,7 +62,12 @@ export function JobFlowPanel({
   needsSignOff,
   supervisorStaffId,
   hasTechnician,
-  onCredit,
+  maySendToQc = false,
+  qcBy = 'MD',
+  mayDoQc = false,
+  qcNotOk = 0,
+  qcPassed = false,
+  mayRelease = false,
 }: {
   jobCardId: string;
   status: string;
@@ -68,7 +77,17 @@ export function JobFlowPanel({
   needsSignOff: boolean;
   supervisorStaffId: string | null;
   hasTechnician: boolean;
-  onCredit: boolean;
+  /** Kept for callers; release (and over-the-limit) is on the MD's release page now. */
+  onCredit?: boolean;
+  /** Front Desk, the MD or the technician on the job: "Work done: send to QC". */
+  maySendToQc?: boolean;
+  /** Who does QC (Organisation, How the workshop runs). */
+  qcBy?: 'MD' | 'FRONT_DESK';
+  mayDoQc?: boolean;
+  qcNotOk?: number;
+  qcPassed?: boolean;
+  /** The MD alone. */
+  mayRelease?: boolean;
 }) {
   const finished = status === 'CHECKED_OUT' || status === 'CANCELLED';
   const working = ['IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED'].includes(status);
@@ -90,21 +109,54 @@ export function JobFlowPanel({
     </div>
   );
 
+  const qcWho = qcBy === 'FRONT_DESK' ? 'Front Desk or the MD' : 'the MD';
   const action = (s: FlowStep): React.ReactNode => {
-    if (!runsAlone || finished || s.state !== 'current') return null;
+    if (finished || s.state !== 'current') return null;
+    // QC and release have their own people: the technician sends the work to QC, the QC person checks it, the MD releases.
+    if (s.key === 'qc') {
+      if (['IN_PROGRESS', 'AWAITING_PARTS'].includes(status)) {
+        return maySendToQc ? (
+          <form action={sendToQcFormAction} className="mt-2 space-y-2" data-testid="flow-send-to-qc">
+            {hidden('q1')}
+            <SubmitButton label="Work done: send to QC" pendingLabel="Sending…" className={primary} />
+          </form>
+        ) : null;
+      }
+      if (status === 'QUALITY_CHECK') {
+        return mayDoQc ? (
+          <a href={`/workshop/job-cards/${jobCardId}/qc`} className={`mt-2 inline-block ${primary}`} data-testid="flow-open-qc">{qcNotOk > 0 ? `Recheck the ${qcNotOk} Not OK item${qcNotOk === 1 ? '' : 's'}` : 'Open the QC checklist'}</a>
+        ) : (
+          <p className="mt-1 text-xs text-[var(--ejo-text-muted)]" data-testid="flow-qc-waiting">{qcNotOk > 0 ? `QC found ${qcNotOk} item${qcNotOk === 1 ? '' : 's'} Not OK: fix ${qcNotOk === 1 ? 'it' : 'them'}, then ${qcWho} rechecks.` : `Waiting for QC by ${qcWho}.`}</p>
+        );
+      }
+      return null;
+    }
+    if (s.key === 'collected') {
+      if (!['READY_FOR_COLLECTION', 'CLOSED'].includes(status)) return null;
+      return mayRelease ? (
+        <a href={`/workshop/job-cards/${jobCardId}/release`} className={`mt-2 inline-block ${primary}`} data-testid="flow-release">Release the vehicle</a>
+      ) : (
+        <p className="mt-1 text-xs text-[var(--ejo-text-muted)]" data-testid="flow-release-waiting">Waiting for the MD to release the vehicle.</p>
+      );
+    }
+    if (!runsAlone) return null;
     switch (s.key as FlowStepKey) {
       case 'inspection':
         return (
           <div className="mt-2 space-y-2">
-            <form action={recordInspectionFormAction} className="space-y-2" data-testid="flow-inspection-record">
+            <a href={`/workshop/job-cards/${jobCardId}/examination`} className={`inline-block ${primary}`} data-testid="flow-open-examination">Examine the vehicle: findings</a>
+            <details>
+              <summary className="cursor-pointer text-xs font-medium text-[var(--ejo-brand)]">Record it without findings</summary>
+            <form action={recordInspectionFormAction} className="mt-2 space-y-2" data-testid="flow-inspection-record">
               {hidden('i1')}
               {staffSelect('flow-inspected-by', 'byStaffId', 'Examined by', true)}
               <div>
                 <label htmlFor="flow-inspection-notes" className={label}>What was found (optional)</label>
                 <textarea id="flow-inspection-notes" name="notes" rows={2} maxLength={2000} className={input} />
               </div>
-              <SubmitButton label="Examined" pendingLabel="Saving…" className={primary} />
+              <SubmitButton label="Examined" pendingLabel="Saving…" className={secondary} />
             </form>
+            </details>
             <details>
               <summary className="cursor-pointer text-xs font-medium text-[var(--ejo-brand)]">Skip the examination</summary>
               <form action={skipInspectionFormAction} className="mt-2 space-y-2" data-testid="flow-inspection-skip">
@@ -139,30 +191,12 @@ export function JobFlowPanel({
             <SubmitButton label="Start the work" pendingLabel="Saving…" className={primary} />
           </form>
         );
-      case 'qc':
       case 'ready':
-        if (!working) return null;
+        if (!working || !qcPassed) return null;
         return (
           <form action={markReadyFormAction} className="mt-2 space-y-2" data-testid="flow-ready">
             {hidden('r1')}
-            <SubmitButton label="Work checked: ready for collection" pendingLabel="Saving…" className={primary} />
-          </form>
-        );
-      case 'collected':
-        if (!['READY_FOR_COLLECTION', 'CLOSED'].includes(status)) return null;
-        return (
-          <form action={collectAndCloseFormAction} className="mt-2 space-y-2" data-testid="flow-collect">
-            {hidden('c1')}
-            <div>
-              <label htmlFor="flow-collected-by" className={label}>Name of the person collecting the vehicle</label>
-              <input id="flow-collected-by" name="collectedByName" required minLength={2} maxLength={120} className={input} />
-            </div>
-            {onCredit ? (
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="overCreditLimit" /> Let it go over the credit limit
-              </label>
-            ) : null}
-            <SubmitButton label="Release the vehicle" pendingLabel="Releasing…" className={primary} />
+            <SubmitButton label="QC passed: ready for collection" pendingLabel="Saving…" className={primary} />
           </form>
         );
       default:

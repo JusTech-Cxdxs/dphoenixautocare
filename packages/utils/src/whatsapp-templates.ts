@@ -121,6 +121,13 @@ export const WHATSAPP_TEMPLATES = [
     footer: CUSTOMER_FOOTER,
   },
   {
+    key: 'feedback_request', name: 'dpa_feedback_request', category: 'UTILITY', audience: 'customer', header: null,
+    when: 'A day after the vehicle is released: how did we do (1 to 5 stars, with an optional comment).',
+    body: 'Hello {{1}}, thank you for bringing your {{2}} to {{3}}. How did we do on {{4}}? Please rate your visit from 1 to 5 stars; it takes less than a minute: {{5}}\n\nThank you.',
+    params: [SAMPLE.name, SAMPLE.vehicle, SAMPLE.workshop, SAMPLE.record, { key: 'link', example: 'https://www.example.com/feedback/abc123' }],
+    footer: CUSTOMER_FOOTER,
+  },
+  {
     key: 'job_cancelled', name: 'dpa_job_cancelled', category: 'UTILITY', audience: 'customer', header: null,
     when: 'A Job Card (or Vehicle Service) is cancelled.',
     body: 'Hello {{1}}, as requested, we have cancelled {{2}} for your {{3}}. No further work will be carried out under it.\n\nIf your vehicle is still with us, please arrange to collect it. If you paid anything towards this job, we will contact you about it.\n\nThank you.',
@@ -334,6 +341,7 @@ export const EMAIL_COVERAGE: Record<string, EmailCoverage> = {
   'portal:customer-ready-for-collection': { whatsapp: ['ready_for_collection'] },
   'portal:customer-collection-overdue': { whatsapp: ['cancelled_vehicle_waiting'] },
   'portal:customer-vehicle-checked-out': { whatsapp: ['vehicle_collected'] },
+  'portal:customer-feedback-request': { whatsapp: ['feedback_request'] },
   'portal:customer-job-card-cancelled': { whatsapp: ['job_cancelled'] },
   'portal:customer-job-card-closed': { whatsapp: ['job_closed'] },
   'portal:customer-estimate-approved': { whatsapp: ['estimate_ready'] },

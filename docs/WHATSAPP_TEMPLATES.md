@@ -10,7 +10,7 @@ Every automatic WhatsApp message the portal and the customer portal send. WhatsA
 - **Category:** UTILITY for messages about the customer’s own vehicle, job, money or request; MARKETING for announcements (Meta’s rule). Meta may change a category when it reviews a template; that is fine.
 - **Replies:** the portal does not read WhatsApp replies; the footer asks people to call. If the business number is also on the WhatsApp Business app (coexistence), replies arrive there.
 
-## The 28 templates
+## The 29 templates
 
 | Name in Meta | Category | Header | For | When it is sent |
 | --- | --- | --- | --- | --- |
@@ -23,6 +23,7 @@ Every automatic WhatsApp message the portal and the customer portal send. WhatsA
 | `dpa_ready_for_collection` | UTILITY | None | Customers | The vehicle is ready for collection; also the collection reminder from Vehicles in custody. |
 | `dpa_cancelled_vehicle_waiting` | UTILITY | None | Customers | A cancelled Job Card (or Vehicle Service) whose vehicle is still at the branch: the collection notice. |
 | `dpa_vehicle_collected` | UTILITY | None | Customers | The vehicle is checked out (collected). |
+| `dpa_feedback_request` | UTILITY | None | Customers | A day after the vehicle is released: how did we do (1 to 5 stars, with an optional comment). |
 | `dpa_job_cancelled` | UTILITY | None | Customers | A Job Card (or Vehicle Service) is cancelled. |
 | `dpa_job_closed` | UTILITY | None | Customers | A Job Card (or Vehicle Service) is closed: the work and payment are settled. |
 | `dpa_estimate_ready` | UTILITY | Document (PDF) | Customers | The Manager-approved estimate is sent to the customer (with the estimate PDF), from the Job Card or a Vehicle Service; also "Send now on WhatsApp" for the estimate. |
@@ -281,6 +282,31 @@ Thank you for choosing {{6}}. We look forward to seeing you again.
 | `{{4}}` | collectedBy | Tolani Bamgbose |
 | `{{5}}` | nextService | due at 95,000 km or by 20 May 2027, whichever comes first. |
 | `{{6}}` | Your organisation’s name | D'Phoenix Autocare |
+
+### `dpa_feedback_request`
+
+- **Category:** UTILITY
+- **Language:** English (`en`)
+- **Header:** None
+- **Sent:** A day after the vehicle is released: how did we do (1 to 5 stars, with an optional comment).
+
+**Body**
+
+```text
+Hello {{1}}, thank you for bringing your {{2}} to {{3}}. How did we do on {{4}}? Please rate your visit from 1 to 5 stars; it takes less than a minute: {{5}}
+
+Thank you.
+```
+
+**Footer:** Automatic message. Please call the workshop to reach us.
+
+| Variable | What it is | Sample |
+| --- | --- | --- |
+| `{{1}}` | Greeting name (a person’s first name, or the organisation’s name) | Tolani |
+| `{{2}}` | vehicle | Toyota Camry (EKY 482 KJ) |
+| `{{3}}` | Your organisation’s name | D'Phoenix Autocare |
+| `{{4}}` | record | Job Card JC-2026-000123 |
+| `{{5}}` | link | https://www.example.com/feedback/abc123 |
 
 ### `dpa_job_cancelled`
 

@@ -26,6 +26,7 @@ export const JOBS: { key: string; name: string; when: string; does: string }[] =
   { key: 'error-log-cleanup', name: 'Error log clean-up', when: '8:00 am daily, with the pricing digest (Vercel)', does: 'Removes error references older than 90 days from the Error log.' },
   { key: 'enyo-cleanup', name: 'Enyo chat clean-up', when: '8:00 am daily, with the pricing digest (Vercel)', does: 'Removes Enyo conversations 12 months after their last message (staff and customers) and website chats after 90 days.' },
   { key: 'mail-retention', name: 'Mail clean-up', when: '8:00 am daily, with the pricing digest (Vercel)', does: 'Removes stored copies of emails older than 90 days. The mailbox itself is not touched.' },
+  { key: 'feedback-requests', name: 'Feedback requests', when: '8:00 am daily, with the pricing digest (Vercel)', does: 'A day after a vehicle is released, asks the customer how we did (1 to 5 stars), by email and WhatsApp.' },
   { key: 'reminder-retention', name: 'Reminder clean-up', when: '8:00 am daily, with the pricing digest (Vercel)', does: 'Removes reminders that were done or cancelled more than 12 months ago.' },
   { key: 'site-visit-retention', name: 'Website visit clean-up', when: '8:00 am daily, with the pricing digest (Vercel)', does: 'Removes anonymous website page views older than 13 months.' },
   { key: 'whatsapp-retention', name: 'WhatsApp log clean-up', when: '8:00 am daily, with the pricing digest (Vercel)', does: 'Removes WhatsApp message records (template, last four digits, outcome) older than 90 days.' },

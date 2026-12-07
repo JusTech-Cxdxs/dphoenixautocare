@@ -16,6 +16,8 @@ const PREFIXES: [string, ApprovalArea][] = [
   ['cancel-', 'Workshop'],
   ['close-', 'Workshop'],
   ['review-', 'Workshop'],
+  ['qc-', 'Workshop'],
+  ['release-', 'Workshop'],
   ['est-sub-', 'Workshop'],
   ['sest-sub-', 'Workshop'],
   ['est-mgr-', 'Workshop'],

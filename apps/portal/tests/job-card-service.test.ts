@@ -109,7 +109,9 @@ test('a service Job Card anchors only once checked out, never cancelled or escal
   // Fenced like the service rows: the branch, or one vehicle.
   assert.match(anchors, /\.\.\.\(scope\.branchId \? \{ branchId: scope\.branchId \} : \{\}\)/);
   assert.match(anchors, /\.\.\.\(scope\.vehicleId \? \{ vehicleId: scope\.vehicleId \} : \{\}\)/);
-  assert.match(anchors, /\.\.\.SERVICE_JOB_CARD_WHERE/);
+  // Stage 3: the tracker follows service Job Cards and jobs released with a next service given (TRACKED = SERVICE or that).
+  assert.match(anchors, /\.\.\.TRACKED_JOB_CARD_WHERE/);
+  assert.match(declaration(cycle, 'export const TRACKED_JOB_CARD_WHERE'), /OR: \[\s*SERVICE_JOB_CARD_WHERE,/);
   assert.match(anchors, /orderBy: \{ checkedOutAt: 'desc' \}/);
   assert.match(anchors, /computeServiceCycle\(j\.mileageAtCheckIn, j\.checkedOutAt, j\)/);
   assert.match(anchors, /id: `jc:\$\{j\.id\}`/);
@@ -151,7 +153,7 @@ test('Attend To, Stop tracking, links, reminders and the 30-day count all know s
   const attend = vs.slice(vs.indexOf('export async function attendToOverdueVehicle'), vs.indexOf('export type VehicleServiceCustodyEntry'));
   assert.ok(attend.indexOf("authorizeOnJobCard('workshop.customer.manage', jcId, 'attendToOverdueVehicle')") > -1, 'checked on the Job Card itself');
   assert.ok(attend.indexOf('authorizeOnJobCard(') < attend.indexOf('serviceAttendedAt: new Date()'), 'checked before the write');
-  assert.match(attend, /where: \{ id: jcId, \.\.\.SERVICE_JOB_CARD_WHERE \}/);
+  assert.match(attend, /where: \{ id: jcId, \.\.\.TRACKED_JOB_CARD_WHERE \}/);
   assert.match(vs, /vehicle: \{ OR: \[\{ vehicleServices: \{ some: \{ branchId \} \} \}, \{ jobCards: \{ some: \{ branchId, isService: true \} \} \}\] \}/);
   assert.match(read('app/(app)/workshop/service-tracker/page.tsx'), /href=\{serviceAnchorHref\(v\)\}/);
   const remind = read('lib/service-reminders-core.ts');

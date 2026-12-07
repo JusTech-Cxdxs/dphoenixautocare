@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { CUSTOMER, SOLO_DESK, SOLO_OWNER, ORGANISATION_SLUG } from './people';
 import { as, open, expectNoUrlError, waitOutcome } from './helpers';
 import { db, freshVehicle, jobCardIdFromUrl } from './db';
-import { expectStatus, jcForm, recordPayment, statusPanel, suggestion } from './workflows';
+import { expectStatus, jcForm, passQc, recordPayment, releaseVehicle, statusPanel, suggestion } from './workflows';
 import { INVENTORY_ENABLED } from './edition';
 
 /**
@@ -224,25 +224,54 @@ test('skips the wait for the customer\'s answer: a reason is required, and is ke
   await expect(trail.getByText('Customer said yes on the phone; deposit to follow').first()).toBeVisible();
 });
 
-test('records progress, takes the payment, completes, closes and checks the vehicle out: nobody else is needed', async ({ page }) => {
+test('work done goes to QC by the MD; Front Desk marks it ready and takes the payment; only the MD releases', async ({ page }) => {
   await as(page, SOLO_DESK);
   await open(page, S.url);
   // Every forward step is on the Job timeline, once: the Status panel repeats none of them.
   await expect(statusPanel(page).getByTestId('status-next-in-timeline')).toBeVisible();
   await expect(statusPanel(page).getByRole('button', { name: /Work done|Passed quality check|Ready for Collection|Check out vehicle/ })).toHaveCount(0);
-  await page.getByTestId('flow-ready').getByRole('button', { name: 'Work checked: ready for collection' }).click();
+  // Ready needs QC passed first: the one step now is "send to QC".
+  await expect(page.getByTestId('flow-ready')).toHaveCount(0);
+  await page.getByTestId('flow-send-to-qc').getByRole('button', { name: 'Work done: send to QC' }).click();
+  await waitOutcome(page, /status=flow-qc-sent/);
+  await expectStatus(page, 'Quality Check');
+  await expect(page.getByTestId('flow-qc-waiting')).toContainText('Waiting for QC by the MD');
+
+  // QC is the MD's (the default setting): the MD finds it in the QC queue and passes it.
+  await as(page, SOLO_OWNER);
+  await open(page, '/workshop/qc');
+  await expect(page.getByTestId('qc-queue-row').filter({ hasText: S.plate })).toBeVisible();
+  await passQc(page, S.id);
+
+  // Front Desk: ready for collection and the payment, but never the release.
+  await as(page, SOLO_DESK);
+  await open(page, S.url);
+  await page.getByTestId('flow-ready').getByRole('button', { name: 'QC passed: ready for collection' }).click();
   await waitOutcome(page, /status=flow-ready/);
   await expectStatus(page, 'Ready for Collection');
   await recordPayment(page, 'FULL', 'CASH', 'Paid at collection');
   await expect(page.getByText('Paid in full — nothing further to record.')).toBeVisible();
-  // One step releases the vehicle: no request, no Manager, no separate close.
+  await expect(page.getByTestId('flow-release')).toHaveCount(0);
+  await expect(page.getByTestId('flow-release-waiting')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Release the vehicle' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Request close' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Close this job' })).toHaveCount(0);
-  const release = page.getByTestId('flow-collect');
-  await release.getByLabel('Name of the person collecting the vehicle').fill('Ada Driver');
-  await release.getByRole('button', { name: 'Release the vehicle' }).click();
-  await waitOutcome(page, /status=flow-collected/);
+  // Front Desk never sees the release page: opened by its address, it is "Page not found" (the job card
+  // pages stream behind a loading screen, so the answer is shown in the page rather than as a 404 status).
+  await page.goto(`/workshop/job-cards/${S.id}/release`);
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  await expect(page.getByTestId('release-form')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Release the vehicle' })).toHaveCount(0);
+
+  // The MD releases: who and when are recorded.
+  await as(page, SOLO_OWNER);
+  await open(page, S.url);
+  await expect(page.getByTestId('flow-release')).toBeVisible();
+  await releaseVehicle(page, S.id, 'Ada Driver');
   await expect(statusPanel(page).locator('span').first()).toHaveText('Checked Out', { timeout: 30_000 });
+  const rel = await db().jobCardRelease.findUniqueOrThrow({ where: { jobCardId: S.id }, select: { releasedByName: true, collectedByName: true, feedbackToken: true } });
+  expect(rel.releasedByName).toBe(SOLO_OWNER.name);
+  expect(rel.collectedByName).toBe('Ada Driver');
+  expect(rel.feedbackToken).toBeTruthy();
   expect(await db().jobCard.count({ where: { id: S.id, status: 'CHECKED_OUT' } })).toBe(1);
 });
 
@@ -316,8 +345,13 @@ test('other roles are switched off until switched on; a role people hold cannot 
     await expect(suggestion(page, 'Front Desk (Admin)')).toBeVisible();
     await firstRole.fill('Calendar');
     await expect(suggestion(page, 'Calendar User')).toHaveCount(0);
-    await page.goto('/roles');
-    await page.locator('#other-roles').getByRole('button', { name: 'Switch on Calendar User' }).click();
+    await open(page, '/roles');
+    // A click made while the page is still starting up can be lost: click again until the switch answers.
+    const switchOn = page.locator('#other-roles').getByRole('button', { name: 'Switch on Calendar User' });
+    await expect(async () => {
+      if (!/status=role-on/.test(page.url())) await switchOn.click({ timeout: 5_000 });
+      await page.waitForURL(/status=(role-on|role-off)|error=/, { timeout: 10_000 });
+    }).toPass({ timeout: 45_000 });
     await waitOutcome(page, /status=role-on/);
     expect((await db().organisation.findUniqueOrThrow({ where: { id: org.id }, select: { extraRoles: true } })).extraRoles).toContain('calendar-user');
     // A role with people in it stays on.

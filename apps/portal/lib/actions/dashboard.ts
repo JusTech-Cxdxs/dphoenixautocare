@@ -1,4 +1,5 @@
 'use server';
+import { getQcReleaseDashboardItems } from './quality-check';
 import { getDataExchangeDashboardItems } from '@/lib/actions/data-exchange';
 import { separateVehicleServiceOn } from '@/lib/service-entry';
 import { logFailure } from '@/lib/log';
@@ -6,7 +7,7 @@ import { logFailure } from '@/lib/log';
 import { countOpenIntegrityAlerts } from './integrity';
 import { prisma } from '@ejo/database';
 import { jobCardActive, serviceInside } from '@/lib/custody';
-import { allows, getPrincipal, myOrganisationId, orgWhere, reachWhere } from '@/lib/authz/server';
+import { allows, getPrincipal, myOrganisationId, orgWhere, jobReach, reachWhere } from '@/lib/authz/server';
 import { STORE_COST_PERMISSIONS } from '@/lib/authz/catalogue';
 import { reaches } from '@/lib/notification-rules';
 import { getWarrantyDashboardItems } from './warranty';
@@ -252,6 +253,8 @@ async function getDashboardNotificationsInner(): Promise<DashboardNotification[]
   // Scheduling: today's appointments (host or participant) still to come.
   for (const w of await workflowP) notifications.push({ ...w, kind: 'WORKFLOW' });
   for (const w of await myWorkP) notifications.push({ ...w, kind: 'WORKFLOW' });
+  // Stage 3: QC waiting (for the person who does QC) and vehicles ready to release (the MD's).
+  for (const w of await getQcReleaseDashboardItems().catch(() => [])) notifications.push({ ...w, kind: 'WORKFLOW' });
   // Data Exchange: imports waiting for this approver (never their own), and their own approved or sent back.
   for (const w of await getDataExchangeDashboardItems().catch(() => [])) notifications.push({ ...w, kind: 'WORKFLOW' });
   // Assembly plant (only where that module is on): PDIs waiting for this approver (never one they inspected), and their own PDIs sent back to rework.
@@ -351,7 +354,7 @@ export async function getDashboardTrend(): Promise<DashboardTrendPoint[]> {
   // Same reach as the lists (a branch-scoped person sees their branch).
   // Amounts only for people allowed to see business figures; they are never
   // sent to anyone else's browser.
-  const [reach, money] = await Promise.all([reachWhere('workshop.job_card.view'), allows('analytics.business.view').then(async (a) => a || allows('money.totals.view'))]);
+  const [reach, money] = await Promise.all([jobReach(), allows('analytics.business.view').then(async (a) => a || allows('money.totals.view'))]);
   const viaJob = reach.branchId ? { OR: [{ jobCard: reach }, { vehicleService: reach }] } : {};
   const none = Promise.resolve([] as { recordedAt: Date; amount: unknown }[]);
   const [jobCards, services, payments, refunds] = await Promise.all([
@@ -403,7 +406,7 @@ export async function getPlatformGlance(): Promise<GlanceTile[]> {
   const n = (p: Promise<number>) => p.catch(() => 0);
   // Each tile counts what its list would show this person (same reach rules).
   const [work, store, gate, me] = await Promise.all([
-    reachWhere('workshop.job_card.view'),
+    jobReach(),
     reachWhere('store.view'),
     reachWhere('security.view'),
     requireUser().then((u) => prisma.user.findUnique({ where: { id: u.id }, select: { id: true, organisationId: true, branchId: true, departmentId: true, roles: { select: { role: { select: { slug: true } } } } } })),

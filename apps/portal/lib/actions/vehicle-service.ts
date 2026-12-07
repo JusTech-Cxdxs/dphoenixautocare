@@ -7,7 +7,7 @@ import { logFailure } from '@/lib/log';
 import { claimed, lockExisting } from '@/lib/integrity';
 import { retryOnNumberClash } from '@/lib/integrity-core';
 import { withdrawOpenSourcing } from '@/lib/sourcing-lifecycle';
-import { authorize, canSeeRecord, reachWhere, authorizeOnService, authorizeOnJobCard, refuse, branchWithinReach, orgWhere, seeService, seeVehicle, refuseDuringAssist, inMyOrganisation } from '@/lib/authz/server';
+import { authorize, canSeeRecord, jobReach, reachWhere, serviceVisible, authorizeOnService, authorizeOnJobCard, refuse, branchWithinReach, orgWhere, seeService, seeVehicle, refuseDuringAssist, inMyOrganisation } from '@/lib/authz/server';
 
 import { notifyGateOfRelease } from '@/lib/security-notify';
 import { billingOf, jobCardTotals, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT } from '@/lib/estimate-billing';
@@ -15,7 +15,7 @@ import { prisma, type VehicleServiceStatus } from '@ejo/database';
 import { featureOn } from '@/lib/modules';
 import { requireUser, createJobCard, currentUserIsMasterAdmin, requireJobCardApprover, listEligibleManagersForBranch, requireEligibleManager } from './workshop';
 import { writeAuditLog, getWorkshopBranchId, getWorkshopDepartmentForVehicleType, isEligibleSupervisor, getWorkshopOrgContext } from '@/lib/workshop-core';
-import { computeServiceCycle, historyAnchorId, jobCardAnchorId, serviceAnchorHref, SERVICE_JOB_CARD_WHERE, loadServiceTracking, assertServiceNotEscalated, ESCALATION_CLAIM_MS, type WorkshopVisit } from '@/lib/vehicle-service-cycle';
+import { computeServiceCycle, historyAnchorId, jobCardAnchorId, serviceAnchorHref, TRACKED_JOB_CARD_WHERE, loadServiceTracking, assertServiceNotEscalated, ESCALATION_CLAIM_MS, type WorkshopVisit } from '@/lib/vehicle-service-cycle';
 import { custodyReminderState, notDueYetMessage } from '@/lib/custody-reminders';
 import { pluralize } from '@/lib/utils/pluralize';
 import { READY_FOR_COLLECTION_GRACE_WORKING_DAYS } from '@/lib/workshop-constants';
@@ -824,7 +824,7 @@ export async function attendToOverdueVehicle(serviceId: string): Promise<void> {
   const jcId = jobCardAnchorId(serviceId);
   if (jcId) {
     await authorizeOnJobCard('workshop.customer.manage', jcId, 'attendToOverdueVehicle');
-    const jc = await prisma.jobCard.findFirst({ where: { id: jcId, ...SERVICE_JOB_CARD_WHERE }, select: { id: true, jobNumber: true, serviceAttendedAt: true } });
+    const jc = await prisma.jobCard.findFirst({ where: { id: jcId, ...TRACKED_JOB_CARD_WHERE }, select: { id: true, jobNumber: true, serviceAttendedAt: true } });
     if (!jc) throw new VehicleServiceActionError('That Job Card is not tracked for service.');
     if (jc.serviceAttendedAt) throw new VehicleServiceActionError('This overdue prediction has already been attended to.');
     await prisma.jobCard.update({ where: { id: jc.id }, data: { serviceAttendedAt: new Date() } });
@@ -1090,7 +1090,7 @@ export async function listVehicleServices(branchId: string, search?: string, veh
   await requireUser();
   branchId = await branchWithinReach('workshop.job_card.view', branchId);
   const q = search?.trim();
-  const reach = await reachWhere('workshop.job_card.view');
+  const reach = await jobReach();
   return prisma.vehicleService.findMany({
     where: {
       // Both must hold: the requested branch, within this person's reach.
@@ -2331,6 +2331,7 @@ export async function updatePrimaryServiceInterval(
 export async function getVehicleService(serviceId: string) {
   const rec = await getVehicleServiceUnscoped(serviceId);
   if (!rec) return rec;
-  const allowed = await canSeeRecord('workshop.job_card.view', { branchId: (rec as { branchId?: string | null }).branchId ?? null }, `VehicleService:${serviceId}`);
+  // The people on the job count: a technician opens only the services assigned to them.
+  const allowed = await serviceVisible(serviceId, `VehicleService:${serviceId}`);
   return allowed ? rec : null;
 }
