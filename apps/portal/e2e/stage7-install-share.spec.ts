@@ -345,9 +345,12 @@ test.describe('the set-password link on WhatsApp', () => {
     await page.goto('/workshop/staff');
     await expect(page.getByRole('heading', { name: "You don't have access to this page" })).toBeVisible();
     // The link from WhatsApp opens the page to choose a password.
+    // (A fresh tab, signed out, as when the link is tapped in WhatsApp.)
     await page.context().clearCookies();
-    await page.goto(S.link.replace(/^https?:\/\/[^/]+/, ''));
-    await expect(page).toHaveURL(/\/reset-password/);
-    await expect(page.getByLabel(/password/i).first()).toBeVisible();
+    const tab = await page.context().newPage();
+    await page.close();
+    await tab.goto(S.link.replace(/^https?:\/\/[^/]+/, ''));
+    await expect(tab).toHaveURL(/\/reset-password/);
+    await expect(tab.getByLabel(/password/i).first()).toBeVisible();
   });
 });
