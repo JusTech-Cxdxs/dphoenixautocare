@@ -5,7 +5,7 @@ import { InstallGuidePanel } from '@/components/install/AppInstall';
 import { signedInSession } from '@/lib/assist/server';
 import { pushPublicKey } from '@/lib/push';
 import { portalConfig } from '@/lib/site-config';
-import { appNames } from '@ejo/utils/pwa';
+import { appNames, detectDevice, opensFrom } from '@ejo/utils/pwa';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,7 +26,7 @@ export default async function InstallPage() {
   return (
     <AuthShell
       title="Install the app"
-      subtitle={`${appName} on your phone, tablet or computer: it opens from your home screen like any other app. Free, nothing to download from an app store.`}
+      subtitle={`${appName} on your phone, tablet or computer: it opens ${opensFrom(detectDevice(userAgent))} like any other app. Free, nothing to download from an app store.`}
     >
       <InstallGuidePanel
         appName={appName}

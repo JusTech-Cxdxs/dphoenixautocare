@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useState, useTransition } from 'react';
 import { makeWelcomeWhatsAppMessage, makeWhatsAppMessage, sendWhatsAppNow, type WhatsAppPrepared, type WhatsAppSentNow } from '@/lib/actions/whatsapp';
 import { staffSetPasswordOnWhatsApp } from '@/lib/actions/users-admin';
-import { whatsAppWebUrl } from '@/lib/share-pdf';
+import { linkWays, waysNote, whatsAppWebUrl, type WhatsAppWay } from '@/lib/share-pdf';
 import { detectDevice } from '@ejo/utils/pwa';
 import { SharePdfActions } from './SharePdfActions';
 
@@ -19,12 +19,13 @@ const plain = 'inline-flex items-center rounded-[var(--ejo-radius-md)] border bo
  * A prepared message without a PDF (a set-password link): on a phone the
  * WhatsApp app (wa.me); on a computer WhatsApp Web first, the app beside it.
  */
-function WhatsAppLinks({ url, testId, className }: { url: string; testId: string; className: string }) {
+function WhatsAppLinks({ url, testId, className, onWays }: { url: string; testId: string; className: string; onWays?: (ways: WhatsAppWay[]) => void }) {
   const [mobile, setMobile] = useState(false);
   useEffect(() => { setMobile(detectDevice(navigator.userAgent, { maxTouchPoints: navigator.maxTouchPoints }).mobile); }, []);
   const web = mobile ? null : whatsAppWebUrl(url);
+  useEffect(() => { onWays?.(linkWays({ mobile: !web })); }, [web, onWays]);
   return (
-    <span className="inline-flex flex-wrap items-center gap-2">
+    <span className="inline-flex max-w-full flex-wrap items-center gap-2">
       {web ? <a href={web} target="_blank" rel="noopener noreferrer" data-testid={`${testId}-web`} className={className}>Send on WhatsApp Web</a> : null}
       <a href={url} target="_blank" rel="noopener noreferrer" data-testid={`${testId}-open`} className={web ? plain : className}>
         Open WhatsApp
@@ -58,6 +59,9 @@ export function WhatsAppSendButton({ prepare, label = 'Send on WhatsApp', testId
   const [state, setState] = useState<WhatsAppPrepared | null>(null);
   const [sent, setSent] = useState<WhatsAppSentNow | null>(null);
   const [pending, start] = useTransition();
+  // The buttons this device shows once the message is ready: the note describes exactly those.
+  const [ways, setWays] = useState<WhatsAppWay[]>([]);
+  const onWays = useCallback((w: WhatsAppWay[]) => setWays(w), []);
   const run = () => start(async () => {
     setState(null);
     setState('document' in prepare ? await makeWhatsAppMessage(prepare.document) : 'staff' in prepare ? await staffSetPasswordOnWhatsApp(prepare.staff) : await makeWelcomeWhatsAppMessage(prepare.access));
@@ -69,7 +73,7 @@ export function WhatsAppSendButton({ prepare, label = 'Send on WhatsApp', testId
   });
   const now = sendNow && 'document' in prepare;
   return (
-    <span className="inline-flex flex-col items-start gap-1" data-testid={`${testId}-panel`}>
+    <span className="inline-flex max-w-full flex-col items-start gap-1" data-testid={`${testId}-panel`}>
       {now ? (
         <span className="inline-flex flex-col items-start gap-1">
           <button type="button" onClick={runNow} disabled={pending || sent?.ok === true} data-testid={`${testId}-now`} className={green}>
@@ -81,17 +85,17 @@ export function WhatsAppSendButton({ prepare, label = 'Send on WhatsApp', testId
         </span>
       ) : null}
       {state?.ok && 'document' in prepare ? (
-        <SharePdfActions doc={prepare.document} whatsAppUrl={state.url} testId={testId} />
+        <SharePdfActions doc={prepare.document} whatsAppUrl={state.url} testId={testId} onWays={onWays} />
       ) : state?.ok ? (
-        <WhatsAppLinks url={state.url} testId={testId} className={green} />
+        <WhatsAppLinks url={state.url} testId={testId} className={green} onWays={onWays} />
       ) : (
         <button type="button" onClick={run} disabled={pending} data-testid={testId} className={green}>
           {pending ? 'Preparing the message…' : label}
         </button>
       )}
       {state ? (
-        <span role={state.ok ? 'status' : 'alert'} className={`max-w-xs text-[11px] ${state.ok ? 'text-[var(--ejo-text-muted)]' : 'text-[var(--ejo-error)]'}`}>
-          {state.ok ? state.note : state.message}
+        <span role={state.ok ? 'status' : 'alert'} className={`max-w-xs text-[11px] ${state.ok ? 'text-[var(--ejo-text-muted)]' : 'text-[var(--ejo-error)]'}`} data-testid={`${testId}-note`}>
+          {state.ok ? [state.note, waysNote(ways, 'document' in prepare ? 'document' : 'link')].filter(Boolean).join(' ') : state.message}
           {state.ok ? (
             <>
               {' '}

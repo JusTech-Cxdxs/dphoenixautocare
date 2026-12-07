@@ -7,19 +7,21 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { createDecipheriv, createECDH, createHmac, createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
-import { appNames, brandWord, cleanPushSubscription, detectDevice, installBanner, installSteps, isPushEndpoint, pushSupport, INSTALL_BANNER_KEY } from '@ejo/utils/pwa';
+import { appNames, brandWord, cleanPushSubscription, detectDevice, installBanner, installSteps, isPushEndpoint, opensFrom, pushSupport, INSTALL_BANNER_KEY } from '@ejo/utils/pwa';
 import { encryptPushPayload, pushPayload, sendWebPush, vapidAuthorization, vapidConfig } from '@ejo/utils/web-push';
-import { whatsAppWays, whatsAppWebUrl, WHATSAPP_WEB_NOTE } from '../lib/share-pdf';
+import { linkWays, waysNote, whatsAppWays, whatsAppWebUrl, WHATSAPP_WEB_NOTE } from '../lib/share-pdf';
 import { customerPush, pathOnSite, staffPush } from '../lib/push-messages';
 import { estimateMessage, invoiceMessage, receiptMessage } from '../lib/whatsapp-messages';
 import { staffSetPasswordMessage } from '../lib/staff-whatsapp';
 import { installAppLink, renderEmailLayout } from '../lib/email-templates/layout';
 import { renderStaffAccessEmail } from '../lib/email-templates/staff-access';
 import { renderCustomerWelcomeEmail } from '../lib/email-templates/customer-welcome';
+import { renderPasswordResetEmail } from '../lib/email-templates/password-reset';
+import { earlierPrefixes, formatEmployeeId, uniqueBranchPrefixes } from '../lib/employee-id';
 import { DATA_INVENTORY } from '../lib/governance/data-inventory';
 
 const root = join(__dirname, '..', '..');
@@ -103,11 +105,17 @@ test('Android, iPhone and iPad, and computers are told apart (an iPad says it is
 
 test('the steps: Android Chrome "Install"; iPhone Safari Share → Add to Home Screen; computers the install icon', () => {
   const app = "D'Phoenix Staff";
-  const android = installSteps(detectDevice(UA.androidChrome), app);
+  // Chrome offered its install window: the page shows "Install", and the steps say to tap it.
+  const android = installSteps(detectDevice(UA.androidChrome), app, { offered: true });
   assert.equal(android.device, 'Android (Chrome)');
   assert.equal(android.canPrompt, true);
   assert.match(android.steps.join(' '), /Tap “Install” below/);
-  assert.match(android.steps.join(' '), /“Install app”/);
+  // Not offered (already installed, or Chrome has not offered it): the menu, never "below".
+  const androidMenu = installSteps(detectDevice(UA.androidChrome), app);
+  assert.doesNotMatch(androidMenu.steps.join(' '), /below/);
+  assert.match(androidMenu.steps[0]!, /menu \(⋮\)/);
+  assert.match(androidMenu.steps[1]!, /“Install app” \(or “Add to Home screen”\)/);
+  assert.match(androidMenu.note!, /may already be installed/);
 
   const iphone = installSteps(detectDevice(UA.iphoneSafari), app);
   assert.equal(iphone.device, 'iPhone or iPad (Safari)');
@@ -115,13 +123,20 @@ test('the steps: Android Chrome "Install"; iPhone Safari Share → Add to Home S
   assert.match(iphone.steps[0]!, /Share button/);
   assert.match(iphone.steps[1]!, /“Add to Home Screen”/);
   assert.match(iphone.steps[2]!, /Tap “Add”\. The D'Phoenix Staff icon appears on your home screen/);
-  assert.match(iphone.note!, /iOS 16\.4 or later/);
+  assert.equal(iphone.note, null, 'nothing about notifications while they are not set up');
+  assert.match(installSteps(detectDevice(UA.iphoneSafari), app, { push: true }).note!, /iOS 16\.4 or later/);
+  assert.equal(installSteps(detectDevice(UA.iphoneChrome), app).note, null);
   assert.match(installSteps(detectDevice(UA.iphoneChrome), app).steps.join(' '), /Add to Home Screen/);
 
   const desktop = installSteps(detectDevice(UA.windowsChrome), app);
   assert.equal(desktop.device, 'Computer (Google Chrome)');
   assert.equal(desktop.canPrompt, true);
-  assert.match(desktop.steps[0]!, /install icon at the right end of the address bar/);
+  assert.match(desktop.steps[0]!, /^Click the install icon at the right end of the address bar/);
+  assert.doesNotMatch(desktop.steps.join(' '), /below/);
+  assert.match(desktop.steps[1]!, /menu \(⋮\), then “Install D'Phoenix Staff…”/);
+  assert.match(desktop.note!, /may already be installed/);
+  assert.match(installSteps(detectDevice(UA.windowsChrome), app, { offered: true }).steps[0]!, /^Click “Install” below/);
+  assert.match(installSteps(detectDevice(UA.windowsEdge), app).steps[1]!, /menu \(…\), then Apps → “Install D'Phoenix Staff”/);
   assert.equal(installSteps(detectDevice(UA.windowsEdge), app).device, 'Computer (Microsoft Edge)');
   assert.match(installSteps(detectDevice(UA.macSafari), app).steps[0]!, /File → “Add to Dock”/);
   assert.match(installSteps(detectDevice(UA.linuxFirefox), app).steps[0]!, /Open this page in Google Chrome or Microsoft Edge/);
@@ -564,4 +579,157 @@ test('only the people allowed to invite get the WhatsApp option: the MD for staf
   const records = src('app/(app)/workshop/staff/page.tsx');
   assert.match(records, /\{s\.verification\.label !== 'Verified' && \(s\.phone \|\| s\.secondPhone\) \? \(\s*<div className="mt-2"><WhatsAppSendButton prepare=\{\{ staff: \{ userId: s\.id \} \}\}/);
   assert.match(src('components/WhatsAppSendButton.tsx'), /'staff' in prepare \? await staffSetPasswordOnWhatsApp\(prepare\.staff\)/);
+});
+
+// ── 8. Found by the role tests (Stage 7 fixes) ────────────────────────
+
+test('the Install page says "Install below" only when the button is there, "already installed" in the installed app, and notifications only when set up', () => {
+  const panel = src('components/install/AppInstall.tsx');
+  assert.match(panel, /const guide = installSteps\(device, appName, \{ offered: canInstall, push: Boolean\(publicKey\) \}\);/);
+  assert.match(panel, /guide\.canPrompt && canInstall \?/);
+  assert.match(panel, /standalone \? `\$\{appName\} is already installed on this device: you are using it now\.`/);
+  // The other devices' steps never say "below" (no button there) and say nothing about notifications unless set up.
+  assert.match(panel, /installSteps\(detectDevice\(o\.ua\), appName, \{ push: Boolean\(publicKey\) \}\)/);
+  // The notifications panel shows only when they are set up (pushSupport 'off' without VAPID keys).
+  assert.match(panel, /if \(support === null \|\| support === 'off'\) return null;/);
+  assert.equal(pushSupport(detectDevice(UA.iphoneSafari), { configured: false, standalone: false, hasPush: false }), 'off');
+});
+
+test('the banner and the Install pages say where the app opens from on this device', () => {
+  assert.equal(opensFrom(detectDevice(UA.androidChrome)), 'from your home screen');
+  assert.equal(opensFrom(detectDevice(UA.iphoneSafari)), 'from your home screen');
+  assert.equal(opensFrom(detectDevice(UA.ipadAsMac, { maxTouchPoints: 5 })), 'from your home screen');
+  assert.equal(opensFrom(detectDevice(UA.windowsChrome)), 'from your desktop or taskbar');
+  assert.equal(opensFrom(detectDevice(UA.macSafari)), 'from the Dock');
+  const panel = src('components/install/AppInstall.tsx');
+  assert.match(panel, /on this device: it opens \{from\} like any other app\./);
+  assert.match(panel, /setFrom\(opensFrom\(d\)\);/);
+  assert.doesNotMatch(panel, /opens from your home screen like any other app/);
+  assert.match(src('app/install/page.tsx'), /it opens \$\{opensFrom\(detectDevice\(userAgent\)\)\} like any other app/);
+});
+
+test('the Client Portal\'s Install page shows inside the portal (account menu, menu, bottom bar) when the customer is signed in', () => {
+  const page = web('app/customer-portal/install/page.tsx');
+  assert.match(page, /if \(me\) \{\s*const \{ who, initialUnread \} = await portalShellProps\(me\);\s*return \(\s*<PortalShell who=\{who\} initialUnread=\{initialUnread\}>/);
+  assert.match(page, /<CustomerAuthShell/, 'signed out: the sign-in frame');
+  // The dashboard's frame is built the same way.
+  assert.match(web('app/customer-portal/dashboard/layout.tsx'), /const \{ who, initialUnread \} = await portalShellProps\(me\);/);
+});
+
+test('the "message is ready" note names only the buttons this device shows', () => {
+  const docDesktop = waysNote(whatsAppWays({ mobile: false, canShareFile: false, whatsAppUrl: 'https://wa.me/234803?text=x' }), 'document');
+  assert.match(docDesktop, /^“Send on WhatsApp Web” opens WhatsApp Web with the message and its link to the PDF, and downloads the PDF/);
+  assert.match(docDesktop, /“Open WhatsApp” sends the same message from the WhatsApp app instead\.$/);
+  assert.doesNotMatch(docDesktop, /Share PDF|On a phone/);
+  const docPhone = waysNote(whatsAppWays({ mobile: true, canShareFile: true, whatsAppUrl: 'https://wa.me/234803?text=x' }), 'document');
+  assert.equal(docPhone, '“Share PDF on WhatsApp” sends the PDF itself with the message; “Open WhatsApp” sends the message with a link to the PDF.');
+  const docPhoneNoShare = waysNote(whatsAppWays({ mobile: true, canShareFile: false, whatsAppUrl: 'https://wa.me/234803?text=x' }), 'document');
+  assert.equal(docPhoneNoShare, '“Open WhatsApp” sends the message with a link to the PDF; “Download PDF” saves the file.');
+  assert.doesNotMatch(docPhone + docPhoneNoShare, /WhatsApp Web/);
+  // A set-password link: WhatsApp Web first on a computer, the WhatsApp app on a phone.
+  assert.deepEqual(linkWays({ mobile: false }), ['whatsapp-web', 'open-whatsapp']);
+  assert.deepEqual(linkWays({ mobile: true }), ['open-whatsapp']);
+  assert.equal(waysNote(linkWays({ mobile: false }), 'link'), '“Send on WhatsApp Web” opens WhatsApp Web with the message; “Open WhatsApp” sends the same message from the WhatsApp app instead.');
+  assert.equal(waysNote(linkWays({ mobile: true }), 'link'), '“Open WhatsApp” opens WhatsApp with the message: check it and send.');
+  // The server's notes name no button: the page adds the sentence for the buttons it shows.
+  const wa = src('lib/actions/whatsapp.ts');
+  assert.match(wa, /const STAFF_NOTE = 'The message is ready — nothing has been sent yet\.';/);
+  assert.match(wa, /const DOCUMENT_NOTE = 'The message is ready — nothing has been sent yet\.';/);
+  const fn = between(src('lib/actions/users-admin.ts'), 'export async function staffSetPasswordOnWhatsApp(', '\n}\n');
+  assert.doesNotMatch(between(fn, 'note: link.emailed === null', '};'), /“|Open WhatsApp|WhatsApp Web/);
+  const button = src('components/WhatsAppSendButton.tsx');
+  assert.match(button, /\[state\.note, waysNote\(ways, 'document' in prepare \? 'document' : 'link'\)\]\.filter\(Boolean\)\.join\(' '\)/);
+  assert.match(button, /<SharePdfActions doc=\{prepare\.document\} whatsAppUrl=\{state\.url\} testId=\{testId\} onWays=\{onWays\} \/>/);
+  assert.match(button, /<WhatsAppLinks url=\{state\.url\} testId=\{testId\} className=\{green\} onWays=\{onWays\} \/>/);
+  assert.match(src('components/SharePdfActions.tsx'), /useEffect\(\(\) => \{ onWays\?\.\(shown\.split\(','\) as WhatsAppWay\[\]\); \}, \[shown, onWays\]\);/);
+});
+
+test('on a phone the receipt row wraps: its words on top, the WhatsApp choices below, never squeezed or off the screen', () => {
+  const page = src('app/(app)/workshop/job-cards/[id]/page.tsx');
+  const row = between(page, '{payments.map((p: (typeof payments)[number]) => (', '))}');
+  assert.match(row, /className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 [^"]*" data-testid="payment-row"/);
+  assert.match(row, /<div className="min-w-0 flex-1 basis-56">/);
+  assert.match(row, /<div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">/);
+  assert.doesNotMatch(row, /shrink-0/, 'the buttons never keep the words from wrapping');
+  // The WhatsApp panels never grow wider than their place.
+  assert.match(src('components/WhatsAppSendButton.tsx'), /className="inline-flex max-w-full flex-col items-start gap-1" data-testid=\{`\$\{testId\}-panel`\}/);
+  assert.match(src('components/SharePdfActions.tsx'), /className="inline-flex max-w-full flex-col items-start gap-1" data-testid=\{`\$\{testId\}-share`\}/);
+});
+
+test('the Front Desk is told the true reason for a staff record without a login (the invitation first), and is still refused', () => {
+  const fn = between(src('lib/actions/users-admin.ts'), 'export async function staffSetPasswordOnWhatsApp(', '\n}\n');
+  const desk = between(fn, "await authorize('staff.records.manage'", "if (!invited) throw new Error('Only the MD can send this person a set-password link.');");
+  assert.match(desk, /if \(record && \(!record\.hasLogin \|\| isNoLoginEmail\(record\.email\)\)\) throw new Error\(`\$\{record\.fullName\} has no login yet\. Send the invitation first\.`\);/);
+  assert.ok(fn.indexOf('has no login yet. Send the invitation first.') < fn.indexOf("'Only the MD can send this person a set-password link.'"), 'the true reason comes first');
+  // The MD gets the same reason.
+  assert.match(fn, /if \(!u\.hasLogin \|\| isNoLoginEmail\(u\.email\)\) throw new Error\(`\$\{u\.fullName\} has no login yet\. Send the invitation first\.`\);/);
+});
+
+test('the staff "forgot password" email: in the organisation\'s name, with "Install the app"', () => {
+  const saved = process.env.NEXT_PUBLIC_PORTAL_URL;
+  process.env.NEXT_PUBLIC_PORTAL_URL = 'https://portal.example.com';
+  try {
+    const m = renderPasswordResetEmail({ fullName: 'Technician One', email: 'tech@example.com', url: 'https://portal.example.com/reset-password/t', companyName: "D'Phoenix Autocare", logoUrl: 'https://x/l.png' });
+    assert.equal(m.subject, "Reset your D'Phoenix Autocare staff password");
+    assert.match(m.html, /reset the password for your D&#39;Phoenix Autocare staff account/);
+    assert.match(m.html, /href="https:\/\/portal\.example\.com\/install"[^>]*>Install the app</);
+    // "EJO 100" only in the product line of the footer, as in every other email.
+    const words = m.html.replace(/<[^>]+>/g, ' ');
+    assert.equal((words.match(/EJO 100/g) ?? []).length, (renderEmailLayout({ previewText: 'p', companyName: "D'Phoenix Autocare", logoUrl: 'https://x/l.png', heading: 'h', bodyHtml: 'b', audience: 'staff' }).replace(/<[^>]+>/g, ' ').match(/EJO 100/g) ?? []).length);
+  } finally {
+    if (saved === undefined) delete process.env.NEXT_PUBLIC_PORTAL_URL; else process.env.NEXT_PUBLIC_PORTAL_URL = saved;
+  }
+});
+
+test('employee IDs: a branch coded like its organisation gives DPA-0002, not DPA-DPA-0002; earlier IDs stay and keep counting', () => {
+  const one = uniqueBranchPrefixes("D'Phoenix Autocare", [{ id: 'vi', name: 'Victoria Island Workshop', code: 'DPA' }]);
+  assert.equal(one.get('vi'), 'DPA');
+  assert.equal(formatEmployeeId(one.get('vi')!, 2), 'DPA-0002');
+  // Other branches keep ORG-BRANCH.
+  const two = uniqueBranchPrefixes("D'Phoenix Autocare", [{ id: 'vi', name: 'Victoria Island Workshop', code: 'DPA' }, { id: 'ik', name: 'Ikeja' }]);
+  assert.equal(two.get('ik'), 'DPA-IKE');
+  // Numbers carry on after the IDs already given as DPA-DPA-NNNN (they are never changed).
+  assert.deepEqual(earlierPrefixes('DPA'), ['DPA-DPA']);
+  assert.deepEqual(earlierPrefixes('DPA-IKE'), []);
+  const next = between(src('lib/staff-onboarding.ts'), 'export async function nextEmployeeId(', '\n}\n');
+  assert.match(next, /const pattern = `\^\(\$\{\[prefix, \.\.\.earlierPrefixes\(prefix\)\]\.join\('\|'\)\}\)-\[0-9\]\{1,9\}\$`;/);
+  assert.doesNotMatch(next, /update|updateMany/, 'IDs already given are never rewritten');
+});
+
+test('a refused section never throws a redirect from its layout (React error #310); its pages still redirect to the access-denied page', () => {
+  const layouts: string[] = [];
+  const walk = (dir: string) => {
+    for (const name of readdirSync(join(root, dir))) {
+      const rel = join(dir, name);
+      if (statSync(join(root, rel)).isDirectory()) walk(rel);
+      else if (name === 'layout.tsx') layouts.push(rel);
+    }
+  };
+  walk('app/(app)');
+  const guarded = layouts.filter((l) => /layoutGuard(Any)?\(/.test(src(l)));
+  assert.ok(guarded.length >= 20, `the guarded sections are found (${guarded.length})`);
+  for (const l of layouts) {
+    const s = src(l);
+    assert.doesNotMatch(s, /\b(guardPage|guardAnyPage|guardOrganisationWide)\(/, `${l}: a layout uses layoutGuard, never a redirecting guard`);
+  }
+  for (const l of guarded) assert.match(src(l), /const refused = await layoutGuard(Any)?\([^\n]+\);\n\s*if \(refused\) return refused;/, `${l}: the refusal replaces the section`);
+  // Each named section keeps its guard.
+  for (const [dir, key] of [['users', 'admin.users.manage'], ['roles', 'admin.roles.manage'], ['settings', 'admin.settings.manage'], ['audit-logs', 'audit.view']] as const) {
+    assert.ok(src(`app/(app)/${dir}/layout.tsx`).includes(`layoutGuard('${key}', '/${dir}')`), dir);
+  }
+  // The layout's refusal: shown in place, then an ordinary navigation to the access-denied page.
+  const lg = src('lib/authz/layout-guard.tsx');
+  assert.match(lg, /const to = await pageRefusal\(key, where\);\s*return to \? <AccessDeniedRedirect href=\{to\} \/> : null;/);
+  assert.match(lg, /const to = await anyPageRefusal\(keys, where\);\s*return to \? <AccessDeniedRedirect href=\{to\} \/> : null;/);
+  assert.doesNotMatch(lg, /redirect\(/);
+  const client = src('components/AccessDeniedRedirect.tsx');
+  assert.match(client, /useEffect\(\(\) => \{ router\.replace\(href\); \}, \[href, router\]\);/);
+  assert.match(client, /return <AccessDeniedView area=\{area\} \/>;/);
+  // Pages: unchanged, a redirect to the access-denied page (the refusal is recorded either way).
+  const server = src('lib/authz/server.ts');
+  assert.match(between(server, 'export async function guardPage(', '\n}\n'), /const to = await pageRefusal\(key, where\);\s*if \(to\) redirect\(to\);/);
+  assert.match(between(server, 'export async function guardAnyPage(', '\n}\n'), /const to = await anyPageRefusal\(keys, where\);\s*if \(to\) redirect\(to\);/);
+  assert.match(between(server, 'export async function pageRefusal(', '\n}\n'), /if \(d\.allowed\) return null;\s*await logDenied\(p\.userId, key, where, d\.reason\);\s*return deniedAddress\(key\);/);
+  assert.match(src('app/(app)/users/page.tsx'), /await guardPage\('admin\.users\.manage', '\/users'\);/);
+  assert.match(src('app/(app)/access-denied/page.tsx'), /<AccessDeniedView area=\{area\} \/>/);
 });

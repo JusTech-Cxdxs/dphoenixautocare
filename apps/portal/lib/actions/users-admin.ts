@@ -549,6 +549,9 @@ export async function staffSetPasswordOnWhatsApp(input: { userId: string }): Pro
     } else {
       await authorize('staff.records.manage', undefined, 'staff_records.set_password_whatsapp');
       const { organisationId } = await actorOrg();
+      // The true reason first, whoever asks: someone without a login has no set-password link to send.
+      const record = await prisma.user.findFirst({ where: { id: userId, organisationId: organisationId ?? '__none__', accountType: 'EMPLOYEE', binnedAt: null, erasedAt: null }, select: { fullName: true, email: true, hasLogin: true } });
+      if (record && (!record.hasLogin || isNoLoginEmail(record.email))) throw new Error(`${record.fullName} has no login yet. Send the invitation first.`);
       const invited = await prisma.user.findFirst({
         where: { id: userId, organisationId: organisationId ?? '__none__', accountType: 'EMPLOYEE', binnedAt: null, erasedAt: null, hasLogin: true, emailVerified: false, NOT: { roles: { some: { role: { OR: [{ isSuperAdmin: true }, { slug: { in: MD_ONLY_TARGET_ROLES } }] } } } } },
         select: { id: true },
@@ -573,7 +576,7 @@ export async function staffSetPasswordOnWhatsApp(input: { userId: string }): Pro
       ok: true,
       url,
       note: link.emailed === null
-        ? 'The message is ready, with the same set-password link as the email: nothing has been sent yet. Press “Open WhatsApp” and send it.'
+        ? 'The message is ready, with the same set-password link as the email: nothing has been sent yet.'
         : `The message is ready: nothing has been sent yet. The earlier link had run out, so a new one was made${link.emailed ? ' and emailed' : ''}; the email and this message carry the same link.`,
     };
   } catch (err) {

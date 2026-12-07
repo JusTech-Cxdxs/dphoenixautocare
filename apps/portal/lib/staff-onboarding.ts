@@ -7,7 +7,7 @@ import { redact } from '@/lib/errors';
 import { PERMISSIONS, type PermissionKey, type Principal } from '@/lib/authz/catalogue';
 import { describeAccess, roleLabel } from '@/lib/authz/describe-access';
 import { renderStaffAccessEmail } from '@/lib/email-templates/staff-access';
-import { formatEmployeeId, uniqueBranchPrefixes } from '@/lib/employee-id';
+import { earlierPrefixes, formatEmployeeId, uniqueBranchPrefixes } from '@/lib/employee-id';
 import { portalConfig } from '@/lib/site-config';
 import { portalBaseUrl } from '@/lib/portal-url';
 
@@ -20,7 +20,7 @@ const SET_PASSWORD_HOURS = 72;
 
 const portalUrl = portalBaseUrl;
 
-/** The next free employee ID for a branch (ORG-BRANCH-NNNN). The column is
+/** The next free employee ID for a branch (ORG-BRANCH-NNNN, or ORG-NNNN). The column is
  * unique, so two administrators adding people at the same moment can never
  * get the same number — the caller retries on a clash. */
 export async function nextEmployeeId(branchId: string): Promise<string> {
@@ -31,9 +31,11 @@ export async function nextEmployeeId(branchId: string): Promise<string> {
   // one gets a digit (ISO, ISO2) — and an existing branch's code never changes.
   const siblings = await prisma.branch.findMany({ where: { businessUnit: { organisationId: branch.businessUnit.organisationId } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, name: true, code: true } });
   const prefix = uniqueBranchPrefixes(branch.businessUnit.organisation.name, siblings).get(branchId)!;
+  // Prefixes are letters, digits and hyphens only (lib/employee-id), so they are safe inside the pattern.
+  const pattern = `^(${[prefix, ...earlierPrefixes(prefix)].join('|')})-[0-9]{1,9}$`;
   const rows = await prisma.$queryRaw<{ max: number | null }[]>`
     SELECT MAX(CAST(SUBSTRING("employeeId" FROM '([0-9]{1,9})$') AS INTEGER)) AS max
-    FROM "users" WHERE "employeeId" ~ ${`^${prefix}-[0-9]{1,9}$`}`;
+    FROM "users" WHERE "employeeId" ~ ${pattern}`;
   return formatEmployeeId(prefix, Number(rows[0]?.max ?? 0) + 1);
 }
 

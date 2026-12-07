@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { areaNotAtMyBranch, guardAnyPage } from '@/lib/authz/server';
+import { areaNotAtMyBranch } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { AreaNotHere } from '@/components/AreaNotHere';
 
 /**
@@ -8,7 +9,8 @@ import { AreaNotHere } from '@/components/AreaNotHere';
  * told so in place of the page.
  */
 export default async function Guard({ children }: { children: ReactNode }) {
-  await guardAnyPage(['workshop.view'], '/workshop');
+  const refused = await layoutGuardAny(['workshop.view'], '/workshop');
+  if (refused) return refused;
   const elsewhere = await areaNotAtMyBranch('workshop');
   if (elsewhere) return <AreaNotHere area="workshop" {...elsewhere} />;
   return children;

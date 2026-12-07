@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { usePathname } from 'next/navigation';
 import {
-  INSTALL_BANNER_KEY, PUSH_PROMPT_KEY, base64UrlToBytes, detectDevice, deviceLabel, installBanner, installSteps, pushSupport,
+  INSTALL_BANNER_KEY, PUSH_PROMPT_KEY, base64UrlToBytes, detectDevice, deviceLabel, installBanner, installSteps, opensFrom, pushSupport,
   type Device, type InstallGuide, type PushSupport,
 } from '@ejo/utils/pwa';
 
@@ -169,6 +169,8 @@ const quiet = `${btn} border border-[var(--ejo-border)] text-[var(--ejo-text)] h
  */
 export function InstallBanner({ appName, installHref, publicKey, api, home }: { appName: string; installHref: string; publicKey: string | null; api: string; home: string }) {
   const [mode, setMode] = useState<'none' | 'install' | 'push'>('none');
+  // Where the app will open from: the home screen on a phone, the desktop or taskbar on a computer.
+  const [from, setFrom] = useState('from your home screen');
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const { canInstall, installed, install } = useInstallOffer();
@@ -179,6 +181,7 @@ export function InstallBanner({ appName, installHref, publicKey, api, home }: { 
   useEffect(() => {
     if (!onHome) { setMode('none'); return; }
     const d = thisDevice();
+    setFrom(opensFrom(d));
     const standalone = isStandalone();
     if (installBanner({ standalone: standalone || installed, dismissed: remembered(INSTALL_BANNER_KEY), path: window.location.pathname, home, inApp: d.inApp })) {
       setMode('install');
@@ -216,7 +219,7 @@ export function InstallBanner({ appName, installHref, publicKey, api, home }: { 
         <img src="/icons/icon-192.png" alt="" width={28} height={28} className="h-7 w-7 shrink-0 rounded-md" />
         <p className="min-w-0 flex-1 basis-48 text-sm text-[var(--ejo-text)]">
           {mode === 'install'
-            ? <><span className="font-semibold">Install the {appName} app</span> on this device: it opens from your home screen like any other app.</>
+            ? <><span className="font-semibold">Install the {appName} app</span> on this device: it opens {from} like any other app.</>
             : <><span className="font-semibold">Get notifications</span> from {appName} on this device.</>}
         </p>
         <span className="flex shrink-0 items-center gap-2">
@@ -270,14 +273,17 @@ export function InstallGuidePanel({ appName, userAgent, publicKey, api, home, op
     setDevice(thisDevice());
     setStandalone(isStandalone());
   }, []);
-  const guide = installSteps(device, appName);
+  // "Install below" only when the button is there; notifications only when they are set up.
+  const guide = installSteps(device, appName, { offered: canInstall, push: Boolean(publicKey) });
   const done = standalone || installed;
   return (
     <div className="space-y-5" data-testid="install-guide" data-os={device.os} data-browser={device.browser}>
       <section className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-4 sm:p-5">
         <p className="text-xs font-semibold uppercase tracking-wide text-[var(--ejo-text-muted)]" data-testid="install-device">On this device: {guide.device}</p>
         {done ? (
-          <p className="mt-3 text-sm font-medium text-[var(--ejo-success)]" data-testid="install-done">{appName} is installed on this device.</p>
+          <p className="mt-3 text-sm font-medium text-[var(--ejo-success)]" data-testid="install-done">
+            {standalone ? `${appName} is already installed on this device: you are using it now.` : `${appName} is now installed on this device: open it ${opensFrom(device)}.`}
+          </p>
         ) : (
           <>
             <h2 className="mb-3 mt-2 text-base font-semibold text-[var(--ejo-text)]">Install {appName}</h2>
@@ -296,7 +302,7 @@ export function InstallGuidePanel({ appName, userAgent, publicKey, api, home, op
         <summary className="cursor-pointer text-sm font-semibold text-[var(--ejo-text)]">Steps for other devices</summary>
         <div className="mt-4 space-y-5">
           {OTHER.map((o) => {
-            const g = installSteps(detectDevice(o.ua), appName);
+            const g = installSteps(detectDevice(o.ua), appName, { push: Boolean(publicKey) });
             return (
               <div key={o.key} data-testid={`install-other-${o.key}`}>
                 <h3 className="mb-2 text-sm font-semibold text-[var(--ejo-text)]">{o.label}</h3>

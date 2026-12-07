@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 
 /** Server-side guard for /security/deliveries — the gate and the Store (who receives the goods). */
 export default async function Guard({ children }: { children: ReactNode }) {
-  await guardAnyPage(['security.view', 'store.grn.record'], '/security/deliveries');
+  const refused = await layoutGuardAny(['security.view', 'store.grn.record'], '/security/deliveries');
+  if (refused) return refused;
   return children;
 }

@@ -1,9 +1,9 @@
 import { test, expect, devices, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { CUSTOMER, E2E_PASSWORD, INSTALL_DESK, INSTALL_MD, ORGANISATION_NAME, PORTAL_CUSTOMER } from './people';
+import { CUSTOMER, E2E_PASSWORD, INSTALL_DESK, INSTALL_MD, ORGANISATION_NAME, PORTAL_CUSTOMER, SUPERMANAGER } from './people';
 import { as, latestMail, noSidewaysScroll, open, signIn, signOut, waitOutcome } from './helpers';
 import { db, freshVehicle } from './db';
 import { WEB, customerSignedIn, websiteUp } from './customer';
-import { jobCardInProgress } from './workflows';
+import { addLine, expectStatus, jobCardReadyForEstimate, jobNumber, managerApprovesEstimate, nextStep, notifyCustomer, passQc, recordPayment, submitEstimate, supervisorApprovesEstimate } from './workflows';
 
 /**
  * Stage 7: install as an app, and WhatsApp sharing.
@@ -29,6 +29,58 @@ async function phoneContext(browser: Browser, device: (typeof devices)[string], 
   // The device's screen, touch and browser name, in this run's Chromium.
   const { defaultBrowserType: _ignored, ...use } = device as typeof device & { defaultBrowserType?: string };
   return browser.newContext({ ...use, baseURL: PORTAL, ...extra });
+}
+
+/** A 390 px phone (iPhone-sized screen) that can share files: the widest set of WhatsApp buttons. */
+async function narrowPhone(browser: Browser): Promise<BrowserContext> {
+  const ctx = await phoneContext(browser, PHONE, { viewport: { width: 390, height: 844 } });
+  await ctx.addInitScript(() => {
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: (d: { files?: File[] }) => Boolean(d?.files?.length) });
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async () => undefined });
+  });
+  return ctx;
+}
+
+/**
+ * Nothing wider than the screen: the main area (which hides what overflows,
+ * so the document alone would not show it) and the page. Every link or
+ * button in `inside` lies fully on the screen.
+ */
+async function fitsTheScreen(page: Page, inside: string[] = []) {
+  const m = await page.evaluate(() => {
+    const main = document.getElementById('main');
+    return { main: main?.scrollWidth ?? 0, mainBox: main?.clientWidth ?? 0, doc: document.scrollingElement!.scrollWidth, width: window.innerWidth };
+  });
+  expect(m.main, `the main area is ${m.main} px wide inside ${m.mainBox} px`).toBeLessThanOrEqual(m.mainBox + 1);
+  expect(m.doc, `the page is ${m.doc} px wide on a ${m.width} px screen`).toBeLessThanOrEqual(m.width + 1);
+  for (const id of inside) {
+    const el = page.getByTestId(id).first();
+    await el.scrollIntoViewIfNeeded();
+    const box = (await el.boundingBox())!;
+    expect(box, `${id} is shown`).toBeTruthy();
+    expect(box.x, `${id} starts on the screen`).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, `${id} ends on the screen`).toBeLessThanOrEqual(m.width + 1);
+  }
+}
+
+/** Opens a document's WhatsApp choices on a 390 px phone and checks they fit (the Download PDF too). */
+async function whatsAppFitsAPhone(browser: Browser, person: Parameters<typeof as>[1], url: string, testId: string) {
+  const ctx = await narrowPhone(browser);
+  try {
+    const page = await ctx.newPage();
+    await as(page, person);
+    await open(page, url);
+    await page.getByTestId(testId).first().click();
+    await expect(page.getByTestId(`${testId}-share-pdf`).first()).toHaveText('Share PDF on WhatsApp');
+    await expect(page.getByTestId(`${testId}-download`).first()).toBeVisible();
+    // The note names the phone's buttons, never WhatsApp Web.
+    const note = page.getByTestId(`${testId}-note`).first();
+    await expect(note).toContainText('“Share PDF on WhatsApp” sends the PDF itself');
+    await expect(note).not.toContainText('WhatsApp Web');
+    await fitsTheScreen(page, [`${testId}-share-pdf`, `${testId}-open`, `${testId}-download`]);
+  } finally {
+    await ctx.close();
+  }
 }
 
 test.describe('the two apps install', () => {
@@ -71,7 +123,7 @@ test.describe('the two apps install', () => {
   });
 
   for (const [label, device, os, expectations] of [
-    ['Android phone (Chrome)', PHONE, 'android', [/Android \(Chrome\)/, /Tap “Install” below/]],
+    ['Android phone (Chrome)', PHONE, 'android', [/Android \(Chrome\)/, /menu \(⋮\)|Tap “Install” below/]],
     ['iPhone (Safari)', IPHONE, 'ios', [/iPhone or iPad/, /Share button/, /“Add to Home Screen”/]],
     ['computer (Chrome)', devices['Desktop Chrome'], 'desktop', [/Computer \(Google Chrome\)/, /install icon at the right end of the address bar/]],
   ] as const) {
@@ -86,6 +138,14 @@ test.describe('the two apps install', () => {
         // textContent: the device label is shown in capitals by the style, not in the words.
         const steps = `${await page.getByTestId('install-device').textContent()} ${await page.getByTestId('install-steps').textContent()}`;
         for (const e of expectations) expect(steps).toMatch(e);
+        // "Install below" only when the browser offered its install window (the button is there).
+        if (await page.getByTestId('install-now').count()) expect(steps).toMatch(/“Install” below/);
+        else expect(steps).not.toMatch(/below/);
+        // Notifications are not set up in this run: not a word about them.
+        await expect(page.getByTestId('push-panel')).toHaveCount(0);
+        expect(await page.getByTestId('install-guide').innerText()).not.toMatch(/16\.4|[Nn]otifications/);
+        // Where the app opens from on this device.
+        await expect(page.getByText(os === 'desktop' ? /it opens from your desktop or taskbar like any other app/ : /it opens from your home screen like any other app/)).toBeVisible();
         await expect(page.getByRole('link', { name: 'Go to sign in' })).toBeVisible();
         // The other devices' steps are there too.
         await page.getByText('Steps for other devices').click();
@@ -106,6 +166,19 @@ test.describe('the two apps install', () => {
   }
 });
 
+test('/install in the installed app says it is already installed', async ({ browser }) => {
+  const ctx = await phoneContext(browser, IPHONE);
+  try {
+    await ctx.addInitScript(() => { Object.defineProperty(window.navigator, 'standalone', { configurable: true, get: () => true }); });
+    const page = await ctx.newPage();
+    await open(page, '/install');
+    await expect(page.getByTestId('install-done')).toHaveText(`${STAFF_APP} is already installed on this device: you are using it now.`);
+    await expect(page.getByTestId('install-steps')).toHaveCount(0);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test.describe('after sign-in', () => {
   test('the "Install the app" banner shows, can be dismissed, and stays dismissed', async ({ page }) => {
     await as(page, 'technician');
@@ -113,6 +186,8 @@ test.describe('after sign-in', () => {
     const banner = page.getByTestId('install-banner');
     await expect(banner).toBeVisible();
     await expect(banner).toContainText(`Install the ${STAFF_APP} app`);
+    // On a computer: the desktop or taskbar, not the home screen.
+    await expect(banner).toContainText('it opens from your desktop or taskbar like any other app');
     // Chrome may offer its own install window ("Install"); otherwise the steps ("How to install").
     await expect(banner.getByTestId('install-banner-install').or(banner.getByTestId('install-banner-how'))).toBeVisible();
     // Only on the first page: never over another page or a form.
@@ -140,6 +215,7 @@ test.describe('after sign-in', () => {
       await as(page, 'technician');
       await open(page, '/dashboard');
       await expect(page.getByTestId('install-banner')).toBeVisible();
+      await expect(page.getByTestId('install-banner')).toContainText('it opens from your home screen like any other app');
       await noSidewaysScroll(page);
     } finally {
       await ctx.close();
@@ -169,6 +245,31 @@ test.describe('after sign-in', () => {
     await page.reload();
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.getByTestId('install-banner')).toHaveCount(0);
+    // The Install page, signed in: inside the portal (account menu and menu), not the sign-in frame.
+    await page.getByRole('button', { name: 'Your account' }).click();
+    await page.getByTestId('menu-install').click();
+    await expect(page).toHaveURL(/\/customer-portal\/install$/);
+    await expect(page.getByTestId('install-in-portal')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Install the app' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Your account' })).toBeVisible();
+    await expect(page.getByText('Back to website')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Open the app' })).toBeVisible();
+  });
+
+  test('on a phone, the Client Portal\'s Install page keeps the bottom bar when signed in', async ({ browser, request }) => {
+    test.skip(!(await websiteUp(request)), 'the website is not running');
+    const ctx = await phoneContext(browser, PHONE);
+    try {
+      const page = await ctx.newPage();
+      await customerSignedIn(page, PORTAL_CUSTOMER);
+      await page.goto(`${WEB}/customer-portal/install`);
+      await expect(page.getByTestId('install-in-portal')).toBeVisible();
+      await expect(page.getByRole('navigation', { name: 'Quick links' })).toBeVisible();
+      await expect(page.getByTestId('install-guide')).toHaveAttribute('data-os', 'android');
+      await noSidewaysScroll(page);
+    } finally {
+      await ctx.close();
+    }
   });
 
   test('the service worker keeps no page and no data; signing out and in again works under it', async ({ page }) => {
@@ -195,11 +296,30 @@ test.describe('Send on WhatsApp', () => {
   test.describe.configure({ mode: 'serial' });
   const S = { url: '', id: '' };
 
-  test('a Job Card with a deposit receipt', async ({ page }) => {
+  test('a Job Card with a deposit receipt; the estimate on WhatsApp fits a 390 px phone', async ({ page, browser }) => {
     await db().customer.update({ where: { email: CUSTOMER.email }, data: { phone: '0803 123 4567' } });
     const v = await freshVehicle('S7W');
-    const jc = await jobCardInProgress(page, { plate: v.plate, complaint: 'Service', lines: [{ type: 'LABOUR', description: 'Service labour', price: 20000 }] });
-    Object.assign(S, jc);
+    // The estimate, approved and sent to the customer (lib e2e/workflows jobCardInProgress, step by step).
+    const url = await jobCardReadyForEstimate(page, { plate: v.plate, complaint: 'Service' });
+    await as(page, 'workshop-supervisor');
+    await open(page, url);
+    await addLine(page, { type: 'LABOUR', description: 'Service labour', price: 20000 });
+    await submitEstimate(page);
+    await supervisorApprovesEstimate(page);
+    await as(page, 'workshop-manager');
+    await open(page, url);
+    await managerApprovesEstimate(page);
+    await as(page, 'receptionist');
+    await open(page, url);
+    await notifyCustomer(page);
+    const number = await jobNumber(page);
+    // Awaiting the customer's answer: the estimate's WhatsApp choices on a phone.
+    await whatsAppFitsAPhone(browser, 'receptionist', url, 'estimate-whatsapp');
+    await as(page, 'finance-officer');
+    await open(page, url);
+    await recordPayment(page, 'DEPOSIT');
+    await expectStatus(page, 'In Progress');
+    Object.assign(S, { url, id: url.split('/').pop()!, number });
     expect(await db().payment.count({ where: { jobCardId: S.id, receiptNumber: { not: null } } })).toBeGreaterThan(0);
     // The customer's receipt email carries "Install the app" (the Client Portal's Install page).
     const mail = await latestMail(page.request, CUSTOMER.email, /receipt|payment/i);
@@ -226,6 +346,9 @@ test.describe('Send on WhatsApp', () => {
       await expect(page.getByTestId('receipt-whatsapp-share').first()).toHaveAttribute('data-device', 'mobile');
       // A phone gets no WhatsApp Web.
       await expect(page.getByTestId('receipt-whatsapp-web')).toHaveCount(0);
+      // The note names this phone's buttons only.
+      await expect(page.getByTestId('receipt-whatsapp-note').first()).toContainText('“Share PDF on WhatsApp” sends the PDF itself with the message; “Open WhatsApp” sends the message with a link to the PDF.');
+      await expect(page.getByTestId('receipt-whatsapp-note').first()).not.toContainText('WhatsApp Web');
       await share.click();
       await expect(page.getByText('Choose WhatsApp, then the customer, and send.')).toBeVisible();
       const shared = await page.evaluate(() => (window as unknown as { __shared: { files: { name: string; type: string; size: number }[]; text: string } }).__shared);
@@ -254,6 +377,10 @@ test.describe('Send on WhatsApp', () => {
     await page.getByTestId('receipt-whatsapp').first().click();
     const webLink = page.getByTestId('receipt-whatsapp-web').first();
     await expect(webLink).toHaveText('Send on WhatsApp Web');
+    // The note describes the computer's buttons: WhatsApp Web first, never the phone's share sheet.
+    const note = page.getByTestId('receipt-whatsapp-note').first();
+    await expect(note).toContainText('“Send on WhatsApp Web” opens WhatsApp Web with the message and its link to the PDF, and downloads the PDF');
+    await expect(note).not.toContainText(/Share PDF|On a phone/);
     await expect(page.getByTestId('receipt-whatsapp-share-pdf')).toHaveCount(0);
     const href = (await webLink.getAttribute('href'))!;
     expect(href).toMatch(/^https:\/\/web\.whatsapp\.com\/send\?phone=2348031234567&text=/);
@@ -272,6 +399,62 @@ test.describe('Send on WhatsApp', () => {
     expect(anon.headers()['content-type']).toContain('application/pdf');
     // The WhatsApp app link is still offered.
     expect(await page.getByTestId('receipt-whatsapp-open').first().getAttribute('href')).toMatch(/^https:\/\/wa\.me\/2348031234567\?text=/);
+  });
+});
+
+test.describe('Send on WhatsApp on a 390 px phone', () => {
+  test.describe.configure({ mode: 'serial' });
+  const J = { url: '', id: '' };
+
+  test('the receipt: its words above at full width, the choices below, Download PDF on the screen', async ({ browser, page }) => {
+    // Its own Job Card, so this group runs alone too.
+    await db().customer.update({ where: { email: CUSTOMER.email }, data: { phone: '0803 123 4567' } });
+    const v = await freshVehicle('S7P');
+    const url = await jobCardReadyForEstimate(page, { plate: v.plate, complaint: 'Service' });
+    await as(page, 'workshop-supervisor');
+    await open(page, url);
+    await addLine(page, { type: 'LABOUR', description: 'Service labour', price: 15000 });
+    await submitEstimate(page);
+    await supervisorApprovesEstimate(page);
+    await as(page, 'workshop-manager');
+    await open(page, url);
+    await managerApprovesEstimate(page);
+    await as(page, 'receptionist');
+    await open(page, url);
+    await notifyCustomer(page);
+    await as(page, 'finance-officer');
+    await open(page, url);
+    await recordPayment(page, 'DEPOSIT');
+    Object.assign(J, { url, id: url.split('/').pop()! });
+
+    await whatsAppFitsAPhone(browser, 'finance-officer', url, 'receipt-whatsapp');
+    // The receipt's words keep their width (never one letter a line).
+    const ctx = await narrowPhone(browser);
+    try {
+      const phone = await ctx.newPage();
+      await as(phone, 'finance-officer');
+      await open(phone, url);
+      await phone.getByTestId('receipt-whatsapp').first().click();
+      await expect(phone.getByTestId('receipt-whatsapp-download').first()).toBeVisible();
+      const words = phone.getByTestId('payment-row').first().locator(':scope > div').first();
+      expect((await words.boundingBox())!.width).toBeGreaterThan(250);
+      expect((await phone.getByTestId('payment-row').first().boundingBox())!.height).toBeLessThan(400);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('the invoice', async ({ browser, page }) => {
+    test.skip(!J.id, 'needs the Job Card from the first step');
+    await as(page, 'technician');
+    await open(page, J.url);
+    await nextStep(page, 'Work done — send to quality check', 'Quality Check');
+    await as(page, SUPERMANAGER);
+    await passQc(page, J.id);
+    await open(page, J.url);
+    await nextStep(page, 'Passed quality check — mark Completed', 'Completed');
+    expect(await db().invoice.count({ where: { jobCardId: J.id } })).toBe(1);
+    await whatsAppFitsAPhone(browser, 'finance-officer', J.url, 'invoice-whatsapp');
   });
 });
 
@@ -300,6 +483,10 @@ test.describe('the set-password link on WhatsApp', () => {
     await form.getByLabel(/^Email/).fill(EMAIL);
     await form.getByRole('button', { name: 'Add the staff record' }).click();
     await waitOutcome(page, /status=record_/);
+    // The employee ID: the organisation's code once (DPA-0002), never doubled (DPA-DPA-0002).
+    const added = await db().user.findFirstOrThrow({ where: { email: EMAIL }, select: { employeeId: true } });
+    expect(added.employeeId).toMatch(/^[A-Z0-9]+(-[A-Z0-9]+)?-\d{4}$/);
+    expect(added.employeeId).not.toMatch(/^([A-Z0-9]+)-\1-/);
     const mail = await latestMail(page.request, EMAIL);
     S.link = linkIn(mail.html.replace(/&amp;/g, '&'));
     expect(S.link, 'the email carries the set-password link').toBeTruthy();
@@ -325,6 +512,9 @@ test.describe('the set-password link on WhatsApp', () => {
     expect(text).toContain(`${PORTAL}/install`);
     // On a computer, WhatsApp Web too, with the same words.
     expect(new URL((await row.getByTestId('staff-link-whatsapp-web').getAttribute('href'))!).searchParams.get('text')).toBe(text);
+    // The note describes the computer's buttons (WhatsApp Web first), not "Press Open WhatsApp".
+    const note = row.getByTestId('staff-link-whatsapp-note');
+    await expect(note).toContainText('The message is ready, with the same set-password link as the email: nothing has been sent yet. “Send on WhatsApp Web” opens WhatsApp Web with the message; “Open WhatsApp” sends the same message from the WhatsApp app instead.');
     // Still the one link: nothing new was made or emailed.
     const u = await db().user.findFirstOrThrow({ where: { email: EMAIL }, select: { id: true } });
     expect(await db().verification.count({ where: { value: u.id, identifier: { startsWith: 'reset-password:' } } })).toBe(1);
@@ -334,6 +524,53 @@ test.describe('the set-password link on WhatsApp', () => {
     const verified = page.getByTestId('staff-record').filter({ has: page.getByTestId('staff-verification').getByText('Verified', { exact: true }) });
     await expect(verified.first()).toBeVisible();
     await expect(verified.getByTestId('staff-link-whatsapp')).toHaveCount(0);
+  });
+
+  test('on a 390 px phone the Front Desk\'s WhatsApp choice fits, and its note names the phone\'s button', async ({ browser }) => {
+    test.skip(!S.link, 'needs the invitation from the first step');
+    const ctx = await narrowPhone(browser);
+    try {
+      const page = await ctx.newPage();
+      await as(page, INSTALL_DESK);
+      await open(page, `/workshop/staff?q=${encodeURIComponent(NAME)}`);
+      const row = page.getByTestId('staff-record').filter({ hasText: NAME });
+      await row.getByTestId('staff-link-whatsapp').click();
+      await expect(row.getByTestId('staff-link-whatsapp-open')).toBeVisible();
+      await expect(row.getByTestId('staff-link-whatsapp-web')).toHaveCount(0);
+      await expect(row.getByTestId('staff-link-whatsapp-note')).toContainText('“Open WhatsApp” opens WhatsApp with the message: check it and send.');
+      await expect(row.getByTestId('staff-link-whatsapp-note')).not.toContainText('WhatsApp Web');
+      await fitsTheScreen(page, ['staff-link-whatsapp-open']);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('Users and Roles refuse the Front Desk and a technician cleanly: the access-denied page, and no error in the browser', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    for (const person of [INSTALL_DESK, 'technician'] as const) {
+      await as(page, person);
+      for (const url of ['/users', '/roles']) {
+        await page.goto(url);
+        await expect(page).toHaveURL(/\/access-denied\?area=/);
+        await expect(page.getByRole('heading', { name: "You don't have access to this page" })).toBeVisible();
+        await page.waitForTimeout(1500);
+      }
+    }
+    expect(errors, 'no React error (#310) in the browser').toEqual([]);
+  });
+
+  test('the staff "forgot password" email is in the organisation\'s name and carries "Install the app"', async ({ page, request }) => {
+    await page.goto('/forgot-password');
+    await page.getByLabel('Work email').fill(INSTALL_DESK.email);
+    const since = Date.now();
+    await page.getByRole('button', { name: 'Send reset link' }).click();
+    await expect(page.getByText('If an account exists')).toBeVisible();
+    const mail = await latestMail(request, INSTALL_DESK.email, /Reset your .+ staff password/, { since });
+    expect(mail.subject).toBe(`Reset your ${ORGANISATION_NAME} staff password`);
+    expect(mail.html).toContain(`${PORTAL}/install`);
+    expect(mail.html).toContain('Install the app');
+    expect(mail.html.replace(/<[^>]+>/g, ' ')).not.toMatch(/EJO 100 (password|account)/);
   });
 
   test('the MD sends it from Users beside "Send the welcome email again"; the link opens the set-password page', async ({ page }) => {
@@ -346,6 +583,22 @@ test.describe('the set-password link on WhatsApp', () => {
     await ways.getByTestId('staff-link-whatsapp').click();
     const href = (await ways.getByTestId('staff-link-whatsapp-open').getAttribute('href'))!;
     expect(linkIn(new URL(href).searchParams.get('text')!)).toBe(S.link);
+    await expect(ways.getByTestId('staff-link-whatsapp-note')).toContainText('“Send on WhatsApp Web” opens WhatsApp Web');
+    // On a 390 px phone, the MD's choice on Users fits too.
+    const ctx = await narrowPhone(page.context().browser()!);
+    try {
+      const phone = await ctx.newPage();
+      await as(phone, INSTALL_MD);
+      await open(phone, `/users?q=${encodeURIComponent(NAME)}`);
+      await phone.getByText('More actions…').first().click();
+      const phoneWays = phone.getByTestId('set-password-ways').first();
+      await phoneWays.getByTestId('staff-link-whatsapp').click();
+      await expect(phoneWays.getByTestId('staff-link-whatsapp-open')).toBeVisible();
+      await expect(phoneWays.getByTestId('staff-link-whatsapp-note')).not.toContainText('WhatsApp Web');
+      await fitsTheScreen(phone, ['staff-link-whatsapp-open']);
+    } finally {
+      await ctx.close();
+    }
     // A technician has neither page.
     await as(page, 'technician');
     await page.goto('/workshop/staff');

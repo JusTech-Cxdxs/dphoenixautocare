@@ -85,7 +85,7 @@ test('estimates, invoices and receipts all offer: share the PDF, open WhatsApp, 
   // The file is fetched before the press, so the press opens the share sheet at once.
   assert.match(actions, /useEffect\(\(\) => \{[\s\S]*fetch\(view, /);
   const button = src('components/WhatsAppSendButton.tsx');
-  assert.match(button, /state\?\.ok && 'document' in prepare \? \(\s*<SharePdfActions doc=\{prepare\.document\} whatsAppUrl=\{state\.url\} testId=\{testId\} \/>/);
+  assert.match(button, /state\?\.ok && 'document' in prepare \? \(\s*<SharePdfActions doc=\{prepare\.document\} whatsAppUrl=\{state\.url\} testId=\{testId\} onWays=\{onWays\} \/>/);
   // Nothing paid: no template send is added by this step.
   assert.ok(!actions.includes('sendWhatsAppNow'));
 });

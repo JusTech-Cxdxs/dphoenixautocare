@@ -1606,8 +1606,9 @@ export default async function JobCardDetailPage({
               ) : (
                 <div className="mt-3 space-y-2 text-sm">
                   {payments.map((p: (typeof payments)[number]) => (
-                    <div key={p.id} className="flex items-center justify-between border-b border-[var(--ejo-border)] pb-2 last:border-0">
-                      <div>
+                    // Wraps on a phone: the receipt's words on top at full width, its buttons below (never squeezed to one letter a line).
+                    <div key={p.id} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-[var(--ejo-border)] pb-2 last:border-0" data-testid="payment-row">
+                      <div className="min-w-0 flex-1 basis-56">
                         <p className="text-[var(--ejo-text)]">
                           {formatNaira(p.amount)} — {p.method === 'CASH' ? 'Cash' : 'Bank Transfer'}
                         </p>
@@ -1617,7 +1618,7 @@ export default async function JobCardDetailPage({
                         </p>
                       </div>
                       {p.receiptNumber ? (
-                        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
                           <a href={`/print/receipts/${p.id}`} target="_blank" rel="noopener" className="text-xs font-medium text-[var(--ejo-primary)] hover:underline">
                             Print receipt
                           </a>

@@ -115,7 +115,8 @@ test('an area the person’s own branch does not have explains itself when opene
   assert.match(gate.slice(0, 900), /view\.lensBranchType \|\| !view\.ownBranchType/, 'the branch bar explains a chosen branch; an unknown kind hides nothing');
   for (const [area, key] of [['workshop', 'workshop.view'], ['inventory', 'store.view'], ['warranty', 'warranty.view']] as const) {
     const layout = read(`app/(app)/${area}/layout.tsx`);
-    assert.ok(layout.indexOf(`guardAnyPage(['${key}']`) < layout.indexOf(`areaNotAtMyBranch('${area}')`), `${area}: permission first, then the branch`);
+    assert.ok(layout.includes(`layoutGuardAny(['${key}']`), `${area}: the layout is guarded`);
+    assert.ok(layout.indexOf(`layoutGuardAny(['${key}']`) < layout.indexOf(`areaNotAtMyBranch('${area}')`), `${area}: permission first, then the branch`);
     assert.match(layout, new RegExp(`<AreaNotHere area="${area}"`));
   }
   // The plant manager holds warranty.view at their branch; the plant has no Warranty desk.

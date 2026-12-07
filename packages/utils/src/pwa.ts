@@ -6,6 +6,7 @@
  *   appNames         the two apps' names, from the organisation's name
  *   detectDevice     which phone, tablet or computer, from the browser's user agent
  *   installSteps     what to tap on that device to install the app
+ *   opensFrom        where the installed app opens from on that device
  *   installBanner    whether the gentle "Install the app" banner shows
  *   pushSupport      whether this device can get notifications, or what it needs first
  */
@@ -70,8 +71,22 @@ export type InstallGuide = {
 
 const IOS_PUSH_NOTE = 'Notifications on iPhone and iPad need iOS 16.4 or later, and the app opened from its icon on the home screen.';
 
+export type InstallStepsOptions = {
+  /**
+   * The browser has offered its own install window, so the page shows an
+   * "Install" button: only then do the steps say to press it. Without the
+   * offer (already installed, or Chrome has not offered it yet) the steps go
+   * through the browser's menu.
+   */
+  offered?: boolean;
+  /** Notifications are set up on the server: only then is anything said about them. */
+  push?: boolean;
+};
+
 /** The steps to install the app on this device, in plain words. */
-export function installSteps(d: Device, appName: string): InstallGuide {
+export function installSteps(d: Device, appName: string, o: InstallStepsOptions = {}): InstallGuide {
+  const offered = o.offered === true;
+  const iosNote = o.push ? IOS_PUSH_NOTE : null;
   if (d.inApp) {
     return {
       device: d.os === 'ios' ? 'iPhone or iPad' : d.os === 'android' ? 'Android phone or tablet' : 'Computer',
@@ -90,7 +105,7 @@ export function installSteps(d: Device, appName: string): InstallGuide {
       'Scroll down and tap “Add to Home Screen”.',
       `Tap “Add”. The ${appName} icon appears on your home screen: open the app from there.`,
     ];
-    if (d.browser === 'safari') return { device: 'iPhone or iPad (Safari)', steps: safari, canPrompt: false, note: IOS_PUSH_NOTE };
+    if (d.browser === 'safari') return { device: 'iPhone or iPad (Safari)', steps: safari, canPrompt: false, note: iosNote };
     return {
       device: 'iPhone or iPad',
       steps: [
@@ -101,7 +116,7 @@ export function installSteps(d: Device, appName: string): InstallGuide {
         `Tap “Add”. The ${appName} icon appears on your home screen: open the app from there.`,
       ],
       canPrompt: false,
-      note: IOS_PUSH_NOTE,
+      note: iosNote,
     };
   }
   if (d.os === 'android') {
@@ -123,13 +138,19 @@ export function installSteps(d: Device, appName: string): InstallGuide {
     }
     return {
       device: d.browser === 'edge' ? 'Android (Edge)' : 'Android (Chrome)',
-      steps: [
-        'Tap “Install” below. If you do not see it, tap the menu (⋮) at the top right.',
-        'Tap “Install app” (or “Add to Home screen”), then “Install”.',
-        `The ${appName} icon appears on your home screen and in your apps: open it from there.`,
-      ],
+      steps: offered
+        ? [
+          'Tap “Install” below.',
+          'Tap “Install” again in the window that opens.',
+          `The ${appName} icon appears on your home screen and in your apps: open it from there.`,
+        ]
+        : [
+          d.browser === 'edge' ? 'Tap the menu (…) at the bottom of the screen.' : 'Tap the menu (⋮) at the top right of Chrome.',
+          d.browser === 'edge' ? 'Tap “Add to phone” (or “Install app”), then “Install”.' : 'Tap “Install app” (or “Add to Home screen”), then “Install”.',
+          `The ${appName} icon appears on your home screen and in your apps: open it from there.`,
+        ],
       canPrompt: true,
-      note: null,
+      note: offered ? null : `If the menu does not offer it, ${appName} may already be installed: look for its icon on your home screen or in your apps.`,
     };
   }
   // Computers.
@@ -138,12 +159,14 @@ export function installSteps(d: Device, appName: string): InstallGuide {
     return {
       device: edge ? 'Computer (Microsoft Edge)' : 'Computer (Google Chrome)',
       steps: [
-        'Click “Install” below, or the install icon at the right end of the address bar (a small screen with a down arrow).',
-        edge ? 'Or open the menu (…), then Apps → “Install this site as an app”.' : 'Or open the menu (⋮), then “Cast, save and share” → “Install page as app”.',
+        offered
+          ? 'Click “Install” below, or the install icon at the right end of the address bar (a small screen with a down arrow).'
+          : 'Click the install icon at the right end of the address bar (a small screen with a down arrow).',
+        edge ? `Or open the menu (…), then Apps → “Install ${appName}”.` : `Or open the menu (⋮), then “Install ${appName}…” (in newer versions under “Cast, save and share”).`,
         `Click “Install”. ${appName} opens in its own window, and you can pin it to the taskbar or dock.`,
       ],
       canPrompt: true,
-      note: null,
+      note: offered ? null : `If there is no install icon or menu item, ${appName} may already be installed: open it from your desktop, Start menu, taskbar or dock.`,
     };
   }
   if (d.browser === 'safari') {
@@ -160,6 +183,16 @@ export function installSteps(d: Device, appName: string): InstallGuide {
     canPrompt: false,
     note: 'This browser cannot install apps; it still works here as a website.',
   };
+}
+
+/**
+ * Where the installed app opens from on this device, for the banner and
+ * the Install page: the home screen on a phone or tablet, the desktop or
+ * taskbar on a computer (the Dock on a Mac with Safari).
+ */
+export function opensFrom(d: Device): string {
+  if (d.os !== 'desktop') return 'from your home screen';
+  return d.browser === 'safari' ? 'from the Dock' : 'from your desktop or taskbar';
 }
 
 /** How long "Not now" on the banner is remembered: for good on this browser (the Install page is always in the menu). */

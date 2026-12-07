@@ -45,8 +45,9 @@ export type WhatsAppPrepared = { ok: true; url: string; note: string } | { ok: f
 class WhatsAppError extends Error {}
 
 const NO_PHONE = 'There is no mobile number WhatsApp can take on file for this customer.';
-const STAFF_NOTE = 'The message is ready. Press “Open WhatsApp” and send it from your phone — nothing has been sent yet.';
-const DOCUMENT_NOTE = 'The message is ready — nothing has been sent yet. On a phone, “Share PDF on WhatsApp” sends the PDF itself; “Open WhatsApp” sends the message with a link to the PDF.';
+// Device-neutral: the page adds what each button shown on THIS device does (lib/share-pdf waysNote).
+const STAFF_NOTE = 'The message is ready — nothing has been sent yet.';
+const DOCUMENT_NOTE = 'The message is ready — nothing has been sent yet.';
 
 /** Finance (workshop.payment.record) or the branch Manager (workshop.close.approve): who may email an invoice. */
 async function requireBiller(branchId: string, where: string): Promise<{ id: string }> {

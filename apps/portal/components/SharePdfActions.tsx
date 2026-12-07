@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { canShareFile, messageInWhatsAppUrl, pdfAddress, shareNote, sharePdf, whatsAppWays, whatsAppWebUrl, WHATSAPP_WEB_NOTE, type ShareKind, type ShareNavigator } from '@/lib/share-pdf';
+import { canShareFile, messageInWhatsAppUrl, pdfAddress, shareNote, sharePdf, whatsAppWays, whatsAppWebUrl, WHATSAPP_WEB_NOTE, type ShareKind, type ShareNavigator, type WhatsAppWay } from '@/lib/share-pdf';
 import { detectDevice } from '@ejo/utils/pwa';
 
 const green = 'inline-flex min-h-9 items-center rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-60';
@@ -25,7 +25,7 @@ const plain = 'inline-flex min-h-9 items-center rounded-[var(--ejo-radius-md)] b
  * `whatsAppUrl` is the prepared wa.me message (null: no usable number, so
  * only the file and the download are offered).
  */
-export function SharePdfActions({ doc, address, whatsAppUrl, message, testId }: {
+export function SharePdfActions({ doc, address, whatsAppUrl, message, testId, onWays }: {
   /** A customer document (estimate, invoice, receipt)… */
   doc?: { kind: ShareKind; id: string };
   /** …or any other PDF a signed-in colleague may fetch (the fleet report): where to read it and where to download it. */
@@ -34,6 +34,8 @@ export function SharePdfActions({ doc, address, whatsAppUrl, message, testId }: 
   /** The words to go with the shared file when there is no prepared WhatsApp message. */
   message?: string;
   testId: string;
+  /** Told which buttons this device shows (so the note above them describes exactly those). */
+  onWays?: (ways: WhatsAppWay[]) => void;
 }) {
   const view = address?.view ?? (doc ? pdfAddress(doc.kind, doc.id) : '');
   const download = address?.download ?? (doc ? pdfAddress(doc.kind, doc.id, true) : '');
@@ -103,10 +105,12 @@ export function SharePdfActions({ doc, address, whatsAppUrl, message, testId }: 
   };
 
   const ways = whatsAppWays({ mobile, canShareFile: canShare, whatsAppUrl, message });
+  const shown = ways.join(',');
+  useEffect(() => { onWays?.(shown.split(',') as WhatsAppWay[]); }, [shown, onWays]);
   const look = (way: (typeof ways)[number]) => (ways[0] === way ? green : plain);
   return (
-    <span className="inline-flex flex-col items-start gap-1" data-testid={`${testId}-share`} data-device={mobile ? 'mobile' : 'desktop'}>
-      <span className="inline-flex flex-wrap items-center gap-2">
+    <span className="inline-flex max-w-full flex-col items-start gap-1" data-testid={`${testId}-share`} data-device={mobile ? 'mobile' : 'desktop'}>
+      <span className="inline-flex max-w-full flex-wrap items-center gap-2">
         {ways.map((way) => way === 'share-file' ? (
           <button key={way} type="button" onClick={share} disabled={!file || busy} data-testid={`${testId}-share-pdf`} className={look(way)}>
             {file ? 'Share PDF on WhatsApp' : 'Getting the PDF ready…'}

@@ -138,3 +138,34 @@ export function whatsAppWebUrl(waUrl: string | null | undefined, message?: strin
 
 /** What to tell the colleague after WhatsApp Web opened (the PDF downloads at the same time). */
 export const WHATSAPP_WEB_NOTE = 'WhatsApp Web opened with the message and the secure link. The PDF is downloading: attach it in the chat if you want to send the file too.';
+
+/**
+ * What the buttons shown on THIS device do, for the note under a prepared
+ * message (the server's note says only that it is ready). It names only
+ * the buttons in `ways`, so a computer is never told about the phone's
+ * share sheet and a phone is never told about WhatsApp Web.
+ *   document   an estimate, invoice or receipt (the PDF can go too)
+ *   link       a message with a link only (a set-password link)
+ */
+export function waysNote(ways: readonly WhatsAppWay[], what: 'document' | 'link'): string {
+  const has = (w: WhatsAppWay) => ways.includes(w);
+  const parts: string[] = [];
+  if (has('share-file')) parts.push('“Share PDF on WhatsApp” sends the PDF itself with the message');
+  if (has('whatsapp-web')) {
+    parts.push(what === 'document'
+      ? '“Send on WhatsApp Web” opens WhatsApp Web with the message and its link to the PDF, and downloads the PDF to attach if you want'
+      : '“Send on WhatsApp Web” opens WhatsApp Web with the message');
+  }
+  if (has('open-whatsapp')) {
+    parts.push(has('whatsapp-web')
+      ? '“Open WhatsApp” sends the same message from the WhatsApp app instead'
+      : what === 'document' ? '“Open WhatsApp” sends the message with a link to the PDF' : '“Open WhatsApp” opens WhatsApp with the message: check it and send');
+  }
+  if (what === 'document' && has('download') && !has('share-file') && !has('whatsapp-web')) parts.push('“Download PDF” saves the file');
+  return parts.length ? `${parts.join('; ')}.` : '';
+}
+
+/** The ways a message with a link only (no PDF) is offered: WhatsApp Web first on a computer, the WhatsApp app everywhere. */
+export function linkWays(o: { mobile: boolean }): WhatsAppWay[] {
+  return o.mobile ? ['open-whatsapp'] : ['whatsapp-web', 'open-whatsapp'];
+}

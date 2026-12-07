@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
 
 /** Server-side guard for /warranty/analytics — pasted links included. */
 export default async function Guard({ children }: { children: ReactNode }) {
-  await guardPage('analytics.warranty.view', '/warranty/analytics');
+  const refused = await layoutGuard('analytics.warranty.view', '/warranty/analytics');
+  if (refused) return refused;
   return children;
 }

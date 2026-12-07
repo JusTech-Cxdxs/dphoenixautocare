@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { notFound } from 'next/navigation';
-import { areaNotAtMyBranch, guardAnyPage } from '@/lib/authz/server';
+import { areaNotAtMyBranch } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { AreaNotHere } from '@/components/AreaNotHere';
 import { moduleIsOn } from '@/lib/modules';
 
@@ -12,7 +13,8 @@ import { moduleIsOn } from '@/lib/modules';
  */
 export default async function Guard({ children }: { children: ReactNode }) {
   if (!moduleIsOn('inventory')) notFound();
-  await guardAnyPage(['store.view'], '/inventory');
+  const refused = await layoutGuardAny(['store.view'], '/inventory');
+  if (refused) return refused;
   const elsewhere = await areaNotAtMyBranch('inventory');
   if (elsewhere) return <AreaNotHere area="inventory" {...elsewhere} />;
   return children;
