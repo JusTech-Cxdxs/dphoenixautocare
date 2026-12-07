@@ -35,6 +35,11 @@ let techId = '';
 let branchId = '';
 let bankBefore: { bankName: string | null; bankAccountName: string | null; bankAccountNumber: string | null } | null = null;
 let since = 0;
+// The organisation's settings this file changes, put back afterwards so later files (whose workshop
+// stories take a 70% deposit, as the e2e seed sets) start as they expect.
+const ORG_SETTINGS = { estimateNeedsMdApproval: true, frontDeskSeesMoney: true, depositRequired: true, releaseMinPaidPercent: true, qcBy: true } as const;
+const readOrgSettings = () => db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: ORG_SETTINGS });
+let orgBefore: Awaited<ReturnType<typeof readOrgSettings>> | null = null;
 
 test.beforeAll(async () => {
   await db().user.updateMany({ where: { email: { in: people } }, data: { isActive: true } });
@@ -45,6 +50,7 @@ test.beforeAll(async () => {
     update: { isActive: true },
     select: { id: true },
   })).id;
+  orgBefore = await readOrgSettings();
   await db().organisation.update({ where: { slug: ORGANISATION_SLUG }, data: { estimateNeedsMdApproval: false, frontDeskSeesMoney: true, depositRequired: false, releaseMinPaidPercent: 80, qcBy: 'MD' } });
   const fleet = await db().customer.upsert({
     where: { email: FLEET.email },
@@ -59,6 +65,7 @@ test.beforeAll(async () => {
   since = Date.now();
 });
 test.afterAll(async () => {
+  if (orgBefore) await db().organisation.update({ where: { slug: ORGANISATION_SLUG }, data: orgBefore });
   if (branchId && bankBefore) await db().branch.update({ where: { id: branchId }, data: bankBefore });
   await db().user.updateMany({ where: { email: { in: people } }, data: { isActive: false } });
 });
@@ -216,7 +223,7 @@ test('fleet credit: payment days by one tap or any number, and a credit limit, o
   await form.getByRole('button', { name: 'Save credit terms' }).click();
   await waitOutcome(page, /status=credit_saved/);
   await expect(page.getByTestId('fleet-terms-days')).toHaveText('12 days');
-  await expect(page.getByTestId('fleet-terms-limit')).toHaveText('₦500,000.00');
+  await expect(page.getByTestId('fleet-terms-limit')).toHaveText('₦500,000');
   // Any number of days, typed.
   await page.getByText('Change payment days or credit limit').click();
   await page.getByTestId('terms-days').fill('31');

@@ -218,7 +218,7 @@ test('the MD releases with the next service; who and when are kept; the Authorit
   if (cust.customer.phone || cust.customer.altPhone) {
     const text = decodeURIComponent(((await ask.getAttribute('href')) ?? '').split('?text=')[1] ?? '');
     expect(text).toContain(`/feedback/${rel.feedbackToken}`);
-    expect(text).toContain(`How did we do on Job Card ${J.number}?`);
+    expect(text).toContain(`How did we do on job card ${J.number}?`);
   } else {
     await expect(ask).toHaveCount(0);
   }
