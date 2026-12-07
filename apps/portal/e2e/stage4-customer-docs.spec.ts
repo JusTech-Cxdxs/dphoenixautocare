@@ -362,8 +362,10 @@ test('one workshop: the MD keeps the bank details on Organisation → Workshop d
   test.skip(!J.branchId, 'needs the job above');
   await as(page, SOLO_OWNER);
   await open(page, '/organisation');
-  const edit = page.getByTestId('branch-bank-edit').first();
-  await expect(edit).toHaveAttribute('href', new RegExp(`/organisation/workshop/${J.branchId}$`));
+  // The test database holds other specs' branches too: this job's workshop is the one to edit.
+  const edit = page.locator(`[data-testid="branch-bank-edit"][href="/organisation/workshop/${J.branchId}"]`);
+  await expect(edit).toBeVisible();
+  await expect(page.locator('[data-testid="branch-bank-edit"][href^="/branches/"]')).toHaveCount(0);
   await edit.click();
   await expect(page).toHaveURL(new RegExp(`/organisation/workshop/${J.branchId}`));
   const form = page.getByTestId('workshop-details-form');
