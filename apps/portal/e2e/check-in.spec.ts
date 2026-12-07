@@ -151,7 +151,7 @@ test('the customer signs on the screen; the check-in is finished and their copy 
   // Not signed: the browser keeps the form (the signature field is required) or the server sends it back.
   await expect(page).toHaveURL(/\/check-in/);
   await sign(page, 'customerSignature');
-  await signForm.getByLabel('Service consultant').selectOption({ label: DESK.name });
+  await signForm.getByLabel('Service consultant', { exact: true }).selectOption({ label: DESK.name });
   await sign(page, 'consultantSignature');
   await signForm.getByRole('button', { name: 'Finish the check-in' }).click();
   await waitOutcome(page, /status=check-in-done-sent/);

@@ -40,7 +40,9 @@ async function newJobForm(page: Page) {
   await page.goto('/workshop/job-cards');
   const form = jcForm(page, 'Open Job Card');
   const reveal = page.getByRole('button', { name: 'Open a new Job Card' });
-  if (await reveal.isVisible().catch(() => false)) {
+  // On a phone the form starts folded behind a button: wait for one or the other before deciding.
+  await expect(form.or(reveal).first()).toBeVisible();
+  if (await reveal.isVisible()) {
     await expect(async () => {
       if (!(await form.isVisible()) && (await reveal.isVisible())) await reveal.click();
       await expect(form).toBeVisible({ timeout: 2000 });
