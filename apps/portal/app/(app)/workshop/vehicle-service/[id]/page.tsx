@@ -1615,7 +1615,7 @@ export default async function VehicleServiceDetailPage({
               <form action={assignTechnicianToVehicleServiceFormAction} className="mt-4 space-y-3">
                 <FormPendingOverlay />
                 <input type="hidden" name="serviceId" value={service.id} />
-                <select aria-label="Technician"
+                <select data-search="person" aria-label="Technician"
                   name="technicianId"
                   defaultValue={service.assignedTechnician?.id ?? ''}
                   className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]"

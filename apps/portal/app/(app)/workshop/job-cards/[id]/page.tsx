@@ -1799,7 +1799,7 @@ export default async function JobCardDetailPage({
                 <form action={reassignSupervisorFormAction} className="mt-3 space-y-2">
                   <FormPendingOverlay />
                   <input type="hidden" name="jobCardId" value={jobCard.id} />
-                  <select aria-label="Supervisor"
+                  <select data-search="person" aria-label="Supervisor"
                     name="supervisorId"
                     required
                     defaultValue=""

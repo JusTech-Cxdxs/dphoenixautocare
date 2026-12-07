@@ -86,7 +86,7 @@ export function TechnicianBox({
           <FormPendingOverlay />
           <input type="hidden" name="jobCardId" value={jobCardId} />
           <label htmlFor="technician-pick" className="block text-xs font-medium text-[var(--ejo-text-muted)]">{technician ? 'Change the technician' : 'Choose the technician'}</label>
-          <select id="technician-pick" name="technicianId" required={!technician} defaultValue={technician?.id ?? ''} className={input}>
+          <select data-search="person" id="technician-pick" name="technicianId" required={!technician} defaultValue={technician?.id ?? ''} className={input}>
             <option value="">{technician ? 'No technician for now' : 'Search the staff list…'}</option>
             {staff.map((s) => (
               <option key={s.id} value={s.id}>{s.fullName}{s.jobTitle || s.department ? ` (${[s.jobTitle, s.department].filter(Boolean).join(', ')})` : ''}</option>
