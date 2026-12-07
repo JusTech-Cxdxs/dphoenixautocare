@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   getMakesForCategory,
   getModelsForMake,
@@ -9,21 +9,24 @@ import {
 } from '@/lib/data/vehicle-catalog';
 
 /**
- * Vehicle Type → Make → Model → Engine, with suggestions at each step through
- * <datalist> (any text is accepted). Engine matters because parts fitment
- * follows the engine, not the model name.
+ * Vehicle Type → Make → Model → Engine (→ Colour), with suggestions at each
+ * step through <datalist> (any text is accepted). Engine matters because parts
+ * fitment follows the engine, not the model name. `colour` is the optional
+ * Colour field (VehicleColourField, rendered on the server), shown under Engine.
  */
 export function VehicleMakeModelPicker({
   defaultCategory,
   defaultMake,
   defaultModel,
   defaultEngineType,
+  colour,
 }: {
   defaultCategory?: VehicleCategory;
   /** Initial Make/Model/Engine when editing an existing vehicle. */
   defaultMake?: string;
   defaultModel?: string;
   defaultEngineType?: string;
+  colour?: ReactNode;
 }) {
   const [category, setCategory] = useState<VehicleCategory>(defaultCategory ?? 'PASSENGER');
   const [make, setMake] = useState(defaultMake ?? '');
@@ -124,8 +127,12 @@ export function VehicleMakeModelPicker({
         </p>
       </div>
 
+      {colour}
+
       <p className="text-[11px] text-[var(--ejo-text-muted)]">
-        Suggestions are brands the workshop commonly services. You can type any make, model or engine.
+        {colour
+          ? 'Suggestions are brands the workshop commonly services and colours already recorded. You can type any make, model, engine or colour.'
+          : 'Suggestions are brands the workshop commonly services. You can type any make, model or engine.'}
       </p>
     </>
   );

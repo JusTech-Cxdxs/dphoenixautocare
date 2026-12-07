@@ -71,7 +71,7 @@ export default async function VehiclePassportPage({ params }: { params: Promise<
             <Fact label="Model" value={p.description} />
             <Fact label="Plate" value={p.vehicle?.plate ?? null} mono />
             <Fact label="Engine number" value={p.vehicle?.engineNumber ?? p.plant?.engineNumber ?? null} mono />
-            {p.plant ? <Fact label="Colour" value={p.plant.colour} /> : null}
+            {p.vehicle?.colour || p.plant ? <Fact label="Colour" value={p.vehicle?.colour ?? p.plant?.colour ?? null} /> : null}
             <Fact label="Mileage" value={p.vehicle?.mileage ? `${p.vehicle.mileage.toLocaleString('en-NG')} km` : null} />
             <div>
               <dt className="text-xs text-[var(--ejo-text-muted)]">Customer</dt>

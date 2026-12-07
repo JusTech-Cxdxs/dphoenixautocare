@@ -108,6 +108,7 @@ export async function createVehicleFormAction(formData: FormData) {
       chassisNumber: str(formData, 'chassisNumber') || undefined,
       engineNumber: str(formData, 'engineNumber') || undefined,
       engineType: str(formData, 'engineType') || undefined,
+      colour: str(formData, 'colour') || undefined,
       mileage: num(formData, 'mileage'),
     });
   } catch (err) {
@@ -132,6 +133,7 @@ export async function updateVehicleFormAction(formData: FormData) {
       chassisNumber: str(formData, 'chassisNumber') || undefined,
       engineNumber: str(formData, 'engineNumber') || undefined,
       engineType: str(formData, 'engineType') || undefined,
+      colour: str(formData, 'colour') || undefined,
       mileage: num(formData, 'mileage'),
       serviceIntervalKm: num(formData, 'serviceIntervalKm'),
       serviceIntervalDays: num(formData, 'serviceIntervalDays'),

@@ -150,6 +150,7 @@ const vehicles: ExportKind = {
     { header: 'Vehicle number', type: 'code', width: 14, get: (r) => r.externalId },
     { header: 'Engine number', type: 'code', width: 14, get: (r) => r.engineNumber },
     { header: 'Engine type', type: 'text', width: 10, get: (r) => r.engineType },
+    { header: 'Colour', type: 'text', width: 10, get: (r) => r.colour },
     { header: 'Make', type: 'text', width: 10, get: (r) => r.make },
     { header: 'Model', type: 'text', width: 12, get: (r) => r.model },
     { header: 'Year', type: 'int', width: 6, get: (r) => r.year },

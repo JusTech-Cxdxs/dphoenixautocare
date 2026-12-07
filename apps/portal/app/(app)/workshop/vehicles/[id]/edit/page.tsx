@@ -30,6 +30,7 @@ import { SubmitButton } from '@/components/SubmitButton';
 import { FormPendingOverlay } from '@/components/FormPendingOverlay';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { VehicleMakeModelPicker } from '@/components/VehicleMakeModelPicker';
+import { VehicleColourField } from '@/components/VehicleColourField';
 import { SegmentedCodeInput } from '@/components/SegmentedCodeInput';
 import { AuditTrail } from '@/components/AuditTrail';
 import { VehicleMileageTrendChart } from '@/components/LazyCharts';
@@ -148,7 +149,7 @@ export default async function VehiclePage({
             {[vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}
           </PageTitle>
           <p className="text-sm text-[var(--ejo-text-muted)]">
-            {vehicle.plateNumber || vehicle.chassisNumber} — owned by <CustomerLink id={vehicle.customerId} name={vehicle.customer.fullName} canView={canSeeCustomers} />
+            {vehicle.plateNumber || vehicle.chassisNumber}{vehicle.colour ? <span data-testid="vehicle-colour"> · {vehicle.colour}</span> : null} — owned by <CustomerLink id={vehicle.customerId} name={vehicle.customer.fullName} canView={canSeeCustomers} />
           </p>
         </div>
         <span className="flex flex-wrap items-center gap-2">
@@ -198,6 +199,7 @@ export default async function VehiclePage({
               defaultMake={vehicle.make ?? undefined}
               defaultModel={vehicle.model ?? undefined}
               defaultEngineType={vehicle.engineType ?? undefined}
+              colour={<VehicleColourField id="vehicles-edit-colour" defaultValue={vehicle.colour} />}
             />
 
             <div className="grid grid-cols-2 gap-3">

@@ -1,5 +1,6 @@
 'use server';
 import { NO_CUSTOMER_EMAIL } from '@/lib/customer-email';
+import { cleanColour, colourSuggestions } from '@/lib/vehicle-colours';
 import { parseSourceFilter, sourceWhere, type SOURCE_PARAMS } from '@/lib/source-filter';
 import { importIdsFor } from '@/lib/source-filter-server';
 import { highestBinnedReference, highestSequence } from '@/lib/recycle-bin/numbers';
@@ -554,6 +555,19 @@ export async function getVehicle(id: string) {
   });
 }
 
+/** Colour suggestions for the vehicle forms: the colours already recorded in this organisation (most used first), then the common ones. */
+export async function getVehicleColourSuggestions(): Promise<string[]> {
+  await authorize('workshop.view', undefined, 'getVehicleColourSuggestions');
+  const rows = await prisma.customerVehicle.groupBy({
+    by: ['colour'],
+    where: { colour: { not: null }, customer: await orgWhere() },
+    _count: { _all: true },
+    orderBy: { _count: { colour: 'desc' } },
+    take: 30,
+  });
+  return colourSuggestions(rows.map((r: { colour: string | null }) => r.colour ?? ''));
+}
+
 export type CreateVehicleInput = {
   customerId: string;
   make?: string;
@@ -564,6 +578,7 @@ export type CreateVehicleInput = {
   chassisNumber?: string;
   engineNumber?: string;
   engineType?: string;
+  colour?: string;
   mileage?: number;
 };
 
@@ -627,6 +642,7 @@ export async function createVehicle(input: CreateVehicleInput) {
       chassisNumber,
       engineNumber: input.engineNumber?.trim() || null,
       engineType: input.engineType?.trim() || null,
+      colour: cleanColour(input.colour),
       mileage: input.mileage ?? null,
       createdById: currentUser.id,
     },
@@ -637,7 +653,7 @@ export async function createVehicle(input: CreateVehicleInput) {
     action: 'vehicle.created',
     entityType: 'CustomerVehicle',
     entityId: vehicle.id,
-    metadata: { plateNumber: vehicle.plateNumber, chassisNumber: vehicle.chassisNumber, make: vehicle.make, model: vehicle.model, year: vehicle.year, customerId: vehicle.customerId },
+    metadata: { plateNumber: vehicle.plateNumber, chassisNumber: vehicle.chassisNumber, make: vehicle.make, model: vehicle.model, year: vehicle.year, colour: vehicle.colour, customerId: vehicle.customerId },
   });
   return vehicle;
 }
@@ -652,6 +668,7 @@ export type UpdateVehicleInput = {
   chassisNumber?: string;
   engineNumber?: string;
   engineType?: string;
+  colour?: string;
   mileage?: number;
   serviceIntervalKm?: number;
   serviceIntervalDays?: number;
@@ -701,6 +718,7 @@ export async function updateVehicle(input: UpdateVehicleInput): Promise<void> {
       chassisNumber,
       engineNumber: input.engineNumber?.trim() || null,
       engineType: input.engineType?.trim() || null,
+      colour: cleanColour(input.colour),
       mileage: input.mileage ?? null,
       serviceIntervalKm: input.serviceIntervalKm ?? null,
       serviceIntervalDays: input.serviceIntervalDays ?? null,

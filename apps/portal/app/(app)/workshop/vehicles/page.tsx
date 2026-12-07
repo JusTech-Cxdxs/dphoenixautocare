@@ -14,6 +14,7 @@ import { BinnedNotice } from '@/components/RecycleBinPanel';
 import { SegmentedCodeInput } from '@/components/SegmentedCodeInput';
 import { CustomerSearchField } from '@/components/CustomerSearchField';
 import { VehicleMakeModelPicker } from '@/components/VehicleMakeModelPicker';
+import { VehicleColourField } from '@/components/VehicleColourField';
 import { CategoryFilterTabs } from '@/components/CategoryFilterTabs';
 import { formatDateTimeCompact } from '@/lib/utils/format-date';
 import { LiveSearchInput } from '@/components/LiveSearchInput';
@@ -109,6 +110,7 @@ export default async function WorkshopVehiclesPage({
                       <LoadingLink href={`/workshop/vehicles/${v.id}/edit`} className="hover:underline hover:text-[var(--ejo-text)]">
                         {[v.year, v.make, v.model].filter(Boolean).join(' ') || '—'}
                       </LoadingLink>
+                      {v.colour ? <span className="block text-xs">{v.colour}</span> : null}
                     </td>
                     <td data-label="Type" className="px-4 py-3 text-[var(--ejo-text-muted)]">
                       {v.vehicleType === 'PASSENGER' ? 'Passenger' : v.vehicleType === 'COMMERCIAL' ? 'Commercial' : '—'}
@@ -141,7 +143,7 @@ export default async function WorkshopVehiclesPage({
                 <label className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Owner</label>
                 <CustomerSearchField required />
               </div>
-              <VehicleMakeModelPicker />
+              <VehicleMakeModelPicker colour={<VehicleColourField id="workshop-vehicles-colour" />} />
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="workshop-vehicles-year" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Year <span className="text-[var(--ejo-error)]">*</span></label>
