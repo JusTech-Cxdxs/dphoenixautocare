@@ -88,7 +88,7 @@ export const feedbackDueAt = (releasedAt: Date) => new Date(releasedAt.getTime()
 /** The next-service reminder given at release: a date, a mileage, or both. */
 export function nextServiceText(n: { date: Date | null; km: number | null }): string | null {
   const parts: string[] = [];
-  if (n.date) parts.push(`on ${n.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`);
+  if (n.date) parts.push(`on ${n.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Lagos' })}`);
   if (n.km != null) parts.push(`at ${n.km.toLocaleString('en-NG')} km`);
   if (!parts.length) return null;
   return `Next service due ${parts.join(' or ')}${parts.length > 1 ? ', whichever comes first' : ''}.`;
