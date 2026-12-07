@@ -4483,8 +4483,11 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
     throw new WorkshopActionError('You asked for this — another Manager decides it.');
   }
   // Money is checked again at the decision: paid in full, or an organisation
-  // on credit (invoiced). Over its credit limit only the Manager's explicit
-  // tick closes it, and that is recorded.
+  // on credit (invoiced). Over its credit limit only the MD's explicit tick
+  // closes it (whoever may release the vehicle), and that is recorded.
+  if (overCreditLimit && !(await allows('workshop.vehicle.release', { branchId: request.jobCard.branchId }))) {
+    throw new WorkshopActionError('Only the MD can let a job go over the credit limit.');
+  }
   const money = await prisma.jobCard.findUnique({ where: { id: request.jobCardId }, select: { estimate: { select: ESTIMATE_TOTALS_SELECT }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true } } } });
   const owedTotal = money ? jobCardTotals(money.estimate, billingOf(money)).total - (await creditedOnJobCard(request.jobCardId)) : 0;
   const owedPaid = (money?.payments ?? []).reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);

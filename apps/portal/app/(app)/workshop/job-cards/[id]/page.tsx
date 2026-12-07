@@ -2189,10 +2189,14 @@ export default async function JobCardDetailPage({
                     <div className={`rounded-[var(--ejo-radius-md)] border px-3 py-2 text-xs text-[var(--ejo-text)] ${credit.withinLimit ? 'border-[var(--ejo-info)]/40 bg-[var(--ejo-info)]/10' : 'border-[var(--ejo-warning)]/40 bg-[var(--ejo-warning)]/10'}`} data-testid="close-on-credit">
                       <p>On credit: {formatNaira(outstanding)} stays on the invoice. {credit.companyName ?? 'The organisation'} would owe {formatNaira(credit.owedIncludingThis)}{credit.limit !== null ? ` against a credit limit of ${formatNaira(credit.limit)}` : ''}.</p>
                       {!credit.withinLimit ? (
-                        <label className="mt-2 flex items-center gap-2 font-medium">
-                          <input type="checkbox" name="overCreditLimit" required />
-                          Close over the credit limit
-                        </label>
+                        mayReleaseHere ? (
+                          <label className="mt-2 flex items-center gap-2 font-medium">
+                            <input type="checkbox" name="overCreditLimit" required />
+                            Close over the credit limit
+                          </label>
+                        ) : (
+                          <p className="mt-2 font-medium">Over the credit limit: only the MD can close it.</p>
+                        )
                       ) : null}
                     </div>
                   ) : null}

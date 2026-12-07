@@ -23,9 +23,9 @@ export function ReworkPanel({ jobCardId, v }: { jobCardId: string; v: ReworkView
           <p className="text-sm font-semibold text-[var(--ejo-text)]">
             Rework (comeback) of <Link href={`/workshop/job-cards/${v.original.id}`} prefetch={false} className="text-[var(--ejo-primary)] hover:underline">job card {v.original.jobNumber}</Link>
           </p>
-          {v.original.owed > 0 ? (
+          {v.original.unpaid ? (
             <p className="mt-1 text-sm font-semibold text-[var(--ejo-error)]" role="alert" data-testid="rework-original-unpaid">
-              The original job is not fully paid: {naira(v.original.owed)} is still owed on it. The MD has been told.
+              The original job is not fully paid{v.original.owed !== null ? `: ${naira(v.original.owed)} is still owed on it` : ''}. The MD has been told.
             </p>
           ) : <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">The original job is fully paid.</p>}
           {v.charge ? (

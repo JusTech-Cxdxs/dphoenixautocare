@@ -23,7 +23,8 @@ import { requireUser } from './workshop';
 class ReworkError extends Error {}
 
 export type ReworkView = {
-  original: { id: string; jobNumber: string; owed: number } | null;
+  /** owed: the amount still owed on the original, or null for someone who does not handle money (a technician): they see only that it is unpaid. */
+  original: { id: string; jobNumber: string; owed: number | null; unpaid: boolean } | null;
   comebacks: { id: string; jobNumber: string; status: string; charge: string | null }[];
   charge: string | null; chargeLabel: string | null; decidedBy: string | null; decidedAt: Date | null; note: string | null;
   mayDecide: boolean; invoiced: boolean; mayOpenRework: boolean;
@@ -44,7 +45,11 @@ export async function getReworkView(jobCardId: string): Promise<ReworkView | nul
   const decidedBy = j.reworkDecidedById ? (await prisma.user.findUnique({ where: { id: j.reworkDecidedById }, select: { fullName: true } }))?.fullName ?? 'Former staff member' : null;
   const finished = ['CHECKED_OUT', 'CLOSED'].includes(String(j.status));
   return {
-    original: j.reworkOf ? { ...j.reworkOf, owed: await owedOnJob(j.reworkOf.id) } : null,
+    original: j.reworkOf ? await (async () => {
+      const owed = await owedOnJob(j.reworkOf!.id);
+      const handlesMoney = (await allows('workshop.payment.record', { branchId: j.branchId })) || (await allows('workshop.rework.decide', { branchId: j.branchId }));
+      return { ...j.reworkOf!, owed: handlesMoney ? owed : null, unpaid: owed > 0 };
+    })() : null,
     comebacks: j.reworks.map((r) => ({ id: r.id, jobNumber: r.jobNumber, status: String(r.status), charge: r.reworkCharge })),
     charge: j.reworkCharge, chargeLabel: j.reworkCharge ? REWORK_CHARGE_LABEL[j.reworkCharge] ?? j.reworkCharge : null,
     decidedBy, decidedAt: j.reworkDecidedAt, note: j.reworkNote,

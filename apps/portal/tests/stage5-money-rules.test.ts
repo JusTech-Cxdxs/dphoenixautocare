@@ -404,5 +404,21 @@ test('rework: the MD alone is told, and an unpaid original is flagged even witho
   const create = body(read('lib/actions/workshop.ts'), 'createJobCard');
   assert.match(create, /userIds: await mdPeopleOf\(org\.businessUnit\.organisationId\)/);
   assert.match(create, /\['Still owed on the original', nairaText\(reworkOf\.owed\)\]/);
-  assert.match(read('components/workshop/ReworkPanel.tsx'), /v\.original\.owed > 0 \?/);
+  assert.match(read('components/workshop/ReworkPanel.tsx'), /v\.original\.unpaid \?/);
+});
+
+test('only the MD lets a fleet job go over its credit limit (on the server and on the page)', () => {
+  const w = read('lib/actions/workshop.ts');
+  assert.match(w, /export async function approveCloseRequest[\s\S]{0,4000}if \(overCreditLimit && !\(await allows\('workshop\.vehicle\.release', \{ branchId: request\.jobCard\.branchId \}\)\)\) \{\s*throw new WorkshopActionError\('Only the MD can let a job go over the credit limit\.'\);/);
+  const page = read('app/(app)/workshop/job-cards/[id]/page.tsx');
+  assert.match(page, /mayReleaseHere \? \(\s*<label[^>]*>\s*<input type="checkbox" name="overCreditLimit" required \/>/);
+  assert.match(page, /Over the credit limit: only the MD can close it\./);
+});
+
+test('a technician on a rework sees that the original is unpaid, never the amount', () => {
+  const r = read('lib/actions/rework.ts');
+  assert.match(r, /const handlesMoney = \(await allows\('workshop\.payment\.record'[\s\S]{0,120}\(await allows\('workshop\.rework\.decide'/);
+  assert.match(r, /owed: handlesMoney \? owed : null, unpaid: owed > 0/);
+  assert.equal(ROLE_GRANTS.technician?.['workshop.payment.record'], undefined);
+  assert.match(read('components/workshop/ReworkPanel.tsx'), /v\.original\.owed !== null \?/);
 });
