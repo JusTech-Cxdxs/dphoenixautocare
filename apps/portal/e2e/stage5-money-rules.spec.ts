@@ -223,7 +223,7 @@ test('fleet credit: payment days by one tap or any number, and a credit limit, o
   await form.getByRole('button', { name: 'Save credit terms' }).click();
   await waitOutcome(page, /status=credit_saved/);
   await expect(page.getByTestId('fleet-terms-days')).toHaveText('12 days');
-  await expect(page.getByTestId('fleet-terms-limit')).toHaveText('₦500,000');
+  await expect(page.getByTestId('fleet-terms-limit')).toHaveText('₦500,000.00');
   // Any number of days, typed.
   await page.getByText('Change payment days or credit limit').click();
   await page.getByTestId('terms-days').fill('31');

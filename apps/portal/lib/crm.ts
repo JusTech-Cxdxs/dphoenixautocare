@@ -268,11 +268,10 @@ export function monthlySpend(jobs: CrmJob[], now: Date = new Date(), months = 12
   return out;
 }
 
-/** ₦12,345 (no kobo unless there are some). */
+/** ₦12,345.00: naira always with two decimals, as on every document. */
 export function naira(n: number | null | undefined): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return '—';
-  const hasKobo = Math.round(n * 100) % 100 !== 0;
-  return `₦${n.toLocaleString('en-NG', { minimumFractionDigits: hasKobo ? 2 : 0, maximumFractionDigits: 2 })}`;
+  return `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 /** ₦1.2m / ₦350k for tight tiles and chart axes. */
