@@ -1,0 +1,37 @@
+'use client';
+
+import { useActionState } from 'react';
+import { addStaffRecordAction, type StaffRecordState } from '@/lib/actions/staff-records-form-handlers';
+import { SubmitButton } from '@/components/SubmitButton';
+
+const field = 'min-h-11 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
+const lbl = 'mb-1 block text-sm font-medium text-[var(--ejo-text)]';
+
+/** Add a staff record: a name is all that is needed. What was typed stays when something is wrong. */
+export function StaffRecordForm({ departments, technicianRole }: { departments: { id: string; name: string }[]; technicianRole: string | null }) {
+  const [state, action] = useActionState<StaffRecordState, FormData>(addStaffRecordAction, { error: null, values: {} });
+  const val = (k: string) => state.values[k] ?? '';
+  return (
+    <form action={action} autoComplete="off" className="grid gap-4 sm:grid-cols-2" data-testid="add-staff-record">
+      <div><label className={lbl} htmlFor="sr-name">Full name <span className="text-[var(--ejo-error)]" aria-hidden="true">*</span></label><input id="sr-name" name="fullName" required minLength={2} maxLength={120} defaultValue={val('fullName')} key={`n-${val('fullName')}`} placeholder="First and last name" className={field} /></div>
+      <div><label className={lbl} htmlFor="sr-title">Role / job title</label><input id="sr-title" name="jobTitle" maxLength={120} defaultValue={val('jobTitle')} key={`t-${val('jobTitle')}`} placeholder="e.g. Technician, Panel beater" className={field} /></div>
+      <div><label className={lbl} htmlFor="sr-phone">Phone</label><input id="sr-phone" name="phone" type="tel" maxLength={40} defaultValue={val('phone')} key={`p-${val('phone')}`} placeholder="e.g. 0803 000 0000" className={field} /></div>
+      <div><label className={lbl} htmlFor="sr-phone2">Second phone</label><input id="sr-phone2" name="secondPhone" type="tel" maxLength={40} defaultValue={val('secondPhone')} key={`p2-${val('secondPhone')}`} placeholder="Optional" className={field} /></div>
+      <div className="sm:col-span-2"><label className={lbl} htmlFor="sr-address">Address</label><input id="sr-address" name="address" maxLength={300} defaultValue={val('address')} key={`a-${val('address')}`} placeholder="Optional" className={field} /></div>
+      <div>
+        <label className={lbl} htmlFor="sr-dept">Department</label>
+        <select id="sr-dept" name="departmentId" defaultValue={val('departmentId')} key={`d-${val('departmentId')}`} className={field}>
+          <option value="">None</option>
+          {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </select>
+      </div>
+      <div>
+        <label className={lbl} htmlFor="sr-email">Email <span className="font-normal text-[var(--ejo-text-muted)]">(optional)</span></label>
+        <input id="sr-email" name="email" type="email" maxLength={200} defaultValue={val('email')} key={`e-${val('email')}`} placeholder="Leave blank for no login" className={field} />
+        <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">Without an email: Not verified, no login, no emails. With one, they get an invitation{technicianRole ? ` and the ${technicianRole} role` : ''}.</p>
+      </div>
+      {state.error ? <p role="alert" className="text-sm font-medium text-[var(--ejo-error)] sm:col-span-2">{state.error}</p> : null}
+      <div className="sm:col-span-2"><SubmitButton label="Add the staff record" pendingLabel="Adding…" className="min-h-11 w-full rounded-full bg-[var(--ejo-primary)] px-5 text-sm font-semibold text-white sm:w-auto" /></div>
+    </form>
+  );
+}
