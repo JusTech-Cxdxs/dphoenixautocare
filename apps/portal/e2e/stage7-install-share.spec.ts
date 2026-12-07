@@ -83,7 +83,8 @@ test.describe('the two apps install', () => {
         await expect(page.getByRole('heading', { level: 1, name: 'Install the app' })).toBeVisible();
         const guide = page.getByTestId('install-guide');
         await expect(guide).toHaveAttribute('data-os', os);
-        const steps = `${await page.getByTestId('install-device').innerText()} ${await page.getByTestId('install-steps').innerText()}`;
+        // textContent: the device label is shown in capitals by the style, not in the words.
+        const steps = `${await page.getByTestId('install-device').textContent()} ${await page.getByTestId('install-steps').textContent()}`;
         for (const e of expectations) expect(steps).toMatch(e);
         await expect(page.getByRole('link', { name: 'Go to sign in' })).toBeVisible();
         // The other devices' steps are there too.
@@ -333,6 +334,7 @@ test.describe('the set-password link on WhatsApp', () => {
     test.skip(!S.link, 'needs the invitation from the first step');
     await as(page, INSTALL_MD);
     await open(page, `/users?q=${encodeURIComponent(NAME)}`);
+    await page.getByText('More actions…').first().click();
     const ways = page.getByTestId('set-password-ways').first();
     await expect(ways.getByRole('button', { name: 'Send the welcome email again' })).toBeVisible();
     await ways.getByTestId('staff-link-whatsapp').click();
