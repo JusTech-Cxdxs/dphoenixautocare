@@ -69,3 +69,11 @@ test('the health check says whether photo storage is set up, never how', () => {
   assert.match(src, /photos: photoStorage\(\) \? 'ready' : 'not set up'/);
   assert.ok(!/SUPABASE|bucket|\.key\b|\.url\b/.test(src.replace(/\/\*[\s\S]*?\*\//g, '')), 'no address, bucket or key in the answer');
 });
+
+test('opening the name search never moves the page, so the list does not shut itself at once', () => {
+  const src = read('components/SelectSearch.tsx');
+  assert.doesNotMatch(src, /scrollIntoView/, 'the highlighted name is kept in view by scrolling the list only');
+  assert.doesNotMatch(src, /\bautoFocus\b/);
+  assert.match(src, /search\.current\?\.focus\(\{ preventScroll: true \}\)/);
+  assert.match(src, /e\.type === 'scroll' && Date\.now\(\) - openedAt\.current < 400/);
+});
