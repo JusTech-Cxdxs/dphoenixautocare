@@ -36,6 +36,13 @@ export const SERVICE_STATUS: Record<string, StatusInfo> = {
 export function jobCardStatus(s: string): StatusInfo {
   return JOB_CARD_STATUS[s] ?? { label: titleCase(s), tone: 'neutral', explain: '' };
 }
+/** Approved by the customer, still waiting for the deposit before work starts. */
+export const APPROVED_AWAITING_DEPOSIT: StatusInfo = { label: 'Approved: waiting for the deposit', tone: 'attention', explain: 'Thank you for approving the estimate. Work starts as soon as the deposit is paid.' };
+
+/** The job's status for the customer, once they have answered: an approved estimate never reads "Waiting for your approval". */
+export function jobCardStatusFor(s: string, approved: boolean): StatusInfo {
+  return s === 'AWAITING_CUSTOMER_APPROVAL' && approved ? APPROVED_AWAITING_DEPOSIT : jobCardStatus(s);
+}
 export function serviceStatus(s: string): StatusInfo {
   return SERVICE_STATUS[s] ?? { label: titleCase(s), tone: 'neutral', explain: '' };
 }

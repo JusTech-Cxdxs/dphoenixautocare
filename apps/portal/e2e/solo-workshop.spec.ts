@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { CUSTOMER, SOLO_DESK, SOLO_OWNER, ORGANISATION_SLUG } from './people';
 import { as, open, expectNoUrlError, waitOutcome } from './helpers';
 import { db, freshVehicle, jobCardIdFromUrl } from './db';
-import { expectStatus, jcForm, nextStep, recordPayment, statusPanel, suggestion } from './workflows';
+import { expectStatus, jcForm, recordPayment, statusPanel, suggestion } from './workflows';
 import { INVENTORY_ENABLED } from './edition';
 
 /**
@@ -18,12 +18,22 @@ import { INVENTORY_ENABLED } from './edition';
 test.describe.configure({ mode: 'serial' });
 test.skip(INVENTORY_ENABLED, 'The one-screen estimate entry is used when the Store is switched off.');
 
-const S = { plate: '', url: '', id: '' };
+const S = { plate: '', url: '', id: '', techId: '' };
+/** A technician with a staff record only (no login): Not verified, chosen from the staff list. */
+const TECH_NAME = 'Bayo Bench';
 const people = [SOLO_DESK.email, SOLO_OWNER.email];
 const setRules = (data: { estimateNeedsMdApproval?: boolean; frontDeskSeesMoney?: boolean }) => db().organisation.update({ where: { slug: ORGANISATION_SLUG }, data });
 
 test.beforeAll(async () => {
   await db().user.updateMany({ where: { email: { in: people } }, data: { isActive: true } });
+  const org = await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { id: true } });
+  const email = `staff-e2e-solo-tech@no-login.invalid`;
+  S.techId = (await db().user.upsert({
+    where: { email },
+    create: { email, fullName: TECH_NAME, organisationId: org.id, accountType: 'EMPLOYEE', hasLogin: false, emailVerified: false, isActive: true },
+    update: { fullName: TECH_NAME, isActive: true, hasLogin: false, emailVerified: false },
+    select: { id: true },
+  })).id;
   await setRules({ estimateNeedsMdApproval: false, frontDeskSeesMoney: true });
 });
 test.afterAll(async () => {
@@ -47,10 +57,11 @@ async function openAlone(page: import('@playwright/test').Page, plate: string, c
   const vehicle = form.locator('select[name="vehicleId"]');
   await expect(vehicle.locator('option', { hasText: plate })).toHaveCount(1);
   await vehicle.selectOption((await vehicle.locator('option', { hasText: plate }).first().getAttribute('value'))!);
-  // No supervisor to choose: the person at the desk runs the job. The technician's name is typed from the job sheet.
+  // No supervisor to choose: the person at the desk supervises the job. The technician is picked from the staff list, never typed.
   await expect(form.locator('select[name="supervisorId"]')).toHaveCount(0);
-  await expect(form.getByText('You run this job yourself: nothing waits for a supervisor.')).toBeVisible();
-  await form.locator('input[name="technicianName"]').fill('Emeka (bay 2)');
+  await expect(form.getByText('You supervise this job: nothing waits for a supervisor.')).toBeVisible();
+  await expect(form.locator('input[name="technicianName"]')).toHaveCount(0);
+  await form.locator('select[name="technicianId"]').selectOption(S.techId);
   await form.locator('input[name="mileageAtCheckIn"]').fill('88450');
   await form.locator('input[name="complaints"]').first().fill(complaint);
   await form.getByRole('button', { name: 'Open Job Card' }).click();
@@ -74,20 +85,37 @@ async function writeEstimate(page: import('@playwright/test').Page, lines: { des
   await expect(editor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
 }
 
-test('the Front Desk opens a job alone: approved and accepted at once, with the mileage and the technician\'s name', async ({ page }) => {
+test('the Front Desk opens a job: approved at once, the technician chosen from the staff list and accepted for them in one tap', async ({ page }) => {
   S.plate = (await freshVehicle('SOLO')).plate;
   await as(page, SOLO_DESK);
   S.url = await openAlone(page, S.plate, 'Brakes squeal when stopping');
   S.id = await jobCardIdFromUrl(S.url);
-  const job = await db().jobCard.findUniqueOrThrow({ where: { id: S.id }, select: { approvalStatus: true, technicianAcceptanceStatus: true, technicianName: true, mileageAtCheckIn: true, supervisor: { select: { email: true } } } });
+  const job = await db().jobCard.findUniqueOrThrow({ where: { id: S.id }, select: { approvalStatus: true, technicianAcceptanceStatus: true, assignedTechnicianId: true, technicianName: true, mileageAtCheckIn: true, supervisor: { select: { email: true } } } });
   expect(job.approvalStatus).toBe('APPROVED');
-  expect(job.technicianAcceptanceStatus).toBe('ACCEPTED');
-  expect(job.technicianName).toBe('Emeka (bay 2)');
+  expect(job.assignedTechnicianId).toBe(S.techId);
+  expect(job.technicianAcceptanceStatus).toBe('PENDING');
+  expect(job.technicianName).toBe(TECH_NAME);
   expect(job.mileageAtCheckIn).toBe(88450);
   expect(job.supervisor?.email).toBe(SOLO_DESK.email);
-  // Nothing to approve, nobody to wait for; the estimate can be written straight away.
+  // Nothing to approve; one Technician line, in the main area and the sidebar.
   await expect(page.locator('#review-approval')).toHaveCount(0);
-  await expect(page.getByText('Emeka (bay 2)').first()).toBeVisible();
+  await expect(page.getByText('Awaiting Supervisor Approval')).toHaveCount(0);
+  await expect(page.getByTestId('technician-main')).toContainText(`${TECH_NAME}, waiting to accept`);
+  await expect(page.getByTestId('technician-line')).toContainText(`${TECH_NAME}, waiting to accept`);
+  // No repeated assign / respond panels.
+  await expect(page.getByRole('heading', { name: 'Assign technician' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Respond to this assignment' })).toHaveCount(0);
+  // The Front Desk accepts for the technician (no login) in one tap: no "changed just now" error.
+  await page.getByTestId('technician-answer').getByRole('button', { name: 'Accept for Bayo' }).click();
+  await waitOutcome(page, /status=technician-accepted/);
+  expectNoUrlError(page);
+  await expect(page.getByText('This assignment changed just now')).toHaveCount(0);
+  await expect(page.getByTestId('technician-line')).toContainText(`${TECH_NAME}, accepted`);
+  await expect(page.getByTestId('technician-answer')).toHaveCount(0);
+  const trail = page.getByRole('heading', { name: 'Audit trail' }).locator('..');
+  await expect(trail.getByText('Accepted by Dupe for Bayo').first()).toBeVisible();
+  // Not verified: nothing was emailed to them (they have no address to send to).
+  expect(await db().jobCard.count({ where: { id: S.id, technicianAcceptanceStatus: 'ACCEPTED' } })).toBe(1);
   await expect(page.getByTestId('estimate-editor')).toBeVisible();
   expect(await db().auditLog.count({ where: { entityId: S.id, action: 'job_card.run_alone' } })).toBe(1);
 });
@@ -199,18 +227,21 @@ test('skips the wait for the customer\'s answer: a reason is required, and is ke
 test('records progress, takes the payment, completes, closes and checks the vehicle out: nobody else is needed', async ({ page }) => {
   await as(page, SOLO_DESK);
   await open(page, S.url);
-  await nextStep(page, 'Work done — send to quality check', 'Quality Check');
-  await nextStep(page, 'Passed quality check — mark Completed', 'Completed');
-  await nextStep(page, 'Mark Ready for Collection', 'Ready for Collection');
+  // Every forward step is on the Job timeline, once: the Status panel repeats none of them.
+  await expect(statusPanel(page).getByTestId('status-next-in-timeline')).toBeVisible();
+  await expect(statusPanel(page).getByRole('button', { name: /Work done|Passed quality check|Ready for Collection|Check out vehicle/ })).toHaveCount(0);
+  await page.getByTestId('flow-ready').getByRole('button', { name: 'Work checked: ready for collection' }).click();
+  await waitOutcome(page, /status=flow-ready/);
+  await expectStatus(page, 'Ready for Collection');
   await recordPayment(page, 'FULL', 'CASH', 'Paid at collection');
   await expect(page.getByText('Paid in full — nothing further to record.')).toBeVisible();
-  // One step closes the job: no request, no Manager.
+  // One step releases the vehicle: no request, no Manager, no separate close.
   await expect(page.getByRole('button', { name: 'Request close' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Close this job' }).click();
-  await expectStatus(page, 'Closed');
-  await open(page, S.url);
-  const checkout = jcForm(page, 'Check out vehicle');
-  await checkout.getByRole('button', { name: 'Check out vehicle' }).click();
+  await expect(page.getByRole('button', { name: 'Close this job' })).toHaveCount(0);
+  const release = page.getByTestId('flow-collect');
+  await release.getByLabel('Name of the person collecting the vehicle').fill('Ada Driver');
+  await release.getByRole('button', { name: 'Release the vehicle' }).click();
+  await waitOutcome(page, /status=flow-collected/);
   await expect(statusPanel(page).locator('span').first()).toHaveText('Checked Out', { timeout: 30_000 });
   expect(await db().jobCard.count({ where: { id: S.id, status: 'CHECKED_OUT' } })).toBe(1);
 });

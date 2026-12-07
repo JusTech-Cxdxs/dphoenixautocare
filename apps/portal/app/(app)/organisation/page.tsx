@@ -346,7 +346,7 @@ async function WhereCustomersPay({ organisationId }: { organisationId: string })
  * Desk sees the money totals. The Owner / MD changes these; everyone else
  * with this page reads them.
  */
-function HowTheWorkshopRuns({ organisation, mayChange }: { organisation: { id: string; estimateNeedsMdApproval: boolean; frontDeskSeesMoney: boolean }; mayChange: boolean }) {
+function HowTheWorkshopRuns({ organisation, mayChange }: { organisation: { id: string; estimateNeedsMdApproval: boolean; frontDeskSeesMoney: boolean; frontDeskActsAsSupervisor: boolean }; mayChange: boolean }) {
   const rows = [
     {
       name: 'estimateNeedsMdApproval', on: organisation.estimateNeedsMdApproval, label: 'The MD approves every estimate',
@@ -358,12 +358,17 @@ function HowTheWorkshopRuns({ organisation, mayChange }: { organisation: { id: s
       off: 'Off: the Front Desk still writes estimates, invoices and receipts, but not the business totals (sales, profit, cash, what each fleet has spent).',
       onText: 'On: the Front Desk sees the business totals: sales, profit, cash and what each fleet has spent.',
     },
+    {
+      name: 'frontDeskActsAsSupervisor', on: organisation.frontDeskActsAsSupervisor, label: 'Front Desk acts as the workshop supervisor',
+      off: 'Off: on new jobs, only the MD assigns technicians, accepts or declines for them and records their steps. A job opened while this was on keeps the Front Desk as its supervisor.',
+      onText: 'On: the Front Desk assigns technicians, accepts or declines for them in one tap, and records their steps.',
+    },
   ];
   return (
     <section id="how-the-workshop-runs" className="mt-8 max-w-3xl scroll-mt-24" aria-labelledby="how-the-workshop-runs-title">
       <h2 id="how-the-workshop-runs-title" className="text-base font-semibold text-[var(--ejo-text)]">How the workshop runs</h2>
       <p className="mb-3 mt-1 text-sm text-[var(--ejo-text-muted)]">
-        One Front Desk person can run a whole job alone, from check-in to closing. These two switches decide what waits for the MD.
+        One Front Desk person can run a whole job alone, from check-in to closing. These switches decide what waits for the MD.
       </p>
       <form action={updateWorkshopRulesFormAction} className="space-y-4 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
         <FormPendingOverlay />

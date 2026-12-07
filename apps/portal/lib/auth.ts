@@ -62,6 +62,8 @@ export const auth = betterAuth({
     // Afterwards: a notice that the password was set or changed, so someone
     // who did not do it knows at once (every session was already signed out).
     onPasswordReset: async ({ user }) => {
+      // The link reached their inbox, so the address is theirs: they are now Verified (lib/staff-status.ts).
+      await prisma.user.update({ where: { id: user.id }, data: { emailVerified: true } }).catch(() => undefined);
       await sendPasswordChangedNotice(user);
     },
   },
@@ -204,7 +206,8 @@ export type Session = typeof auth.$Infer.Session;
 
 async function recordStaffSignIn(userId: string, ip: string | null, userAgent: string | null): Promise<void> {
   try {
-    await prisma.$executeRaw`UPDATE "users" SET "lastLoginAt" = now() WHERE "id" = ${userId}`;
+    // Signing in proves the login works: the person is Verified (lib/staff-status.ts).
+    await prisma.$executeRaw`UPDATE "users" SET "lastLoginAt" = now(), "emailVerified" = true WHERE "id" = ${userId}`;
     const u = await prisma.user.findUnique({ where: { id: userId }, select: { organisationId: true } });
     await prisma.auditLog.create({ data: { organisationId: u?.organisationId ?? null, userId, action: 'user.signed_in', entityType: 'User', entityId: userId, ipAddress: ip?.slice(0, 64) ?? null, metadata: { userAgent: userAgent?.slice(0, 200) ?? null } } });
   } catch {

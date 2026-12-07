@@ -6,6 +6,7 @@ import { renderWarrantyStaffNoticeEmail } from '@/lib/email-templates/warranty-s
 import { BROADCAST_CATEGORY, reaches, isCustomerAudience } from '@/lib/notification-rules';
 import { renderCustomerBroadcastEmail } from '@/lib/email-templates/customer-broadcast';
 import { whatsAppToCustomer, whatsAppToStaff } from '@/lib/whatsapp/send';
+import { VERIFIED_STAFF_WHERE } from '@/lib/staff-status';
 
 const CUSTOMER_BATCH = 5;
 const NO_SENDS = { sent: 0, failed: 0, whatsApp: 0 };
@@ -89,7 +90,7 @@ export async function deliverDueBroadcastEmails(now: Date = new Date()): Promise
       total += r.sent;
       continue;
     }
-    const users = await prisma.user.findMany({ where: { organisationId: b.organisationId, isActive: true, hasLogin: true }, select: { fullName: true, email: true, branchId: true, departmentId: true, roles: { select: { role: { select: { slug: true } } } } } });
+    const users = await prisma.user.findMany({ where: { organisationId: b.organisationId, isActive: true, ...VERIFIED_STAFF_WHERE }, select: { fullName: true, email: true, branchId: true, departmentId: true, roles: { select: { role: { select: { slug: true } } } } } });
     const audience = users.filter((u: (typeof users)[number]) => u.email && reaches(b, { branchId: u.branchId, departmentId: u.departmentId, roleSlugs: u.roles.map((r: { role: { slug: string } }) => r.role.slug) }));
     const meta = BROADCAST_CATEGORY[b.category] ?? BROADCAST_CATEGORY.ANNOUNCEMENT!;
     const portal = portalBaseUrl();

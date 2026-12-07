@@ -1,6 +1,6 @@
 import { guardPage } from '@/lib/authz/server';
 import { listUsersForAdmin, staffPlacementOptions } from '@/lib/actions/users-admin';
-import { assignRoleFormAction, removeRoleFormAction, setStaffActiveFormAction, resendWelcomeFormAction, assignMissingEmployeeIdsFormAction, deleteStaffFormAction, setCompanyEmailFormAction, giveStaffLoginFormAction, setStaffDepartmentFormAction, setAccessGrantsFormAction } from '@/lib/actions/users-admin-form-handlers';
+import { assignRoleFormAction, removeRoleFormAction, setStaffActiveFormAction, resendWelcomeFormAction, assignMissingEmployeeIdsFormAction, deleteStaffFormAction, setCompanyEmailFormAction, giveStaffLoginFormAction, setStaffDepartmentFormAction, setAccessGrantsFormAction, setStaffDetailsFormAction } from '@/lib/actions/users-admin-form-handlers';
 import { ACCESS_GRANTS, ACCESS_GRANT_KEYS } from '@/lib/authz/catalogue';
 import { featureOn } from '@/lib/modules';
 import { LiveSearchInput } from '@/components/LiveSearchInput';
@@ -15,6 +15,7 @@ const chip = 'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11
 const field = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
 const labelCls = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]';
 const ghost = 'rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-2.5 py-1 text-xs font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]';
+const smallField = 'min-w-0 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-2 py-1.5 text-xs';
 
 type Notice = { kind: 'success' | 'warning' | 'error'; title: string; text?: React.ReactNode };
 
@@ -62,10 +63,11 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
     : status === 'added_no_email' ? { kind: 'warning', title: `Staff member added${id ? ` — employee ID ${id}` : ''}, but the welcome email was not sent`, text: 'The mail server refused it — see Settings → Email delivery for the reason. Use “Send the welcome email again” on their card once mail is working.' }
     : status === 'deleted' ? { kind: 'success', title: 'Staff member deleted', text: 'The account is switched off and in the Recycle bin; it can be restored from there. Their name stays on the work they did.' }
     : status === 'company_email_saved' ? { kind: 'success', title: 'Company email saved' }
-    : status === 'added_record' ? { kind: 'success', title: `Staff record added${id ? ` — employee ID ${id}` : ''}`, text: 'No login and no emails. Give them a login from their card when they need one.' }
+    : status === 'added_record' ? { kind: 'success', title: `Staff record added${id ? ` — employee ID ${id}` : ''}`, text: 'Not verified: no login and no emails. They can be chosen on any job now. Add their email from their card when they need a login.' }
     : status === 'login_given' ? { kind: 'success', title: 'Login given', text: 'Their welcome email is on its way, with a link to set their own password (valid 72 hours).' }
     : status === 'login_given_no_email' ? { kind: 'warning', title: 'Login given, but the welcome email was not sent', text: 'The mail server refused it — see Settings → Email delivery. Use “Send the welcome email again” on their card once mail is working.' }
     : status === 'department_saved' ? { kind: 'success', title: 'Department saved' }
+    : status === 'details_saved' ? { kind: 'success', title: 'Details saved' }
     : status === 'access_saved' ? { kind: 'success', title: 'Extra access saved', text: 'It applies from their next page.' }
     : status === 'welcome_sent' ? { kind: 'success', title: 'Welcome email sent again', text: 'With a new set-password link — any earlier link no longer works.' }
     : status === 'welcome_failed' ? { kind: 'warning', title: 'The welcome email could not be sent', text: 'The mail server refused it — see Settings → Email delivery for the reason.' }
@@ -89,10 +91,11 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
 
       {notice ? <NoticeBox n={notice} /> : null}
 
-      <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-5">
         <Stat label="People" value={counts.total} href="/users" />
         <Stat label="Active" value={counts.active} tone="var(--ejo-success-text)" href="/users?show=active" />
         <Stat label="Switched off" value={counts.off} tone={counts.off ? 'var(--ejo-text-muted)' : undefined} href="/users?show=off" />
+        <Stat label="Not verified" value={counts.notVerified} tone={counts.notVerified ? 'var(--ejo-warning-text)' : undefined} href="/users?show=not-verified" />
         <Stat label="Without employee ID" value={counts.withoutId} tone={counts.withoutId ? 'var(--ejo-warning-text)' : undefined} href="/users?show=no-id" />
       </div>
 
@@ -104,7 +107,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         </div>
         <div><label className={labelCls} htmlFor="show">Status</label>
           <select id="show" name="show" defaultValue={sp.show ?? ''} className={field}>
-            <option value="">Everyone</option><option value="active">Active</option><option value="off">Switched off</option><option value="no-id">Without employee ID</option>
+            <option value="">Everyone</option><option value="active">Active</option><option value="off">Switched off</option><option value="no-id">Without employee ID</option><option value="verified">Verified</option><option value="not-verified">Not verified</option>
           </select>
         </div>
         {placement.branchLocked || !featureOn('multiBranch') ? null : (
@@ -159,17 +162,19 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                     {u.employeeId ? <span className={`${chip} bg-[var(--ejo-bg)] font-mono text-[var(--ejo-text)]`} title="Employee ID">{u.employeeId}</span> : <span className={`${chip} bg-[var(--ejo-warning)]/15 text-[var(--ejo-warning)]`}>No employee ID</span>}
                     <span className={`${chip} ${u.isActive ? 'bg-[var(--ejo-success)]/15 text-[var(--ejo-success)]' : 'bg-[var(--ejo-text-muted)]/10 text-[var(--ejo-text-muted)]'}`}>{u.isActive ? 'Active' : 'Switched off'}</span>
+                    <span className={`${chip} ${u.verification.label === 'Verified' ? 'bg-[var(--ejo-success)]/15 text-[var(--ejo-success)]' : 'bg-[var(--ejo-warning)]/15 text-[var(--ejo-warning)]'}`} title={u.verification.hint} data-testid="staff-verification">{u.verification.label}</span>
                     {u.hasLogin ? null : <span className={`${chip} bg-[var(--ejo-bg)] text-[var(--ejo-text-muted)]`} data-testid="no-login">No login</span>}
                     {u.accessGrants.map((g) => (g in ACCESS_GRANTS ? <span key={g} className={`${chip} bg-[var(--ejo-primary)]/10 text-[var(--ejo-primary)]`}>{ACCESS_GRANTS[g as keyof typeof ACCESS_GRANTS].label}</span> : null))}
                   </div>
-                  <p className="mt-1.5 truncate text-xs text-[var(--ejo-text-muted)]">{(featureOn('multiBranch') ? [u.branch, u.department] : [u.department]).filter(Boolean).join(' · ') || 'No department set'}</p>
+                  <p className="mt-1.5 truncate text-xs text-[var(--ejo-text-muted)]">{(featureOn('multiBranch') ? [u.jobTitle, u.branch, u.department] : [u.jobTitle, u.department]).filter(Boolean).join(' · ') || 'No department set'}</p>
+                  {u.verification.label === 'Not verified' ? <p className="mt-1 text-[11px] text-[var(--ejo-text-muted)]">{u.verification.hint}</p> : null}
                 </div>
               </div>
 
               <div className="mt-3 border-t border-[var(--ejo-border)] pt-3">
                 <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--ejo-text-muted)]">Roles</p>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {u.roles.length === 0 ? <span className="text-xs text-[var(--ejo-text-muted)]">No role yet — they can only request exit passes.</span> : null}
+                  {u.roles.length === 0 ? <span className="text-xs text-[var(--ejo-text-muted)]">{u.hasLogin ? 'No role yet: give one below.' : 'A staff record without a login: no role is needed.'}</span> : null}
                   {u.roles.map((r) => (
                     u.id === me || (r.isPlatform && !isPlatformTeam) ? (
                       <span key={r.id} className={`${chip} ${r.isPlatform ? 'bg-[var(--ejo-primary)] text-white' : 'bg-[var(--ejo-bg)] text-[var(--ejo-text)]'}`}>{r.isPlatform ? `Platform team — ${r.name}` : r.name}</span>
@@ -198,13 +203,23 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                     {!u.hasLogin ? (
                       <form action={giveStaffLoginFormAction} className="space-y-1.5 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-primary)]/30 p-2">
                         <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="q" value={q ?? ''} />
-                        <p className="text-[11px] text-[var(--ejo-text-muted)]">Give this person a login: they get a welcome email to set their own password.</p>
+                        <p className="text-[11px] text-[var(--ejo-text-muted)]">Add their email to send the invitation. Once they set their password they are Verified; their past records stay theirs.</p>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <input name="email" type="email" required maxLength={200} autoComplete="off" defaultValue={u.email} aria-label={`Email for ${u.fullName}'s login`} placeholder="Their email" className="min-w-0 flex-1 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-2 py-1 text-xs" />
                           <SubmitButton label="Give this person a login" pendingLabel="…" className={ghost} />
                         </div>
                       </form>
                     ) : null}
+                    <form action={setStaffDetailsFormAction} className="grid gap-1.5 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] p-2" data-testid="staff-details">
+                      <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="q" value={q ?? ''} />
+                      <p className="text-[11px] font-semibold text-[var(--ejo-text)]">Details</p>
+                      <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Full name<input name="fullName" required minLength={2} maxLength={120} defaultValue={u.fullName} aria-label={`Full name of ${u.fullName}`} placeholder="Full name" className={smallField} /></label>
+                      <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Role / job title<input name="jobTitle" maxLength={120} defaultValue={u.jobTitle ?? ''} aria-label={`Job title of ${u.fullName}`} placeholder="Role / job title" className={smallField} /></label>
+                      <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Phone<input name="phone" type="tel" maxLength={40} defaultValue={u.phone ?? ''} aria-label={`Phone of ${u.fullName}`} placeholder="Phone" className={smallField} /></label>
+                      <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Second phone<input name="secondPhone" type="tel" maxLength={40} defaultValue={u.secondPhone ?? ''} aria-label={`Second phone of ${u.fullName}`} placeholder="Second phone" className={smallField} /></label>
+                      <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Address<input name="address" maxLength={300} defaultValue={u.address ?? ''} aria-label={`Address of ${u.fullName}`} placeholder="Address" className={smallField} /></label>
+                      <SubmitButton label="Save details" pendingLabel="…" className={ghost} />
+                    </form>
                     <form action={setStaffDepartmentFormAction} className="flex flex-wrap items-center gap-1.5">
                       <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="q" value={q ?? ''} />
                       <select name="departmentId" defaultValue={u.departmentId ?? ''} aria-label={`Department for ${u.fullName}`} className="min-w-0 flex-1 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-2 py-1 text-xs">

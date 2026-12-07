@@ -60,6 +60,7 @@ test('Back and Refresh after saving never save it again', async ({ page }) => {
 });
 
 test('a session that expires while a form is open: sent to sign in, nothing saved', async ({ page }) => {
+  test.skip(!SECURITY_ENABLED, SECURITY_OFF);
   const location = `Fence ${uniq()}`;
   await as(page, 'security-officer');
   const form = await fillIncident(page, location);
@@ -76,6 +77,7 @@ test('a session that expires while a form is open: sent to sign in, nothing save
 });
 
 test('very long input is either saved whole or refused politely — never a crash', async ({ page }) => {
+  test.skip(!SECURITY_ENABLED, SECURITY_OFF);
   const location = `Car park ${uniq()}`;
   await as(page, 'security-officer');
   const form = await fillIncident(page, location, `Long report. ${'The barrier failed again and again. '.repeat(250)}`);
@@ -93,6 +95,7 @@ test('very long input is either saved whole or refused politely — never a cras
 });
 
 test('accents, emoji and markup in a name are kept as typed and never run', async ({ page }) => {
+  test.skip(!SECURITY_ENABLED, SECURITY_OFF);
   const name = `Ọlá Àdébáyọ̀ 🚗 <b>bold</b> ${uniq()}`;
   await as(page, 'security-officer');
   await page.goto('/security/visitors');

@@ -4,7 +4,7 @@ import { prisma, type Prisma } from '@ejo/database';
 import { serviceCycleFrom } from '@ejo/utils';
 import { depositFractionFor, vatSettingFor } from '@ejo/utils';
 import {
-  jobCardPhase, jobCardStatus, jobCardStep, servicePhase, serviceStatus, serviceStep,
+  jobCardPhase, jobCardStatusFor, jobCardStep, servicePhase, serviceStatus, serviceStep,
   JOB_CARD_STEPS, SERVICE_STEPS, warrantyState, type Phase, type StatusInfo, type WarrantyState,
 } from './status';
 import {
@@ -140,11 +140,12 @@ export function jobCardItem(jc: JobCardRow, now = new Date()): ServiceItem {
   const notifiedAt = jc.estimate?.customerNotifiedAt ?? null;
   const money = moneyFor({ notified: Boolean(notifiedAt), lines: jc.estimate?.lineItems ?? [], discountAmount: jc.estimate?.discountAmount, vat: vatSettingFor(jc.estimate, jc.branch?.businessUnit.organisation), depositFraction: depositFractionFor(jc.branch?.businessUnit.organisation, String(jc.customer.customerType)), payments: jc.payments, refunds: jc.refunds });
   const cancelledAt = status === 'CANCELLED' ? (jc.cancellationRequests[0]?.decidedAt ?? jc.updatedAt) : null;
+  const approvedAt = jc.estimate?.customerApprovedAt ?? null;
   const awaitingApproval = status === 'AWAITING_CUSTOMER_APPROVAL' && Boolean(notifiedAt);
   const waitingForCollection = (status === 'READY_FOR_COLLECTION' || status === 'CLOSED') && !jc.checkedOutAt;
   const readyAt = jc.readyForCollectionAt;
   return {
-    kind: 'jc', id: jc.id, number: jc.jobNumber, status, info: jobCardStatus(status), phase: jobCardPhase(status),
+    kind: 'jc', id: jc.id, number: jc.jobNumber, status, info: jobCardStatusFor(status, Boolean(approvedAt)), phase: jobCardPhase(status),
     step: jobCardStep(status), steps: JOB_CARD_STEPS,
     vehicle: { id: jc.vehicle.id, label: vehicleLabel(jc.vehicle), plate: jc.vehicle.plateNumber },
     branchName: jc.branch?.name ?? null,

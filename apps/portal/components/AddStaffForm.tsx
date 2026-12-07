@@ -42,24 +42,22 @@ export function AddStaffForm({ branches, departments, roles, branchLocked, locke
   const [state, action] = useActionState<AddStaffState, FormData>(addStaffMemberAction, { error: null, values: {} });
   // One workshop: no branch to choose; every department of the workshop is offered.
   const [branchId, setBranchId] = useState<string>(branchLocked ?? state.values.branchId ?? '');
-  const [giveLogin, setGiveLogin] = useState<boolean>(state.values.giveLogin === undefined ? true : state.values.giveLogin === 'on');
+  // An email means an invitation to set a password (a login). Without one: a staff record only.
+  const [giveLogin, setGiveLogin] = useState<boolean>(Boolean(state.values.email));
   const [roleId, setRoleId] = useState<string>(state.values.roleId ?? '');
   const deptOptions = useMemo(() => departments.filter((d) => !multiBranch || d.branchId === branchId).map(({ value, label }) => ({ value, label })), [departments, branchId, multiBranch]);
   const role = roles.find((r) => r.value === roleId);
 
   return (
     <form action={action} autoComplete="off" className="space-y-5">
-      <Step n={1} icon="user" title="Who they are" hint="Their name as it should appear on records. A login is optional: a technician on the paper job card needs none.">
+      <Step n={1} icon="user" title="Who they are" hint="Their name as it should appear on records. An email is optional: without one they are a staff record (Not verified) and can still be chosen on every job.">
         <div><label className={labelCls} htmlFor="fullName">Full name{req}</label><input id="fullName" name="fullName" required minLength={2} maxLength={120} autoComplete="off" placeholder="First and last name" defaultValue={state.values.fullName ?? ''} key={`n-${state.values.fullName ?? ''}`} className={field} /></div>
-        <div className="sm:col-span-2">
-          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2.5 text-sm">
-            <input type="checkbox" name="giveLogin" checked={giveLogin} onChange={(e) => setGiveLogin(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--ejo-primary)]" data-testid="give-login" />
-            <span><span className="font-medium text-[var(--ejo-text)]">Give this person a login</span><span className="block text-xs text-[var(--ejo-text-muted)]">They get a welcome email to set their own password, and can then receive notifications. Leave it unticked for a staff record only: you can give a login later from their card.</span></span>
-          </label>
-        </div>
-        <div><label className={labelCls} htmlFor="email">{giveLogin ? 'Work email' : 'Email'}{giveLogin ? req : null}</label><input id="email" name="email" type="email" required={giveLogin} maxLength={200} autoComplete="off" placeholder={giveLogin ? 'name@company.com' : 'Optional'} defaultValue={state.values.email ?? ''} key={`e-${state.values.email ?? ''}`} className={field} /><p className={hintCls}>{giveLogin ? 'They sign in with this. The welcome email and every access change go here.' : 'Not needed without a login.'}</p></div>
-        <div><label className={labelCls} htmlFor="phone">Phone</label><input id="phone" name="phone" type="tel" maxLength={40} autoComplete="off" placeholder="Optional" defaultValue={state.values.phone ?? ''} key={`p-${state.values.phone ?? ''}`} className={field} /></div>
-        <div><label className={labelCls} htmlFor="companyEmail">Company email</label><input id="companyEmail" name="companyEmail" type="email" maxLength={200} autoComplete="off" placeholder="Optional, e.g. frontdesk@company.com" defaultValue={state.values.companyEmail ?? ''} key={`c-${state.values.companyEmail ?? ''}`} className={field} /><p className={hintCls}>The address the company gives them, shown with their name. They still sign in with the work email above.</p></div>
+        <div><label className={labelCls} htmlFor="jobTitle">Role / job title</label><input id="jobTitle" name="jobTitle" maxLength={120} autoComplete="off" placeholder="e.g. Technician, Panel beater" defaultValue={state.values.jobTitle ?? ''} key={`j-${state.values.jobTitle ?? ''}`} className={field} /></div>
+        <div><label className={labelCls} htmlFor="phone">Phone</label><input id="phone" name="phone" type="tel" maxLength={40} autoComplete="off" placeholder="e.g. 0803 000 0000" defaultValue={state.values.phone ?? ''} key={`p-${state.values.phone ?? ''}`} className={field} /></div>
+        <div><label className={labelCls} htmlFor="secondPhone">Second phone</label><input id="secondPhone" name="secondPhone" type="tel" maxLength={40} autoComplete="off" placeholder="Optional" defaultValue={state.values.secondPhone ?? ''} key={`p2-${state.values.secondPhone ?? ''}`} className={field} /></div>
+        <div className="sm:col-span-2"><label className={labelCls} htmlFor="address">Address</label><input id="address" name="address" maxLength={300} autoComplete="off" placeholder="Optional" defaultValue={state.values.address ?? ''} key={`a-${state.values.address ?? ''}`} className={field} /></div>
+        <div><label className={labelCls} htmlFor="email">Work email <span className="font-normal text-[var(--ejo-text-muted)]">(optional)</span></label><input id="email" name="email" type="email" maxLength={200} autoComplete="off" placeholder="name@company.com" defaultValue={state.values.email ?? ''} key={`e-${state.values.email ?? ''}`} onChange={(e) => setGiveLogin(e.target.value.trim().length > 0)} className={field} data-testid="staff-email" /><p className={hintCls}>{giveLogin ? 'They get an invitation to set their own password. Once they do, they are Verified and get emails and notifications.' : 'Without an email: no login, no emails, no notifications. You can add one later from their card.'}</p></div>
+        <div><label className={labelCls} htmlFor="companyEmail">Company email</label><input id="companyEmail" name="companyEmail" type="email" maxLength={200} autoComplete="off" placeholder="Optional, e.g. frontdesk@company.com" defaultValue={state.values.companyEmail ?? ''} key={`c-${state.values.companyEmail ?? ''}`} className={field} /><p className={hintCls}>The address the company gives them, shown with their name. They sign in with the work email.</p></div>
       </Step>
 
       <Step n={2} icon="branch" title="Where they work" hint={multiBranch ? 'The branch decides which records they see; the department decides whose exit passes their head authorises.' : 'Their department, e.g. Workshop or Front Office.'}>

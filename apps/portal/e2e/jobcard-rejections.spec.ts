@@ -55,7 +55,8 @@ test('a supervisor rejects the Job Card; the front desk routes it to another sup
   await as(page, SUPERMANAGER);
   await open(page, S.url);
   await page.locator('#review-approval').getByRole('button', { name: 'Approve' }).click();
-  await expect(page.getByText(`Approved by ${SUPERMANAGER.name}`)).toBeVisible();
+  await expect(page.locator('#review-approval')).toHaveCount(0);
+  await expect(page.getByText('Awaiting Supervisor Approval')).toHaveCount(0);
 });
 
 test('a technician turns the assignment down; it is reassigned and accepted', async ({ page }) => {
@@ -65,23 +66,25 @@ test('a technician turns the assignment down; it is reassigned and accepted', as
 
   await as(page, 'technician');
   await open(page, S.url);
-  const respond = page.locator('#technician-response');
+  const respond = page.getByTestId('technician-answer');
+  await respond.locator('summary', { hasText: 'Decline' }).click();
   await respond.locator('input[name="reason"]').fill('On leave tomorrow');
-  await respond.getByRole('button', { name: 'Reject' }).click();
-  await expect(page.locator('#technician-response')).toHaveCount(0);
-  // The assignment is handed back (the reason is kept on the trail).
-  await expect(page.getByText('Assigned technician').locator('..')).toContainText('Unassigned');
+  await respond.getByRole('button', { name: 'Decline', exact: true }).click();
+  await expect(page.getByTestId('technician-answer')).toHaveCount(0);
+  // The assignment is handed back (who declined and why is kept on the trail).
+  await expect(page.getByTestId('technician-main')).toContainText('not assigned yet');
   const trail = page.getByRole('heading', { name: 'Audit trail' }).locator('..');
-  await expect(trail).toContainText('Technician rejected assignment');
-  await expect(trail).toContainText('Reason: On leave tomorrow');
+  await expect(trail).toContainText('Technician declined');
+  await expect(trail).toContainText(`Declined by ${who('technician').name.split(' ')[0]}: On leave tomorrow`);
 
   await as(page, SUPERMANAGER);
   await open(page, S.url);
   await assignTechnician(page);
   await as(page, 'technician');
   await open(page, S.url);
-  await page.locator('#technician-response').getByRole('button', { name: 'Accept' }).click();
-  await expect(page.locator('#technician-response')).toHaveCount(0);
+  await page.getByTestId('technician-answer').getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(page.getByTestId('technician-answer')).toHaveCount(0);
+  await expect(page.getByTestId('technician-line')).toContainText('accepted');
 });
 
 test('the Manager sends the estimate back for changes; the supervisor fixes and re-approves', async ({ page }) => {

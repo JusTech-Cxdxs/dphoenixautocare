@@ -7,6 +7,7 @@ import { logFailure } from '@/lib/log';
 import { letterheadFor } from '@/lib/support/server';
 import { renderWorkflowNoticeEmail, type WorkflowNoticeOptions } from '@/lib/email-templates/workflow-notice';
 import { whatsAppToStaff } from '@/lib/whatsapp/send';
+import { VERIFIED_STAFF_WHERE } from '@/lib/staff-status';
 
 /**
  * Emails colleagues at a workflow step: the people who must act next, or who
@@ -35,7 +36,7 @@ export async function emailColleagues(o: {
     const organisationId = branch?.businessUnit.organisationId ?? o.organisationId ?? null;
     if (!organisationId) return 0;
     const [people, head] = await Promise.all([
-      prisma.user.findMany({ where: { id: { in: ids }, organisationId, isActive: true, hasLogin: true }, select: { fullName: true, email: true }, take: 25 }),
+      prisma.user.findMany({ where: { id: { in: ids }, organisationId, isActive: true, ...VERIFIED_STAFF_WHERE }, select: { fullName: true, email: true }, take: 25 }),
       letterheadFor(organisationId, o.branchId),
     ]);
     const url = `${portalBaseUrl()}${o.path}`;

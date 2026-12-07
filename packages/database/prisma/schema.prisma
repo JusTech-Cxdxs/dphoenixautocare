@@ -130,6 +130,9 @@ model Organisation {
   // The Front Desk (Admin) role sees the business's money totals (Business
   // Analytics, the figures on the dashboard). Amounts on a job stay visible.
   frontDeskSeesMoney      Boolean @default(true)
+  // Front Desk acts as the workshop supervisor: assigns technicians, accepts
+  // or declines for them, records their steps. Off: only the MD does.
+  frontDeskActsAsSupervisor Boolean @default(true)
   // Roles switched on beyond the edition's own two (Owner / MD and Front
   // Desk (Admin)): their slugs. A role not listed is hidden from the role
   // pickers; people who already hold it keep it.
@@ -563,6 +566,9 @@ model EmployeeProfile {
 
   // Employment
   jobTitle         String?
+  // Contact details on the staff record (Stage 1: staff without a login).
+  secondPhone      String?
+  address          String?
   employmentType   String?   // Full-time, Part-time, Contract, Intern, NYSC, Consultant...
   employmentStatus String?   // Active, Suspended, On Leave, Resigned, Retired, Terminated
   dateEmployed     DateTime?
@@ -947,6 +953,7 @@ model JobCard {
   // skipped with a reason.
   inspectedAt             DateTime?
   inspectedByName         String?
+  inspectedById           String?   // the staff record (User.id) who examined the vehicle; the name above is kept for print
   inspectionNotes         String?
   inspectionSkippedReason String?
   // The supervisor and technician on the paper job card, picked from the

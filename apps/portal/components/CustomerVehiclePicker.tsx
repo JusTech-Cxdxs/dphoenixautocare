@@ -21,9 +21,12 @@ export function CustomerVehiclePicker({
   initialCustomer,
   initialVehicleId,
   runsAlone = false,
+  staff = [],
 }: {
-  /** The person opening the Job Card runs it themselves (the one-person workshop): no supervisor to choose; the technician's name is typed instead. */
+  /** Front Desk or the MD opens the Job Card and supervises it: no supervisor to choose. */
   runsAlone?: boolean;
+  /** The staff list to choose the technician from (empty: the technician is chosen later on the job card). */
+  staff?: { id: string; fullName: string; department: string | null; jobTitle: string | null }[];
   /** Pre-filled customer (an Enyo draft, checked on the server against the person's organisation). */
   initialCustomer?: { id: string; label: string } | null;
   /** Pre-filled vehicle: chosen once that customer's vehicles have loaded, if it is one of them. */
@@ -70,6 +73,18 @@ export function CustomerVehiclePicker({
   }, [customerId]);
 
   const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId);
+  // The technician: picked from the staff records, never typed. Optional: it can be chosen later on the job card.
+  const technicianPicker = staff.length > 0 ? (
+    <div className="mt-3">
+      <label htmlFor="job-card-technician" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Technician <span className="font-normal">(optional, can be chosen later)</span></label>
+      <select id="job-card-technician" name="technicianId" defaultValue="" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]">
+        <option value="">Choose later</option>
+        {staff.map((t) => (
+          <option key={t.id} value={t.id}>{t.fullName}{t.jobTitle || t.department ? ` (${[t.jobTitle, t.department].filter(Boolean).join(', ')})` : ''}</option>
+        ))}
+      </select>
+    </div>
+  ) : null;
 
   useEffect(() => {
     if (!selectedVehicle || !selectedVehicle.vehicleType) {
@@ -151,9 +166,8 @@ export function CustomerVehiclePicker({
               <LoadingLink href="/workshop/vehicles" className="underline">Vehicles page</LoadingLink> before opening a Job Card for it.
             </p>
           ) : null}
-          <label htmlFor="job-card-technician-name" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Technician <span className="font-normal">— the name on the job sheet (optional)</span></label>
-          <input id="job-card-technician-name" name="technicianName" maxLength={120} placeholder="e.g. Sunday" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]" />
-          <p className="mt-1 text-[11px] text-[var(--ejo-text-muted)]">You run this job yourself: nothing waits for a supervisor.</p>
+          {technicianPicker}
+          <p className="mt-1 text-[11px] text-[var(--ejo-text-muted)]">You supervise this job: nothing waits for a supervisor.</p>
         </div>
       ) : selectedVehicle ? (
         <div>
@@ -203,6 +217,7 @@ export function CustomerVehiclePicker({
               They&apos;ll be emailed to come inspect the vehicle and begin the assessment.
             </p>
           )}
+          {technicianPicker}
         </div>
       ) : null}
     </>

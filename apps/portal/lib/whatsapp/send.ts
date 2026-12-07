@@ -5,6 +5,7 @@ import { templateFor, bodyParameters, type CustomerTemplateKey, type DocumentTem
 import { issueDocumentLink } from '@/lib/document-links';
 import { documentPdfFileName, type DocumentKind } from '@/lib/document-links-core';
 import { logFailure } from '@/lib/log';
+import { VERIFIED_STAFF_WHERE } from '@/lib/staff-status';
 
 /**
  * Automatic WhatsApp messages from the staff portal (server only, never a
@@ -143,7 +144,7 @@ export async function whatsAppToStaff<K extends StaffTemplateKey>(m: StaffMessag
     const emails = [...new Set(m.to.map((r) => r?.email?.trim().toLowerCase()).filter((x): x is string => Boolean(x)))];
     if (!ids.length && !emails.length) return 0;
     const people = await prisma.user.findMany({
-      where: { isActive: true, hasLogin: true, accountType: 'EMPLOYEE', whatsappOptIn: true, organisationId: { not: null }, OR: [...(ids.length ? [{ id: { in: ids } }] : []), ...(emails.length ? [{ email: { in: emails, mode: 'insensitive' as const } }] : [])] },
+      where: { isActive: true, ...VERIFIED_STAFF_WHERE, accountType: 'EMPLOYEE', whatsappOptIn: true, organisationId: { not: null }, OR: [...(ids.length ? [{ id: { in: ids } }] : []), ...(emails.length ? [{ email: { in: emails, mode: 'insensitive' as const } }] : [])] },
       select: { id: true, fullName: true, phone: true, whatsappOptIn: true, organisationId: true, organisation: { select: { name: true } } },
       take: 500,
     });

@@ -6,7 +6,8 @@ import { LoadingLink } from '@/components/LoadingLink';
 import { getJobCardOutcomes } from '@/lib/actions/visit-outcomes';
 import { OutcomeFilterTabs } from '@/components/OutcomeFilterTabs';
 import { matchesOutcomeFilter, outcomeBadge, parseOutcomeFilter, OUTCOME_FILTERS } from '@/lib/visit-outcome';
-import { listJobCards } from '@/lib/actions/workshop';
+import { actsForAnyRole, listJobCards, listStaffForNewJobCard } from '@/lib/actions/workshop';
+import { getWorkshopBranchId } from '@/lib/workshop-core';
 import { JOB_STATES, isJobState } from '@/lib/job-card-states';
 import { createJobCardFormAction } from '@/lib/actions/workshop-form-handlers';
 import { SubmitButton } from '@/components/SubmitButton';
@@ -60,8 +61,10 @@ export default async function WorkshopJobCardsPage({
   const prefill = enyoPrefill ?? (forService ? await checkServiceVehiclePrefill(sp.vehicle) : null);
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
-  // The one-person workshop: whoever opens the Job Card runs it (no supervisor to choose).
-  const runsAlone = await allows('workshop.job.run_alone');
+  // Front Desk (acting supervisor, while that setting is on) or the MD opens the Job Card and supervises it: no supervisor to choose.
+  const runsAlone = await actsForAnyRole(await getWorkshopBranchId().catch(() => null));
+  // The technician is chosen from the staff records at check-in (or later on the job card).
+  const technicianStaff = await listStaffForNewJobCard().catch(() => []);
   const outcomeFilter = parseOutcomeFilter(rawOutcome);
   const vehicleType = type === 'PASSENGER' || type === 'COMMERCIAL' ? type : undefined;
   // A figure's list (the dashboard's workshop boxes): exactly the Job Cards it counts.
@@ -206,7 +209,7 @@ export default async function WorkshopJobCardsPage({
               </div>
               <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">A routine service starts the vehicle&rsquo;s next-service count when it is checked out. Enter the mileage so the next service can be worked out by distance too.</p>
             </fieldset>
-            <CustomerVehiclePicker initialCustomer={prefill?.customer} initialVehicleId={prefill?.vehicleId} runsAlone={runsAlone} />
+            <CustomerVehiclePicker initialCustomer={prefill?.customer} initialVehicleId={prefill?.vehicleId} runsAlone={runsAlone} staff={technicianStaff} />
             <div>
               <label htmlFor="job-card-mileage" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Mileage at check-in (km) <span className="font-normal">— needed for a service</span></label>
               <input id="job-card-mileage" name="mileageAtCheckIn" type="number" defaultValue={prefill?.mileage ?? undefined} className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]" />

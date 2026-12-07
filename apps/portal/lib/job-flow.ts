@@ -1,19 +1,23 @@
 /**
- * The short job flow of a small workshop, as on the paper job card:
+ * The job's timeline, as the workshop says it:
  *
- *   Check in → Inspection (optional) → Estimate → Send to customer →
- *   Work in progress → Ready for collection → Collected and closed
+ *   Checked in → Examined → Estimate → Approved → Work in progress → QC →
+ *   Ready → Released
  *
- * With "needs sign-off" on a job, two more steps appear: the supervisor's
- * approval of the estimate and the technician's "work done". The
- * Administrator records them on that person's behalf (no login needed).
+ * "Examined" is optional (recorded, or skipped with a reason). "Estimate" is
+ * done once it has gone to the customer; "Approved" once the customer said
+ * yes (by link, in the portal, by phone or WhatsApp, or by paying). With
+ * "needs sign-off" on a job, two more steps appear: the supervisor's approval
+ * of the estimate and the technician's "work done", recorded at the desk on
+ * that person's behalf (no login needed).
  *
  * Pure: the job card page, the actions and the tests all read the same steps.
  */
 
-export type FlowStepKey = 'check-in' | 'inspection' | 'estimate' | 'supervisor' | 'send' | 'work' | 'technician' | 'ready' | 'collected';
+export type FlowStepKey = 'check-in' | 'inspection' | 'estimate' | 'supervisor' | 'approved' | 'work' | 'technician' | 'qc' | 'ready' | 'collected';
 export type FlowStepState = 'done' | 'skipped' | 'current' | 'waiting';
-export type FlowStep = { key: FlowStepKey; label: string; state: FlowStepState; at: Date | null; detail: string | null };
+/** `underWay`: the work has started and is not finished yet (shown as "Under way", not "Done"). */
+export type FlowStep = { key: FlowStepKey; label: string; state: FlowStepState; at: Date | null; detail: string | null; underWay?: boolean };
 
 export type FlowJob = {
   status: string;
@@ -32,30 +36,39 @@ export type FlowJob = {
   checkedOutAt: Date | null;
   closedAt: Date | null;
   collectedByName: string | null;
+  /** When the quality check passed (Stage 3's checklist); without it, a job past QC counts it done. */
+  qcPassedAt?: Date | null;
   estimate: { status: string; managerApprovedAt: Date | null; customerNotifiedAt: Date | null; customerApprovedAt: Date | null } | null;
 };
 
 export const FLOW_LABEL: Record<FlowStepKey, string> = {
-  'check-in': 'Check in',
-  inspection: 'Inspection',
+  'check-in': 'Checked in',
+  inspection: 'Examined',
   estimate: 'Estimate',
   supervisor: 'Supervisor approval',
-  send: 'Send to customer',
+  approved: 'Approved',
   work: 'Work in progress',
   technician: 'Technician: work done',
-  ready: 'Ready for collection',
-  collected: 'Collected and closed',
+  qc: 'QC',
+  ready: 'Ready',
+  collected: 'Released',
 };
 
-const AFTER_WORK = ['QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION', 'CLOSED', 'CHECKED_OUT'];
+/** The timeline in order (without the optional sign-off steps). */
+export const TIMELINE: readonly string[] = ['Checked in', 'Examined', 'Estimate', 'Approved', 'Work in progress', 'QC', 'Ready', 'Released'];
+
+const AFTER_QC = ['COMPLETED', 'READY_FOR_COLLECTION', 'CLOSED', 'CHECKED_OUT'];
+const AFTER_WORK = ['QUALITY_CHECK', ...AFTER_QC];
 const WORKING = ['IN_PROGRESS', 'AWAITING_PARTS', ...AFTER_WORK];
 
 /** The job's steps in order, each done, skipped, current (the next to do) or waiting. */
 export function jobFlowSteps(j: FlowJob): FlowStep[] {
   const e = j.estimate;
-  const estimateDone = e?.status === 'MANAGER_APPROVED';
+  const internallyApproved = e?.status === 'MANAGER_APPROVED';
   const sent = Boolean(e?.customerNotifiedAt);
   const working = WORKING.includes(j.status) || Boolean(j.workStartedAt);
+  const approved = Boolean(e?.customerApprovedAt);
+  const qc = Boolean(j.qcPassedAt) || AFTER_QC.includes(j.status) || Boolean(j.readyForCollectionAt);
   const ready = ['READY_FOR_COLLECTION', 'CLOSED', 'CHECKED_OUT'].includes(j.status) || Boolean(j.readyForCollectionAt);
   const collected = j.status === 'CHECKED_OUT';
   const rows: (Omit<FlowStep, 'state'> & { done: boolean; skipped: boolean })[] = [];
@@ -65,16 +78,18 @@ export function jobFlowSteps(j: FlowJob): FlowStep[] {
   push('inspection', Boolean(j.inspectedAt) || Boolean(j.inspectionSkippedReason), j.inspectedAt,
     j.inspectionSkippedReason ? `Skipped: ${j.inspectionSkippedReason}` : j.inspectedAt ? (j.inspectedByName ? `By ${j.inspectedByName}` : null) : null,
     Boolean(j.inspectionSkippedReason) && !j.inspectedAt);
-  push('estimate', estimateDone, e?.managerApprovedAt ?? null, e && !estimateDone ? (e.status === 'DRAFT' ? 'Being written' : 'Waiting for approval') : null);
+  push('estimate', sent, e?.customerNotifiedAt ?? null,
+    !e ? null : sent ? 'Sent to the customer' : internallyApproved ? 'Ready to send to the customer' : e.status === 'DRAFT' ? 'Being written' : 'Waiting for approval');
   if (j.needsSignOff) push('supervisor', Boolean(j.supervisorSignedAt), j.supervisorSignedAt, j.supervisorName ? `Supervisor: ${j.supervisorName}` : 'Choose the supervisor');
-  push('send', sent, e?.customerNotifiedAt ?? null, sent ? (e?.customerApprovedAt ? 'The customer approved' : 'Waiting for the customer\'s answer') : null);
+  push('approved', approved, e?.customerApprovedAt ?? null, approved ? 'The customer approved' : sent ? "Waiting for the customer's answer" : null);
   push('work', working, j.workStartedAt, j.technicianName ? `Technician: ${j.technicianName}` : null);
   if (j.needsSignOff) push('technician', Boolean(j.technicianSignedAt), j.technicianSignedAt, j.technicianName ? `Technician: ${j.technicianName}` : 'Choose the technician');
+  push('qc', qc, j.qcPassedAt ?? j.completedAt ?? null, null);
   push('ready', ready, j.readyForCollectionAt, null);
   push('collected', collected, j.checkedOutAt, j.collectedByName ? `Collected by ${j.collectedByName}` : null);
 
   // The first step not done is the current one; a step done later never
-  // makes an earlier one current again (the inspection can be skipped by
+  // makes an earlier one current again (the examination can be skipped by
   // simply moving on).
   const lastDone = rows.reduce((n, r, i) => (r.done ? i : n), -1);
   let currentGiven = false;
@@ -84,7 +99,8 @@ export function jobFlowSteps(j: FlowJob): FlowStep[] {
     else if (i < lastDone) state = 'skipped';
     else if (!currentGiven && j.status !== 'CANCELLED') { state = 'current'; currentGiven = true; }
     else state = 'waiting';
-    return { key: r.key, label: r.label, state, at: r.at, detail: state === 'skipped' && !r.detail ? 'Not recorded' : r.detail };
+    const underWay = r.key === 'work' && state === 'done' && !qc && !AFTER_WORK.includes(j.status);
+    return { key: r.key, label: r.label, state, at: r.at, detail: state === 'skipped' && !r.detail ? 'Not recorded' : r.detail, ...(underWay ? { underWay } : {}) };
   });
 }
 

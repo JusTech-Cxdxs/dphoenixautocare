@@ -29,7 +29,7 @@ import { listRefunds } from '@/lib/actions/refunds';
 import { RefundsPanel } from '@/components/RefundsPanel';
 import { PrintMenu } from '@/components/print/PrintMenu';
 import { notFound } from 'next/navigation';
-import { actsForAnyRole, getJobCard, getJobCardAuditTrail, getJobCardEstimate, getJobCardPayments, getCancellationRequests, getCloseRequests, listTechnicianCandidates, listEligibleSupervisorsForJobCard, listEligibleManagersForBranch, listEligibleFinanceOfficersForBranch, currentUserIsMasterAdmin, currentUserId } from '@/lib/actions/workshop';
+import { actsForAnyRole, getJobCard, getJobCardAuditTrail, getJobCardEstimate, getJobCardPayments, getCancellationRequests, getCloseRequests, listAssignableStaff, listEligibleSupervisorsForJobCard, listEligibleManagersForBranch, listEligibleFinanceOfficersForBranch, currentUserIsMasterAdmin, currentUserId } from '@/lib/actions/workshop';
 import { getJobCardSourcingNeeds } from '@/lib/actions/sourcing';
 import { listPartCategories, listPartTypes } from '@/lib/actions/store';
 import { EstimateLineItemForm } from '@/components/EstimateLineItemForm';
@@ -41,7 +41,7 @@ import { COMMON_ESTIMATE_LINE_DESCRIPTIONS } from '@/lib/workshop-constants';
 import { EstimateEditor } from '@/components/estimate/EstimateEditor';
 import { ENTRY_TYPES, isEntryType, type EntryType } from '@/lib/estimate-entry';
 import { groupBySection, hasSections } from '@/lib/estimate-sections';
-import { approveEstimateAloneFormAction, closeJobAloneFormAction, assignTechnicianFormAction, approveJobCardFormAction, rejectJobCardFormAction, acceptTechnicianAssignmentFormAction, rejectTechnicianAssignmentFormAction, reassignSupervisorFormAction, updateEstimateLineItemFormAction, deleteEstimateLineItemFormAction, notifySupervisorAboutEstimateFormAction, notifyTechnicianAboutEstimateFormAction, submitEstimateForValidationFormAction, approveEstimateFormAction, approveEstimateAsManagerFormAction, setEstimateDiscountFormAction, setEstimateLineDiscountFormAction, returnEstimateForChangesFormAction, recordPaymentFormAction, requestJobCardCancellationFormAction, approveCancellationRequestFormAction, declineCancellationRequestFormAction, requestJobCardCloseFormAction, approveCloseRequestFormAction, declineCloseRequestFormAction, updateJobCardStatusFormAction } from '@/lib/actions/workshop-form-handlers';
+import { approveEstimateAloneFormAction, approveJobCardFormAction, rejectJobCardFormAction, reassignSupervisorFormAction, updateEstimateLineItemFormAction, deleteEstimateLineItemFormAction, notifySupervisorAboutEstimateFormAction, notifyTechnicianAboutEstimateFormAction, submitEstimateForValidationFormAction, approveEstimateFormAction, approveEstimateAsManagerFormAction, setEstimateDiscountFormAction, setEstimateLineDiscountFormAction, returnEstimateForChangesFormAction, recordPaymentFormAction, requestJobCardCancellationFormAction, approveCancellationRequestFormAction, declineCancellationRequestFormAction, requestJobCardCloseFormAction, approveCloseRequestFormAction, declineCloseRequestFormAction, updateJobCardStatusFormAction } from '@/lib/actions/workshop-form-handlers';
 import { formatDateOnly, formatDateTime } from '@/lib/utils/format-date';
 import { SubmitButton } from '@/components/SubmitButton';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
@@ -60,6 +60,8 @@ import { featureOn, moduleIsOn, oldSystemName } from '@/lib/modules';
 import { serviceJobCardCycle } from '@/lib/vehicle-service-cycle';
 import { ServiceJobCardBadge } from '@/components/ServiceJobCardBadge';
 import { JobFlowPanel, FLOW_STATUS_MESSAGE } from '@/components/JobFlowPanel';
+import { TechnicianBox, technicianLine } from '@/components/TechnicianBox';
+import { isVerifiedStaff } from '@/lib/staff-status';
 import { jobFlowSteps } from '@/lib/job-flow';
 import { listJobStaff } from '@/lib/actions/job-flow';
 import { WhatsAppLink } from '@/components/WhatsAppLink';
@@ -114,8 +116,8 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
   'job_card.rejected': 'Job Card rejected',
   'job_card.supervisor_reassigned': 'Supervisor reassigned',
   'job_card.status_updated': 'Status updated',
-  'assignment.accepted': 'Technician accepted assignment',
-  'assignment.rejected': 'Technician rejected assignment',
+  'assignment.accepted': 'Technician accepted',
+  'assignment.rejected': 'Technician declined',
   'estimate.saved': 'Estimate saved',
   'estimate.approved_alone': 'Estimate approved (one person runs this job)',
   'job_card.run_alone': 'Run by one person: no supervisor or technician steps',
@@ -155,6 +157,7 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
   'close.declined': 'Close declined',
   'job_card.rework_requested': 'Sent back for rework',
   'job_card.technician_assigned': 'Technician assigned',
+  'job_card.technician_removed': 'Technician removed',
   'refund.recorded': 'Refund recorded',
   'refund.completed': 'Refund completed — all money returned',
   'approval.reminder_sent': 'Approval reminder sent',
@@ -287,9 +290,16 @@ function formatAuditDetail(entry: { action: string; metadata: unknown }): string
     }
     case 'job_card.rework_requested':
       return typeof meta.reason === 'string' ? `Reason: ${meta.reason}` : null;
+    // "Accepted by Mary for Musa", "Declined by Musa: On leave" (lib/workshop/on-behalf.ts).
+    case 'assignment.accepted':
+    case 'assignment.rejected':
+      return typeof meta.line === 'string' ? meta.line : typeof meta.reason === 'string' ? `Reason: ${meta.reason}` : null;
+    case 'job_card.technician_assigned':
+      return typeof meta.technicianName === 'string' ? `Technician: ${meta.technicianName}` : null;
+    case 'job_card.technician_removed':
+      return 'No technician for now';
     case 'job_card.rejected':
     case 'job_card.supervisor_reassigned':
-    case 'assignment.rejected':
     case 'cancellation.requested':
       return typeof meta.reason === 'string' ? `Reason: ${meta.reason}` : null;
     case 'cancellation.approved': {
@@ -440,17 +450,17 @@ export default async function JobCardDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ status?: string; error?: string; editLineId?: string; editStatus?: string }>;
+  searchParams: Promise<{ status?: string; error?: string; editLineId?: string; editStatus?: string; technician?: string }>;
 }) {
   await guardAnyPage(['workshop.view'], '/workshop');
   const { id } = await params;
-  const { status, error, editLineId, editStatus } = await searchParams;
+  const { status, error, editLineId, editStatus, technician: technicianParam } = await searchParams;
   // Round 1: everything that needs only the id, in parallel (each database
   // round trip crosses regions). An id the viewer can't see is a 404.
   if (!(await jobCardVisible(id, 'page'))) notFound();
-  const [jobCard, technicians, isPlatformAdmin, viewerId, auditTrail, eligibleSupervisors, estimate, payments, cancellationRequests, closeRequests, sourcingFound, refunds, warranties, roadTests, billing, binOffer] = await Promise.all([
+  const [jobCard, assignableStaff, isPlatformAdmin, viewerId, auditTrail, eligibleSupervisors, estimate, payments, cancellationRequests, closeRequests, sourcingFound, refunds, warranties, roadTests, billing, binOffer] = await Promise.all([
     getJobCard(id),
-    listTechnicianCandidates(),
+    listAssignableStaff(id).catch(() => []),
     currentUserIsMasterAdmin(),
     currentUserId(),
     getJobCardAuditTrail(id),
@@ -512,6 +522,11 @@ export default async function JobCardDetailPage({
     types: partTypes.filter((t: (typeof partTypes)[number]) => t.categoryId === category.id).map((t: (typeof partTypes)[number]) => ({ id: t.id, name: t.name, typicalUnit: t.typicalUnit })),
   }));
   const isApprover = isMasterAdmin || jobCard.supervisor?.id === viewerId;
+  // Emails go to Verified staff only; a technician without a login is told at the desk.
+  const technicianVerified = Boolean(jobCard.assignedTechnician && isVerifiedStaff(jobCard.assignedTechnician));
+  // Who picks, changes and answers for the technician: the job's supervisor, Front Desk (acting supervisor) or the MD.
+  // The staff list comes back only for someone who may run the assignment here (the supervisor, Front Desk acting for any role, or the MD).
+  const mayRunTechnician = assignableStaff.length > 0;
   const isAssignedTechnician = isMasterAdmin || jobCard.assignedTechnician?.id === viewerId;
   const isCreator = isMasterAdmin || jobCard.createdBy.id === viewerId;
   const isEstimateContributor = isMasterAdmin || jobCard.supervisor?.id === viewerId || jobCard.assignedTechnician?.id === viewerId;
@@ -707,13 +722,11 @@ export default async function JobCardDetailPage({
         <PageTitle icon="clipboard" className="relative mr-1">{jobCard.jobNumber}</PageTitle>
         {jobCard.isService ? <ServiceJobCardBadge className="relative text-xs" /> : null}
         <StatusChip status={jobCard.status} label={STATUS_LABEL[jobCard.status]} />
-        <StatusChip tone={jobCard.approvalStatus === 'APPROVED' ? 'success' : jobCard.approvalStatus === 'REJECTED' ? 'error' : 'warning'} className="max-w-full whitespace-normal">
-          {jobCard.approvalStatus === 'APPROVED'
-            ? `Approved by ${jobCard.approvedBy?.fullName ?? 'supervisor'}`
-            : jobCard.approvalStatus === 'REJECTED'
-              ? `Rejected — ${jobCard.rejectionReason}`
-              : 'Awaiting Supervisor Approval'}
+        {jobCard.approvalStatus !== 'APPROVED' ? (
+        <StatusChip tone={jobCard.approvalStatus === 'REJECTED' ? 'error' : 'warning'} className="max-w-full whitespace-normal">
+          {jobCard.approvalStatus === 'REJECTED' ? `Rejected — ${jobCard.rejectionReason}` : 'Awaiting Supervisor Approval'}
         </StatusChip>
+        ) : null}
         {payments.length > 0 || jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' ? (
           <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${PAYMENT_STATUS_COLOR[paymentStatus]}`}>
             {PAYMENT_STATUS_LABEL[paymentStatus]}
@@ -771,7 +784,7 @@ export default async function JobCardDetailPage({
           staff={flowStaff}
           needsSignOff={jobCard.needsSignOff}
           supervisorStaffId={jobCard.supervisorStaffId}
-          technicianStaffId={jobCard.technicianStaffId}
+          hasTechnician={Boolean(jobCard.assignedTechnicianId)}
           onCredit={Boolean(credit?.onCredit)}
         />
       </div>
@@ -883,25 +896,11 @@ export default async function JobCardDetailPage({
                 </dd>
               </div>
               <div>
-                <dt className="text-[var(--ejo-text-muted)]">Assigned technician</dt>
-                <dd className="mt-0.5 font-medium text-[var(--ejo-text)]">
-                  {jobCard.technicianName ?? jobCard.assignedTechnician?.fullName ?? 'Unassigned'}
-                  {jobCard.technicianAcceptanceStatus ? (
-                    <span
-                      className={`ml-2 rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                        jobCard.technicianAcceptanceStatus === 'ACCEPTED'
-                          ? 'bg-[var(--ejo-success)]/15 text-[var(--ejo-success)]'
-                          : jobCard.technicianAcceptanceStatus === 'REJECTED'
-                            ? 'bg-[var(--ejo-error)]/15 text-[var(--ejo-error)]'
-                            : 'bg-[var(--ejo-warning)]/15 text-[var(--ejo-warning)]'
-                      }`}
-                    >
-                      {jobCard.technicianAcceptanceStatus === 'ACCEPTED'
-                        ? 'Accepted'
-                        : jobCard.technicianAcceptanceStatus === 'REJECTED'
-                          ? `Rejected — ${jobCard.technicianRejectionReason}`
-                          : 'Awaiting response'}
-                    </span>
+                <dt className="text-[var(--ejo-text-muted)]">Technician</dt>
+                <dd className="mt-0.5 font-medium text-[var(--ejo-text)]" data-testid="technician-main">
+                  {technicianLine(jobCard.assignedTechnician?.fullName, jobCard.technicianAcceptanceStatus)}
+                  {mayRunTechnician && !isCancelled && !isCheckedOut ? (
+                    <>{' · '}<a href={`/workshop/job-cards/${jobCard.id}?technician=change#technician`} className="font-medium text-[var(--ejo-primary)] hover:underline">Change</a></>
                   ) : null}
                 </dd>
               </div>
@@ -1226,7 +1225,7 @@ export default async function JobCardDetailPage({
               />
             ) : null}
 
-            {estimate?.status === 'DRAFT' && isAssignedTechnician ? (
+            {estimate?.status === 'DRAFT' && !runsAlone && isAssignedTechnician ? (
               <form action={notifySupervisorAboutEstimateFormAction} className="mt-4 flex flex-wrap items-end gap-2 border-t border-[var(--ejo-border)] pt-4">
                 <FormPendingOverlay />
                 <input type="hidden" name="jobCardId" value={jobCard.id} />
@@ -1247,7 +1246,7 @@ export default async function JobCardDetailPage({
               </form>
             ) : null}
 
-            {estimate?.status === 'DRAFT' && isApprover ? (
+            {estimate?.status === 'DRAFT' && isApprover && technicianVerified && jobCard.assignedTechnician?.id !== viewerId ? (
               <form action={notifyTechnicianAboutEstimateFormAction} className="mt-4 flex flex-wrap items-end gap-2 border-t border-[var(--ejo-border)] pt-4">
                 <FormPendingOverlay />
                 <input type="hidden" name="jobCardId" value={jobCard.id} />
@@ -1820,7 +1819,9 @@ export default async function JobCardDetailPage({
             {/* Automatic stages — nothing to click; say what moves them on. */}
             {jobCard.status === 'CHECKED_IN' ? (
               <p className="mt-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-xs text-[var(--ejo-text)]">
-                Next: write the estimate → supervisor validates → manager approves → notify the customer. The status then moves on by itself.
+                {runsAlone
+                  ? 'Next: write the estimate, approve it and send it to the customer. The status then moves on by itself.'
+                  : 'Next: write the estimate → supervisor validates → manager approves → notify the customer. The status then moves on by itself.'}
               </p>
             ) : null}
             {jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' ? (
@@ -1834,10 +1835,10 @@ export default async function JobCardDetailPage({
               <p className="mt-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-xs text-[var(--ejo-text)]">
                 {runsAlone
                   ? isPaidInFull
-                    ? 'Next: close the job below, then check the vehicle out.'
+                    ? 'Next: release the vehicle in the Job timeline at the top.'
                     : credit?.onCredit
-                      ? `On credit: ${formatNaira(outstanding)} goes on the invoice${credit.paymentTermsDays ? ` (due in ${credit.paymentTermsDays} days)` : ''}. Close the job below.`
-                      : `Next: record the balance (${formatNaira(outstanding)}) under Payments, then close the job.`
+                      ? `On credit: ${formatNaira(outstanding)} goes on the invoice${credit.paymentTermsDays ? ` (due in ${credit.paymentTermsDays} days)` : ''}. Release the vehicle in the Job timeline at the top.`
+                      : `Next: record the balance (${formatNaira(outstanding)}) under Payments, then release the vehicle in the Job timeline.`
                   : isPaidInFull
                   ? 'Next: request the close below — a Manager approves it, then the vehicle can be checked out.'
                   : credit?.onCredit
@@ -1854,8 +1855,10 @@ export default async function JobCardDetailPage({
             {/* Forward steps for this viewer — one click each. */}
             {!isCheckedOut ? (
               <div className="mt-3 space-y-2">
+                {/* Front Desk and the MD take every forward step from the Job timeline at the top: not repeated here. */}
+                {runsAlone && !isCancelled && jobCard.status !== 'READY_FOR_COLLECTION' ? <p className="text-xs text-[var(--ejo-text-muted)]" data-testid="status-next-in-timeline">The next step is in the Job timeline at the top.</p> : null}
                 {nextSteps
-                  .filter((to) => to !== 'CHECKED_OUT' && !isReworkTransition(jobCard.status, to))
+                  .filter((to) => !runsAlone && to !== 'CHECKED_OUT' && !isReworkTransition(jobCard.status, to))
                   .map((to) => (
                     <form key={to} action={updateJobCardStatusFormAction}>
                       <FormPendingOverlay />
@@ -1869,7 +1872,7 @@ export default async function JobCardDetailPage({
                     </form>
                   ))}
 
-                {nextSteps.includes('CHECKED_OUT') ? (
+                {nextSteps.includes('CHECKED_OUT') && (!runsAlone || isCancelled) ? (
                   isCancelled && paymentsTotal - refundedTotal > 0.004 ? (
                     <p className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/40 bg-[var(--ejo-warning)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]">
                       {formatNaira(paymentsTotal - refundedTotal)} must be refunded (see Refunds) before the vehicle can be handed back.
@@ -1936,7 +1939,7 @@ export default async function JobCardDetailPage({
                   </details>
                 ) : null}
 
-                {nextSteps.length === 0 && !['CHECKED_IN', 'AWAITING_CUSTOMER_APPROVAL', 'READY_FOR_COLLECTION'].includes(jobCard.status) ? (
+                {!runsAlone && nextSteps.length === 0 && !['CHECKED_IN', 'AWAITING_CUSTOMER_APPROVAL', 'READY_FOR_COLLECTION'].includes(jobCard.status) ? (
                   <p className="text-xs text-[var(--ejo-text-muted)]">
                     The next step here is taken by {WAITING_ON[jobCard.status] ?? 'the assigned team'}.
                   </p>
@@ -1968,70 +1971,17 @@ export default async function JobCardDetailPage({
             ) : null}
           </div>
 
-          {!isCancelled && !isCheckedOut && (isMasterAdmin || jobCard.supervisorId === viewerId) && (!runsAlone || technicians.some((t: { id: string }) => t.id !== viewerId)) ? (
-            <div className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5">
-              <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Assign technician</h2>
-              <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">
-                Currently: {jobCard.assignedTechnician?.fullName ?? 'Unassigned'}
-              </p>
-              <form action={assignTechnicianFormAction} className="mt-4 space-y-3">
-                <FormPendingOverlay />
-              <input type="hidden" name="jobCardId" value={jobCard.id} />
-              <select aria-label="Technician"
-                name="technicianId"
-                defaultValue={jobCard.assignedTechnician?.id ?? ''}
-                className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]"
-              >
-                <option value="">— Unassigned —</option>
-                {technicians.map((t: (typeof technicians)[number]) => (
-                  <option key={t.id} value={t.id}>
-                    {t.fullName}
-                    {t.roles.length > 0 ? ` (${t.roles.map((r: (typeof t.roles)[number]) => r.role.name).join(', ')})` : ''}
-                  </option>
-                ))}
-              </select>
-              <SubmitButton
-                label="Assign"
-                pendingLabel="Assigning…"
-                className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-4 py-2 text-sm font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]"
-              />
-            </form>
-          </div>
-          ) : null}
-
-          {!isCancelled && !isCheckedOut && isAssignedTechnician && jobCard.technicianAcceptanceStatus === 'PENDING' ? (
-            <div id="technician-response" className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-warning)]/30 bg-[var(--ejo-warning)]/5 p-5">
-              <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Respond to this assignment</h2>
-              <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">
-                You&apos;ve been assigned to this Job Card. Accept to start, or reject with a reason if you can&apos;t
-                take it on.
-              </p>
-              <form action={acceptTechnicianAssignmentFormAction} className="mt-4">
-                <FormPendingOverlay />
-                <input type="hidden" name="jobCardId" value={jobCard.id} />
-                <SubmitButton
-                  label="Accept"
-                  pendingLabel="Accepting…"
-                  className="w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-4 py-2 text-sm font-medium text-white hover:opacity-90"
-                />
-              </form>
-              <form action={rejectTechnicianAssignmentFormAction} className="mt-3 space-y-2">
-                <FormPendingOverlay />
-                <input type="hidden" name="jobCardId" value={jobCard.id} />
-                <input
-                  name="reason"
-                  required
-                  placeholder="Reason for rejecting (required)"
-                  className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]"
-                />
-                <SubmitButton
-                  label="Reject"
-                  pendingLabel="Rejecting…"
-                  className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-error)] px-4 py-2 text-sm font-medium text-[var(--ejo-error)] hover:bg-[var(--ejo-error)]/10"
-                />
-              </form>
-            </div>
-          ) : null}
+          <TechnicianBox
+            jobCardId={jobCard.id}
+            technician={jobCard.assignedTechnician ? { id: jobCard.assignedTechnician.id, fullName: jobCard.assignedTechnician.fullName, verified: technicianVerified } : null}
+            acceptance={jobCard.technicianAcceptanceStatus}
+            declinedNote={jobCard.technicianRejectionReason}
+            viewerIsTechnician={jobCard.assignedTechnician?.id === viewerId}
+            mayRun={mayRunTechnician}
+            staff={assignableStaff}
+            changing={technicianParam === 'change'}
+            finished={isCancelled || isCheckedOut}
+          />
 
           {pendingCancellationRequest && isEligibleManager && !isCheckedOut ? (
             <div id="cancellation-request" className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-error)]/30 bg-[var(--ejo-error)]/5 p-5">
@@ -2154,21 +2104,8 @@ export default async function JobCardDetailPage({
               </div>
             </div>
           ) : !pendingCloseRequest && runsAlone && jobCard.status === 'READY_FOR_COLLECTION' ? (
-            <div className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-primary)]/30 bg-[var(--ejo-primary)]/5 p-5">
-              <h2 className="text-sm font-semibold text-[var(--ejo-primary)]">Close this job</h2>
-              <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">
-                The work is finished and paid for (or a company is on credit, with its invoice). Then check the vehicle out when it is collected.
-              </p>
-              <form action={closeJobAloneFormAction} className="mt-3">
-                <FormPendingOverlay />
-                <input type="hidden" name="jobCardId" value={jobCard.id} />
-                <SubmitButton
-                  label="Close this job"
-                  pendingLabel="Closing…"
-                  className="min-h-11 w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 text-sm font-semibold text-white hover:opacity-90"
-                />
-              </form>
-            </div>
+            // Front Desk and the MD release the vehicle (close and check out in one) from the Job timeline at the top.
+            null
           ) : !pendingCloseRequest && canRequestClose && jobCard.status === 'READY_FOR_COLLECTION' ? (
             <div className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-primary)]/30 bg-[var(--ejo-primary)]/5 p-5">
               <h2 className="text-sm font-semibold text-[var(--ejo-primary)]">Request close</h2>
