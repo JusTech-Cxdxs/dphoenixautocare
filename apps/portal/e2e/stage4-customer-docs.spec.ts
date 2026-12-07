@@ -207,7 +207,7 @@ test('extra work found: a revision with the new line only; the MD approves, then
 
   const after = await db().estimateLineItem.findMany({ where: { estimate: { jobCardId: J.id } }, select: { id: true, description: true, amount: true }, orderBy: { id: 'asc' } });
   // Every earlier line kept as it was; one new line added.
-  for (const l of before) expect(after.find((a) => a.id === l.id)?.amount.toString()).toBe(l.amount.toString());
+  for (const l of before) expect(String(after.find((a) => a.id === l.id)?.amount)).toBe(String(l.amount));
   expect(after.length).toBe(before.length + 1);
   expect(after.some((a) => a.description === 'Front brake discs (pair)')).toBe(true);
   // Every version is kept.
