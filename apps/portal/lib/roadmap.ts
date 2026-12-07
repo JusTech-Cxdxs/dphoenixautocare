@@ -293,7 +293,7 @@ export const ROADMAP: RoadmapModule[] = [
       { label: 'Safety', detail: 'Decisions use the existing compare-and-set and row-lock primitives in lib/integrity.ts, so two approvers clicking at once still produce one decision. The catalogue still decides who may attempt a step; the rule only adds steps, it never removes a permission check.' },
       { label: 'Migration', detail: 'One chain at a time, starting with outside purchases (which also closes the known gap where the reviewer and disburser can be the same person), each behind the existing Playwright journey for that chain.' },
     ],
-    connects: [{ label: 'Outside purchases', href: '/workshop/external-procurement' }, { label: 'Roles', href: '/roles' }],
+    connects: [{ label: 'Purchase Requests', href: '/workshop/purchase-requests' }, { label: 'Roles', href: '/roles' }],
   },
   {
     key: 'documents',
@@ -496,7 +496,7 @@ export const ROADMAP: RoadmapModule[] = [
       { name: 'Buying', items: ['Purchase requisitions from any department', 'Requests for quotation; quotes compared side by side', 'Purchase orders with approval limits by amount (Approvals)'] },
       { name: 'Receiving & matching', items: ['Goods receipts against the purchase order', 'Three-way match: order, receipt and supplier bill', 'Contracts and framework agreements'] },
     ],
-    connects: [{ label: 'Outside purchases', href: '/workshop/external-procurement' }, { label: 'Inventory', href: '/inventory' }],
+    connects: [{ label: 'Purchase Requests', href: '/workshop/purchase-requests' }, { label: 'Inventory', href: '/inventory' }],
   },
   {
     key: 'suppliers',

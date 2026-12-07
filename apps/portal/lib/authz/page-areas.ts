@@ -5,7 +5,7 @@
  * (lib/demo/tour.ts, tests/demo-tour.test.ts) and its e2e proof — so a
  * tour can never promise a page the catalogue refuses, or the reverse.
  */
-import { STORE_COST_PERMISSIONS, type PermissionKey } from './catalogue';
+import { PURCHASE_REQUEST_KEYS, STORE_COST_PERMISSIONS, type PermissionKey } from './catalogue';
 import { featureOn, moduleIsOn } from '../modules';
 
 /** Protected areas and the permission(s) any of which opens them (from each page's guard). */
@@ -29,7 +29,9 @@ export const AREAS: { url: string; needs: PermissionKey[] }[] = [
   { url: '/workshop/custody', needs: ['workshop.view'] },
   { url: '/workshop/refunds', needs: ['workshop.view'] },
   { url: '/workshop/parts-requests', needs: ['workshop.view'] },
-  { url: '/workshop/external-procurement', needs: ['workshop.view'] },
+  // Stage 6: Purchase Requests for those who work them; profit and cash for the MD.
+  { url: '/workshop/purchase-requests', needs: PURCHASE_REQUEST_KEYS },
+  { url: '/workshop/profit', needs: ['finance.profit.view'] },
   { url: '/inventory', needs: ['store.view'] },
   { url: '/inventory/parts', needs: ['store.view'] },
   // Delivery costs and margins: the Store, Finance, management and Warranty — not the workshop floor.

@@ -71,7 +71,7 @@ const EVERYONE_HREFS = ['/support/help', '/support/features'];
 
 /** The "at a glance" tiles: an icon per destination; colour only when it means something. */
 const GLANCE_ICON: Record<string, IconName> = {
-  '/workshop/custody': 'clipboard', '/workshop/vehicle-service-custody': 'droplet', '/workshop/parts-requests': 'package', '/workshop/external-procurement': 'cart',
+  '/workshop/custody': 'clipboard', '/workshop/vehicle-service-custody': 'droplet', '/workshop/parts-requests': 'package', '/workshop/purchase-requests': 'cart',
   '/inventory/goods-receipts': 'receipt', '/warranty/claims': 'shield-check', '/security/on-premises': 'badge', '/security/incidents?tab=open': 'alert',
   '/schedule/appointments?show=today': 'calendar', '/notifications?tab=broadcasts': 'megaphone',
 };
