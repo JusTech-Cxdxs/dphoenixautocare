@@ -317,9 +317,11 @@ test('a fleet customer gets a proforma and approves on WhatsApp without paying; 
   await expect(page.getByTestId('proforma-notice')).toContainText('Proforma: not a tax invoice');
   await expect(page.getByText('Approve and pay')).toHaveCount(0);
 
-  // An individual's job has no proforma.
-  const individual = await page.request.get(`/print/job-cards/${J.id}/estimate?variant=proforma`);
-  expect(individual.status()).toBe(404);
+  // An individual's job has no proforma: "Page not found" (the pages stream behind
+  // a loading screen, so the answer is in the page rather than a 404 status).
+  await page.goto(`/print/job-cards/${J.id}/estimate?variant=proforma`);
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  await expect(page.getByTestId('proforma-notice')).toHaveCount(0);
 
   await open(page, F.url);
   await page.getByText('Customer approved by phone or WhatsApp').click();
