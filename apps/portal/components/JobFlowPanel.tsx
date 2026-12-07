@@ -83,7 +83,7 @@ export function JobFlowPanel({
   const staffSelect = (id: string, name: string, text: string, required: boolean, defaultValue = '') => (
     <div>
       <label htmlFor={id} className={label}>{text}</label>
-      <select id={id} name={name} required={required} defaultValue={defaultValue} className={input}>
+      <select data-search="person" id={id} name={name} required={required} defaultValue={defaultValue} className={input}>
         <option value="">{required ? 'Choose from the staff list…' : 'Nobody'}</option>
         {staff.map((p) => <option key={p.id} value={p.id}>{p.fullName}{p.jobTitle || p.department ? ` (${[p.jobTitle, p.department].filter(Boolean).join(', ')})` : ''}</option>)}
       </select>
