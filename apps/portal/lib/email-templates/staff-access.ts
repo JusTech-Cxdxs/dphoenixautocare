@@ -48,13 +48,13 @@ export function renderStaffAccessEmail(o: StaffAccessEmailOptions): { subject: s
     ? 'Platform team (Master Administrator)'
     : o.roles.length ? o.roles.join(', ') : 'None yet. Your administrator will give you one.';
   const subject = welcome
-    ? `Welcome to EJO 100: your ${o.companyName} account`
-    : 'Your EJO 100 roles and permissions have changed';
+    ? `Welcome to ${o.companyName}: your staff account`
+    : `Your ${o.companyName} staff roles and permissions have changed`;
 
   const bodyHtml = html`
     ${greeting(o.fullName)}
     ${welcome
-      ? para(`An account has been created for you on EJO 100, the system ${o.companyName} uses to run its daily work.`)
+      ? para(`An account has been created for you in the ${o.companyName} staff app, which runs the workshop's daily work.`)
       : para(`${o.changeNote ? `${o.changeNote} ` : ''}Here is what your account can do from now on.`)}
     ${details([
       ['Employee ID', o.employeeId ?? 'Not issued yet'],

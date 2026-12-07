@@ -360,8 +360,8 @@ function HowTheWorkshopRuns({ organisation, mayChange }: { organisation: { id: s
     },
     {
       name: 'frontDeskActsAsSupervisor', on: organisation.frontDeskActsAsSupervisor, label: 'Front Desk acts as the workshop supervisor',
-      off: 'Off: only the MD assigns technicians, accepts or declines for them and records their steps.',
-      onText: 'On: the Front Desk assigns technicians, accepts or declines for them in one tap, and records their steps. Releasing a vehicle stays with the MD.',
+      off: 'Off: on new jobs, only the MD assigns technicians, accepts or declines for them and records their steps. A job opened while this was on keeps the Front Desk as its supervisor.',
+      onText: 'On: the Front Desk assigns technicians, accepts or declines for them in one tap, and records their steps.',
     },
   ];
   return (

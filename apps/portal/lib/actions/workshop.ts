@@ -18,7 +18,7 @@ import { jobCardActive, jobCardInside, serviceInside } from '@/lib/custody';
 
 
 import { bankDetailsFor } from '@/lib/workshop-core';
-import { writeAuditLog, getWorkshopOrgContext, getWorkshopDepartmentForVehicleType, isEligibleSupervisor, getWorkshopBranchId, branchInMyOrganisationOrSystem } from '@/lib/workshop-core';
+import { writeAuditLog, getWorkshopOrgContext, getWorkshopDepartmentForVehicleType, isEligibleSupervisor, mdSupervisorWhere, getWorkshopBranchId, branchInMyOrganisationOrSystem } from '@/lib/workshop-core';
 
 import { cache } from 'react';
 import { unstable_cache } from 'next/cache';
@@ -307,6 +307,11 @@ async function listEligibleSupervisorsForDepartmentId(departmentId: string): Pro
   if (departmentSupervisors.length > 0) {
     return { supervisors: departmentSupervisors, usingFallback: false };
   }
+  // No Workshop Supervisor: the MD always can, so the MD is offered. The
+  // platform's stand-in only when the organisation has no MD either.
+  const mdWhere = await mdSupervisorWhere(departmentId);
+  const mds = mdWhere ? await prisma.user.findMany({ where: mdWhere, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true, email: true } }) : [];
+  if (mds.length > 0) return { supervisors: mds, usingFallback: false };
   const masterAdmins = await prisma.user.findMany({
     where: {
       isActive: true,
@@ -1285,7 +1290,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
     if (!paidInFull(totalPaid, totalEstimate)) {
       await leaveOnCredit(id, balanceDue(totalEstimate, totalPaid), user.id, {
         checkLimit: jobCard.status !== JobCardStatus.CLOSED,
-        refusal: 'Payment must be completed in full before this Job Card can be checked out.',
+        refusal: 'The balance must be paid in full before the vehicle is released. Record the payment under Payments first.',
       });
     }
   }
@@ -2071,7 +2076,7 @@ export async function listAssignableStaff(jobCardId: string): Promise<{ id: stri
   if (!(await allows('workshop.technician.assign', { branchId: job.branchId, assigneeIds: [job.supervisorId, job.assignedTechnicianId], ownerIds: [job.createdById] }))) return [];
   if (!(await mayRunAssignment(job, user.id))) return [];
   const rows = await prisma.user.findMany({
-    where: { organisationId: job.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null },
+    where: { organisationId: job.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } } }, // the platform team is invisible to organisations
     orderBy: { fullName: 'asc' },
     select: { id: true, fullName: true, email: true, hasLogin: true, emailVerified: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
     take: 500,
@@ -2088,7 +2093,7 @@ export async function listStaffForNewJobCard(): Promise<{ id: string; fullName: 
   const org = (await getPrincipal()).organisationId;
   if (!org) return [];
   const rows = await prisma.user.findMany({
-    where: { organisationId: org, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null },
+    where: { organisationId: org, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } } }, // the platform team is invisible to organisations
     orderBy: { fullName: 'asc' },
     select: { id: true, fullName: true, email: true, hasLogin: true, emailVerified: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
     take: 500,
@@ -4311,7 +4316,7 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
   if (!paidInFull(totalPaid, totalEstimate)) {
     await leaveOnCredit(jobCardId, balanceDue(totalEstimate, totalPaid), user.id, {
       checkLimit: false,
-      refusal: 'Payment must be completed in full before a close can be requested.',
+      refusal: 'The balance must be paid in full before the vehicle is released. Record the payment under Payments first.',
     });
   }
 

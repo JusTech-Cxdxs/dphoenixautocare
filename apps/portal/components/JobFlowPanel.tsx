@@ -11,7 +11,7 @@ import {
   startWorkFormAction,
 } from '@/lib/actions/job-flow-form-handlers';
 
-type Staff = { id: string; fullName: string; department: string | null; hasLogin: boolean };
+type Staff = { id: string; fullName: string; department: string | null; jobTitle?: string | null; hasLogin: boolean };
 
 const STATE_STYLE: Record<FlowStep['state'], string> = {
   done: 'bg-[var(--ejo-success)] text-white',
@@ -83,7 +83,7 @@ export function JobFlowPanel({
       <label htmlFor={id} className={label}>{text}</label>
       <select id={id} name={name} required={required} defaultValue={defaultValue} className={input}>
         <option value="">{required ? 'Choose from the staff list…' : 'Nobody'}</option>
-        {staff.map((p) => <option key={p.id} value={p.id}>{p.fullName}{p.department ? ` (${p.department})` : ''}</option>)}
+        {staff.map((p) => <option key={p.id} value={p.id}>{p.fullName}{p.jobTitle || p.department ? ` (${[p.jobTitle, p.department].filter(Boolean).join(', ')})` : ''}</option>)}
       </select>
     </div>
   );
@@ -175,11 +175,11 @@ export function JobFlowPanel({
         {steps.map((s, i) => (
           <li key={s.key} data-testid="job-flow-step" data-step={s.key} data-state={s.state} className="flex gap-3">
             <span aria-hidden className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${STATE_STYLE[s.state]}`}>
-              {s.state === 'done' ? '✓' : s.state === 'skipped' ? '–' : i + 1}
+              {s.underWay ? '…' : s.state === 'done' ? '✓' : s.state === 'skipped' ? '–' : i + 1}
             </span>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold">
-                {s.label} <span className="ml-1 text-xs font-normal text-[var(--ejo-text-muted)]">{STATE_WORD[s.state]}{s.at ? ` · ${formatDateTime(s.at)}` : ''}</span>
+                {s.label} <span className="ml-1 text-xs font-normal text-[var(--ejo-text-muted)]">{s.underWay ? 'Under way' : STATE_WORD[s.state]}{s.at ? ` · ${formatDateTime(s.at)}` : ''}</span>
               </p>
               {s.detail ? <p className="text-xs text-[var(--ejo-text-muted)]">{s.detail}</p> : null}
               {action(s)}

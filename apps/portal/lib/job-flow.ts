@@ -16,7 +16,8 @@
 
 export type FlowStepKey = 'check-in' | 'inspection' | 'estimate' | 'supervisor' | 'approved' | 'work' | 'technician' | 'qc' | 'ready' | 'collected';
 export type FlowStepState = 'done' | 'skipped' | 'current' | 'waiting';
-export type FlowStep = { key: FlowStepKey; label: string; state: FlowStepState; at: Date | null; detail: string | null };
+/** `underWay`: the work has started and is not finished yet (shown as "Under way", not "Done"). */
+export type FlowStep = { key: FlowStepKey; label: string; state: FlowStepState; at: Date | null; detail: string | null; underWay?: boolean };
 
 export type FlowJob = {
   status: string;
@@ -98,7 +99,8 @@ export function jobFlowSteps(j: FlowJob): FlowStep[] {
     else if (i < lastDone) state = 'skipped';
     else if (!currentGiven && j.status !== 'CANCELLED') { state = 'current'; currentGiven = true; }
     else state = 'waiting';
-    return { key: r.key, label: r.label, state, at: r.at, detail: state === 'skipped' && !r.detail ? 'Not recorded' : r.detail };
+    const underWay = r.key === 'work' && state === 'done' && !qc && !AFTER_WORK.includes(j.status);
+    return { key: r.key, label: r.label, state, at: r.at, detail: state === 'skipped' && !r.detail ? 'Not recorded' : r.detail, ...(underWay ? { underWay } : {}) };
   });
 }
 
