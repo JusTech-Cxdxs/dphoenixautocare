@@ -20,7 +20,10 @@ const traffic = new WeakMap<Page, string[]>();
 
 /** Fill and send the sign-in form (whatever the outcome). */
 export async function submitSignIn(page: Page, email: string, password: string) {
-  const form = page.getByTestId('customer-sign-in-form');
+  // While the page streams in, the browser briefly holds a second (hidden) copy of the form:
+  // wait until exactly one visible form is left and use that one.
+  const form = page.getByTestId('customer-sign-in-form').filter({ visible: true });
+  await expect(form).toHaveCount(1);
   await expect(form).toBeVisible();
   await form.getByLabel('Email').fill(email);
   await form.getByLabel('Password', { exact: true }).fill(password);
