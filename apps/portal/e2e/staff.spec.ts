@@ -62,7 +62,7 @@ test('a staff record without a login: Not verified, no email, then an email adde
   await page.goto('/users/new');
   const form = page.locator('#add-staff');
   await form.getByLabel('Full name').fill(name);
-  await form.getByLabel('Role / job title').fill('Panel beater');
+  await form.getByLabel('Job title').fill('Panel beater');
   await form.getByLabel('Phone', { exact: true }).fill('0803 000 0101');
   await form.getByLabel('Second phone').fill('0803 000 0102');
   await form.getByLabel('Address').fill('Workshop road, Abuja');

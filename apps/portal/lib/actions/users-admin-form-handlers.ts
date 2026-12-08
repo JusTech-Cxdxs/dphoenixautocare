@@ -2,7 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import { friendlyError } from '@/lib/errors';
-import { assignRole, removeRole, createStaffMember, setStaffActive, resendWelcomeEmail, assignMissingEmployeeIds, deleteStaffToBin, setCompanyEmail, giveStaffLogin, setStaffDepartment, setAccessGrants, setStaffDetails } from './users-admin';
+import { assignRole, removeRole, createStaffMember, setStaffActive, resendWelcomeEmail, assignMissingEmployeeIds, deleteStaffToBin, setCompanyEmail, giveStaffLogin, setStaffDepartment, setAccessGrants, setStaffDetails, issueStaffSetPasswordLink } from './users-admin';
 
 function back(formData: FormData, error: string, status = 'saved') {
   const q = String(formData.get('q') ?? '');
@@ -64,20 +64,25 @@ export async function assignMissingEmployeeIdsFormAction(formData: FormData): Pr
   back(formData, error, `ids_${n}`);
 }
 
-export type AddStaffState = { error: string | null; values: Record<string, string> };
+/** `link` only right after adding a person with "Show me a set-password link now": shown once, never put in the address or stored. */
+export type AddStaffState = { error: string | null; values: Record<string, string>; link?: string; hours?: number; name?: string; employeeId?: string };
 
 /** The Add-staff form keeps what was typed when something is wrong (useActionState). */
 export async function addStaffMemberAction(_prev: AddStaffState, formData: FormData): Promise<AddStaffState> {
   const v = (k: string) => String(formData.get(k) ?? '').trim();
   // An email means an invitation (a login); without one, a staff record only.
   const giveLogin = Boolean(v('email'));
-  const values = { fullName: v('fullName'), email: v('email'), companyEmail: v('companyEmail'), phone: v('phone'), secondPhone: v('secondPhone'), address: v('address'), jobTitle: v('jobTitle'), branchId: v('branchId'), departmentId: v('departmentId'), roleId: v('roleId') };
+  // With a login: email the invitation (the default), or show a one-time set-password link now (no email needed).
+  const showLink = giveLogin && v('passwordBy') === 'link';
+  const values = { fullName: v('fullName'), email: v('email'), companyEmail: v('companyEmail'), phone: v('phone'), secondPhone: v('secondPhone'), address: v('address'), jobTitle: v('jobTitle'), branchId: v('branchId'), departmentId: v('departmentId'), roleId: v('roleId'), passwordBy: showLink ? 'link' : 'email' };
   let sent = true;
   let employeeId = '';
   try {
-    const r = await createStaffMember({ fullName: values.fullName, email: values.email || undefined, companyEmail: values.companyEmail || undefined, phone: values.phone || undefined, secondPhone: values.secondPhone || undefined, address: values.address || undefined, jobTitle: values.jobTitle || undefined, branchId: v('branchId') || undefined, departmentId: v('departmentId') || undefined, roleId: v('roleId') || undefined, giveLogin });
+    const r = await createStaffMember({ fullName: values.fullName, email: values.email || undefined, companyEmail: values.companyEmail || undefined, phone: values.phone || undefined, secondPhone: values.secondPhone || undefined, address: values.address || undefined, jobTitle: values.jobTitle || undefined, branchId: v('branchId') || undefined, departmentId: v('departmentId') || undefined, roleId: v('roleId') || undefined, giveLogin, showLink });
     sent = r.emailSent;
     employeeId = r.employeeId;
+    // The link goes back to this screen only (never a redirect address, which would keep it in the history and logs).
+    if (r.setPasswordLink) return { error: null, values: {}, link: r.setPasswordLink, hours: r.linkHours, name: values.fullName, employeeId };
   } catch (err) {
     return { error: friendlyError(err, 'Could not add the person.', 'users-admin-form-handlers'), values };
   }
@@ -129,4 +134,16 @@ export async function setStaffDetailsFormAction(formData: FormData): Promise<voi
     error = friendlyError(err, 'Could not save the details.', 'users-admin-form-handlers');
   }
   back(formData, error, 'details_saved');
+}
+
+export type StaffLinkState = { error: string | null; link?: string; hours?: number; name?: string };
+
+/** Users → a person's card → "Get a new set-password link" (useActionState): the link comes back to the card once. */
+export async function staffSetPasswordLinkAction(_prev: StaffLinkState, formData: FormData): Promise<StaffLinkState> {
+  try {
+    const r = await issueStaffSetPasswordLink(String(formData.get('userId') ?? ''));
+    return { error: null, link: r.link, hours: r.hours, name: r.name };
+  } catch (err) {
+    return { error: friendlyError(err, 'Could not make a new link.', 'users-admin-form-handlers') };
+  }
 }

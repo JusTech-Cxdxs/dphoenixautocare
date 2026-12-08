@@ -9,7 +9,8 @@ import { HotlineListInput } from '@/components/HotlineListInput';
 import { LoadingLink } from '@/components/LoadingLink';
 import { EditIcon, BuildingIcon } from '@/components/icons';
 import { EmptyState, PageTitle, SubNav } from '@/components/ui';
-import { ORGANISATION_TABS } from './tabs';
+import { organisationTabs } from './tabs';
+import { OwnerMdCard } from './owner-card';
 
 /**
  * The organisation's printed identity (name, legal name, hotlines, address,
@@ -24,6 +25,8 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
   const isEditingBilling = editBilling === 'true';
   const principal = await getPrincipal();
   const mayChangeRules = principal.isSuperAdmin || principal.roleSlugs.includes('owner');
+  // The platform account's own card: appointing the first Owner / MD (PLATFORM_ONLY_KEYS).
+  const isPlatform = principal.isSuperAdmin;
 
   return (
     <div className="p-4 sm:p-8">
@@ -35,7 +38,10 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
         The organisation&apos;s name, legal name, contact and registration details. These appear in the header of
         every printed document (Job Cards, parts requests, external procurement, receipts).
       </p>
-      <SubNav tabs={ORGANISATION_TABS} active="/organisation" label="Organisation" />
+      <SubNav tabs={organisationTabs(isPlatform)} active="/organisation" label="Organisation" />
+
+      {/* The platform account's job here first: the Owner / MD (near the top, so it is easy to find). */}
+      {isPlatform ? <OwnerMdCard /> : null}
 
       {error ? (
         <div className="mb-6 max-w-3xl">
