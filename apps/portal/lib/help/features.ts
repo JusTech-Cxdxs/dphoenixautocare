@@ -106,7 +106,7 @@ export type GuideCard = { id: string; title: string; href: string; area: string;
 /** Every guide entry of this edition whose page the person can open, with whether they do it themselves, grouped by area. */
 export function guideFor(p: Principal): { area: string; entries: GuideCard[] }[] {
   const canDo = (e: GuideEntry) => !e.does?.length || e.does.some((k) => decide(p, k).allowed);
-  const cards = GUIDE.filter((e) => guideInEdition(e) && canOpenGuide(e, p)).map((e) => ({ id: e.id, title: e.title, href: e.page, area: areaOf(e.page), steps: e.steps, youCanDoThis: canDo(e), who: e.who, keywords: e.keywords, opens: pageOpens(e.page, (k) => decide(p, k).allowed) }));
+  const cards = GUIDE.filter((e) => guideInEdition(e) && canOpenGuide(e, p)).map((e) => ({ id: e.id, title: e.title, href: e.page, area: areaOf(e.page), steps: e.steps, youCanDoThis: canDo(e), who: e.who, keywords: e.keywords, opens: pageOpens(e.page, (k) => decide(p, k).allowed, p) }));
   const byArea = new Map<string, GuideCard[]>();
   for (const c of cards) byArea.set(c.area, [...(byArea.get(c.area) ?? []), c]);
   return [...byArea.entries()].map(([area, entries]) => ({ area, entries: entries.sort((a, b) => Number(b.youCanDoThis) - Number(a.youCanDoThis)) }));
