@@ -202,7 +202,11 @@ test('extra work found: a revision with the new line only; the MD approves, then
   await as(page, SOLO_DESK);
   await open(page, `${J.url}/revisions`);
   await page.getByTestId('revision-send').getByRole('button', { name: 'Send it to the customer' }).click();
-  await expect(page.getByTestId('revision-whatsapp')).toHaveAttribute('href', /^https:\/\/wa\.me\/\d+\?text=/);
+  const whatsAppHref = await page.getByTestId('revision-whatsapp').getAttribute('href');
+  expect(whatsAppHref).toMatch(/^https:\/\/wa\.me\/\d+\?text=/);
+  const whatsAppText = new URL(whatsAppHref!).searchParams.get('text') ?? '';
+  expect(whatsAppText).toContain(`for job card ${J.number}`);
+  expect(whatsAppText).not.toContain(`(job card ${J.number})`);
   const mail = await latestMail(request, PORTAL_CUSTOMER.email, new RegExp(`^Extra work found on your vehicle: job card ${J.number}`), { since });
   expect(mail.html).toContain('Front brake discs (pair)');
 
