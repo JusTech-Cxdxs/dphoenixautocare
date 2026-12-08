@@ -30,7 +30,7 @@ test('the Front Desk adds a staff record with a name and a role from the list: N
   await expect(page).toHaveURL(/\/workshop\/staff/);
   const form = page.getByTestId('add-staff-record');
   await form.getByLabel('Full name').fill(NAME);
-  await form.getByLabel('Role', { exact: true }).selectOption({ label: 'Technician' });
+  await form.getByTestId('staff-record-role').selectOption({ label: 'Technician' });
   await form.getByLabel('Job title').fill('Auto electrician');
   await form.getByRole('button', { name: 'Add the staff record' }).click();
   await waitOutcome(page, /status=record_added/);

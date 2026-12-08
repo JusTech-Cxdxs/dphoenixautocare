@@ -89,11 +89,12 @@ test('the platform account appoints the Owner / MD on a phone: the link shows on
   // A second window, open on the form before the appointment (desktop), to try again after it.
   const second = await platformContext(browser);
   await second.page.goto('/organisation');
-  await expect(second.page.getByTestId('appoint-owner')).toBeVisible();
+  // (A streamed page briefly holds a hidden copy of the card: only the visible one counts.)
+  await expect(second.page.getByTestId('appoint-owner').filter({ visible: true })).toBeVisible();
 
   const { ctx, page } = await platformContext(browser, true);
   await page.goto('/organisation');
-  const card = page.getByTestId('owner-md-card');
+  const card = page.getByTestId('owner-md-card').filter({ visible: true });
   await expect(card.getByRole('heading', { name: /^Owner \/ MD of / })).toBeVisible();
   const form = card.getByTestId('appoint-owner');
   await noSidewaysScroll(page);
@@ -150,7 +151,7 @@ test('the platform account appoints the Owner / MD on a phone: the link shows on
   expect(await page.content()).not.toContain(token);
 
   // The old form in the second window: refused on the server.
-  const old = second.page.getByTestId('appoint-owner');
+  const old = second.page.getByTestId('appoint-owner').filter({ visible: true });
   await old.getByLabel('Full name').fill('Second Owner');
   await old.getByLabel('Email').fill(`second.md.${tag}@e2e.test`);
   await old.getByLabel('Phone').fill('0803 999 0000');
@@ -181,6 +182,8 @@ test('the MD opens the link in a fresh browser, sets his password, signs in and 
 
   const { ctx, page } = await setPasswordFromLink(browser, S.newLink, MD.email, MD.password, '03-set-password-phone');
   await expect(page).toHaveURL(/\/dashboard/);
+  await expect(page.getByText(/Good (morning|afternoon|evening), Ola/).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'Loading…' })).toHaveCount(0);
   await noSidewaysScroll(page);
   await shot(page, '04-md-first-dashboard-phone');
   // He manages people now.
@@ -198,7 +201,7 @@ test('the MD opens the link in a fresh browser, sets his password, signs in and 
   // Signed in: the platform account's card offers no new link any more.
   const platform = await platformContext(browser);
   await platform.page.goto('/organisation');
-  await expect(platform.page.getByTestId('owner-md-holders')).toContainText(MD.email);
+  await expect(platform.page.getByTestId('owner-md-holders').filter({ visible: true })).toContainText(MD.email);
   await expect(platform.page.getByRole('button', { name: /Get a new set-password link/ })).toHaveCount(0);
   await platform.ctx.close();
 });
@@ -251,7 +254,7 @@ test('the Front Desk adds a technician staff record with the role from the picke
   await signIn(page, DESK.email, DESK.password);
   await page.goto('/workshop/staff');
   const form = page.getByTestId('add-staff-record');
-  const roleSelect = form.getByLabel('Role');
+  const roleSelect = form.getByTestId('staff-record-role');
   // Only real, switched-on roles the Front Desk may give: never the Owner / MD or Front Desk (Admin).
   await expect(roleSelect.locator('option', { hasText: 'Technician' })).toHaveCount(1);
   await expect(roleSelect.locator('option', { hasText: 'Owner / MD' })).toHaveCount(0);
@@ -277,7 +280,7 @@ test('the Front Desk adds a technician staff record with the role from the picke
     await page.goto('/workshop/staff');
     const f = page.getByTestId('add-staff-record');
     await f.getByLabel('Full name').fill(`Forged Role${tag}`);
-    await f.getByLabel('Role').evaluate((el, value) => {
+    await f.getByTestId('staff-record-role').evaluate((el, value) => {
       const s = el as HTMLSelectElement;
       const o = document.createElement('option');
       o.value = value; o.text = 'Forged';
