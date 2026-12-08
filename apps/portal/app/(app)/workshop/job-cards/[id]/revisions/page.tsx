@@ -185,7 +185,7 @@ function OpenRevision({ rev, jobCardId, data }: { rev: RevisionView; jobCardId: 
   return (
     <section className={`${card} mb-5 border-[var(--ejo-primary)]/40`} data-testid="revision-open">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <h2 className="text-base font-semibold text-[var(--ejo-text)]">{rev.name}: {rev.reason}</h2>
+        <div><h2 className="text-base font-semibold text-[var(--ejo-text)]">{rev.name}: {rev.reason}</h2>{rev.mdReturnReason ? <p className="mt-1 text-sm font-medium text-[var(--ejo-warning-text)]" data-testid="revision-return-reason">MD’s reason for sending it back: {rev.mdReturnReason}</p> : null}</div>
         <span className={`rounded-full px-3 py-1 text-xs font-semibold ${STATUS_TONE[rev.status] ?? ''}`}>{rev.statusLabel}</span>
       </div>
       <RevisionLines rev={rev} />
