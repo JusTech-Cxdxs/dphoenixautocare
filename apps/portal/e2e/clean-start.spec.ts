@@ -81,7 +81,7 @@ async function signedIn(browser: Browser, email: string, password: string, phone
 async function setPasswordFromLink(browser: Browser, link: string, email: string, password: string) {
   const ctx = await browser.newContext(PHONE);
   const page = await ctx.newPage();
-  await page.goto(link);
+  await ready(page, link);
   await expect(page.getByRole('heading', { name: 'Set your password' })).toBeVisible();
   await page.getByLabel('New password').fill(password);
   await page.getByLabel('Type it again').fill(password);
@@ -93,12 +93,18 @@ async function setPasswordFromLink(browser: Browser, link: string, email: string
 
 type Job = { desk: { email: string; password: string; name: string }; md: { email: string; password: string }; tech: { id: string; name: string; email?: string; password?: string }; customer: { name: string; email: string }; plate: string; approval: 'phone' | 'link'; deposit: boolean };
 
+/** Open a page and let it finish loading: its buttons work only once its scripts have run. */
+async function ready(page: Page, url: string) {
+  await page.goto(url);
+  await page.waitForLoadState('networkidle');
+}
+
 /** One whole job, from check-in to release, through the app. Returns the Job Card's id. */
 async function runOneJob(browser: Browser, request: import('@playwright/test').APIRequestContext, job: Job): Promise<string> {
   const desk = await signedIn(browser, job.desk.email, job.desk.password);
   const page = desk.page;
   // Open the Job Card: the customer, the vehicle, the technician from the staff list.
-  await page.goto('/workshop/job-cards');
+  await ready(page, '/workshop/job-cards');
   const form = await showOpenJobCardForm(page);
   await form.getByPlaceholder('Search by name, email, or phone…').fill(job.customer.name);
   await page.getByRole('option', { name: new RegExp(job.customer.name) }).first().click();
@@ -124,14 +130,14 @@ async function runOneJob(browser: Browser, request: import('@playwright/test').A
     await waitOutcome(page, /status=technician-accepted/);
   } else if (job.tech.email) {
     const tech = await signedIn(browser, job.tech.email, job.tech.password!);
-    await tech.page.goto(url);
+    await ready(tech.page, url);
     await tech.page.getByTestId('technician-answer').getByRole('button', { name: 'Accept', exact: true }).click();
     await expect(tech.page.getByTestId('technician-answer')).toHaveCount(0);
     await tech.ctx.close();
   }
 
   // The check-in: the inventory, a photo, both signatures.
-  await page.goto(`${url}/check-in`);
+  await ready(page, `${url}/check-in`);
   const checkIn = page.getByTestId('check-in-form');
   for (const s of ['A', 'B', 'C', 'D']) await page.getByTestId(`inventory-${s}`).getByRole('button', { name: 'Mark all present' }).click();
   await page.getByTestId('fuel-level').getByRole('radio', { name: '½' }).click();
@@ -149,7 +155,7 @@ async function runOneJob(browser: Browser, request: import('@playwright/test').A
   await waitOutcome(page, /status=check-in-done/);
 
   // The estimate: written, approved and sent to the customer.
-  await page.goto(url);
+  await ready(page, url);
   const editor = page.getByTestId('estimate-editor');
   await expect(editor).toBeVisible();
   await editor.getByLabel('Line 1 description').fill('Front brake pads (set)');
@@ -176,14 +182,12 @@ async function runOneJob(browser: Browser, request: import('@playwright/test').A
     const link = linkIn(mail.html, /\/estimate\/approve\/[A-Za-z0-9_-]{43}$/);
     const cust = await browser.newContext(PHONE);
     const cp = await cust.newPage();
-    await cp.goto(`${WEB}${new URL(link).pathname}`);
+    await ready(cp, `${WEB}${new URL(link).pathname}`);
     await cp.getByRole('button', { name: 'Approve the estimate' }).click();
     await expect(cp.getByTestId('estimate-answer-done')).toContainText('your estimate is approved');
     if (SHOTS) await cp.screenshot({ path: join(SHOTS, `${PHASE}-13-customer-approves.png`), fullPage: true });
     await cust.close();
-    await page.goto(url);
-    // Let the page finish loading (its buttons work only once its scripts have run).
-    await page.waitForLoadState('networkidle');
+    await ready(page, url);
   } else {
     await page.getByText('Customer approved by phone').click();
     await page.locator('input[name="spokeWith"]').fill(job.customer.name);
@@ -198,7 +202,7 @@ async function runOneJob(browser: Browser, request: import('@playwright/test').A
   await waitOutcome(page, /status=flow-qc-sent/);
   const md = await signedIn(browser, job.md.email, job.md.password, false);
   await passQc(md.page, id);
-  await page.goto(url);
+  await ready(page, url);
   await page.getByTestId('flow-ready').getByRole('button', { name: 'QC passed: ready for collection' }).click();
   await waitOutcome(page, /status=flow-ready/);
   await recordPayment(page, job.deposit ? 'REMAINING' : 'FULL', 'CASH', 'Paid at collection');
@@ -206,7 +210,7 @@ async function runOneJob(browser: Browser, request: import('@playwright/test').A
   await releaseVehicle(md.page, id, 'Ada Driver');
   await expect(md.page.locator('#status-panel').locator('span').first()).toHaveText('Checked Out', { timeout: 30_000 });
   await md.page.setViewportSize(PHONE.viewport);
-  await md.page.goto(url);
+  await ready(md.page, url);
   await shot(md.page, '15-released');
   await md.ctx.close();
   await desk.ctx.close();
@@ -269,10 +273,10 @@ test.describe('after the reset: a fresh installation', () => {
   test('the platform account signs in and appoints the Owner / MD; the MD sets a password and signs in', async ({ browser }) => {
     expect(PLATFORM.email && PLATFORM.password, 'MASTER_ADMIN_EMAIL and MASTER_ADMIN_PASSWORD in the environment').toBeTruthy();
     const { ctx, page } = await signedIn(browser, PLATFORM.email, PLATFORM.password);
-    await page.goto('/dashboard');
+    await ready(page, '/dashboard');
     await expect(page.getByTestId('no-owner-pointer')).toContainText('has no Owner / MD yet');
     await shot(page, '01-platform-dashboard');
-    await page.goto('/organisation');
+    await ready(page, '/organisation');
     const card = page.getByTestId('owner-md-card').filter({ visible: true });
     const form = card.getByTestId('appoint-owner');
     await form.getByLabel('Full name').fill(MD.name);
@@ -296,11 +300,11 @@ test.describe('after the reset: a fresh installation', () => {
     const { ctx, page } = await signedIn(browser, MD.email, MD.password);
     // A new installation runs on two roles (Owner / MD, Front Desk); every other role is
     // switched off until the MD switches it on (Roles → Other roles).
-    await page.goto('/roles');
+    await ready(page, '/roles');
     await page.getByRole('button', { name: 'Switch on Technician', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Switch off Technician', exact: true })).toBeVisible();
     await shot(page, '035-technician-switched-on');
-    await page.goto('/users/new');
+    await ready(page, '/users/new');
     const form = page.locator('#add-staff');
     await form.getByLabel('Full name').fill(DESK.name);
     await form.getByLabel('Job title').fill('Front office');
@@ -321,7 +325,7 @@ test.describe('after the reset: a fresh installation', () => {
 
   test('the Front Desk adds a technician staff record and registers the first customer', async ({ browser }) => {
     const { ctx, page } = await signedIn(browser, DESK.email, DESK.password);
-    await page.goto('/workshop/staff');
+    await ready(page, '/workshop/staff');
     const form = page.getByTestId('add-staff-record');
     await form.getByLabel('Full name').fill(TECH);
     await form.getByTestId('staff-record-role').selectOption({ label: 'Technician' });
@@ -330,7 +334,7 @@ test.describe('after the reset: a fresh installation', () => {
     await waitOutcome(page, /status=record_added/);
     await expect(page.getByTestId('staff-record').filter({ hasText: TECH }).getByTestId('staff-record-role-line')).toHaveText('Technician');
     await shot(page, '05-technician-added');
-    await page.goto('/crm?register=1');
+    await ready(page, '/crm?register=1');
     const reg = page.locator('#register');
     await reg.getByLabel('Full name').fill(CUSTOMER.name);
     await reg.getByLabel('Email').fill(CUSTOMER.email);
