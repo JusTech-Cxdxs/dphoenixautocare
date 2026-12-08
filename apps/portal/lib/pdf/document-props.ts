@@ -10,9 +10,9 @@
  * goodwill or the business are never charged, and show what covers them.
  */
 import { customerGroupLabel, customerSubtotalRows } from '../estimate-line-types';
-import { lineQuantity } from '@ejo/utils/billing';
+import { invoiceFigures, lineQuantity } from '@ejo/utils/billing';
 import { groupBySection, hasSections } from '@ejo/utils/estimate-sections';
-import { CUSTOMER_COVER_LABEL, balanceDue, billingTotals, coveredLabel, depositOf, depositPercentOf, isCustomerLine, type BillTo, type VatSetting } from '../estimate-billing';
+import { CUSTOMER_COVER_LABEL, billingTotals, coveredLabel, depositOf, depositPercentOf, isCustomerLine, type BillTo, type VatSetting } from '../estimate-billing';
 import { pluralizeWord } from '../utils/pluralize';
 import type { EstimatePdfProps, InspectionPdfProps, InvoicePdfProps, ReceiptPdfProps } from './document-types';
 
@@ -81,6 +81,18 @@ export type EstimateAnswerState = {
   revised: boolean;
   /** Extra work sent to the customer is waiting for their answer. */
   extraWorkWaiting: boolean;
+  /** Lines of the work approved before that an approved revision took off (their descriptions). */
+  takenOff?: string[];
+  /** An approved revision added extra work (false when it only took lines off). */
+  extraWorkAdded?: boolean;
+  /** Lines the extra work waiting for the customer would take off. */
+  takenOffIfApproved?: string[];
+};
+
+/** "A; B and C" */
+const listOf = (items: readonly string[]) => {
+  const xs = items.map((x) => x.trim()).filter(Boolean);
+  return xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join('; ')} and ${xs[xs.length - 1]}`;
 };
 
 /**
@@ -93,12 +105,22 @@ export type EstimateAnswerState = {
 export function estimateApprovalBox(a: EstimateAnswerState | null | undefined): { title: string; box: { eyebrow: string; note: string } | null } {
   const title = a?.revised ? 'Revised estimate' : 'Estimate';
   if (!a?.approved) return { title, box: null };
-  if (a.extraWorkWaiting) return { title, box: { eyebrow: 'EXTRA WORK TO APPROVE', note: 'We found extra work on your vehicle. This estimate shows the work you have already approved. Please approve the extra work with the link in our email or in your client portal, or call us. The work you approved before is not affected.' } };
-  if (a.revised) return { title, box: { eyebrow: 'REVISED ESTIMATE', note: 'This revised estimate includes the extra work you approved. The work you approved before is unchanged.' } };
+  const waitingOff = listOf(a.takenOffIfApproved ?? []);
+  if (a.extraWorkWaiting) return { title, box: { eyebrow: 'EXTRA WORK TO APPROVE', note: `We found extra work on your vehicle. This estimate shows the work you have already approved. Please approve the extra work with the link in our email or in your client portal, or call us. ${waitingOff ? `If you approve it, these lines from the work you approved before are taken off: ${waitingOff}.` : 'The work you approved before is not affected.'}` } };
+  if (a.revised) {
+    // The wording follows what the revision did: never "unchanged" when an approved line was taken off.
+    const off = listOf(a.takenOff ?? []);
+    const added = a.extraWorkAdded !== false ? 'This revised estimate includes the extra work you approved.' : 'This revised estimate includes the changes you approved.';
+    return { title, box: { eyebrow: 'REVISED ESTIMATE', note: `${added} ${off ? `These lines from the work you approved before are taken off: ${off}.` : 'The work you approved before is unchanged.'}` } };
+  }
   return { title, box: { eyebrow: 'APPROVED', note: 'You approved this estimate. Thank you.' } };
 }
 
-export function jobEstimatePdfProps(p: { letterhead: Letterhead; bank: Bank; jobNumber: string; customer: Customer; vehicle: Vehicle; lineItems: JobEstimateLine[]; billing?: JobEstimateBilling; answer?: EstimateAnswerState | null }): EstimatePdfProps {
+export function jobEstimatePdfProps(p: {
+  letterhead: Letterhead; bank: Bank; jobNumber: string; customer: Customer; vehicle: Vehicle; lineItems: JobEstimateLine[]; billing?: JobEstimateBilling; answer?: EstimateAnswerState | null;
+  /** What is still owed on the job today (lib/receipt-money); 0 hides "How to pay". Absent: shown. */
+  owed?: number | null;
+}): EstimatePdfProps {
   const t = jobEstimateTotals(p.lineItems, p.billing);
   const approval = estimateApprovalBox(p.answer);
   const vehicleDescription = [p.vehicle.make, p.vehicle.model].filter(Boolean).join(' ') || 'Vehicle';
@@ -136,6 +158,8 @@ export function jobEstimatePdfProps(p: { letterhead: Letterhead; bank: Bank; job
     depositPercent: t.minimumDeposit > 0 && !approval.box ? t.depositPercent : null,
     documentTitle: approval.title,
     approvalBox: approval.box,
+    // Nothing owed (paid in full, or checked out settled): no bank details or payment instructions.
+    showPayment: p.owed === undefined || p.owed === null || p.owed > 0,
     ...p.bank,
     // Payment reference: number, vehicle, plate.
     paymentRemarkSuggestion: [p.jobNumber, vehicleDescription, p.vehicle.plateNumber].filter(Boolean).join(' '),
@@ -263,8 +287,8 @@ export function invoicePdfProps(p: {
   const vatRate = Number(p.figures.vatRate ?? 0);
   const discounts = money(p.figures.lineDiscounts) + money(p.figures.discountAmount);
   const vehicleDescription = [p.vehicle.make, p.vehicle.model].filter(Boolean).join(' ') || 'Vehicle';
-  const credited = (p.credits ?? []).reduce((sum, c) => sum + Math.round(c.amount * 100), 0) / 100;
-  const balance = Math.max(0, Math.round((total - credited - p.amountPaid) * 100) / 100);
+  // The one invoice rule (@ejo/utils/billing invoiceFigures): total − approved credit notes − paid.
+  const balance = invoiceFigures({ total, creditNotes: p.credits ?? [], payments: [{ amount: p.amountPaid }] }).balance;
   // Fully paid (before or after issue): PAID, balance ₦0, and no bank account or payment instructions.
   const paid = !p.proforma && balance <= 0;
   return {
@@ -337,8 +361,8 @@ export function receiptPdfProps(p: {
   const total = money(p.total);
   const paid = money(p.paidToDate);
   const credits = (p.credits ?? []).filter((c) => money(c.amount) > 0);
-  const credited = Math.round(credits.reduce((s, c) => s + money(c.amount), 0) * 100) / 100;
-  const balance = balanceDue(Math.max(0, total - credited), paid);
+  // The same rule as every copy of the receipt: total − credit notes by then − paid to date.
+  const balance = invoiceFigures({ total, creditNotes: credits, payments: [{ amount: paid }] }).balance;
   return {
     ...p.letterhead,
     receiptNumber: p.receiptNumber,

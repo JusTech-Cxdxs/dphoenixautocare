@@ -16,6 +16,7 @@ import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
 import { customerLinks } from '@/lib/customer-links-core';
 import { logFailure } from '@/lib/log';
 import { whatsAppInvoice } from '@/lib/whatsapp/documents';
+import { invoiceMoney } from '@/lib/receipt-money';
 
 /**
  * Invoices (server only, not a server action: the guarded actions are in
@@ -160,8 +161,8 @@ export const INVOICE_DOCUMENT_SELECT = {
 
 export type InvoiceDocument = Prisma.InvoiceGetPayload<{ select: typeof INVOICE_DOCUMENT_SELECT }>;
 
-/** What the customer has paid towards the invoice now (payments less refunds). */
-export const paidTowards = (inv: InvoiceDocument) => Math.max(0, Math.round((net(inv.jobCard.payments) - net(inv.jobCard.refunds)) * 100) / 100);
+/** What the customer has paid towards the invoice now (payments less refunds): lib/receipt-money invoiceMoney. */
+export const paidTowards = (inv: InvoiceDocument) => invoiceMoney(inv).paidToDate;
 
 /** Stage 4: approved credit notes on a Job Card's invoice, added up (0 when none): what payments may not go beyond. Server only, not an action. */
 export async function creditedOnJobCard(jobCardId: string): Promise<number> {
@@ -169,11 +170,11 @@ export async function creditedOnJobCard(jobCardId: string): Promise<number> {
   return Math.round(net(rows) * 100) / 100;
 }
 
-/** Stage 4: approved credit notes on the invoice, added up. */
-export const creditedOn = (inv: { creditNotes: { amount: unknown }[] }) => Math.round(net(inv.creditNotes) * 100) / 100;
+/** Stage 4: approved credit notes on the invoice, added up (lib/receipt-money invoiceMoney). */
+export const creditedOn = (inv: InvoiceDocument) => invoiceMoney(inv).credited;
 
 /** Stage 4: what is still owed on the invoice: total, less credit notes, less what was paid (never below ₦0). */
-export const invoiceBalance = (inv: InvoiceDocument) => Math.max(0, Math.round((Number(inv.total) - creditedOn(inv) - paidTowards(inv)) * 100) / 100);
+export const invoiceBalance = (inv: InvoiceDocument) => invoiceMoney(inv).balance;
 
 /** Stage 4: the workmanship warranty line, when the organisation switched it on (default off). */
 export const DEFAULT_WARRANTY_TEXT = 'Workmanship warranty: our labour on this job is guaranteed for 30 days or 1,000 km, whichever comes first. Parts carry the maker’s own warranty.';

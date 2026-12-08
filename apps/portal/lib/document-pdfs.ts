@@ -4,7 +4,9 @@ import { EstimatePdf } from '@/lib/pdf/estimate-pdf';
 import { ReceiptPdf } from '@/lib/pdf/receipt-pdf';
 import { jobEstimatePdfProps, letterhead, receiptPdfProps, serviceEstimatePdfProps } from '@/lib/pdf/document-props';
 import { estimateLineOrder } from '@/lib/estimate-sections';
-import { BILLING_SETTINGS_SELECT, billingOf, depositFractionFor, vatSettingFor } from '@/lib/estimate-billing';
+import { BILLING_SETTINGS_SELECT, billingOf, depositFractionFor, jobCardTotals, vatSettingFor } from '@/lib/estimate-billing';
+import { invoiceFigures } from '@ejo/utils/billing';
+import { revisionRemovals } from '@/lib/workshop/revisions';
 import { INVOICE_DOCUMENT_SELECT, invoicePdfBuffer } from '@/lib/invoices';
 import { bankDetailsFor } from '@/lib/workshop-core';
 import { portalBaseUrl } from '@/lib/portal-url';
@@ -45,10 +47,14 @@ const ESTIMATE_PDF_SELECT = {
   estimate: {
     select: {
       status: true, discountAmount: true, vatRate: true, customerApprovedAt: true,
-      revisions: { select: { status: true, customerNotifiedAt: true } },
+      revisions: { select: { status: true, customerNotifiedAt: true, removals: true, _count: { select: { lines: true } } } },
       lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true, section: true, coveringWarranty: { select: { warrantyNumber: true } } } },
     },
   },
+  // What is still owed today (lib/receipt-money), so a paid-up job's PDF carries no "How to pay".
+  payments: { select: { amount: true } },
+  refunds: { select: { amount: true } },
+  invoice: { select: { total: true, creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } } } },
 } as const;
 
 /**
@@ -63,6 +69,15 @@ export async function estimatePdfFor(jobCardId: string, organisationId?: string)
   const org = jc.branch.businessUnit.organisation;
   if (organisationId && jc.branch.businessUnit.organisationId !== organisationId) return null;
   const billing = { discountAmount: jc.estimate.discountAmount, vat: vatSettingFor(jc.estimate, org), depositFraction: depositFractionFor(org, String(jc.customer.customerType)) };
+  const approvedRevisions = jc.estimate.revisions.filter((r) => r.status === 'APPROVED');
+  const waiting = jc.estimate.revisions.find((r) => r.status === 'MD_APPROVED' && Boolean(r.customerNotifiedAt));
+  // Owed today: the invoice (less credit notes) once issued, else the estimate; less what was paid.
+  const owed = invoiceFigures({
+    total: jc.invoice ? jc.invoice.total : jobCardTotals(jc.estimate, billing.vat).total,
+    creditNotes: jc.invoice?.creditNotes ?? [],
+    payments: jc.payments,
+    refunds: jc.refunds,
+  }).balance;
   const pdf = await renderToBuffer(
     EstimatePdf(jobEstimatePdfProps({
       letterhead: letterhead(org, jc.branch, portalBaseUrl()),
@@ -75,9 +90,14 @@ export async function estimatePdfFor(jobCardId: string, organisationId?: string)
       // Once approved it never asks again: "Revised estimate", or approve only the extra work waiting.
       answer: {
         approved: Boolean(jc.estimate.customerApprovedAt),
-        revised: jc.estimate.revisions.some((r) => r.status === 'APPROVED'),
-        extraWorkWaiting: jc.estimate.revisions.some((r) => r.status === 'MD_APPROVED' && Boolean(r.customerNotifiedAt)),
+        revised: approvedRevisions.length > 0,
+        extraWorkWaiting: Boolean(waiting),
+        // What the revisions did, so the wording never says "unchanged" when an approved line came off.
+        takenOff: approvedRevisions.flatMap((r) => revisionRemovals(r.removals).map((x) => x.description)),
+        extraWorkAdded: approvedRevisions.some((r) => r._count.lines > 0),
+        takenOffIfApproved: waiting ? revisionRemovals(waiting.removals).map((x) => x.description) : [],
       },
+      owed,
     })),
   );
   return { pdf, fileName: documentPdfFileName('ESTIMATE', jc.jobNumber), number: jc.jobNumber };

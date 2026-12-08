@@ -2,7 +2,7 @@
  * Money, dates and small calculations for the customer portal. Pure — no
  * database — so the same rules apply on every page.
  */
-import { billingTotals, depositOf, type VatSetting } from '@ejo/utils/billing';
+import { billingTotals, depositOf, invoiceFigures, type VatSetting } from '@ejo/utils/billing';
 
 export function naira(value: number): string {
   return `₦${value.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -125,7 +125,8 @@ export function moneyFor(o: { notified: boolean; lines: { amount: unknown; disco
     paid,
     refunded,
     netPaid,
-    balance: Math.max(0, round2(total - (o.credited ?? 0) - netPaid)),
+    // The one rule every invoice and receipt reads (@ejo/utils/billing): total − credit notes − paid.
+    balance: invoiceFigures({ total, creditNotes: [{ amount: o.credited ?? 0 }], payments: o.payments, refunds: o.refunds }).balance,
     credited: round2(o.credited ?? 0),
     minDeposit,
     depositDue: Math.max(0, round2(minDeposit - netPaid)),

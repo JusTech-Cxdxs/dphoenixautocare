@@ -57,6 +57,8 @@ export type ServiceItem = {
   escalatedAt: Date | null;
   lastUpdate: Date;
   estimateNotifiedAt: Date | null;
+  /** The total (and any deposit) the estimate had when it was sent; null when it was not recorded (the amount is then left out). */
+  estimateSent: SentEstimate | null;
   money: Money;
   payments: PaymentRow[];
   refunds: RefundRow[];
@@ -134,11 +136,38 @@ export function serviceJobCardDue(jc: Pick<JobCardRow, 'isService' | 'status' | 
   return { date: cycle.nextServiceDueDate, odometer: cycle.nextServiceDueOdometer, from: jc.checkedOutAt };
 }
 
-export function jobCardItem(jc: JobCardRow, now = new Date()): ServiceItem {
+/** What the estimate said when it was sent to the customer: kept with "estimate.customer_notified" by the staff portal. */
+export type SentEstimate = { total: number; deposit: number };
+
+/**
+ * The total and deposit each Job Card's estimate was sent with (the staff
+ * portal keeps them on the "estimate.customer_notified" history entry).
+ * Callers pass only the signed-in customer's own Job Card ids. A Job Card
+ * sent before the figure was kept is missing: its timeline leaves the
+ * amount out rather than show today's total after extra work.
+ */
+export async function estimateSentFigures(jobCardIds: string[]): Promise<Map<string, SentEstimate>> {
+  const out = new Map<string, SentEstimate>();
+  if (!jobCardIds.length) return out;
+  const rows = await prisma.auditLog.findMany({
+    where: { entityType: 'JobCard', entityId: { in: jobCardIds }, action: 'estimate.customer_notified' },
+    orderBy: { createdAt: 'asc' },
+    select: { entityId: true, metadata: true },
+  });
+  for (const r of rows) {
+    const m = (r.metadata ?? {}) as { total?: unknown; deposit?: unknown };
+    // The first sending is what the customer was sent; there is only one per estimate.
+    if (r.entityId && typeof m.total === 'number' && !out.has(r.entityId)) out.set(r.entityId, { total: m.total, deposit: typeof m.deposit === 'number' ? m.deposit : 0 });
+  }
+  return out;
+}
+
+export function jobCardItem(jc: JobCardRow, now = new Date(), sent: SentEstimate | null = null): ServiceItem {
   const status = String(jc.status);
   const due = serviceJobCardDue(jc);
   const notifiedAt = jc.estimate?.customerNotifiedAt ?? null;
-  const money = moneyFor({ notified: Boolean(notifiedAt), lines: jc.estimate?.lineItems ?? [], discountAmount: jc.estimate?.discountAmount, vat: vatSettingFor(jc.estimate, jc.branch?.businessUnit.organisation), depositFraction: depositFractionFor(jc.branch?.businessUnit.organisation, String(jc.customer.customerType)), payments: jc.payments, refunds: jc.refunds, credited: round2((jc.invoice?.creditNotes ?? []).reduce((s, c) => s + num(c.amount), 0)) });
+  // Once the work has started the deposit question is over: extra work approved later never asks for a fresh deposit on the new total.
+  const money = moneyFor({ notified: Boolean(notifiedAt), lines: jc.estimate?.lineItems ?? [], discountAmount: jc.estimate?.discountAmount, vat: vatSettingFor(jc.estimate, jc.branch?.businessUnit.organisation), depositFraction: jc.workStartedAt ? 0 : depositFractionFor(jc.branch?.businessUnit.organisation, String(jc.customer.customerType)), payments: jc.payments, refunds: jc.refunds, credited: round2((jc.invoice?.creditNotes ?? []).reduce((s, c) => s + num(c.amount), 0)) });
   const cancelledAt = status === 'CANCELLED' ? (jc.cancellationRequests[0]?.decidedAt ?? jc.updatedAt) : null;
   const approvedAt = jc.estimate?.customerApprovedAt ?? null;
   const awaitingApproval = status === 'AWAITING_CUSTOMER_APPROVAL' && Boolean(notifiedAt);
@@ -154,6 +183,7 @@ export function jobCardItem(jc: JobCardRow, now = new Date()): ServiceItem {
     readyAt, closedAt: jc.closedAt, collectedAt: jc.checkedOutAt, cancelledAt, escalatedAt: null,
     lastUpdate: latest(jc.createdAt, jc.workStartedAt, jc.completedAt, readyAt, jc.closedAt, jc.checkedOutAt, cancelledAt, notifiedAt, ...jc.payments.map((p) => p.recordedAt), ...jc.refunds.map((r) => r.recordedAt)),
     estimateNotifiedAt: notifiedAt,
+    estimateSent: notifiedAt ? sent : null,
     money,
     payments: jc.payments.map(toPay),
     refunds: jc.refunds.map(toRefund),
@@ -192,6 +222,8 @@ export function serviceItem(vs: ServiceRow, now = new Date()): ServiceItem {
     readyAt, closedAt: vs.closedAt, collectedAt: vs.collectedAt, cancelledAt: vs.cancelledAt, escalatedAt: vs.escalatedAt,
     lastUpdate: latest(vs.createdAt, vs.checkedInAt, vs.workStartedAt, vs.completedAt, readyAt, vs.closedAt, vs.collectedAt, vs.cancelledAt, vs.escalatedAt, notifiedAt, ...vs.payments.map((p) => p.recordedAt), ...vs.refunds.map((r) => r.recordedAt)),
     estimateNotifiedAt: notifiedAt,
+    // A Vehicle Service's estimate never changes once sent.
+    estimateSent: money.estimateTotal !== null ? { total: money.estimateTotal, deposit: money.minDeposit ?? 0 } : null,
     money,
     payments: vs.payments.map(toPay),
     refunds: vs.refunds.map(toRefund),
@@ -218,7 +250,8 @@ export const loadServices = cache(async (customerId: string, take = 100): Promis
     prisma.jobCard.findMany({ where: { customerId }, orderBy: { createdAt: 'desc' }, take, select: jobCardItemSelect }),
     prisma.vehicleService.findMany({ where: { customerId }, orderBy: { createdAt: 'desc' }, take, select: serviceItemSelect }),
   ]);
-  const items = [...jobCards.map((jc) => jobCardItem(jc, now)), ...services.map((vs) => serviceItem(vs, now))];
+  const sent = await estimateSentFigures(jobCards.filter((jc) => jc.estimate?.customerNotifiedAt).map((jc) => jc.id));
+  const items = [...jobCards.map((jc) => jobCardItem(jc, now, sent.get(jc.id) ?? null)), ...services.map((vs) => serviceItem(vs, now))];
   items.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   return items;
 });

@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import { prisma } from '@ejo/database';
+import { invoiceFigures } from '@ejo/utils/billing';
 import { requireCustomer } from '@/lib/customer-portal/session';
 import { fmtDate, naira, num } from '@/lib/customer-portal/format';
 import { BackLink } from '@/components/customer/ui';
@@ -38,10 +39,8 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
   });
   if (!inv) notFound();
   const lines = (Array.isArray(inv.lines) ? inv.lines : []) as FrozenLine[];
-  const paid = Math.max(0, r2(inv.jobCard.payments.reduce((s, p) => s + num(p.amount), 0) - inv.jobCard.refunds.reduce((s, r) => s + num(r.amount), 0)));
-  const total = num(inv.total);
-  const credited = r2(inv.creditNotes.reduce((s, c) => s + num(c.amount), 0));
-  const balance = Math.max(0, r2(total - credited - paid));
+  // The one invoice reading, as every other copy (@ejo/utils/billing): total − approved credit notes − paid.
+  const { total, paidToDate: paid, balance } = invoiceFigures({ total: inv.total, creditNotes: inv.creditNotes, payments: inv.jobCard.payments, refunds: inv.jobCard.refunds });
   // The customer's three groups (Parts & Services, Labour, Sundry).
   const groups = { 'Parts & Services': 0, Labour: 0, Sundry: 0 } as Record<string, number>;
   for (const l of lines) if (!l.billTo || l.billTo === 'CUSTOMER') groups[l.type === 'LABOUR' ? 'Labour' : l.type === 'SUNDRY' ? 'Sundry' : 'Parts & Services']! += r2(l.amount - l.lineDiscount);

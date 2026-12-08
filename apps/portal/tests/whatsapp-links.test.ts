@@ -73,7 +73,10 @@ test('the buttons sit next to the emails, and nothing is sent from the server', 
   assert.match(jc, /<WhatsAppSendButton prepare=\{\{ document: \{ kind: 'INVOICE', id: invoice\.id \} \}\} testId="invoice-whatsapp" sendNow=\{whatsAppConfigured\(\)\} \/>/);
   assert.match(jc, /<WhatsAppSendButton prepare=\{\{ document: \{ kind: 'RECEIPT', id: p\.id \} \}\} label="Receipt on WhatsApp" testId="receipt-whatsapp" sendNow=\{whatsAppConfigured\(\)\} \/>/);
   const prepared = read('apps/portal/lib/actions/whatsapp.ts');
-  for (const fn of ['invoiceMessage(', 'receiptMessage(']) assert.ok(prepared.includes(fn), fn);
+  // The words come from lib/whatsapp/document-texts, with the same figures as every other copy of the document.
+  for (const fn of ['invoiceWhatsAppText(', 'receiptWhatsAppText(']) assert.ok(prepared.includes(fn), fn);
+  const texts = read('apps/portal/lib/whatsapp/document-texts.ts');
+  for (const fn of ['invoiceMessage(', 'receiptMessage(']) assert.ok(texts.includes(fn), fn);
   const link = read('apps/portal/components/WhatsAppLink.tsx');
   assert.match(link, /if \(!href\) return null;/);
   assert.match(link, /rel="noopener noreferrer"/);

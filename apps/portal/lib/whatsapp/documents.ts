@@ -1,9 +1,9 @@
 import { prisma } from '@ejo/database';
-import { BILLING_SETTINGS_SELECT, ESTIMATE_TOTALS_SELECT, balanceDue, billingOf, depositDueOn, jobCardTotals } from '@/lib/estimate-billing';
+import { BILLING_SETTINGS_SELECT, ESTIMATE_TOTALS_SELECT, billingOf, depositDueOn, jobCardTotals } from '@/lib/estimate-billing';
 import { customerLinks } from '@/lib/customer-links-core';
 import { websiteBaseUrl } from '@/lib/portal-url';
 import { whatsAppToCustomer, type WhatsAppSent } from './send';
-import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT, receiptMoney } from '@/lib/receipt-money';
+import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT, invoiceMoney, receiptMoney } from '@/lib/receipt-money';
 import { balanceSentence, depositSentence, jobRecord, nairaText, vehicleText, waDate } from './words';
 
 /**
@@ -15,7 +15,6 @@ import { balanceSentence, depositSentence, jobRecord, nairaText, vehicleText, wa
  * is now, so the figures match the PDF. Never throws.
  */
 
-const money = (rows: { amount: unknown }[]) => rows.reduce((s, r) => s + Number(r.amount ?? 0), 0);
 const FAILED: WhatsAppSent = { status: 'FAILED', message: 'The document could not be found.' };
 
 /** The invoice, its balance after payments less refunds, and the invoice PDF. */
@@ -30,12 +29,11 @@ export async function whatsAppInvoice(invoiceId: string, actorId: string | null)
       },
     });
     if (!inv) return FAILED;
-    const total = Number(inv.total);
-    // Approved credit notes lower what is owed, as on the invoice PDF and in the client portal.
-    const balance = balanceDue(Math.max(0, total - money(inv.creditNotes)), Math.max(0, money(inv.jobCard.payments) - money(inv.jobCard.refunds)));
+    // The one invoice reading (lib/receipt-money): total − approved credit notes − paid, as on the PDF and in the client portal.
+    const m = invoiceMoney(inv);
     return await whatsAppToCustomer({
       customerId: inv.customerId, key: 'invoice', related: { type: 'Invoice', id: inv.id },
-      values: { invoiceNumber: inv.invoiceNumber, record: jobRecord(inv.jobCard.jobNumber), total: nairaText(total), balance: balanceSentence(balance, inv.dueDate), link: customerLinks(websiteBaseUrl()).invoice(inv.jobCardId) },
+      values: { invoiceNumber: inv.invoiceNumber, record: jobRecord(inv.jobCard.jobNumber), total: nairaText(m.total), balance: balanceSentence(m.balance, inv.dueDate), link: customerLinks(websiteBaseUrl()).invoice(inv.jobCardId) },
       document: { kind: 'INVOICE', recordId: inv.id, number: inv.invoiceNumber, createdById: actorId ?? inv.issuedById ?? null },
     });
   } catch {

@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { prisma } from '@ejo/database';
 import { requireCustomer } from '@/lib/customer-portal/session';
-import { customerEstimateLines, jobCardEstimateSelect, jobCardItem, jobCardItemSelect } from '@/lib/customer-portal/data';
+import { customerEstimateLines, estimateSentFigures, jobCardEstimateSelect, jobCardItem, jobCardItemSelect } from '@/lib/customer-portal/data';
 import { ServiceDetail } from '@/components/customer/ServiceDetail';
 import { CheckInRecord } from '@/components/customer/CheckInRecord';
 import { customerCheckIn, customerWorkPhotos } from '@/lib/customer-portal/check-in';
@@ -38,8 +38,8 @@ export default async function JobCardPage({ params }: { params: Promise<{ id: st
     },
   });
   if (!jc) notFound();
-  const item = jobCardItem(jc);
-  const [checkIn, revision, work] = await Promise.all([customerCheckIn(jc.id, me.id), waitingRevisionFor(jc.id, me.id), customerWorkPhotos(jc.id, me.id)]);
+  const [checkIn, revision, work, sent] = await Promise.all([customerCheckIn(jc.id, me.id), waitingRevisionFor(jc.id, me.id), customerWorkPhotos(jc.id, me.id), estimateSentFigures([jc.id])]);
+  const item = jobCardItem(jc, new Date(), sent.get(jc.id) ?? null);
   return (
     <div className="space-y-6">
     {revision ? (

@@ -1,4 +1,4 @@
-import { jobTotalAt, receiptFigures, type ReceiptFigures, type VatSetting } from '@ejo/utils/billing';
+import { invoiceFigures, jobTotalAt, receiptFigures, type ReceiptFigures, type VatSetting } from '@ejo/utils/billing';
 
 /**
  * Stage 4: the money on a Job Card receipt, as it stood when the payment was
@@ -8,6 +8,10 @@ import { jobTotalAt, receiptFigures, type ReceiptFigures, type VatSetting } from
  * WhatsApp receipt message. The client portal's receipt page reads the
  * same @ejo/utils/billing rule. Pure: the callers fetch with the selects
  * below.
+ *
+ * An invoice is read as it stands today (invoiceMoney): its total, less the
+ * approved credit notes, less what has been paid. Every copy of the invoice
+ * (PDF, print, email, WhatsApp) reads it from here.
  */
 
 /** The estimate as the receipt needs it: its lines, and the lines each approved revision replaced. */
@@ -49,4 +53,16 @@ export function receiptMoney(jc: ReceiptJob, at: Date): ReceiptMoney {
     totalLabel: invoiced ? 'Invoice total' : 'Estimate total',
     credits: notes.map((c) => ({ number: c.creditNoteNumber ?? 'Credit note', amount: Math.round(Number(c.amount) * 100) / 100 })),
   };
+}
+
+/** The invoice as the customer's copies need it: the total, approved credit notes and the Job Card's payments and refunds. */
+export type InvoiceMoneyInput = {
+  total: unknown;
+  creditNotes: { amount: unknown }[];
+  jobCard: { payments: { amount: unknown }[]; refunds: { amount: unknown }[] };
+};
+
+/** What an invoice reads today: total − approved credit notes − paid (payments less refunds), never below ₦0. */
+export function invoiceMoney(inv: InvoiceMoneyInput): ReceiptFigures {
+  return invoiceFigures({ total: inv.total, creditNotes: inv.creditNotes, payments: inv.jobCard.payments, refunds: inv.jobCard.refunds });
 }

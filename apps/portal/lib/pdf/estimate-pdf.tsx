@@ -273,6 +273,7 @@ export function EstimatePdf(props: EstimatePdfProps) {
           </View>
         )}
 
+        {props.showPayment !== false ? (<>
         <Text style={styles.paymentTitle}>How to pay</Text>
         <View style={styles.paymentBox}>
           <Text style={styles.paymentOptionTitle}>Option 1 — Bank transfer</Text>
@@ -286,6 +287,7 @@ export function EstimatePdf(props: EstimatePdfProps) {
             <Text style={styles.paymentLine}>Pay at our {branch.name} office; we give you a receipt for every payment.</Text>
           </View>
         </View>
+        </>) : null}
 
         <View style={styles.footer}>
           <Text style={styles.footerText}>{organisation.legalName ?? organisation.name}{organisation.hqAddress ? ` · ${organisation.hqAddress}` : ''}</Text>

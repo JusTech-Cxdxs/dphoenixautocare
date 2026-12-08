@@ -37,7 +37,7 @@ export function renderCustomerEstimateRevisionEmail(o: CustomerEstimateRevisionE
   const bodyHtml = html`
     ${greeting(o.customerName)}
     ${para(`While working on your ${vehicle}, we found something else that needs attention: ${reason}.`)}
-    ${para('Please look at the extra work and approve it or decline it. You are only approving the new items. The work you approved before is not affected.')}
+    ${para(o.removed ? 'Please look at the extra work and approve it or decline it. You are approving the new items and the lines taken off below. The rest of the work you approved before is not affected.' : 'Please look at the extra work and approve it or decline it. You are only approving the new items. The work you approved before is not affected.')}
     ${o.items?.length ? html`${sectionTitle('The extra work')}${moneyTable(o.items.map((i) => ({ label: i.description, meta: i.group, amount: i.amount })), [{ label: 'Extra work', amount: o.added, emphasis: true }])}` : ''}
     ${primaryButton('See and approve the extra work', o.approvalUrl)}
     ${highlight('Extra work', o.added, `The link works once and stops working on ${o.expiresOn}.`, 'warning')}

@@ -27,7 +27,7 @@ function timelineFor(i: ServiceItem): TimelineEntry[] {
   const current = (on: boolean): 'current' | undefined => (on ? 'current' : undefined);
   if (i.kind === 'vs') e.push({ label: 'Booked', at: i.createdAt, icon: 'calendarCheck', text: 'Your service was booked.' });
   e.push({ label: 'Checked in', at: i.kind === 'jc' ? i.createdAt : i.checkedInAt, icon: 'car', text: 'Your vehicle arrived at the workshop.' });
-  if (i.estimateNotifiedAt) e.push({ label: 'Estimate sent to you', at: i.estimateNotifiedAt, icon: 'receipt', text: i.money.estimateTotal !== null ? `Total ${naira(i.money.estimateTotal)}.` : undefined, tone: current(i.awaitingApproval) });
+  if (i.estimateNotifiedAt) e.push({ label: 'Estimate sent to you', at: i.estimateNotifiedAt, icon: 'receipt', text: i.estimateSent ? `Total ${naira(i.estimateSent.total)}.` : undefined, tone: current(i.awaitingApproval) });
   for (const p of i.payments) e.push({ label: `Payment received — ${naira(p.amount)}`, at: p.recordedAt, icon: 'wallet', text: METHOD[p.method] ?? undefined });
   if (i.phase === 'cancelled') {
     e.push({ label: 'Cancelled', at: i.cancelledAt, icon: 'ban', tone: 'danger', text: i.info.explain });

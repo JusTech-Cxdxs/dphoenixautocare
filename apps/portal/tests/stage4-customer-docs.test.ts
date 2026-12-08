@@ -317,7 +317,8 @@ test('all approved lines, less credit notes and payments, is the balance', () =>
   assert.equal(covered.totalAmount, '₦10,000.00');
   assert.match(covered.lineItems[1]!.amount, /\(no charge\)$/);
   const inv = read('lib/invoices.ts');
-  assert.match(inv, /export const invoiceBalance = \(inv: InvoiceDocument\) => Math\.max\(0, Math\.round\(\(Number\(inv\.total\) - creditedOn\(inv\) - paidTowards\(inv\)\) \* 100\) \/ 100\);/);
+  // total − credit notes − paid, through the one shared rule (lib/receipt-money invoiceMoney → @ejo/utils/billing invoiceFigures).
+  assert.match(inv, /export const invoiceBalance = \(inv: InvoiceDocument\) => invoiceMoney\(inv\)\.balance;/);
   // The invoice email shows the credit notes too, so total − credits − paid is the balance it states.
   const email = htmlToText(renderCustomerInvoiceEmail({
     customerName: 'Ada Example', invoiceNumber: 'INV-2026-000012', jobNumber: 'JC-2026-000123', vehicleDescription: 'Toyota Hilux', issuedOn: '12 October 2026',
@@ -352,7 +353,7 @@ test('an approved credit note lowers what must be paid everywhere: the release, 
   assert.match(page, /const isPaidInFull = paidInFull\(paymentsTotal, owedTotal\);/);
   assert.match(page, /const outstanding = Math\.max\(0, Math\.round\(\(owedTotal - paymentsTotal\) \* 100\) \/ 100\);/);
   // The Client Portal's balance on the job card follows it too.
-  assert.match(readRepo('apps/website/lib/customer-portal/format.ts'), /balance: Math\.max\(0, round2\(total - \(o\.credited \?\? 0\) - netPaid\)\)/);
+  assert.match(readRepo('apps/website/lib/customer-portal/format.ts'), /balance: invoiceFigures\(\{ total, creditNotes: \[\{ amount: o\.credited \?\? 0 \}\], payments: o\.payments, refunds: o\.refunds \}\)\.balance/);
   assert.match(readRepo('apps/website/lib/customer-portal/data.ts'), /credited: round2\(\(jc\.invoice\?\.creditNotes \?\? \[\]\)/);
 });
 

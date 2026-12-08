@@ -3461,21 +3461,25 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
     }), 'This Job Card was just cancelled or closed — refresh the page.');
   });
 
+  // The customer sees three figures: Parts & Services (all parts and work
+  // types combined), Labour and Sundry, then any discount and VAT. Never
+  // the internal line types. The same figures as the attached PDF.
+  // The deposit, when one applies to this customer (the one rule; never for an organisation).
+  const billing = { discountAmount: estimate.discountAmount, vat: vatSettingFor(estimate, estimate.jobCard.branch.businessUnit.organisation), depositFraction: depositFractionFor(estimate.jobCard.branch.businessUnit.organisation, String(estimate.jobCard.customer.customerType)) };
+  const t = jobEstimateTotals(estimate.lineItems, billing);
+
+  // The total and deposit as sent are kept with the entry, so the client portal's timeline shows what the customer was sent
+  // (never today's total after extra work).
   await writeAuditLog({
     userId: user.id,
     action: 'estimate.customer_notified',
     entityType: 'JobCard',
     entityId: jobCardId,
+    metadata: { total: t.total, deposit: t.minimumDeposit },
   });
 
   const sent: EstimateSent = { emailed: false, whatsAppUrl: null };
   try {
-    // The customer sees three figures: Parts & Services (all parts and work
-    // types combined), Labour and Sundry, then any discount and VAT. Never
-    // the internal line types. The same figures as the attached PDF.
-    // The deposit, when one applies to this customer (the one rule; never for an organisation).
-    const billing = { discountAmount: estimate.discountAmount, vat: vatSettingFor(estimate, estimate.jobCard.branch.businessUnit.organisation), depositFraction: depositFractionFor(estimate.jobCard.branch.businessUnit.organisation, String(estimate.jobCard.customer.customerType)) };
-    const t = jobEstimateTotals(estimate.lineItems, billing);
     const formatNaira = nairaForPdf;
     // The secure link to approve or decline online: the token is only in this email.
     const approval = await issueApprovalLink(estimate.id, user.id)

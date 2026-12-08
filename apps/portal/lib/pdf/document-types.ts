@@ -71,6 +71,8 @@ export type EstimatePdfProps = {
   documentTitle?: string;
   /** Stage 4: once the customer has approved, this box replaces "Work begins once you approve this estimate". */
   approvalBox?: { eyebrow: string; note: string } | null;
+  /** Stage 4: false when nothing is owed on the job: "How to pay" is left out. Default shown. */
+  showPayment?: boolean;
 };
 
 export type InspectionPdfItem = {

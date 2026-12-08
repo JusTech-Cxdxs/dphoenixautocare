@@ -82,10 +82,13 @@ export function invoiceMessage(o: {
   customerName: string; organisation?: boolean; invoiceNumber: string; jobNumber: string; total: number; balance: number; dueOn: Date | null; portalUrl: string | null; workshop: WorkshopContact;
   /** The invoice's PDF (a document link), as the email attaches it. */
   pdfUrl?: string | null;
+  /** Stage 4: approved credit notes against the invoice, added up (the balance already takes them off). */
+  credited?: number;
 }): string {
   return [
     greeting(o.customerName, Boolean(o.organisation)),
     `Your invoice ${o.invoiceNumber} for job card ${o.jobNumber} is ${nairaText(o.total)}.`,
+    o.credited && o.credited > 0 ? `Credit notes: −${nairaText(o.credited)}.` : null,
     o.balance > 0 ? `Balance to pay: ${nairaText(o.balance)}${o.dueOn ? `, by ${dayText(o.dueOn)}` : ''}.` : 'It is paid in full. Thank you.',
     pdfLine('invoice', o.pdfUrl),
     o.portalUrl ? `See it, and print it, in your client portal: ${o.portalUrl}` : null,
@@ -221,7 +224,7 @@ export function revisionMessage(o: {
   return [
     greeting(o.customerName, Boolean(o.organisation)),
     `While working on your ${vehicleText(o.vehicle)} (job card ${o.jobNumber}), we found something else that needs attention: ${o.reason.trim().replace(/[.!\s]+$/, '')}.`,
-    `The extra work comes to ${nairaText(o.added)}.${takenOff} You are only approving the new items; the work you approved before is not affected.`,
+    `The extra work comes to ${nairaText(o.added)}.${takenOff} ${o.removed > 0 ? 'You are approving the new items and what comes off; the rest of the work you approved before is not affected.' : 'You are only approving the new items; the work you approved before is not affected.'}`,
     `Please approve or decline it here: ${o.approvalUrl}`,
     signOff(o.workshop),
   ].join('\n');

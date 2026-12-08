@@ -238,6 +238,8 @@ function formatAuditDetail(entry: { action: string; metadata: unknown }): string
     case 'estimate.discount_set':
     case 'estimate.line_discount_set':
       return [typeof meta.description === 'string' ? `"${meta.description}"` : null, typeof meta.to === 'number' ? formatNaira(meta.to) : null, typeof meta.reason === 'string' ? `Reason: ${meta.reason}` : null].filter(Boolean).join(' — ') || null;
+    case 'estimate.customer_notified':
+      return typeof meta.total === 'number' ? `total ${formatNaira(meta.total)}` : null;
     case 'estimate.discount_approved':
       return typeof meta.amount === 'number' ? `${formatNaira(meta.amount)}${typeof meta.percentOfSubtotal === 'number' ? ` (${meta.percentOfSubtotal}%)` : ''}` : null;
     case 'invoice.issued':

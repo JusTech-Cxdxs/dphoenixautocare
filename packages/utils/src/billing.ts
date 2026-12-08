@@ -296,10 +296,33 @@ export function receiptFigures(o: {
     const w = when(r);
     return w !== null && timeOf(w) <= at ? s + Math.max(0, toKobo(r.amount)) : s;
   }, 0);
-  const total = Math.max(0, toKobo(o.total));
-  const credited = Math.min(total, by(o.creditNotes, (c) => c.decidedAt));
+  return owedFigures(toKobo(o.total), by(o.creditNotes, (c) => c.decidedAt), by(o.payments, (p) => p.recordedAt) - by(o.refunds, (r) => r.recordedAt));
+}
+
+/** total − credit notes − paid, in whole kobo: the one rule under receiptFigures and invoiceFigures. */
+function owedFigures(totalKobo: number, creditedKobo: number, paidKobo: number): ReceiptFigures {
+  const total = Math.max(0, totalKobo);
+  const credited = Math.min(total, Math.max(0, creditedKobo));
   const owed = total - credited;
-  const paidToDate = Math.max(0, by(o.payments, (p) => p.recordedAt) - by(o.refunds, (r) => r.recordedAt));
+  const paidToDate = Math.max(0, paidKobo);
   const balance = Math.max(0, owed - paidToDate);
   return { total: naira(total), credited: naira(credited), owed: naira(owed), paidToDate: naira(paidToDate), balance: naira(balance), paidInFull: balance === 0 };
+}
+
+/**
+ * The invoice as it stands today, for every copy of it (the PDF, the
+ * printed invoice, the email, the WhatsApp message and the client portal):
+ * its frozen total, less the approved credit notes, less what has been paid
+ * on the Job Card (payments less refunds). The same rule as a receipt read
+ * at "now", without needing the dates.
+ */
+export function invoiceFigures(o: {
+  total: unknown;
+  /** Approved credit notes only (the callers select status APPROVED). */
+  creditNotes?: readonly { amount: unknown }[];
+  payments: readonly { amount: unknown }[];
+  refunds?: readonly { amount: unknown }[];
+}): ReceiptFigures {
+  const sum = (rows: readonly { amount: unknown }[] | undefined) => (rows ?? []).reduce((s, r) => s + Math.max(0, toKobo(r.amount)), 0);
+  return owedFigures(toKobo(o.total), sum(o.creditNotes), sum(o.payments) - sum(o.refunds));
 }
