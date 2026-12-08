@@ -41,7 +41,7 @@ export type { EstimateAnswer, PayDetails } from '@/lib/estimate-answer-words';
 export type AnswerVia = 'LINK' | 'PORTAL';
 
 export type AnswerOutcome =
-  | { ok: true; answer: EstimateAnswer; workStarted: boolean; pay: PayDetails | null; /** The branch has bank details to pay into (else the customer is told to call). */ bankOnFile: boolean; /** The deposit still to pay before work starts (0 when none). */ depositDue: number; /** The same answer was already recorded (a second press, or two at once): nothing was changed or sent again. */ repeat?: boolean }
+  | { ok: true; answer: EstimateAnswer; workStarted: boolean; pay: PayDetails | null; /** The branch has bank details to pay into (else the customer is told to call). */ bankOnFile: boolean; /** The deposit still to pay before work starts (0 when none). */ depositDue: number; /** What is left to pay on the estimate (total less paid). */ amountLeft: number; /** The branch's phone (else the organisation's), for "call the branch"; null when none. */ branchPhone: string | null; /** The same answer was already recorded (a second press, or two at once): nothing was changed or sent again. */ repeat?: boolean }
   | { ok: false; reason: 'not-found' | 'used' | 'revoked' | 'expired' | 'not-waiting' | 'answered' };
 
 /** Why a link cannot be used, in the customer's words. */
@@ -58,7 +58,7 @@ const JOB_SELECT = {
   id: true, status: true, jobNumber: true, branchId: true, customerId: true, createdById: true, supervisorId: true, workStartedAt: true,
   customer: { select: { fullName: true, customerType: true } },
   vehicle: { select: { make: true, model: true, year: true, plateNumber: true } },
-  branch: { select: { name: true, bankName: true, bankAccountName: true, bankAccountNumber: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, vatEnabled: true, vatRate: true, depositRequired: true, depositPercent: true } } } } } },
+  branch: { select: { name: true, hotlines: true, bankName: true, bankAccountName: true, bankAccountNumber: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, hotlines: true, vatEnabled: true, vatRate: true, depositRequired: true, depositPercent: true } } } } } },
   payments: { select: { amount: true } },
   refunds: { select: { amount: true } },
   estimate: {
@@ -142,6 +142,12 @@ export function payDetailsFor(jc: JobRow, f: ReturnType<typeof estimateFigures>)
   const b = jc.branch;
   if (amount <= 0 || !b.bankName || !b.bankAccountName || !b.bankAccountNumber) return null;
   return { amount, isDeposit: f.depositDue > 0, bankName: b.bankName, accountName: b.bankAccountName, accountNumber: b.bankAccountNumber, reference: [jc.jobNumber, jc.vehicle.plateNumber].filter(Boolean).join(' ') };
+}
+
+/** How to pay when there is no account to pay into: what is left on the estimate, and the number to call. */
+export function callDetailsFor(jc: Pick<JobRow, 'branch'>, f: ReturnType<typeof estimateFigures>): { amountLeft: number; branchPhone: string | null } {
+  const phone = [...(jc.branch.hotlines ?? []), ...(jc.branch.businessUnit.organisation.hotlines ?? [])].map((h) => h.trim()).find(Boolean) ?? null;
+  return { amountLeft: Math.max(0, Math.round((f.totals.total - f.paid) * 100) / 100), branchPhone: phone };
 }
 
 class Refused extends Error {
@@ -241,7 +247,7 @@ export async function recordEstimateAnswer(o: { via: AnswerVia; answer: Estimate
       const send = () => tellCustomerWorkStarted(id).catch((err) => logCustomerError('estimate.answer.work_started', err));
       try { after(send); } catch { void send(); }
     }
-    return { ok: true, answer: o.answer, workStarted: done.workStarted, pay: o.answer === 'approve' && mayPayFirst(done.jc) ? payDetailsFor(done.jc, done.figures) : null, bankOnFile: bankOnFile(done.jc), depositDue: done.figures.depositDue, ...(done.repeat ? { repeat: true } : {}) };
+    return { ok: true, answer: o.answer, workStarted: done.workStarted, pay: o.answer === 'approve' && mayPayFirst(done.jc) ? payDetailsFor(done.jc, done.figures) : null, bankOnFile: bankOnFile(done.jc), depositDue: done.figures.depositDue, ...callDetailsFor(done.jc, done.figures), ...(done.repeat ? { repeat: true } : {}) };
   } catch (err) {
     if (err instanceof Refused) return { ok: false, reason: err.reason };
     throw err;
@@ -273,7 +279,7 @@ export async function answerOnRecord(o: { answer: EstimateAnswer; token?: string
   if (!jc || (!o.token && jc.customerId !== o.customerId)) return null;
   if (!sameAnswer(jc, o.answer, true)) return null;
   const f = estimateFigures(jc);
-  return { ok: true, answer: o.answer, workStarted: o.answer === 'approve' && workUnderWay(jc), pay: o.answer === 'approve' && mayPayFirst(jc) ? payDetailsFor(jc, f) : null, bankOnFile: bankOnFile(jc), depositDue: f.depositDue, repeat: true };
+  return { ok: true, answer: o.answer, workStarted: o.answer === 'approve' && workUnderWay(jc), pay: o.answer === 'approve' && mayPayFirst(jc) ? payDetailsFor(jc, f) : null, bankOnFile: bankOnFile(jc), depositDue: f.depositDue, ...callDetailsFor(jc, f), repeat: true };
 }
 
 /**

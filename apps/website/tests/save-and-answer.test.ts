@@ -153,3 +153,18 @@ test('the server: the Job Card lock before the link is claimed; a repeat gives t
   assert.match(ws, /key: 'job_work_started'/);
   assert.match(ws, /Work on your vehicle has started: job card \$\{jc\.jobNumber\}/);
 });
+
+test('"Approve and pay" with no deposit and no bank account on file: the amount to two decimals, and call the branch (its number when known)', () => {
+  const base = { answer: 'approve' as const, workStarted: true, wantsToPay: true, pay: null, bankOnFile: false, depositDue: 0, amountLeft: 31500, branchPhone: '0800 000 0000' };
+  const m = answerThanks(base)!.message;
+  assert.equal(m, 'Thank you — your estimate is approved and our team can start work on your vehicle. To pay the ₦31,500.00, please call the branch on 0800 000 0000 for how to pay it.');
+  assert.doesNotMatch(m, /keep you posted/);
+  // No number on file: still "call the branch".
+  assert.match(answerThanks({ ...base, branchPhone: null })!.message, /To pay the ₦31,500\.00, please call the branch for how to pay it\.$/);
+  // Plain "Approve" (not paying now): no payment words pushed at them.
+  assert.match(answerThanks({ ...base, wantsToPay: false })!.message, /We will keep you posted\.$/);
+  // Nothing left to pay: nothing to call about.
+  assert.match(answerThanks({ ...base, amountLeft: 0 })!.message, /We will keep you posted\.$/);
+  // The deposit case names the amount and the number too.
+  assert.equal(answerThanks({ ...base, workStarted: false, depositDue: 22050 })!.message, 'Thank you — your estimate is approved. Work starts as soon as the deposit of ₦22,050.00 is received; please call the branch on 0800 000 0000 for how to pay it.');
+});
