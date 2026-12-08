@@ -74,7 +74,9 @@ async function setPasswordFromLink(browser: Browser, link: string, email: string
   if (shotName) await shot(page, shotName);
   await page.getByLabel('New password').fill(password);
   await page.getByLabel('Type it again').fill(password);
-  await page.getByRole('button', { name: 'Set password' }).click();
+  const setIt = page.getByRole('button', { name: 'Set password' });
+  await reactReady(setIt);
+  await setIt.click();
   await page.waitForURL(/\/login\?reset=done/);
   await signIn(page, email, password);
   return { ctx, page };
@@ -390,12 +392,13 @@ test('the Front Desk adds a technician staff record with the role from the picke
   const mgr = await db().user.findFirstOrThrow({ where: { fullName: MANAGER_REC }, select: { id: true, hasLogin: true } });
   expect(mgr.hasLogin).toBe(false);
   // "Send the invitation" later: not offered for the Manager record, and refused if posted anyway.
-  const mgrRow = page.getByTestId('staff-record').filter({ hasText: MANAGER_REC });
+  // (A streamed page briefly holds a hidden copy of each row: only the visible one counts.)
+  const mgrRow = page.getByTestId('staff-record').filter({ hasText: MANAGER_REC, visible: true });
   await openRecord(mgrRow);
   await expect(mgrRow.getByTestId('staff-record-invite')).toHaveCount(0);
   await expect(mgrRow.getByTestId('staff-record-invite-md-only')).toContainText(`Only the MD can give a login with the ${managerRole.name} role`);
   await page.goto(`/workshop/staff?q=${encodeURIComponent(TECH)}`);
-  const techRow = page.getByTestId('staff-record').filter({ hasText: TECH });
+  const techRow = page.getByTestId('staff-record').filter({ hasText: TECH, visible: true });
   await openRecord(techRow);
   const invite = techRow.getByTestId('staff-record-invite');
   await invite.locator('input[name="userId"]').evaluate((el, id) => { (el as HTMLInputElement).value = id; }, mgr.id);
