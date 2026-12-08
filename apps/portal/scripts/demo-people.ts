@@ -24,6 +24,7 @@
 import { prisma } from '@ejo/database';
 import { describeDemoPeople, loadDemoPeople } from '../lib/demo/people-load';
 import { DEMO_ORG_SLUG, REAL_ORG_SLUG, demoOrgSlug, ensureDemoOrganisation } from '../lib/demo/organisation';
+import { demoLoadAllowed, demoOffReason } from '../lib/demo/pulse-core';
 
 export const DEFAULT_DEMO_ORG = DEMO_ORG_SLUG;
 
@@ -41,6 +42,8 @@ export async function demoOrganisations(slugArg: string | undefined, env: Record
 }
 
 async function main() {
+  // Only while the demo is switched on (DEMO_STAFF_PASSWORD set, DEMO_LOAD not off): otherwise no demo organisation, people or sign-ins are made.
+  if (!demoLoadAllowed()) { console.log(`Demo people: skipped. ${demoOffReason()}`); return; }
   const args = process.argv.slice(2);
   const slugArg = args.includes('--org') ? args[args.indexOf('--org') + 1] : undefined;
   const orgs = await demoOrganisations(slugArg);

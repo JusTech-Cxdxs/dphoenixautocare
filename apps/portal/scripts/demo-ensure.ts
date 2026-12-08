@@ -5,7 +5,8 @@
  * Victoria Island Workshop's seven months (lib/workshop/demo) — with nothing
  * to run anywhere.
  *
- * It loads only into an organisation marked as the demo (never the real
+ * Nothing at all unless the demo is switched on (DEMO_STAFF_PASSWORD set and
+ * DEMO_LOAD not "off", lib/demo/pulse-core.ts demoLoadAllowed). It loads only into an organisation marked as the demo (never the real
  * one), and only when that organisation has no demo records yet: a later
  * deploy never wipes what a person did in the demo since. To start again:
  * `npm run demo:reset`, or the platform team's button. DEMO_LOAD=off skips
@@ -15,9 +16,11 @@ import { prisma } from '@ejo/database';
 import { loadWorkshopDemo } from '../lib/workshop/demo/load';
 import { REAL_ORG_SLUG } from '../lib/demo/organisation';
 import { releaseDueVehicles, runDemoPulse } from '../lib/demo/pulse';
+import { demoLoadAllowed, demoOffReason } from '../lib/demo/pulse-core';
 
 async function main() {
-  if ((process.env.DEMO_LOAD ?? '').toLowerCase() === 'off') { console.log('Demo records: skipped (DEMO_LOAD=off).'); return; }
+  // Only while the demo is switched on: DEMO_STAFF_PASSWORD set and DEMO_LOAD not off.
+  if (!demoLoadAllowed()) { console.log(`Demo records: skipped. ${demoOffReason()}`); return; }
   const orgs = (await prisma.organisation.findMany({ where: { isDemo: true }, select: { id: true, name: true, slug: true } })).filter((o) => o.slug !== REAL_ORG_SLUG);
   if (!orgs.length) { console.log('Demo records: no organisation is marked as a demo; nothing loaded.'); return; }
   for (const org of orgs) {

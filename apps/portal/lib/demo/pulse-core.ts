@@ -18,8 +18,28 @@ export const PULSE_AGE_OUT_DAYS = 7;
 
 export const pulseDayId = (organisationId: string, dayKey: string) => `${organisationId}:${dayKey}`;
 
-/** On unless DEMO_DAILY_ACTIVITY=off. */
-export const pulseEnabled = (env: Record<string, string | undefined> = process.env) => (env.DEMO_DAILY_ACTIVITY ?? '').trim().toLowerCase() !== 'off';
+/**
+ * The one switch for the demo. The demo is made, loaded, refreshed or added
+ * to ONLY while BOTH are true: DEMO_STAFF_PASSWORD is set, and DEMO_LOAD is
+ * not "off". Every way in checks it: the deploy (scripts/db-push-if-vercel.js
+ * keeps the same rule in plain JavaScript; a test compares them),
+ * scripts/demo-people.ts and demo-ensure.ts, the daily pulse (the morning job
+ * and the dashboard), the platform console's make / mark / load buttons, the
+ * assembly plant's demo load and the npm demo scripts. Removing the demo
+ * stays possible. After the clean start the owner deletes DEMO_STAFF_PASSWORD
+ * (and sets DEMO_LOAD=off): from then on no demo ever exists again.
+ */
+export const demoLoadAllowed = (env: Record<string, string | undefined> = process.env) =>
+  (env.DEMO_STAFF_PASSWORD ?? '').trim() !== '' && (env.DEMO_LOAD ?? '').trim().toLowerCase() !== 'off';
+/** Why the demo is switched off, in plain words (null while it is on). */
+export function demoOffReason(env: Record<string, string | undefined> = process.env): string | null {
+  if ((env.DEMO_LOAD ?? '').trim().toLowerCase() === 'off') return 'Demo loading is switched off (DEMO_LOAD=off in the environment): the demo is never made, loaded or refreshed.';
+  if ((env.DEMO_STAFF_PASSWORD ?? '').trim() === '') return 'The demo is switched off (DEMO_STAFF_PASSWORD is not set in the environment): the demo is never made, loaded or refreshed.';
+  return null;
+}
+
+/** On unless DEMO_DAILY_ACTIVITY=off — and never while the demo is switched off (demoLoadAllowed). */
+export const pulseEnabled = (env: Record<string, string | undefined> = process.env) => demoLoadAllowed(env) && (env.DEMO_DAILY_ACTIVITY ?? '').trim().toLowerCase() !== 'off';
 
 /** A Lagos clock time (UTC+1, no daylight saving) on a Lagos day 'YYYY-MM-DD'. */
 export function lagosAt(dayKey: string, hh: number, mm = 0): Date {

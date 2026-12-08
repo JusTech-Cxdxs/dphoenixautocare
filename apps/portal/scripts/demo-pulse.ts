@@ -10,13 +10,14 @@
  */
 import { prisma } from '@ejo/database';
 import { runDemoPulseForAll } from '../lib/demo/pulse';
+import { demoOffReason } from '../lib/demo/pulse-core';
 
 async function main() {
   const args = process.argv.slice(2);
   const at = args.includes('--at') ? new Date(args[args.indexOf('--at') + 1]!) : new Date();
   if (Number.isNaN(at.getTime())) throw new Error('--at needs a date and time, e.g. 2026-11-04T08:00:00Z');
   const results = await runDemoPulseForAll(at);
-  if (!results.length) { console.log((process.env.DEMO_DAILY_ACTIVITY ?? '').trim().toLowerCase() === 'off' ? 'Demo pulse: off (DEMO_DAILY_ACTIVITY=off).' : 'Demo pulse: no organisation is marked as a demo.'); return; }
+  if (!results.length) { const off = demoOffReason(); console.log(off ? `Demo pulse: off. ${off}` : (process.env.DEMO_DAILY_ACTIVITY ?? '').trim().toLowerCase() === 'off' ? 'Demo pulse: off (DEMO_DAILY_ACTIVITY=off).' : 'Demo pulse: no organisation is marked as a demo.'); return; }
   for (const r of results) console.log(`Demo pulse ${r.dayKey}: ${r.reason}${r.ran ? ` ${JSON.stringify(r.counts)}` : ''}`);
 }
 

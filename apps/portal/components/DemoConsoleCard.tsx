@@ -30,8 +30,9 @@ export function DemoConsoleCard({ state }: { state: DemoConsoleState }) {
     <section aria-labelledby="demo-console" className="rounded-[var(--ejo-radius-lg)] border border-dashed border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-4" data-testid="demo-console">
       <h2 id="demo-console" className="text-sm font-semibold text-[var(--ejo-text)]">Demo organisation</h2>
       <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">
-        Platform team only. The demo lives in its own organisation, never in the real one: a sign-in for every role and seven months of the workshop (fleets on credit, services, invoices and receipts), as of the moment it is loaded, with a new working day added each day{state.pulseOn ? '' : ' (switched off: DEMO_DAILY_ACTIVITY=off)'}. Loading replaces only the demo&rsquo;s own records. {state.passwordSet ? 'The demo sign-in password is set.' : 'DEMO_STAFF_PASSWORD is not set: the sign-ins are not made.'}
+        Platform team only. The demo lives in its own organisation, never in the real one: a sign-in for every role and seven months of the workshop (fleets on credit, services, invoices and receipts), as of the moment it is loaded{state.loadOn ? `, with a new working day added each day${state.pulseOn ? '' : ' (switched off: DEMO_DAILY_ACTIVITY=off)'}` : ' (while the demo is switched off, nothing is loaded and no working day is added)'}. Loading replaces only the demo&rsquo;s own records. {state.passwordSet ? 'The demo sign-in password is set.' : 'DEMO_STAFF_PASSWORD is not set: the sign-ins are not made.'}
       </p>
+      {state.offReason ? <p className="mt-2 text-xs font-semibold text-[var(--ejo-text)]" data-testid="demo-switched-off">{state.offReason} Removing the demo records still works.</p> : null}
       {!state.demoExists ? (
         <div className="mt-3 flex flex-wrap items-end gap-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] p-3">
           <label className="text-xs text-[var(--ejo-text-muted)]">

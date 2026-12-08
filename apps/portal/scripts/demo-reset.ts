@@ -20,6 +20,8 @@ import { prisma } from '@ejo/database';
 import { loadWorkshopDemo, removeWorkshopDemo } from '../lib/workshop/demo/load';
 import { describeDemoPeople, loadDemoPeople } from '../lib/demo/people-load';
 import { demoOrganisations } from './demo-people';
+import { REAL_ORG_SLUG } from '../lib/demo/organisation';
+import { demoLoadAllowed, demoOffReason } from '../lib/demo/pulse-core';
 
 const CONFIRM = 'replace the demo records';
 
@@ -40,7 +42,12 @@ async function main() {
     console.error(`Refused: ${why}. The reset deletes the previous demo's records (and only those) and loads them again.\nTo go ahead, run it with DEMO_RESET_CONFIRM="${CONFIRM}".`);
     process.exit(2);
   }
-  const orgs = await demoOrganisations(slug);
+  // Switched off (DEMO_STAFF_PASSWORD not set, or DEMO_LOAD=off): nothing is made or loaded. --remove still takes
+  // the records out of an organisation already marked as the demo, and never makes or marks one.
+  if (!demoLoadAllowed() && !remove) { console.error(`Refused: ${demoOffReason()} (--remove still takes the demo records out.)`); process.exit(2); }
+  const orgs = demoLoadAllowed()
+    ? await demoOrganisations(slug)
+    : (await prisma.organisation.findMany({ where: { isDemo: true, ...(slug ? { slug } : {}) }, select: { id: true, name: true, slug: true } })).filter((o) => o.slug !== REAL_ORG_SLUG).map((o) => ({ ...o, marked: false }));
   if (!orgs.length) { console.error('No demo organisation.'); process.exit(1); }
   if (orgs.length > 1) { console.error(`Several organisations are marked as demos; say which with --org <slug>: ${orgs.map((c) => c.slug).join(', ')}`); process.exit(1); }
   const org = orgs[0]!;
