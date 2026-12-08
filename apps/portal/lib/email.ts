@@ -2,6 +2,9 @@ import nodemailer, { type Transporter } from 'nodemailer';
 import { htmlToText, CONTACT_MARKER, contactFooterHtml } from './email-templates/layout';
 import { mailProvider, sendViaResend, shouldFallBack, SMTP_TIMEOUTS, systemSender, type OutboundMessage } from './mail/outbound';
 import { organisationContact } from './mail/org-contact';
+import { EmailWithheldError, deliverableRecipients, recipientsOf } from './mail/withhold-rule';
+
+export { EmailWithheldError, isEmailWithheld } from './mail/withhold-rule';
 
 /**
  * The one outbound-email helper for the system's automatic emails. Nothing is
@@ -90,12 +93,19 @@ export async function sendEmail(to: string | null | undefined, subject: string, 
   if (!to || !to.trim()) throw new NoEmailAddressError();
   // A reserved placeholder (a staff record without a login, an erased account): never sent.
   if (to.split(',').every((t) => /\.invalid$/i.test(t.trim()))) return;
+  // The demo never sends real email (lib/mail/withhold-rule.ts): its people,
+  // its customers, .example addresses, and anything while the demo is acting.
+  // Withheld is not sent: the caller's "could not be sent" path runs.
+  const { send, withheld } = await demoFilter(to);
+  if (!send.length) throw new EmailWithheldError();
+  const deliverTo = withheld.length ? send.join(', ') : to;
   // The observer copy is for staff workflow mail only: never sign-in links or
-  // account emails (observer: false), never mail to customers or outsiders.
-  const watch = options.observer === false ? [] : await staffOnly(to).then((ok) => (ok ? observerCopies(to) : [])).catch(() => []);
+  // account emails (observer: false), never mail to customers or outsiders,
+  // and never a copy of the demo's mail.
+  const watch = options.observer === false || withheld.length ? [] : await staffOnly(deliverTo).then((ok) => (ok ? observerCopies(deliverTo) : [])).catch(() => []);
   const body = await withContactLine(html);
   await deliver({
-    to,
+    to: deliverTo,
     ...(watch.length ? { bcc: watch } : {}),
     subject,
     html: body,
@@ -103,6 +113,19 @@ export async function sendEmail(to: string | null | undefined, subject: string, 
     headers: options.headers,
     attachments,
   });
+}
+
+/** The recipients split into those that may be sent to and the demo's (never sent). */
+async function demoFilter(to: string): Promise<{ send: string[]; withheld: string[] }> {
+  const list = recipientsOf(to);
+  try {
+    const { demoAddresses, demoIsActing } = await import('./demo/demo-organisations');
+    const [people, acting] = await Promise.all([demoAddresses(list), demoIsActing()]);
+    return deliverableRecipients(list, people, acting);
+  } catch {
+    // The database could not say: the .example rule still holds.
+    return deliverableRecipients(list, new Set(), false);
+  }
 }
 
 /** Every recipient is an active staff account (so the copy never carries a customer's mail). */

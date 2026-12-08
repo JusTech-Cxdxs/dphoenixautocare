@@ -22,6 +22,7 @@ import { portalBaseUrl } from '@/lib/portal-url';
 import { PLATFORM } from '@/lib/brand';
 import { asData, complete } from '@ejo/enyo';
 import { tokenise } from '@/lib/enyo/predict/text';
+import { isDemoOrganisation } from '@/lib/demo/demo-organisations';
 
 /**
  * The person's OWN work mailbox. Every action here works only on the
@@ -468,6 +469,8 @@ export async function sendMyMail(input: { to?: string; cc?: string; subject?: st
   const m = await me();
   const box = await myMailbox(m);
   if (!box) throw new MailError('Connect your mailbox first.');
+  // The demo never sends real email (lib/mail/withhold-rule.ts).
+  if (await isDemoOrganisation(m.organisationId ?? null).catch(() => false)) throw new MailError('This is the demo: it never sends real email.');
   const to = parseAddressList(input?.to);
   const cc = parseAddressList(input?.cc);
   if (to.invalid.length || cc.invalid.length) throw new MailError(`Check this address: ${[...to.invalid, ...cc.invalid][0]}.`);

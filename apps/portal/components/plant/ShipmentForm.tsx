@@ -7,6 +7,7 @@ import { addKitsToShipment, createShipment } from '@/lib/actions/plant-kits';
 import { PLANT_MODELS } from '@/lib/plant/pdi';
 import { KIT_TYPES, KIT_TYPE_WORDS, parseKitLines, type KitType } from '@/lib/plant/kits';
 import { lagosDayKey } from '@/lib/utils/format-date';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 const lagosToday = () => lagosDayKey(new Date());
 
@@ -48,6 +49,7 @@ function KitLines({ value, onChange, modelCode, kitType, setModel, setType }: { 
 
 /** Record a shipment of kits as it arrives: the bill of lading, containers, SAP numbers, and its kits from the packing list. */
 export function ShipmentForm({ branches, defaultBranchId }: { branches: { id: string; name: string; sapPlant: string | null }[]; defaultBranchId: string | null }) {
+  const hydrated = useHydrated();
   const router = useRouter();
   const [kits, setKits] = useState('');
   const [modelCode, setModel] = useState('');
@@ -94,13 +96,14 @@ export function ShipmentForm({ branches, defaultBranchId }: { branches: { id: st
         <KitLines value={kits} onChange={setKits} modelCode={modelCode} kitType={kitType} setModel={setModel} setType={setType} />
       </fieldset>
       {error ? <p role="alert" className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-error)]/40 bg-[var(--ejo-error)]/10 px-4 py-2 text-sm text-[var(--ejo-error)]">{error}</p> : null}
-      <button type="submit" disabled={busy} className="ejo-press inline-flex min-h-11 items-center gap-2 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-5 text-sm font-semibold text-white disabled:opacity-50"><Icon name="check" size={16} />{busy ? 'Recording…' : 'Record the shipment'}</button>
+      <button type="submit" disabled={busy || !hydrated} className="ejo-press inline-flex min-h-11 items-center gap-2 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-5 text-sm font-semibold text-white disabled:opacity-50"><Icon name="check" size={16} />{busy ? 'Recording…' : 'Record the shipment'}</button>
     </form>
   );
 }
 
 /** More kits for a shipment already recorded. */
 export function AddKits({ shipmentId }: { shipmentId: string }) {
+  const hydrated = useHydrated();
   const router = useRouter();
   const [kits, setKits] = useState('');
   const [modelCode, setModel] = useState('');
@@ -121,7 +124,7 @@ export function AddKits({ shipmentId }: { shipmentId: string }) {
     <form onSubmit={submit} className="space-y-3">
       <KitLines value={kits} onChange={setKits} modelCode={modelCode} kitType={kitType} setModel={setModel} setType={setType} />
       {msg ? <p role={msg.ok ? 'status' : 'alert'} className={`text-sm ${msg.ok ? 'text-[var(--ejo-success)]' : 'text-[var(--ejo-error)]'}`}>{msg.text}</p> : null}
-      <button type="submit" disabled={busy || !kits.trim()} className="ejo-press inline-flex min-h-11 items-center gap-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-primary)] px-4 text-sm font-semibold text-[var(--ejo-primary)] disabled:opacity-50">{busy ? 'Adding…' : 'Add the kits'}</button>
+      <button type="submit" disabled={(busy || !kits.trim()) || !hydrated} className="ejo-press inline-flex min-h-11 items-center gap-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-primary)] px-4 text-sm font-semibold text-[var(--ejo-primary)] disabled:opacity-50">{busy ? 'Adding…' : 'Add the kits'}</button>
     </form>
   );
 }

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { changeExportSchedule, scheduleExport, type ScheduleRow } from '@/lib/actions/export-schedules';
 import { CADENCES, WEEKDAYS } from '@/lib/exports/schedule';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 const field = 'mt-1 block w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
 const label = 'block text-xs font-medium text-[var(--ejo-text)]';
@@ -13,6 +14,7 @@ const HOW_OFTEN = { DAILY: 'Every day', WEEKLY: 'Every week', MONTHLY: 'Every mo
 
 /** Repeat this export: every day, a day of the week, or a day of the month. */
 export function ScheduleExportForm({ exportId }: { exportId: string }) {
+  const hydrated = useHydrated();
   const router = useRouter();
   const [cadence, setCadence] = useState<string>('WEEKLY');
   const [dayOfWeek, setDayOfWeek] = useState(1);
@@ -41,7 +43,7 @@ export function ScheduleExportForm({ exportId }: { exportId: string }) {
           <select value={dayOfMonth} onChange={(e) => setDayOfMonth(Number(e.target.value))} className={field} aria-label="Day of the month">{Array.from({ length: 28 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>{d}</option>)}</select>
         </label>
       ) : null}
-      <button type="submit" disabled={pending} className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-3 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50">{pending ? 'Saving…' : 'Repeat this export'}</button>
+      <button type="submit" disabled={pending || !hydrated} className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-3 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50">{pending ? 'Saving…' : 'Repeat this export'}</button>
       {note ? <p role={note.ok ? 'status' : 'alert'} className={`w-full text-xs ${note.ok ? 'text-[var(--ejo-text)]' : 'text-[var(--ejo-error)]'}`}>{note.text}</p> : null}
     </form>
   );

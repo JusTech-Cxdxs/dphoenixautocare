@@ -17,6 +17,7 @@ import { DEFAULT_PREFS, readPrefs, writePrefs, type EnyoPrefs } from './prefs';
 import { ENYO_ASK_EVENT } from './ask-event';
 import { createMouthDriver, joinSpoken, useSpeechInput, useSpeechOutput, type MouthDriver } from './voice';
 import { useChatViewport } from '@ejo/enyo/src/ui/useChatViewport';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 /**
  * Enyo in the staff portal: a floating launcher (bottom-right) and a chat
@@ -75,6 +76,7 @@ let turnSeq = 0;
 const newKey = () => `t${Date.now().toString(36)}${(turnSeq += 1)}`;
 
 export function EnyoPanel({ userId, userName, roleName, canManage }: { userId: string; userName: string; roleName: string; canManage: boolean }) {
+  const hydrated = useHydrated();
   const pathname = usePathname();
   const { summary, loaded } = useNotifications();
   const approvals = loaded ? summary.actions.filter(isApproval).length : null;
@@ -631,7 +633,7 @@ export function EnyoPanel({ userId, userName, roleName, canManage }: { userId: s
                       <EIcon name="stop" size={17} />
                     </button>
                   ) : (
-                    <button type="submit" aria-label="Send" disabled={!input.trim()} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--ejo-primary)] text-white transition-opacity hover:brightness-110 disabled:opacity-35">
+                    <button type="submit" aria-label="Send" disabled={(!input.trim()) || !hydrated} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--ejo-primary)] text-white transition-opacity hover:brightness-110 disabled:opacity-35">
                       <EIcon name="send" size={19} strokeWidth={2.1} />
                     </button>
                   )}

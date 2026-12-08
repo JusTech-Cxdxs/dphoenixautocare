@@ -4,7 +4,7 @@ import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { nextCookies } from 'better-auth/next-js';
 import { after } from 'next/server';
 import { prisma } from '@ejo/database';
-import { sendEmail, websiteBaseUrl } from './email';
+import { sendEmail, websiteBaseUrl, unlessWithheld } from './email';
 import { renderCustomerPasswordResetEmail } from './email-templates/customer-password-reset';
 import { siteConfig } from './site-config';
 import { markCustomerActor, writeCustomerAudit } from './customer-audit';
@@ -94,7 +94,8 @@ export const customerAuth = betterAuth({
         companyName: customer.organisation?.name || siteConfig.organisationName,
         logoUrl: `${base}/images/logo/email-logo.png`,
       });
-      await sendEmail(customer.email, subject, html);
+      // A demo customer never gets real email (lib/mail/withhold-rule.ts): the page reads the same.
+      await sendEmail(customer.email, subject, html).catch(unlessWithheld);
       await writeCustomerAudit({ customerId: customer.id, organisationId: customer.organisationId, verb: 'password_reset_requested' });
     },
     onPasswordReset: async ({ user }) => {

@@ -7,6 +7,7 @@ import { DocumentHeader, DocumentFooter } from '@/components/print/DocumentHeade
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { formatDateTime } from '@/lib/utils/format-date';
 import { nextServiceText, RELEASE_STATEMENT } from '@/lib/workshop/examination';
+import { orNotFound } from '@/lib/or-not-found';
 
 const small = { fontSize: '10px', color: '#94A3B8', fontWeight: 600, letterSpacing: '0.02em' } as const;
 const heading = { fontSize: '11px', fontWeight: 700, color: '#475569', margin: '14px 0 6px' } as const;
@@ -29,9 +30,9 @@ function Field({ label, value }: { label: string; value: string }) {
  */
 export default async function PrintReleasePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [jobCard, organisation] = await Promise.all([getJobCard(id), getOrganisation()]);
+  const [jobCard, organisation] = await orNotFound(Promise.all([getJobCard(id), getOrganisation()]));
   if (!jobCard || !organisation) notFound();
-  const v = await getReleaseView(id);
+  const v = await orNotFound(getReleaseView(id));
   if (!v) notFound();
   const yn = (code: string) => (v.qc.final[code] === 'YES' ? 'Yes' : v.qc.final[code] === 'NO' ? 'No' : v.qc.final[code] === 'NA' ? 'N/A' : '—');
   const next = v.released ? nextServiceText({ date: v.released.nextServiceDate, km: v.released.nextServiceKm }) : null;

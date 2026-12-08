@@ -14,6 +14,7 @@ import { pluralize, pluralizeWord } from '@/lib/utils/pluralize';
 import { formatDateTime, formatDateOnly } from '@/lib/utils/format-date';
 import { visitDurations } from '@/lib/visit-durations';
 import { moduleIsOn } from '@/lib/modules';
+import { orNotFound } from '@/lib/or-not-found';
 
 function formatNaira(amount: number): string {
   return `₦${amount.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -60,16 +61,16 @@ export default async function PrintVehicleServicePage({
 
   // An id the viewer can't see is a 404.
   if (!(await serviceVisible(id, '[id]'))) notFound();
-  const [service, estimate, payments, closeRequests, sourcing, organisation] = await Promise.all([
+  const [service, estimate, payments, closeRequests, sourcing, organisation] = await orNotFound(Promise.all([
     getVehicleService(id),
     getServiceEstimate(id),
     getVehicleServicePayments(id),
     getVehicleServiceCloseRequests(id),
     getVehicleServiceSourcingNeeds(id),
     getOrganisation(),
-  ]);
+  ]));
   // No warranties section when Warranty is switched off (the D'Phoenix Autocare edition).
-  const issuedWarranties = moduleIsOn('warranty') ? await listWarrantiesFor({ vehicleServiceId: id }) : [];
+  const issuedWarranties = moduleIsOn('warranty') ? await orNotFound(listWarrantiesFor({ vehicleServiceId: id })) : [];
   if (!service || !organisation) notFound();
   if (service.status !== 'COLLECTED') notFound();
 

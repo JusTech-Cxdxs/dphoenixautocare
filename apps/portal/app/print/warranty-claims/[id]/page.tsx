@@ -8,6 +8,7 @@ import { DocumentHeader, SignatureBlock, DocumentFooter } from '@/components/pri
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { CLAIM_STATUS_LABEL, REMEDY_LABEL, PART_RETURN_LABEL, CUSTOMER_RESOLUTION_LABEL } from '@/lib/warranty-claim-status';
 import { formatDateOnly, formatDateTime } from '@/lib/utils/format-date';
+import { orNotFound } from '@/lib/or-not-found';
 
 function naira(n: number): string {
   return `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -39,7 +40,7 @@ export default async function PrintWarrantyClaimPage({ params, searchParams }: {
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';
-  const [c, organisation] = await Promise.all([getWarrantyClaim(id), getOrganisation()]);
+  const [c, organisation] = await orNotFound(Promise.all([getWarrantyClaim(id), getOrganisation()]));
   if (!c || !organisation) notFound();
   const branch = await prisma.branch.findUnique({ where: { id: await getWorkshopBranchId() } });
   if (!branch) notFound();

@@ -6,6 +6,7 @@ import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { PassSheet, PassLine } from '@/components/print/PassSheet';
 import { CONTRACTOR_STATUS_LABEL, lagosDay } from '@/lib/security-rules';
 import { formatDateTime } from '@/lib/utils/format-date';
+import { orNotFound } from '@/lib/or-not-found';
 
 /** Contractor pass — Organisation copy (gate file) or Contractor copy (the
  * team lead keeps it and shows it at the gate each day). */
@@ -13,7 +14,7 @@ export default async function ContractorPassPrint({ params, searchParams }: { pa
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrg = variant !== 'client';
-  const [p, org] = await Promise.all([getContractorPass(id), getOrganisation()]);
+  const [p, org] = await orNotFound(Promise.all([getContractorPass(id), getOrganisation()]));
   if (!p) notFound();
   const valid = p.status === 'APPROVED' && p.state !== 'ENDED';
   return (

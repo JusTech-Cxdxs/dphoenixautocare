@@ -6,6 +6,7 @@ import { DocumentHeader, SignatureBlock, DocumentFooter } from '@/components/pri
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { pluralize, pluralizeWord } from '@/lib/utils/pluralize';
 import { formatDateTime } from '@/lib/utils/format-date';
+import { orNotFound } from '@/lib/or-not-found';
 
 function formatNaira(amount: number): string {
   return `₦${amount.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -37,7 +38,7 @@ export default async function PrintExternalProcurementRequestPage({
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';
 
-  const [request, organisation] = await Promise.all([getExternalProcurementRequest(id), getOrganisation()]);
+  const [request, organisation] = await orNotFound(Promise.all([getExternalProcurementRequest(id), getOrganisation()]));
   if (!request || !organisation) notFound();
   if (request.status !== 'DISBURSED') notFound();
 

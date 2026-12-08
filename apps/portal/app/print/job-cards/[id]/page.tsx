@@ -13,6 +13,7 @@ import { formatDateOnly, formatDateTime } from '@/lib/utils/format-date';
 import { serviceJobCardCycle } from '@/lib/vehicle-service-cycle';
 import { visitDurations } from '@/lib/visit-durations';
 import { featureOn, moduleIsOn } from '@/lib/modules';
+import { orNotFound } from '@/lib/or-not-found';
 
 function formatNaira(amount: number): string {
   return `₦${amount.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -59,9 +60,9 @@ export default async function PrintJobCardPage({
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';
 
-  const [jobCard, organisation] = await Promise.all([getJobCard(id), getOrganisation()]);
+  const [jobCard, organisation] = await orNotFound(Promise.all([getJobCard(id), getOrganisation()]));
   // No warranties section when Warranty is switched off (the D'Phoenix Autocare edition).
-  const issuedWarranties = moduleIsOn('warranty') ? await listWarrantiesFor({ jobCardId: id }) : [];
+  const issuedWarranties = moduleIsOn('warranty') ? await orNotFound(listWarrantiesFor({ jobCardId: id })) : [];
   if (!jobCard || !organisation) notFound();
   if (jobCard.status !== 'CHECKED_OUT') notFound();
 

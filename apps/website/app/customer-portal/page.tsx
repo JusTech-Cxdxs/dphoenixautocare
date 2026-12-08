@@ -9,6 +9,7 @@ import { AuthNotice, authButton, authInput } from '@/components/customer/AuthNot
 import { PasswordField } from '@/components/customer/PasswordField';
 import { Spinner } from '@/components/Spinner';
 import { safeRedirect } from '@/lib/customer-portal/redirect';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 export default function CustomerPortalLoginPage() {
   return (
@@ -39,6 +40,7 @@ function explain(err: { status?: number; code?: string; message?: string }): str
 }
 
 function CustomerLoginForm() {
+  const hydrated = useHydrated();
   const params = useSearchParams();
   // Only ever return to a page on THIS site's customer area — never an
   // outside address (blocks "…?redirect=https://fake-site" phishing links).
@@ -123,7 +125,7 @@ function CustomerLoginForm() {
         {error ? <AuthNotice kind="error">{error}</AuthNotice> : null}
         {state === 'success' ? <AuthNotice kind="success">Signed in — opening your dashboard…</AuthNotice> : null}
 
-        <button type="submit" disabled={state !== 'idle'} className={authButton}>
+        <button type="submit" disabled={(state !== 'idle') || !hydrated} className={authButton}>
           {state !== 'idle' ? <Spinner /> : null}
           {state === 'working' ? 'Signing in…' : state === 'success' ? 'Opening…' : 'Sign in'}
         </button>

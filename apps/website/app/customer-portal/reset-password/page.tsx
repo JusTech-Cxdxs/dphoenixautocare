@@ -9,6 +9,7 @@ import { AuthNotice, authButton } from '@/components/customer/AuthNotice';
 import { PasswordField, StrengthMeter, passwordStrength } from '@/components/customer/PasswordField';
 import { Spinner } from '@/components/Spinner';
 import { Icon } from '@/components/customer/Icon';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 export default function CustomerResetPasswordPage() {
   return (
@@ -31,6 +32,7 @@ const backLink = (
  * token gets a clear way forward instead of a dead end.
  */
 function ResetPasswordForm() {
+  const hydrated = useHydrated();
   const router = useRouter();
   const params = useSearchParams();
   const token = params.get('token') ?? '';
@@ -95,7 +97,7 @@ function ResetPasswordForm() {
           </div>
           <PasswordField id="confirmPassword" label="Type it again" value={confirm} onChange={setConfirm} autoComplete="new-password" invalid={Boolean(confirm) && confirm !== password} />
           {error ? <AuthNotice kind="error">{error}</AuthNotice> : null}
-          <button type="submit" disabled={state !== 'idle'} className={authButton}>
+          <button type="submit" disabled={(state !== 'idle') || !hydrated} className={authButton}>
             {state === 'working' ? <Spinner /> : null}
             {state === 'working' ? 'Saving…' : 'Set password'}
           </button>

@@ -2,6 +2,7 @@ import { prisma } from '@ejo/database';
 import { whatsAppCloudConfig, sendWhatsAppTemplate, lastFour, cleanParameter, type WhatsAppCloudConfig } from '@ejo/utils/whatsapp-cloud';
 import { whatsAppRecipient, greetingName } from '@ejo/utils/whatsapp';
 import { templateFor, bodyParameters, type ParamValues, type WhatsAppTemplateKey } from '@ejo/utils/whatsapp-templates';
+import { isDemoOrganisation } from './demo-organisations';
 
 /**
  * Automatic WhatsApp messages from the customer website (server only),
@@ -30,6 +31,11 @@ async function record(o: { organisationId: string; key: string; number: string |
 async function deliver(cfg: WhatsAppCloudConfig, o: { organisationId: string; key: WhatsAppTemplateKey; number: string; values: Record<string, string | undefined>; related: Related }): Promise<boolean> {
   const t = templateFor(o.key);
   if (!t || t.header) return false;
+  // The demo never sends a real WhatsApp message: recorded as skipped, never as sent.
+  if (await isDemoOrganisation(o.organisationId).catch(() => false)) {
+    await record({ organisationId: o.organisationId, key: o.key, number: o.number, status: 'SKIPPED', error: 'Not sent: the demo never sends real WhatsApp messages.', related: o.related });
+    return false;
+  }
   const outcome = await sendWhatsAppTemplate(cfg, { to: o.number, template: t.name, language: cfg.language, body: bodyParameters(t, o.values) });
   await record({ organisationId: o.organisationId, key: o.key, number: o.number, status: outcome.ok ? 'SENT' : 'FAILED', error: outcome.ok ? null : outcome.message, providerMessageId: outcome.ok ? outcome.messageId : null, related: o.related });
   return outcome.ok;

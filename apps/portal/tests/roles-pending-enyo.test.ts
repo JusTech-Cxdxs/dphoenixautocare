@@ -89,7 +89,8 @@ test('the master admin gets an observer copy of every email (switchable off), ne
   assert.match(src, /bcc/i);
   assert.match(src, /MAIL_OBSERVER_BCC/);
   // Staff workflow mail only: never sign-in links, password or account emails, never customers.
-  assert.match(src, /options\.observer === false \? \[\] : await staffOnly\(to\)/);
+  // Never when the demo's mail was withheld (lib/mail/withhold-rule.ts).
+  assert.match(src, /options\.observer === false \|\| withheld\.length \? \[\] : await staffOnly\(deliverTo\)/);
   assert.match(src, /accountType: 'EMPLOYEE'/);
   assert.equal((read('lib/auth.ts').match(/observer: false/g) ?? []).length, 3, 'reset, verification and password-changed emails');
   for (const f of ['lib/staff-onboarding.ts', 'lib/customer-access.ts', 'lib/actions/users-admin.ts']) assert.match(read(f), /observer: false/, f);

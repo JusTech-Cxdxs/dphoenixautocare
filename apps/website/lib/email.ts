@@ -2,6 +2,9 @@ import { siteConfig } from './site-config';
 import nodemailer, { type Transporter } from 'nodemailer';
 import { htmlToText, CONTACT_MARKER, contactFooterHtml, type BranchContact } from './email-templates/layout';
 import { mailProvider, sendViaResend, shouldFallBack, SMTP_TIMEOUTS, systemSender, type OutboundMessage } from './mail/outbound';
+import { EmailWithheldError, deliverableRecipients, recipientsOf } from './mail/withhold-rule';
+
+export { EmailWithheldError, isEmailWithheld, unlessWithheld } from './mail/withhold-rule';
 
 /**
  * Outbound email for the website (customer portal: password reset, support,
@@ -65,6 +68,17 @@ async function organisationContact(): Promise<BranchContact | null> {
 
 /** Sends one email as multipart/alternative (HTML and plain text). */
 export async function sendEmail(to: string, subject: string, html: string, text?: string) {
+  // The demo never sends real email (lib/mail/withhold-rule.ts): withheld is not sent, and the caller's
+  // "could not be sent" path runs.
+  const list = recipientsOf(to);
+  let plan = deliverableRecipients(list, new Set(), false);
+  try {
+    const { demoAddresses, demoIsActing } = await import('./demo-organisations');
+    const [people, acting] = await Promise.all([demoAddresses(list), demoIsActing()]);
+    plan = deliverableRecipients(list, people, acting);
+  } catch { /* the database could not say: the .example rule still holds */ }
+  if (!plan.send.length) throw new EmailWithheldError();
+  if (plan.withheld.length) to = plan.send.join(', ');
   if (mailProvider() === 'none') {
     // Local preview builds have no mail server; a request must not fail over it.
     // eslint-disable-next-line no-console

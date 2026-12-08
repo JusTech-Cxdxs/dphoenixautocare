@@ -8,6 +8,7 @@ import { whatsAppToCustomer } from '@/lib/whatsapp/send';
 import { jobRecord, vehicleText } from '@/lib/whatsapp/words';
 import { renderCustomerFeedbackRequestEmail } from '@/lib/email-templates/customer-feedback-request';
 import { feedbackUrl } from '@/lib/workshop/feedback-link';
+import { demoOrganisationIds } from '@/lib/demo/demo-organisations';
 
 export { feedbackUrl };
 
@@ -17,8 +18,11 @@ export { feedbackUrl };
  * before it is sent, so it is sent once even if two runs overlap.
  */
 export async function sendDueFeedbackRequests(now = new Date()): Promise<{ sent: number; failed: number }> {
+  // Never the demo's releases (it never sends real messages, lib/mail/withhold-rule.ts): left out
+  // here, they never crowd the real ones out of the 50 a run takes.
+  const demo = await demoOrganisationIds().catch(() => [] as string[]);
   const due = await prisma.jobCardRelease.findMany({
-    where: { feedbackDueAt: { lte: now }, feedbackSentAt: null, feedbackToken: { not: null }, feedbackAt: null, jobCard: { status: { in: ['CHECKED_OUT', 'CLOSED'] } } },
+    where: { feedbackDueAt: { lte: now }, feedbackSentAt: null, feedbackToken: { not: null }, feedbackAt: null, jobCard: { status: { in: ['CHECKED_OUT', 'CLOSED'] }, ...(demo.length ? { customer: { organisationId: { notIn: demo } } } : {}) } },
     orderBy: { feedbackDueAt: 'asc' },
     take: 50,
     select: {

@@ -8,6 +8,7 @@ import { bankDetailsFor } from '@/lib/workshop-core';
 import { DocumentHeader, DocumentFooter } from '@/components/print/DocumentHeader';
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { pluralizeWord } from '@/lib/utils/pluralize';
+import { orNotFound } from '@/lib/or-not-found';
 
 const GOLD = '#D6890B';
 
@@ -35,7 +36,7 @@ function Field({ label, value, sub }: { label: string; value: string; sub?: (str
  */
 export default async function PrintInvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const inv = await getInvoice(id);
+  const inv = await orNotFound(getInvoice(id));
   if (!inv) notFound();
   const lines = invoiceLines(inv);
   const c = inv.customer;

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { startAssistSession } from '@/lib/actions/assist';
 import { PasswordField } from '@/components/PasswordField';
 import { AuthNotice, authButton, authInput } from '@/components/AuthNotice';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 /**
  * The colleague types their own password on the assistant's screen: that is
@@ -12,6 +13,7 @@ import { AuthNotice, authButton, authInput } from '@/components/AuthNotice';
  * is cleared from the form whatever the answer.
  */
 export function AssistConsentForm({ colleagueId, colleagueName, minutes }: { colleagueId: string; colleagueName: string; minutes: number }) {
+  const hydrated = useHydrated();
   const router = useRouter();
   const [password, setPassword] = useState('');
   const [reason, setReason] = useState('');
@@ -48,7 +50,7 @@ export function AssistConsentForm({ colleagueId, colleagueName, minutes }: { col
         <label htmlFor="assist-reason" className="mb-1.5 block text-sm font-medium text-[var(--ejo-text)]">What are you helping with? <span className="font-normal text-[var(--ejo-text-muted)]">(optional)</span></label>
         <input id="assist-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} placeholder="For example: accepting today's Job Card and writing the estimate" className={authInput} />
       </div>
-      <button type="submit" disabled={pending} className={authButton}>{pending ? 'Checking…' : `Start helping ${first}`}</button>
+      <button type="submit" disabled={pending || !hydrated} className={authButton}>{pending ? 'Checking…' : `Start helping ${first}`}</button>
     </form>
   );
 }

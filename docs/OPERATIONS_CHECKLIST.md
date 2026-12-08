@@ -73,7 +73,7 @@ Names only. Values never go into the repository, chat, or tickets.
 | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_GRAPH_VERSION`, `WHATSAPP_TEMPLATE_LANGUAGE` | for automatic WhatsApp | The same values as the portal: the customer portal sends the support acknowledgement and staff notices on WhatsApp too |
 | `CUSTOMER_SIGNIN_PER_MINUTE`, `CUSTOMER_RESET_REQUESTS_PER_5_MIN` | optional | Sign-in limits per address |
 | `ENYO_LLM_PROVIDER`, `ENYO_LLM_API_KEY`, `ENYO_LLM_MODEL`, `ENYO_LLM_FAST_MODEL`, `ENYO_LLM_PROVIDER_LABEL` (and the optional ones) | for Enyo | The same model settings as the portal, for Enyo in the customer portal and on the support page |
-| `WEBSITE_ORGANISATION_SLUG` | for Enyo | The organisation this site belongs to (its slug in the database). Without it Enyo on the support page stays off when the names don't match |
+| `WEBSITE_ORGANISATION_SLUG` | recommended | The organisation this site belongs to (its slug in the database). When set, only that organisation (a wrong slug gives none). Unset: the only active organisation that is not the demo (never a match by name); none, or more than one, gives none, and Enyo on the support page stays off |
 | `ENYO_IP_HASH_KEY` | recommended | A long random secret used only to hash visitors' addresses for rate limits |
 | `ENYO_CUSTOMER_PER_MINUTE`, `ENYO_PUBLIC_PER_MINUTE`, `ENYO_PUBLIC_PER_DAY`, `ENYO_PUBLIC_IP_PER_MINUTE`, `ENYO_PUBLIC_IP_PER_DAY` | optional | Chat limits (defaults 12, 6, 60, 20, 200) |
 
