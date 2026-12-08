@@ -420,43 +420,47 @@ test('the Front Desk adds a technician staff record with the role from the picke
 });
 
 test('a role change and an invitation sent at the same moment never give the Front Desk a Manager login', async ({ browser }) => {
+  // The Front Desk has the record open in two tabs: in one they change the role to Manager, in the
+  // other they send the invitation, and both are pressed at the same moment.
   const ctx = await browser.newContext();
-  const page = await ctx.newPage();
-  await signIn(page, DESK.email, DESK.password);
+  const tabA = await ctx.newPage();
+  await signIn(tabA, DESK.email, DESK.password);
+  const tabB = await ctx.newPage();
   const org = await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { id: true } });
   const roleOf = (slug: string) => db().role.findUniqueOrThrow({ where: { organisationId_slug: { organisationId: org.id, slug } }, select: { id: true } });
   const tech = await roleOf('technician');
   const manager = await roleOf('workshop-manager');
+  const hydrated = (l: Locator) => l.evaluate((el) => new Promise<void>((done) => { const t = setInterval(() => { if (Object.keys(el).some((k) => k.startsWith('__reactProps'))) { clearInterval(t); done(); } }, 50); }));
   const bad: string[] = [];
   for (let i = 0; i < 10; i++) {
     const name = `Race Firsttech${tag} ${i}`;
     const u = await db().user.create({ data: { email: `race-${tag}-${i}@no-login.invalid`, fullName: name, organisationId: org.id, accountType: 'EMPLOYEE', hasLogin: false, emailVerified: false, isActive: true }, select: { id: true } });
     await db().userRole.create({ data: { userId: u.id, roleId: tech.id } });
-    await page.goto(`/workshop/staff?q=${encodeURIComponent(name)}`);
-    // Both forms exactly as the server renders them (the posts a browser makes before or without
-    // JavaScript): read from the page's HTML, so the action fields are always the server's own.
-    await page.evaluate(async ({ url, name, managerId, email, delay }) => {
-      const html = await (await fetch(url)).text();
-      const doc = new DOMParser().parseFromString(html, 'text/html');
-      const row = [...doc.querySelectorAll('[data-testid="staff-record"]')].find((r) => r.textContent?.includes(name));
-      if (!row) throw new Error(`no staff record for ${name}`);
-      const form = (id: string) => row.querySelector(`form[data-testid="${id}"]`) as HTMLFormElement | null;
-      const details = form('staff-record-details');
-      const invite = form('staff-record-invite');
-      if (!details || !invite) throw new Error('forms not found');
-      const fd = (f: HTMLFormElement, set: Record<string, string>) => {
-        const out = new FormData();
-        for (const el of [...f.querySelectorAll('input[name], select[name], textarea[name]')] as (HTMLInputElement | HTMLSelectElement)[]) {
-          if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio') && !el.checked) continue;
-          const value = el instanceof HTMLSelectElement ? (el.querySelector('option[selected]') as HTMLOptionElement | null)?.value ?? (el.options[0]?.value ?? '') : el.value;
-          out.append(el.name, el.name in set ? set[el.name]! : value);
-        }
-        return out;
-      };
-      const post = (body: FormData) => fetch(url, { method: 'POST', body, redirect: 'manual' }).then((r) => r.status);
-      await Promise.all([post(fd(invite, { email })), new Promise((r) => setTimeout(r, delay)).then(() => post(fd(details, { roleId: managerId })))]);
-    }, { url: `/workshop/staff?q=${encodeURIComponent(name)}`, name, managerId: manager.id, email: `race.${tag}.${i}@e2e.test`, delay: [0, 0, 5, 10, 20, 30, 40, 60, 80, 120][i]! });
-    const after = await db().user.findUniqueOrThrow({ where: { id: u.id }, select: { hasLogin: true, roles: { select: { role: { select: { slug: true } } } } } });
+    const open = async (tab: Page) => {
+      await tab.goto(`/workshop/staff?q=${encodeURIComponent(name)}`);
+      const row = tab.getByTestId('staff-record').filter({ hasText: name }).filter({ visible: true });
+      await expect(row).toHaveCount(1);
+      await openRecord(row);
+      return row;
+    };
+    const rowA = await open(tabA);
+    const rowB = await open(tabB);
+    const details = rowA.getByTestId('staff-record-details');
+    const invite = rowB.getByTestId('staff-record-invite');
+    await hydrated(details);
+    await hydrated(invite);
+    await details.locator('select[name="roleId"]').selectOption(manager.id);
+    await invite.getByLabel(`Email for ${name}`).fill(`race.${tag}.${i}@e2e.test`);
+    const delay = [0, 0, 5, 10, 20, 30, 40, 60, 80, 120][i]!;
+    await Promise.all([
+      invite.evaluate((f) => (f as HTMLFormElement).requestSubmit()),
+      new Promise((r) => setTimeout(r, delay)).then(() => details.evaluate((f) => (f as HTMLFormElement).requestSubmit())),
+    ]);
+    const state = () => db().user.findUniqueOrThrow({ where: { id: u.id }, select: { hasLogin: true, roles: { select: { role: { select: { slug: true } } } } } });
+    // Wait until at least one of the two has been saved (or 20 s), then a moment more for the other.
+    await expect.poll(async () => { const s = await state(); return s.hasLogin || s.roles.some((r) => r.role.slug === 'workshop-manager'); }, { timeout: 20_000 }).toBe(true).catch(() => undefined);
+    await tabA.waitForTimeout(1500);
+    const after = await state();
     const slugs = after.roles.map((r) => r.role.slug);
     if (after.hasLogin && slugs.some((x) => x !== 'technician')) bad.push(`${i}: login with ${slugs.join(',')}`);
     // One of the two always went through (the race was real): a login, or the Manager role on a record without one.
