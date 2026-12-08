@@ -1,4 +1,4 @@
-import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
+import { test, expect, type Page, type APIRequestContext, type Route } from '@playwright/test';
 import { PORTAL_CUSTOMER, ORGANISATION_SLUG, who } from './people';
 import { as, open, countMail, latestMail, waitOutcome } from './helpers';
 import { db, freshVehicle, resetCustomerAccount } from './db';
@@ -176,13 +176,18 @@ test('no answer from the server: after its time limit the form is usable again a
   const isAnswer = (r: { method: () => string; headers: () => Record<string, string> }) => r.method() === 'POST' && Boolean(r.headers()['next-action']);
 
   await test.step('the press never reaches the server: usable again, and it says so', async () => {
-    await page.route(`${WEB}/customer-portal/**`, (route) => (isAnswer(route.request()) ? undefined : route.fallback()));
+    // Held, then aborted: a request merely left paused is let through to the server when the
+    // route is removed (the browser stops intercepting), and would approve behind the next step.
+    const held: Route[] = [];
+    await page.route(`${WEB}/customer-portal/**`, (route) => { if (isAnswer(route.request())) held.push(route); else return route.fallback(); });
     await approve.click();
     await expect(approve).toBeDisabled();
     await expect(page.getByText('This is taking longer than usual. Please refresh the page to check whether it went through.')).toBeVisible({ timeout: 35_000 });
     await expect(approve).toBeEnabled();
-    expect((await db().estimate.findUniqueOrThrow({ where: { jobCardId: job.id }, select: { customerApprovedAt: true } })).customerApprovedAt).toBeNull();
+    expect(held.length).toBeGreaterThan(0);
+    for (const r of held.splice(0)) await r.abort().catch(() => undefined);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
+    expect((await db().estimate.findUniqueOrThrow({ where: { jobCardId: job.id }, select: { customerApprovedAt: true } })).customerApprovedAt).toBeNull();
   });
 
   await test.step('the press is recorded but its answer never comes back: the real result is shown', async () => {
