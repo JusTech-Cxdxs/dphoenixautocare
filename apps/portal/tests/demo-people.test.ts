@@ -137,9 +137,10 @@ test('the loader keeps the rules in its code: only a demo organisation (never th
   assert.ok(!/update: \{[^}]*isActive: true/.test(plant), 'the plant demo never re-enables an account');
 });
 
-test('the production build makes the demo people only when DEMO_STAFF_PASSWORD is set, after the schema, and never fails the deploy for them; the commands exist', () => {
+test('the production build makes the demo people only when DEMO_STAFF_PASSWORD is set (and DEMO_LOAD is not off), after the schema and the first install, and never fails the deploy for them; the commands exist', () => {
   const deploy = read('scripts/db-push-if-vercel.js');
-  assert.ok(deploy.indexOf('applyPostdeploySql();') < deploy.indexOf("if (process.env.DEMO_STAFF_PASSWORD)"));
+  assert.ok(deploy.indexOf('applyPostdeploySql();') < deploy.indexOf('} else if (demoPasswordSet) {'));
+  assert.ok(deploy.indexOf("execSync('node scripts/first-install.js'") < deploy.indexOf('} else if (demoPasswordSet) {'));
   assert.match(deploy, /npx tsx apps\/portal\/scripts\/demo-people\.ts/);
   assert.match(deploy, /catch \(err\)[\s\S]*The app still deploys/);
   const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };

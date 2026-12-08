@@ -48,11 +48,30 @@ execSync(`npx prisma db push --schema="${schemaPath}" --skip-generate`, {
 // just created: row-level security on, no access for Supabase's public roles.
 applyPostdeploySql();
 
+// The first install: on a database with NO organisation at all (a new, empty
+// installation) it makes D'Phoenix Autocare, its workshop, departments and
+// roles, and the platform account (MASTER_ADMIN_*); on any other database it
+// does nothing. Before the demo step, so the real organisation always comes
+// first. A failure here stops the deploy with the reason (scripts/first-install.js).
+try {
+  execSync('node scripts/first-install.js', { cwd: path.resolve(__dirname, '..'), stdio: 'inherit' });
+} catch {
+  console.error('[db-push] Stopped: the first install did not finish (the reason is in the [first-install] lines above).');
+  process.exit(1);
+}
+
 // The demo organisation (D'Phoenix Autocare (Demo), its own organisation, never the real one), its people and
 // sign-ins (apps/portal/lib/demo) and, the first time, its demo records, only when the environment asks for them. Idempotent and never a reason for a
 // deploy to fail: the schema is already in place, so a problem here is
 // reported and the build carries on (DEMO_STRICT=1 makes it stop).
-if (process.env.DEMO_STAFF_PASSWORD) {
+// Only while BOTH: DEMO_STAFF_PASSWORD is set AND DEMO_LOAD is not "off" — the
+// same rule as demoLoadAllowed() in apps/portal/lib/demo/pulse-core.ts (a test
+// compares them). After the clean start neither is set: no demo, ever.
+const demoLoadOff = (process.env.DEMO_LOAD || '').trim().toLowerCase() === 'off';
+const demoPasswordSet = (process.env.DEMO_STAFF_PASSWORD || '').trim() !== '';
+if (demoLoadOff) {
+  console.log('[demo] Skipped: DEMO_LOAD=off — no demo organisation, people or records are made or refreshed on deploy.');
+} else if (demoPasswordSet) {
   console.log('[demo] Making the demo people and sign-ins (DEMO_STAFF_PASSWORD is set)...');
   try {
     const fs = require('fs');
@@ -67,6 +86,6 @@ if (process.env.DEMO_STAFF_PASSWORD) {
     if (process.env.DEMO_STRICT === '1') process.exit(1);
   }
 } else {
-  console.log('[demo] No demo people: DEMO_STAFF_PASSWORD is not set (set it in Vercel → Settings → Environment Variables to make the demo sign-ins on the next deploy).');
+  console.log('[demo] No demo: DEMO_STAFF_PASSWORD is not set, so no demo organisation, people or records are made.');
 }
 console.log('[db-push] Done.');

@@ -8,6 +8,7 @@
  * it is never available during an assisted session.
  */
 import { revalidatePath } from 'next/cache';
+import { demoLoadAllowed, demoOffReason } from '@/lib/demo/pulse-core';
 import { authorize, getPrincipal, myOrganisationId, refuseDuringAssist } from '@/lib/authz/server';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { prisma } from '@ejo/database';
@@ -35,6 +36,7 @@ export async function getPlantDemoState(): Promise<{ vehicles: number; shipments
 export async function loadPlantDemoNow(confirm: string): Promise<Done<{ summary: string; result: DemoLoadResult }>> {
   await authorize('admin.structure.manage', undefined, 'loadPlantDemoNow', ONLY);
   try { await refuseDuringAssist('loadPlantDemoNow'); } catch (e) { return fail((e as Error).message); }
+  if (!demoLoadAllowed()) return fail(demoOffReason()!);
   if (String(confirm ?? '').trim().toLowerCase() !== DEMO_CONFIRM_WORDS) return fail(`Type “${DEMO_CONFIRM_WORDS}” to go ahead: the previous demo records are replaced.`);
   const me = await getPrincipal();
   const organisationId = await myOrganisationId();

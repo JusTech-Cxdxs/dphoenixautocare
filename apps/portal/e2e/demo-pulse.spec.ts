@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { db } from './db';
 import { as, gotoSettled, signIn } from './helpers';
-import { MASTER } from './people';
+import { DEMO_E2E_PASSWORD, MASTER } from './people';
 import { DEMO_ORG_SLUG as ORGANISATION_SLUG } from '../lib/demo/organisation';
 import { DEMO_ENABLED, DEMO_OFF } from './edition';
 
@@ -21,7 +21,7 @@ test.skip(!DEMO_ENABLED, DEMO_OFF);
 test.describe.configure({ mode: 'serial' });
 
 const ROOT = join(__dirname, '..', '..', '..');
-const pulse = (at?: string, env: Record<string, string> = {}) => execFileSync('npx', ['tsx', 'apps/portal/scripts/demo-pulse.ts', ...(at ? ['--at', at] : [])], { cwd: ROOT, env: { ...process.env, ...env }, encoding: 'utf8', timeout: 180_000 });
+const pulse = (at?: string, env: Record<string, string> = {}) => execFileSync('npx', ['tsx', 'apps/portal/scripts/demo-pulse.ts', ...(at ? ['--at', at] : [])], { cwd: ROOT, env: { ...process.env, DEMO_STAFF_PASSWORD: DEMO_E2E_PASSWORD, ...env }, encoding: 'utf8', timeout: 180_000 });
 // Far enough ahead that no other run of this spec on the same database has used the day.
 const DAY = 86_400_000;
 const WEEK = Math.floor(Date.now() / 60_000) % 900; // chosen once per run

@@ -21,7 +21,7 @@ import { writeAuditLog } from '@/lib/workshop-core';
 import { prisma } from '@ejo/database';
 import { describeDemoPeople, disableStrayDemoPeople, loadDemoPeople, markDemoOrganisation } from '@/lib/demo/people-load';
 import { loadWorkshopDemo, removeWorkshopDemo } from '@/lib/workshop/demo/load';
-import { PULSE_MODEL, pulseEnabled } from '@/lib/demo/pulse-core';
+import { PULSE_MODEL, demoLoadAllowed, demoOffReason, pulseEnabled } from '@/lib/demo/pulse-core';
 import { DEMO_DOMAIN } from '@/lib/demo/people';
 import { DEMO_ORG_NAME, REAL_ORG_SLUG, demoMarkRefusal, demoOrgSlug, ensureDemoOrganisation } from '@/lib/demo/organisation';
 
@@ -30,7 +30,7 @@ const fail = (error: string): { ok: false; error: string } => ({ ok: false, erro
 const ONLY = 'The demo organisation is the platform team’s.';
 
 export type DemoConsoleOrg = { id: string; name: string; slug: string; isDemo: boolean; isReal: boolean; records: number; people: number; signIns: number; loadedAt: Date | null; lastPulseDay: string | null };
-export type DemoConsoleState = { orgs: DemoConsoleOrg[]; passwordSet: boolean; pulseOn: boolean; demoSlug: string; demoName: string; demoExists: boolean };
+export type DemoConsoleState = { orgs: DemoConsoleOrg[]; passwordSet: boolean; pulseOn: boolean; loadOn: boolean; offReason: string | null; demoSlug: string; demoName: string; demoExists: boolean };
 
 /** The platform team only: authorize, then the Master Administrator check. */
 async function platformTeam(where: string): Promise<string> {
@@ -61,13 +61,15 @@ export async function getDemoConsoleState(): Promise<DemoConsoleState> {
     out.push({ ...o, isReal: o.slug === REAL_ORG_SLUG, records, people, signIns, loadedAt: loaded?.createdAt ?? null, lastPulseDay: pulse?.recordId.split(':').pop() ?? null });
   }
   const demoSlug = demoOrgSlug();
-  return { orgs: out, passwordSet: (process.env.DEMO_STAFF_PASSWORD ?? '').trim().length >= 8, pulseOn: pulseEnabled(), demoSlug, demoName: DEMO_ORG_NAME, demoExists: orgs.some((o) => o.slug === demoSlug) };
+  return { orgs: out, passwordSet: (process.env.DEMO_STAFF_PASSWORD ?? '').trim().length >= 8, pulseOn: pulseEnabled(), loadOn: demoLoadAllowed(), offReason: demoOffReason(), demoSlug, demoName: DEMO_ORG_NAME, demoExists: orgs.some((o) => o.slug === demoSlug) };
 }
 
 /** Makes the demo organisation (its own Victoria Island workshop and departments; marked as the demo). Typed: its slug. */
 export async function createDemoOrganisationNow(confirm: string): Promise<Done<{ summary: string }>> {
   const userId = await platformTeam('createDemoOrganisationNow');
   try { await refuseDuringAssist('createDemoOrganisationNow'); } catch (e) { return fail((e as Error).message); }
+  // The demo is made only while it is switched on (DEMO_STAFF_PASSWORD set, DEMO_LOAD not off).
+  if (!demoLoadAllowed()) return fail(demoOffReason()!);
   const slug = demoOrgSlug();
   if (String(confirm ?? '').trim().toLowerCase() !== slug) return fail(`Type “${slug}” to go ahead.`);
   let org: Awaited<ReturnType<typeof ensureDemoOrganisation>>;
@@ -85,6 +87,8 @@ export async function setDemoOrganisation(organisationId: string, isDemo: boolea
   if (!org) return fail('No such organisation.');
   if (String(confirm ?? '').trim().toLowerCase() !== org.slug.toLowerCase()) return fail(`Type the organisation’s short name, “${org.slug}”, to go ahead.`);
   if (org.isDemo === isDemo) return { ok: true, summary: `${org.name} is already ${isDemo ? '' : 'not '}the demo.` };
+  // Marking makes a demo: only while it is switched on. Unmarking always works.
+  if (isDemo && !demoLoadAllowed()) return fail(demoOffReason()!);
   // Never the real organisation, never one that already holds its own records: the demo has its own organisation.
   if (isDemo) { const refusal = await demoMarkRefusal(prisma, org); if (refusal) return fail(refusal); }
   await markDemoOrganisation(prisma, org.id, isDemo);
@@ -98,6 +102,7 @@ export async function setDemoOrganisation(organisationId: string, isDemo: boolea
 export async function refreshDemoNow(organisationId: string, confirm: string): Promise<Done<{ summary: string }>> {
   const userId = await platformTeam('refreshDemoNow');
   try { await refuseDuringAssist('refreshDemoNow'); } catch (e) { return fail((e as Error).message); }
+  if (!demoLoadAllowed()) return fail(demoOffReason()!);
   if (String(confirm ?? '').trim().toLowerCase() !== 'refresh the demo') return fail('Type “refresh the demo” to go ahead: the demo records are replaced as of now (nobody’s own records are touched).');
   const org = await platformOrg(organisationId);
   if (!org) return fail('No such organisation.');

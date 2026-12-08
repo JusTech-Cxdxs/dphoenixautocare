@@ -48,6 +48,15 @@ already holds its own customers or job cards, is refused. To switch the
 demo off: *Not a demo* on the console (its sign-ins are switched off on the
 spot), then take `DEMO_STAFF_PASSWORD` out of the environment.
 
+**The one switch.** The demo is made, loaded, refreshed or added to only
+while BOTH are true: `DEMO_STAFF_PASSWORD` is set AND `DEMO_LOAD` is not
+`off`. Every way in checks it — the deploy (`demo-people.ts`,
+`demo-ensure.ts`), the daily pulse (the morning job and the dashboard), the
+console's *Make the demo organisation*, *Make it the demo* and *Load /
+refresh*, the assembly plant's demo and the npm demo scripts. Removing the
+demo records still works. For the clean start (empty the database, start
+fresh, no demo ever again) see `docs/CLEAN_START.md`.
+
 ## The two-person walkthrough: the owner and the Front Desk
 
 The workshop runs on two roles, **Owner / MD** and **Front Desk (Admin)**.
@@ -204,6 +213,7 @@ The demo does not go stale: each Lagos day adds its own working day —
 check-ins this morning (repairs and a service), yesterday's estimates
 written and approved and waiting for the Manager, a service booked for
 tomorrow, visitors, the morning meeting, new support requests.
-`DEMO_DAILY_ACTIVITY=off` stops it. The platform team reloads the whole
+`DEMO_DAILY_ACTIVITY=off` stops it (and it never runs while the demo is
+switched off: no `DEMO_STAFF_PASSWORD`, or `DEMO_LOAD=off`). The platform team reloads the whole
 story from **IT control room → Demo organisation**, or from a terminal with
 `npm run demo:reset`.

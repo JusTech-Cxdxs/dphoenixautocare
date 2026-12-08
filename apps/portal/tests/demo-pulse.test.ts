@@ -13,10 +13,14 @@ import { PULSE_AGE_OUT_DAYS, PULSE_MODEL, dayRandom, happenedAt, lagosAt, nextWo
 const ROOT = join(__dirname, '..', '..', '..', '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 
-test('on unless DEMO_DAILY_ACTIVITY=off (any case, spaces); the marker is one per organisation per Lagos day', () => {
-  assert.equal(pulseEnabled({}), true);
-  assert.equal(pulseEnabled({ DEMO_DAILY_ACTIVITY: 'on' }), true);
-  assert.equal(pulseEnabled({ DEMO_DAILY_ACTIVITY: ' OFF ' }), false);
+test('on (while the demo is switched on) unless DEMO_DAILY_ACTIVITY=off (any case, spaces); the marker is one per organisation per Lagos day', () => {
+  const on = { DEMO_STAFF_PASSWORD: 'set-for-the-test' };
+  assert.equal(pulseEnabled(on), true);
+  assert.equal(pulseEnabled({ ...on, DEMO_DAILY_ACTIVITY: 'on' }), true);
+  assert.equal(pulseEnabled({ ...on, DEMO_DAILY_ACTIVITY: ' OFF ' }), false);
+  // The demo switched off: never, whatever DEMO_DAILY_ACTIVITY says.
+  assert.equal(pulseEnabled({}), false);
+  assert.equal(pulseEnabled({ ...on, DEMO_LOAD: 'off' }), false);
   assert.equal(PULSE_MODEL, 'DemoPulse');
   assert.equal(pulseDayId('org1', '2026-11-03'), 'org1:2026-11-03');
 });

@@ -55,7 +55,7 @@ export const SEPARATE_VEHICLE_SERVICE_OFF = "New Vehicle Services are off in the
  * first, so they only run with E2E_DEMO=1.
  */
 export const DEMO_ENABLED = process.env.E2E_DEMO === '1';
-export const DEMO_OFF = 'The demo organisation (dphoenix-demo) is loaded only on request: run npm run demo:reset and set E2E_DEMO=1';
+export const DEMO_OFF = 'The demo organisation (dphoenix-demo) is loaded only on request: run npm run demo:reset with DEMO_STAFF_PASSWORD set, start the portal with DEMO_STAFF_PASSWORD set (the demo is switched off without it), and set E2E_DEMO=1';
 
 /** Several branches, headquarters and the branch bar (featureOn('multiBranch')). Off: one workshop. */
 export const MULTI_BRANCH = process.env.E2E_MULTI_BRANCH === '1';
