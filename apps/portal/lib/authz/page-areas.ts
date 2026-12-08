@@ -85,6 +85,22 @@ export const BOTH: { url: string; needs: PermissionKey[] }[] = [
   { url: '/settings/enyo', needs: ['admin.settings.manage', 'enyo.manage'] },
   { url: '/crm/support', needs: ['crm.view', 'support.tickets.manage'] },
 ];
+/**
+ * Whether the guards on the way to an address let this person in, from the
+ * map above: the most specific section the address sits in (a paired guard
+ * needs both permissions). An address in no listed section counts as open.
+ * Used to offer a link only to someone it will not refuse.
+ */
+export function pageOpens(href: string, allowed: (k: PermissionKey) => boolean): boolean {
+  const path = (href.split(/[?#]/)[0] ?? '').replace(/(.)\/$/, '$1');
+  const within = (url: string) => path === url || path.startsWith(`${url}/`);
+  const longest = <T extends { url: string }>(list: T[]) => list.filter((x) => within(x.url)).sort((a, b) => b.url.length - a.url.length)[0];
+  const pair = longest(BOTH);
+  if (pair) return pair.needs.every(allowed);
+  const area = longest(AREAS);
+  return !area || area.needs.some(allowed);
+}
+
 /** Everyone signed in may open these (the roadmap only in editions that have one, lib/modules.ts). */
 export const EVERYONE = ['/dashboard', '/approvals', '/profile', '/notifications', ...(moduleIsOn('security') ? ['/security/exit-passes'] : []), '/reminders', '/support/help', ...(featureOn('roadmap') ? ['/roadmap'] : [])];
 

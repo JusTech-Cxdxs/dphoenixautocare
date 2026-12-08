@@ -8,6 +8,7 @@
  */
 import { decide, type PermissionKey, type Principal } from '../authz/catalogue';
 import { canOpenGuide, GUIDE, guideInEdition, type GuideEntry } from '../enyo/guide';
+import { pageOpens } from '../authz/page-areas';
 import { featureOn, moduleIsOn, type EditionFeature } from '../modules';
 
 // The Store, Warranty and outside purchases are switched off in some editions: the texts leave them out then.
@@ -100,12 +101,12 @@ export function areaOf(page: string): string {
   return AREAS.find((a) => page === a.prefix || page.startsWith(`${a.prefix}/`) || page.startsWith(`${a.prefix}?`))?.title ?? 'Everyday';
 }
 
-export type GuideCard = { id: string; title: string; href: string; area: string; steps: string[]; youCanDoThis: boolean; who?: string; keywords: string[] };
+export type GuideCard = { id: string; title: string; href: string; area: string; steps: string[]; youCanDoThis: boolean; who?: string; keywords: string[]; /** The page lets this person in (lib/authz/page-areas): otherwise the steps show without a link. */ opens: boolean };
 
 /** Every guide entry of this edition whose page the person can open, with whether they do it themselves, grouped by area. */
 export function guideFor(p: Principal): { area: string; entries: GuideCard[] }[] {
   const canDo = (e: GuideEntry) => !e.does?.length || e.does.some((k) => decide(p, k).allowed);
-  const cards = GUIDE.filter((e) => guideInEdition(e) && canOpenGuide(e, p)).map((e) => ({ id: e.id, title: e.title, href: e.page, area: areaOf(e.page), steps: e.steps, youCanDoThis: canDo(e), who: e.who, keywords: e.keywords }));
+  const cards = GUIDE.filter((e) => guideInEdition(e) && canOpenGuide(e, p)).map((e) => ({ id: e.id, title: e.title, href: e.page, area: areaOf(e.page), steps: e.steps, youCanDoThis: canDo(e), who: e.who, keywords: e.keywords, opens: pageOpens(e.page, (k) => decide(p, k).allowed) }));
   const byArea = new Map<string, GuideCard[]>();
   for (const c of cards) byArea.set(c.area, [...(byArea.get(c.area) ?? []), c]);
   return [...byArea.entries()].map(([area, entries]) => ({ area, entries: entries.sort((a, b) => Number(b.youCanDoThis) - Number(a.youCanDoThis)) }));

@@ -64,6 +64,8 @@ export type SupportInbox = {
   queues: { id: string; name: string; open: number }[];
   canCrm: boolean;
   canManage: boolean;
+  /** Settings → Support opens for them: support.manage and the /settings section's admin.settings.manage. */
+  canSetUp: boolean;
 };
 
 export async function getSupportInbox(input: { filter?: string; q?: string; queue?: string; priority?: string } = {}): Promise<SupportInbox> {
@@ -81,7 +83,7 @@ export async function getSupportInbox(input: { filter?: string; q?: string; queu
   const narrow: Where = { ...(queueId ? { queueId } : {}), ...(priority ? { priority } : {}) };
   const now = new Date();
   const countOf = (f: SupportFilter) => prisma.supportTicket.count({ where: { AND: [reach, narrow, filterWhere(f, me.id, now) as Where] } });
-  const [rows, open, unassigned, mine, late, waiting, onHold, resolved, canCrm, canManage, queues, perQueue] = await Promise.all([
+  const [rows, open, unassigned, mine, late, waiting, onHold, resolved, canCrm, canManage, canSettings, queues, perQueue] = await Promise.all([
     prisma.supportTicket.findMany({
       where: { AND: [reach, narrow, filterWhere(filter, me.id, now) as Where, search] },
       // Late and urgent first, then the oldest waiting.
@@ -94,7 +96,7 @@ export async function getSupportInbox(input: { filter?: string; q?: string; queu
       },
     }),
     countOf('open'), countOf('unassigned'), countOf('mine'), countOf('late'), countOf('waiting'), countOf('on_hold'), countOf('resolved'),
-    allows('crm.view'), allows('support.manage'),
+    allows('crm.view'), allows('support.manage'), allows('admin.settings.manage'),
     organisationId ? prisma.supportQueue.findMany({ where: { organisationId, active: true }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }], select: { id: true, name: true } }) : [],
     prisma.supportTicket.groupBy({ by: ['queueId'], where: { AND: [reach, { status: { in: ['OPEN', 'ON_HOLD'] } }] }, _count: { _all: true } }),
   ]);
@@ -112,7 +114,7 @@ export async function getSupportInbox(input: { filter?: string; q?: string; queu
   const qname = new Map(queues.map((x) => [x.id, x.name]));
   const qopen = new Map(perQueue.map((x) => [x.queueId, x._count._all]));
   return {
-    filter, queueId, canCrm, canManage,
+    filter, queueId, canCrm, canManage, canSetUp: canManage && canSettings,
     counts: { open, unassigned, mine, late, waiting, on_hold: onHold, resolved },
     queues: queues.map((x) => ({ ...x, open: qopen.get(x.id) ?? 0 })),
     rows: rows.map((r) => {

@@ -49,7 +49,7 @@ export function GuideBrowser({ groups, compact = false }: { groups: { area: stri
                       <div className="px-3 pb-3">
                         <ol className="list-decimal space-y-1 pl-5 text-sm text-[var(--ejo-text)]">{e.steps.map((s) => <li key={s}>{s}</li>)}</ol>
                         <div className="mt-3 flex flex-wrap gap-2">
-                          <Link href={e.href} className="inline-flex min-h-9 items-center rounded-full bg-[var(--ejo-primary)] px-3 text-xs font-medium text-white hover:brightness-110">Open the page</Link>
+                          {e.opens ? <Link href={e.href} className="inline-flex min-h-9 items-center rounded-full bg-[var(--ejo-primary)] px-3 text-xs font-medium text-white hover:brightness-110">Open the page</Link> : null}
                           <AskEnyoButton question={`Walk me through: ${e.title.toLowerCase()}`} label="Walk me through it" />
                         </div>
                       </div>

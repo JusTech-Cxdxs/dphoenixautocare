@@ -58,3 +58,22 @@ for (const size of SIZES) {
     });
   }
 }
+
+// The two refusals a person could reach by a link (the pages behind them still throw their
+// redirect, as on main): the links are no longer offered to someone the page would refuse.
+test('the Front Desk is not offered "Set up" in the support centre (Settings is the MD\'s)', async ({ page }) => {
+  await as(page, REFUSE_DESK);
+  await page.goto('/crm/support');
+  await expect(page.getByRole('heading', { name: 'Support centre' }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'New request' }).first()).toBeVisible();
+  await expect(page.locator('a[href="/settings/support"]')).toHaveCount(0);
+});
+
+test('a technician is offered no link into Customers on "What I can do here"', async ({ page }) => {
+  await as(page, who('technician'));
+  await page.goto('/support/features');
+  await expect(page.getByRole('heading', { name: 'What I can do here' }).first()).toBeVisible();
+  // The guide still lists the technician's own pages, each with its link (inside the closed steps).
+  expect(await page.locator('#main a', { hasText: /^Open( the page)?$/ }).count()).toBeGreaterThan(0);
+  await expect(page.locator('#main a[href="/crm"], #main a[href^="/crm/"], #main a[href^="/crm?"]')).toHaveCount(0);
+});

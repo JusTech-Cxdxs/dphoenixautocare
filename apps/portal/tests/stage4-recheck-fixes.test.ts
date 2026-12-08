@@ -14,6 +14,9 @@ import { invoiceMoney, receiptMoney } from '../lib/receipt-money';
 import { invoiceWhatsAppText, receiptWhatsAppText, type InvoiceForWhatsApp, type ReceiptForWhatsApp } from '../lib/whatsapp/document-texts';
 import { estimateApprovalBox, invoicePdfProps, jobEstimatePdfProps, receiptPdfProps, type Letterhead } from '../lib/pdf/document-props';
 import { revisionMessage } from '../lib/whatsapp-messages';
+import { decide, withheldFor, type Principal } from '../lib/authz/catalogue';
+import { pageOpens } from '../lib/authz/page-areas';
+import { guideFor } from '../lib/help/features';
 
 const root = join(__dirname, '..', '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -185,4 +188,36 @@ test('/data-exchange refuses in place too: its page guard returns the refusal, n
   const s = read('app/(app)/data-exchange/page.tsx');
   assert.match(s, /const refused = await layoutGuardAny\(\['dataexchange\.import\.run', 'dataexchange\.import\.approve'\], '\/data-exchange'\);\s*\n(?:\s*\/\/.*\n)*\s*if \(refused\) return refused;/);
   assert.doesNotMatch(s, /guardAnyPage\(|guardPage\(/);
+});
+
+// As getPrincipal builds them: what the organisation holds back from a role (the MD grants it) included.
+const person = (roles: string[]): Principal => ({ userId: 'u', isSuperAdmin: false, roleSlugs: roles, branchId: 'b1', departmentId: null, organisationId: 'o1', orgBranchIds: ['b1'], withheld: withheldFor(roles, { frontDeskSeesMoney: true }) });
+const opensFor = (roles: string[]) => (href: string) => pageOpens(href, (k) => decide(person(roles), k).allowed);
+
+test('pageOpens follows the guards: the most specific section, both halves of a paired guard', () => {
+  const tech = opensFor(['technician']);
+  const desk = opensFor(['front-desk-admin']);
+  const md = opensFor(['owner']);
+  assert.equal(tech('/crm'), false);
+  assert.equal(tech('/crm/customers/abc?tab=x'), false);
+  assert.equal(tech('/workshop/job-cards/abc'), true);
+  assert.equal(tech('/support/help'), true, 'an address in no listed section is open');
+  assert.equal(desk('/settings/support'), false, 'support.manage alone is not enough: the /settings section needs admin.settings.manage');
+  assert.equal(md('/settings/support'), true);
+  assert.equal(desk('/crm'), true);
+});
+
+test('What I can do here: a technician is never offered a link to a page that refuses them', () => {
+  const p = person(['technician']);
+  const cards = guideFor(p).flatMap((g) => g.entries);
+  for (const c of cards) assert.equal(c.opens, pageOpens(c.href, (k) => decide(p, k).allowed), c.id);
+  assert.ok(cards.filter((c) => c.href.startsWith('/crm')).every((c) => !c.opens), 'no Customers link for the technician');
+  assert.match(read('components/support/GuideBrowser.tsx'), /\{e\.opens \? <Link href=\{e\.href\}/);
+  assert.match(read('app/(app)/support/features/page.tsx'), /\{opens\(h\.href\) \? <Link href=\{h\.href\}/);
+});
+
+test('the support centre offers "Set up" only to someone Settings lets in', () => {
+  assert.match(read('lib/actions/support.ts'), /canSetUp: canManage && canSettings/);
+  assert.match(read('lib/actions/support.ts'), /allows\('support\.manage'\), allows\('admin\.settings\.manage'\)/);
+  assert.match(read('app/(app)/crm/support/page.tsx'), /\{inbox\.canSetUp \? <HeaderAction href="\/settings\/support"/);
 });

@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { getPrincipal } from '@/lib/authz/server';
 import { guideFor, highlightsFor } from '@/lib/help/features';
-import { ROLE_LABELS } from '@/lib/authz/catalogue';
+import { decide, ROLE_LABELS } from '@/lib/authz/catalogue';
+import { pageOpens } from '@/lib/authz/page-areas';
 import { AskEnyoButton } from '@/components/enyo/AskEnyoButton';
 import { GuideBrowser } from '@/components/support/GuideBrowser';
 import { PageHeader, SectionCard } from '@/components/ui';
@@ -23,6 +24,8 @@ export default async function FeaturesPage() {
   const p = await getPrincipal();
   const highlights = highlightsFor(p);
   const groups = guideFor(p);
+  // A link only where its page lets this person in: the feature stays listed either way.
+  const opens = (href: string) => pageOpens(href, (k) => decide(p, k).allowed);
   const roles = p.roleSlugs.map((s) => ROLE_LABELS[s]).filter(Boolean);
   return (
     <div className="w-full max-w-6xl space-y-6 p-4 sm:p-8">
@@ -40,7 +43,7 @@ export default async function FeaturesPage() {
               <p className="mt-1 flex-1 text-sm text-[var(--ejo-text-muted)]">{h.text}</p>
               <p className="mt-2 text-xs text-[var(--ejo-text-muted)]"><span className="font-medium text-[var(--ejo-text)]">Where:</span> {h.where}</p>
               <div className="mt-3 flex flex-wrap gap-2">
-                <Link href={h.href} className="inline-flex min-h-9 items-center rounded-full border border-[var(--ejo-border)] px-3 text-xs font-medium text-[var(--ejo-text)] hover:border-[var(--ejo-primary)]/50">Open</Link>
+                {opens(h.href) ? <Link href={h.href} className="inline-flex min-h-9 items-center rounded-full border border-[var(--ejo-border)] px-3 text-xs font-medium text-[var(--ejo-text)] hover:border-[var(--ejo-primary)]/50">Open</Link> : null}
                 {h.try ? <AskEnyoButton question={h.try} label="Try it with Enyo" /> : null}
               </div>
             </article>
