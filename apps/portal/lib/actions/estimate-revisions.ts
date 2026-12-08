@@ -93,7 +93,7 @@ function done(jobCardId: string) {
 }
 
 export type RevisionView = {
-  id: string; number: number; name: string; status: string; statusLabel: string; reason: string; open: boolean;
+  id: string; number: number; name: string; status: string; statusLabel: string; reason: string; mdReturnReason: string | null; open: boolean;
   createdAt: Date; createdByName: string | null;
   submittedAt: Date | null; mdApprovedAt: Date | null; mdApprovedByName: string | null;
   customerNotifiedAt: Date | null; customerApprovedAt: Date | null; customerApprovedVia: string | null; customerApprovalNote: string | null; customerAnsweredByName: string | null;
@@ -142,7 +142,7 @@ export async function getEstimateRevisions(jobCardId: string): Promise<Revisions
       const change = revisionChange(r.lines, r.removals);
       const before = Array.isArray(r.before) ? (r.before as { description?: unknown; amount?: unknown; revisionNumber?: unknown }[]).map((b) => ({ description: String(b.description ?? ''), amount: b.amount == null ? null : Number(b.amount), revisionNumber: Number(b.revisionNumber ?? 1) })) : null;
       return {
-        id: r.id, number: r.number, name: revisionName(r.number), status: r.status, statusLabel: revisionStatusLabel(r.status), reason: r.reason, open: isOpenRevision(r.status),
+        id: r.id, number: r.number, name: revisionName(r.number), status: r.status, statusLabel: revisionStatusLabel(r.status), reason: r.reason, mdReturnReason: r.mdReturnReason, open: isOpenRevision(r.status),
         createdAt: r.createdAt, createdByName: people.get(r.createdById) ?? null,
         submittedAt: r.submittedAt, mdApprovedAt: r.mdApprovedAt, mdApprovedByName: r.mdApprovedById ? people.get(r.mdApprovedById) ?? null : null,
         customerNotifiedAt: r.customerNotifiedAt, customerApprovedAt: r.customerApprovedAt, customerApprovedVia: r.customerApprovedVia, customerApprovalNote: r.customerApprovalNote,
@@ -331,7 +331,7 @@ export async function sendEstimateRevisionBack(revisionId: string, reasonRaw: st
   const reason = clean(reasonRaw, 300);
   if (reason.length < 3) throw new RevisionError('Say what needs to change.');
   if (rev.status !== 'SUBMITTED' && rev.status !== 'MD_APPROVED') throw new RevisionError('Only a revision waiting for approval can be sent back.');
-  const moved = await prisma.estimateRevision.updateMany({ where: { id: rev.id, status: rev.status, customerApprovedAt: null, customerDeclinedAt: null }, data: { status: 'DRAFT', submittedAt: null, mdApprovedAt: null, mdApprovedById: null, customerNotifiedAt: null } });
+  const moved = await prisma.estimateRevision.updateMany({ where: { id: rev.id, status: rev.status, customerApprovedAt: null, customerDeclinedAt: null }, data: { status: 'DRAFT', submittedAt: null, mdApprovedAt: null, mdApprovedById: null, customerNotifiedAt: null, mdReturnReason: reason } });
   if (moved.count !== 1) throw new RevisionError('This revision was changed by someone else just now. Refresh the page.');
   await prisma.estimateApprovalLink.updateMany({ where: { revisionId: rev.id, usedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
   await writeAuditLog({ userId: user.id, action: 'estimate.revision_sent_back', entityType: 'JobCard', entityId: job.id, metadata: { revision: rev.number, reason } });
