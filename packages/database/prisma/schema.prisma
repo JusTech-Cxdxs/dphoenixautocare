@@ -1275,6 +1275,8 @@ model EstimateRevision {
   estimateId  String
   number      Int
   reason      String
+  // The MD’s latest instruction when this revision is sent back for changes.
+  mdReturnReason String?
   status      String   @default("DRAFT")
   // Approved lines this revision asks to remove: [{ id, description, amount, reason }].
   removals    Json     @default("[]")
