@@ -208,6 +208,10 @@ test('pageOpens follows the guards: the most specific section, both halves of a 
   assert.equal(desk('/settings/support'), false, 'support.manage alone is not enough: the /settings section needs admin.settings.manage');
   assert.equal(md('/settings/support'), true);
   assert.equal(desk('/crm'), true);
+  // Edition features are hidden for everyone, even when the role permission exists.
+  for (const href of ['/workshop/external-procurement', '/data-requests', '/news', '/roadmap', '/support/speak-up', '/data-exchange/sap']) {
+    assert.equal(md(href), false, `${href} is switched off in this edition`);
+  }
 });
 
 test('What I can do here: a technician is never offered a link to a page that refuses them', () => {
