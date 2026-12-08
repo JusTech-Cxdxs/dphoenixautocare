@@ -41,7 +41,7 @@ The staff project's build (`npm run vercel:portal`) runs these steps on every
        `MASTER_ADMIN_PASSWORD`. It has no branch and no staff ID, so it never
        takes `DPA-DPA-0001`.
    - **Any organisation already there.** It does nothing and says so:
-     `[first-install] Skipped: the database already has 1 organisation(s);
+     `[first-install] Skipped: the database already has 1 organisation;
      nothing is created or changed.`
    - **No organisation and `MASTER_ADMIN_EMAIL` or `MASTER_ADMIN_PASSWORD`
      missing.** The deploy **stops** with `[first-install] FAILED — …`. An
