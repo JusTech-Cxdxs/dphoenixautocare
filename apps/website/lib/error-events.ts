@@ -92,6 +92,8 @@ export async function recordErrorEvent(input: {
  */
 export async function logCustomerError(where: string, err: unknown): Promise<string> {
   const ref = newRef();
+  // The demo's withheld email (lib/mail/withhold-rule.ts) is by design, not an error.
+  if (err instanceof Error && err.name === 'EmailWithheldError') return ref;
   const e = err as { name?: string; message?: string; code?: string; stack?: string };
   console.error(JSON.stringify({ level: 'error', app: 'website', ref, where, at: new Date().toISOString(), name: e?.name, code: e?.code, message: redact(String(e?.message ?? err)), stack: e?.stack ? redact(e.stack.split('\n').slice(0, 6).join(' | ')) : undefined }));
   let h: Headers | null = null;

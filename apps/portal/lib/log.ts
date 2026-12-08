@@ -24,6 +24,8 @@ function describe(value: unknown): unknown {
 }
 
 export function logFailure(message: string, ...details: unknown[]): void {
+  // The demo's withheld email (lib/mail/withhold-rule.ts) is by design, not a failure.
+  if (details.some((d) => d instanceof Error && d.name === 'EmailWithheldError')) return;
   // eslint-disable-next-line no-console
   console.error(JSON.stringify({ level: 'error', at: new Date().toISOString(), message: clean(message), details: details.map(describe) }));
 }

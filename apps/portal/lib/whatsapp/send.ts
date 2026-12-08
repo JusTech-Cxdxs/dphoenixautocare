@@ -6,6 +6,9 @@ import { issueDocumentLink } from '@/lib/document-links';
 import { documentPdfFileName, type DocumentKind } from '@/lib/document-links-core';
 import { logFailure } from '@/lib/log';
 import { VERIFIED_STAFF_WHERE } from '@/lib/staff-status';
+import { isDemoOrganisation } from '@/lib/demo/demo-organisations';
+
+const DEMO_SKIP = 'Not sent: the demo never sends real WhatsApp messages.';
 
 /**
  * Automatic WhatsApp messages from the staff portal (server only, never a
@@ -79,6 +82,11 @@ async function linkCreator(organisationId: string, preferred: string | null): Pr
 async function deliver(cfg: WhatsAppCloudConfig, o: { organisationId: string; key: WhatsAppTemplateKey; number: string; values: Record<string, string | undefined>; document?: WhatsAppDocument; related: Related }): Promise<WhatsAppSent> {
   const t = templateFor(o.key);
   if (!t) return { status: 'FAILED', message: 'Unknown WhatsApp template.' };
+  // The demo never sends a real WhatsApp message (from the one business number): recorded as skipped, never as sent.
+  if (await isDemoOrganisation(o.organisationId).catch(() => false)) {
+    await record({ organisationId: o.organisationId, key: o.key, number: o.number, status: 'SKIPPED', error: DEMO_SKIP, related: o.related });
+    return { status: 'SKIPPED', message: DEMO_SKIP };
+  }
   let document: { link: string; filename: string } | null = null;
   if (t.header === 'DOCUMENT') {
     if (!o.document) return { status: 'FAILED', message: 'The PDF for this message is missing.' };

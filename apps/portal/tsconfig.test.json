@@ -18,6 +18,7 @@
     "lib/authz/catalogue.ts",
     "lib/governance/data-inventory.ts",
     "lib/integrity-core.ts",
+    "lib/mail/withhold-rule.ts",
     "lib/staff-roles.ts"
   ]
 }
