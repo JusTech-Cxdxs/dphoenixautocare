@@ -128,7 +128,7 @@ export default async function DashboardPage() {
   ]);
   const approvals = notifications.filter(isApproval);
   // Unique destinations, role-specific first, at most ten.
-  const allowedQuick = QUICK.filter((q, i) => quickAllowed[i] && inView(q.href) && pageOpens(q.href, (key) => decide(principal, key).allowed) && QUICK.findIndex((x) => x.href === q.href) === i && (doesSupport || q.href !== '/crm/support/new'));
+  const allowedQuick = QUICK.filter((q, i) => quickAllowed[i] && inView(q.href) && pageOpens(q.href, (key) => decide(principal, key).allowed, principal) && QUICK.findIndex((x) => x.href === q.href) === i && (doesSupport || q.href !== '/crm/support/new'));
   const forEveryone = (q: (typeof QUICK)[number]) => q.href === '/support/help' || q.href === '/support/features';
   const quick = [...allowedQuick.filter((q) => !forEveryone(q)).slice(0, 8), ...allowedQuick.filter(forEveryone)];
   // Demo people are named after their role ("Managing Director", "Front Desk"),
@@ -175,7 +175,7 @@ export default async function DashboardPage() {
 
       {seesWorkshop && inView('/workshop') ? (
         <div className="ejo-stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-5">
-          {stats.filter((s) => pageOpens(s.href, (key) => decide(principal, key).allowed)).map((s) => <StatTile key={s.label} icon={s.icon} label={s.label} value={s.value} href={s.href} />)}
+          {stats.filter((s) => pageOpens(s.href, (key) => decide(principal, key).allowed, principal)).map((s) => <StatTile key={s.label} icon={s.icon} label={s.label} value={s.value} href={s.href} />)}
         </div>
       ) : null}
 
@@ -196,7 +196,7 @@ export default async function DashboardPage() {
         <div className="mb-6">
           <h2 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ejo-text-muted)]"><Icon name="user" size={13} />My numbers this month</h2>
           <div className="ejo-stagger grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4" aria-label="My numbers">
-            {myNumbers.filter((t) => pageOpens(t.href, (key) => decide(principal, key).allowed)).map((t) => (
+            {myNumbers.filter((t) => pageOpens(t.href, (key) => decide(principal, key).allowed, principal)).map((t) => (
               <StatTile key={t.label} icon={t.icon as IconName} label={t.label} value={t.value} hint={t.hint} href={t.href} decimals={t.decimals} suffix={t.suffix} tone={t.tone ?? 'brand'} emphasis={t.tone === 'warning'} />
             ))}
           </div>
