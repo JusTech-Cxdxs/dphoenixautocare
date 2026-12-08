@@ -436,6 +436,8 @@ test('a role change and an invitation sent at the same moment never give the Fro
     const after = await db().user.findUniqueOrThrow({ where: { id: u.id }, select: { hasLogin: true, roles: { select: { role: { select: { slug: true } } } } } });
     const slugs = after.roles.map((r) => r.role.slug);
     if (after.hasLogin && slugs.some((x) => x !== 'technician')) bad.push(`${i}: login with ${slugs.join(',')}`);
+    // One of the two always went through (the race was real): a login, or the Manager role on a record without one.
+    if (!after.hasLogin && !slugs.includes('workshop-manager')) bad.push(`${i}: neither post went through (${slugs.join(',')})`);
   }
   expect(bad, 'no Front Desk login with a role other than Technician').toEqual([]);
   await ctx.close();
