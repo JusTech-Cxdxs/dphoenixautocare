@@ -218,6 +218,12 @@ Check the address, email, website and hotlines the seed filled in.
 - colours, if they were changed. The logo is part of the app, not the
   database, so it comes back by itself.
 
+**Roles.** A new installation runs on two roles: Owner / MD and Front Desk
+(Admin). Today's live database has other roles switched on because people
+hold them. After the clean start, the MD switches on again each other role
+the workshop uses: **Roles → Other roles → Switch on**. Do Technician first;
+until then the Front Desk's staff list says "No role to choose yet".
+
 **People.** Every member of staff, from scratch:
 
 1. Owner / MD;

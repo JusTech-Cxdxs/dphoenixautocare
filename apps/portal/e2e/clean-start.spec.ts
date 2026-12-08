@@ -91,7 +91,7 @@ async function setPasswordFromLink(browser: Browser, link: string, email: string
   return { ctx, page };
 }
 
-type Job = { desk: { email: string; password: string; name: string }; md: { email: string; password: string }; tech: { id: string; name: string; email?: string; password?: string }; customer: { name: string; email: string }; plate: string; approval: 'phone' | 'link' };
+type Job = { desk: { email: string; password: string; name: string }; md: { email: string; password: string }; tech: { id: string; name: string; email?: string; password?: string }; customer: { name: string; email: string }; plate: string; approval: 'phone' | 'link'; deposit: boolean };
 
 /** One whole job, from check-in to release, through the app. Returns the Job Card's id. */
 async function runOneJob(browser: Browser, request: import('@playwright/test').APIRequestContext, job: Job): Promise<string> {
@@ -182,11 +182,15 @@ async function runOneJob(browser: Browser, request: import('@playwright/test').A
     if (SHOTS) await cp.screenshot({ path: join(SHOTS, `${PHASE}-13-customer-approves.png`), fullPage: true });
     await cust.close();
     await page.goto(url);
+    // Let the page finish loading (its buttons work only once its scripts have run).
+    await page.waitForLoadState('networkidle');
   } else {
     await page.getByText('Customer approved by phone').click();
     await page.locator('input[name="spokeWith"]').fill(job.customer.name);
     await page.getByRole('button', { name: 'Record approval by phone' }).click();
   }
+  // Where the organisation asks for a deposit, the work starts once it is paid.
+  if (job.deposit) await recordPayment(page, 'DEPOSIT', 'BANK_TRANSFER', 'Deposit');
   await expectStatus(page, 'In Progress');
 
   // Work done → QC by the MD → ready → payment → release by the MD.
@@ -197,7 +201,7 @@ async function runOneJob(browser: Browser, request: import('@playwright/test').A
   await page.goto(url);
   await page.getByTestId('flow-ready').getByRole('button', { name: 'QC passed: ready for collection' }).click();
   await waitOutcome(page, /status=flow-ready/);
-  await recordPayment(page, 'FULL', 'CASH', 'Paid at collection');
+  await recordPayment(page, job.deposit ? 'REMAINING' : 'FULL', 'CASH', 'Paid at collection');
   await shot(page, '14-paid');
   await releaseVehicle(md.page, id, 'Ada Driver');
   await expect(md.page.locator('#status-panel').locator('span').first()).toHaveText('Checked Out', { timeout: 30_000 });
@@ -215,7 +219,7 @@ test.describe('before the reset: the demo in use, by its own people', () => {
 
   test('the demo people run a whole job: check-in with a photo, estimate sent, approval, QC, invoice, receipt, release', async ({ browser, request }) => {
     expect(password.length, 'DEMO_STAFF_PASSWORD is set as on the live site').toBeGreaterThanOrEqual(8);
-    const org = await db().organisation.findUniqueOrThrow({ where: { slug: DEMO_ORG_SLUG }, select: { id: true, isDemo: true } });
+    const org = await db().organisation.findUniqueOrThrow({ where: { slug: DEMO_ORG_SLUG }, select: { id: true, isDemo: true, depositRequired: true } });
     expect(org.isDemo).toBe(true);
     const deskP = demoPerson('receptionist', 'VI');
     const mdP = demoPerson('executive');
@@ -224,11 +228,11 @@ test.describe('before the reset: the demo in use, by its own people', () => {
     const custP = DEMO_CUSTOMERS.find((c) => c.kind === 'INDIVIDUAL')!;
     const customer = await db().customer.findFirstOrThrow({ where: { email: custP.email, organisationId: org.id }, select: { id: true, fullName: true } });
     const plate = `DMO${Date.now().toString(36).slice(-3).toUpperCase()}AA`.slice(0, 8);
-    await db().customerVehicle.create({ data: { customerId: customer.id, plateNumber: plate, make: 'Toyota', model: 'Corolla', year: 2019, mileage: 61000 } });
+    await db().customerVehicle.create({ data: { customerId: customer.id, plateNumber: plate, make: 'Toyota', model: 'Corolla', year: 2019, vehicleType: 'PASSENGER', mileage: 61000 } });
     const id = await runOneJob(browser, request, {
       desk: { email: deskP.email, password, name: deskP.name }, md: { email: mdP.email, password },
       tech: { id: tech.id, name: techP.name, email: techP.email, password },
-      customer: { name: customer.fullName, email: custP.email }, plate, approval: 'phone',
+      customer: { name: customer.fullName, email: custP.email }, plate, approval: 'phone', deposit: org.depositRequired,
     });
     const job = await db().jobCard.findUniqueOrThrow({ where: { id }, select: { jobNumber: true, status: true, invoice: { select: { invoiceNumber: true } }, payments: { select: { receiptNumber: true } }, photos: { select: { objectPath: true } } } });
     expect(job.status).toBe('CHECKED_OUT');
@@ -288,8 +292,14 @@ test.describe('after the reset: a fresh installation', () => {
     await md.ctx.close();
   });
 
-  test('the MD adds the Front Desk (Admin) with an on-screen link; the Front Desk signs in', async ({ browser }) => {
+  test('the MD switches on the Technician role, adds the Front Desk (Admin) with an on-screen link; the Front Desk signs in', async ({ browser }) => {
     const { ctx, page } = await signedIn(browser, MD.email, MD.password);
+    // A new installation runs on two roles (Owner / MD, Front Desk); every other role is
+    // switched off until the MD switches it on (Roles → Other roles).
+    await page.goto('/roles');
+    await page.getByRole('button', { name: 'Switch on Technician', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Switch off Technician', exact: true })).toBeVisible();
+    await shot(page, '035-technician-switched-on');
     await page.goto('/users/new');
     const form = page.locator('#add-staff');
     await form.getByLabel('Full name').fill(DESK.name);
@@ -335,11 +345,12 @@ test.describe('after the reset: a fresh installation', () => {
     const customer = await db().customer.findFirstOrThrow({ where: { email: CUSTOMER.email }, select: { id: true } });
     // The vehicle (registering one has its own spec); the first vehicle of the installation.
     const plate = `LAG${tag.slice(-3).toUpperCase()}AA`.slice(0, 8);
-    await db().customerVehicle.create({ data: { customerId: customer.id, plateNumber: plate, make: 'Toyota', model: 'Camry', year: 2018, mileage: 61000 } });
+    await db().customerVehicle.create({ data: { customerId: customer.id, plateNumber: plate, make: 'Toyota', model: 'Camry', year: 2018, vehicleType: 'PASSENGER', mileage: 61000 } });
     const tech = await db().user.findFirstOrThrow({ where: { fullName: TECH }, select: { id: true } });
     S.jobId = await runOneJob(browser, request, {
       desk: { email: DESK.email, password: DESK.password, name: DESK.name }, md: { email: MD.email, password: MD.password },
       tech: { id: tech.id, name: TECH }, customer: CUSTOMER, plate, approval: 'link',
+      deposit: (await db().organisation.findUniqueOrThrow({ where: { slug: REAL_ORG_SLUG }, select: { depositRequired: true } })).depositRequired,
     });
     const job = await db().jobCard.findUniqueOrThrow({ where: { id: S.jobId }, select: { jobNumber: true, status: true, estimate: { select: { status: true } }, invoice: { select: { invoiceNumber: true } }, payments: { select: { receiptNumber: true } }, photos: { select: { objectPath: true } } } });
     const staff = await db().user.findMany({ where: { employeeId: { not: null } }, orderBy: { createdAt: 'asc' }, select: { fullName: true, employeeId: true } });
