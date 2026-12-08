@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decide, isPlatformOnlyKey, PERMISSIONS, PLATFORM_KEYS, PLATFORM_ONLY_KEYS, ROLE_GRANTS, scopeFor, withheldFor, type PermissionKey, type Principal } from '../lib/authz/catalogue';
-import { frontDeskMayGiveRole, inTechnicianPicker, loginRoleAllowed, loginRoleRefusal, LOGIN_ROLES_WITHOUT_PEOPLE_MANAGEMENT, looksLikeTestLeftover, roleRefusal, ROLE_NOT_SET, technicianPickerWhere, TECHNICIAN_PICKER_ROLES } from '../lib/staff-roles';
+import { customerLooksLikeTest, hasExampleAddress, frontDeskMayGiveRole, inTechnicianPicker, loginRoleAllowed, loginRoleRefusal, LOGIN_ROLES_WITHOUT_PEOPLE_MANAGEMENT, looksLikeTestLeftover, roleRefusal, ROLE_NOT_SET, technicianPickerWhere, TECHNICIAN_PICKER_ROLES } from '../lib/staff-roles';
 
 const root = join(__dirname, '..', '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -240,4 +240,28 @@ test('the platform account is pointed to Organisation → Owner / MD while there
   assert.match(read('app/(app)/access-denied/page.tsx'), /<NoOwnerPointer/);
   assert.match(read('app/(app)/dashboard/page.tsx'), /<NoOwnerPointer/);
   assert.match(fn('lib/actions/first-owner.ts', 'platformOwnerMissing'), /if \(!p\.isSuperAdmin\) return null;/);
+});
+
+test('a login and a role change on the same person queue on the person row and check again inside', () => {
+  const give = fn('lib/actions/users-admin.ts', 'giveLogin');
+  assert.match(give, /await lockRows\(tx, 'user', \[user\.id\]\);[\s\S]*?if \(!now \|\| now\.hasLogin\)[\s\S]*?await loginRoleCheck\(tx\);[\s\S]*?hasLogin: true/);
+  // The audit trail names the role(s) the person really has, not the Technician default.
+  assert.match(give, /role: given\.join\(', '\)/);
+  const setRole = fn('lib/actions/users-admin.ts', 'setRecordRole');
+  assert.match(setRole, /await lockRows\(tx, 'user', \[user\.id\]\);[\s\S]*?if \(!now \|\| now\.hasLogin\) throw[\s\S]*?tx\.userRole\.create/);
+});
+
+test('the last role cannot be removed on Users', () => {
+  assert.match(fn('lib/actions/users-admin.ts', 'removeRole'), /held\.length <= 1\) throw new Error\('Everyone needs at least one role\. Add the new role first, then remove this one\.'\)/);
+});
+
+test('the Organisation check lists a customer only when clearly test data; an example.com address alone is counted', () => {
+  assert.equal(customerLooksLikeTest('chinedu.okafor@example.com', 'Chinedu Okafor'), false);
+  assert.equal(customerLooksLikeTest('chinedu@example.org', 'Chinedu Okafor'), false);
+  assert.equal(customerLooksLikeTest('ada@e2e.test', 'Ada Customer'), true);
+  assert.equal(customerLooksLikeTest('x@no-login.invalid', 'Musa Bello'), true);
+  assert.equal(customerLooksLikeTest('ade@mail.ng', 'Test Customer'), true);
+  assert.equal(customerLooksLikeTest('', 'Ademola Okonkwo'), false);
+  assert.equal(hasExampleAddress('Chinedu@Example.com'), true);
+  assert.match(fn('lib/actions/first-owner.ts', 'getOrganisationCheck'), /exampleAddressCustomers: /);
 });

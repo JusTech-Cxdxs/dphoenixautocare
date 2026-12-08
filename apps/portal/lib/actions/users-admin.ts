@@ -161,6 +161,10 @@ export async function removeRole(userId: string, roleId: string): Promise<void> 
   const removed = await prisma.$transaction(async (tx) => {
     await lockRows(tx, 'role', [roleId]);
     if (role.isSuperAdmin && (await tx.userRole.count({ where: { roleId } })) <= 1) throw new Error('This is the last Master Administrator — the platform must always have one.');
+    // Everyone keeps at least one role (it decides what they may do and which lists offer them).
+    await lockRows(tx, 'user', [userId]);
+    const held = await tx.userRole.findMany({ where: { userId }, select: { roleId: true } });
+    if (held.some((h: { roleId: string }) => h.roleId === roleId) && held.length <= 1) throw new Error('Everyone needs at least one role. Add the new role first, then remove this one.');
     // Only when it would leave no ACTIVE Administrator: taking the role from a
     // deactivated former administrator is always fine.
     if (role.slug === 'administrator') {
@@ -391,22 +395,33 @@ async function giveLogin(userId: string, emailRaw: string, mode: 'admin' | 'reco
   if (clash && clash.id !== user.id) throw new Error('Someone already has that email address.');
   const unusable = await hashPassword(randomBytes(32).toString('hex'));
   const role = mode === 'records' ? await workshopStaffRole(user.organisationId) : null;
-  if (mode === 'records') {
-    // "Send the invitation" from Staff records: a login with the record's role. Without people management, Technician only.
-    const held = await prisma.userRole.findMany({ where: { userId: user.id }, select: { role: { select: { slug: true, name: true } } } });
-    const loginRefusal = loginRoleRefusal(held.map((h) => h.role), await allows('admin.users.manage'));
+  const managesPeople = mode === 'records' ? await allows('admin.users.manage') : true;
+  // "Send the invitation" from Staff records: a login with the record's role. Without people management, Technician only.
+  const loginRoleCheck = async (db: Pick<typeof prisma, 'userRole'>) => {
+    if (mode !== 'records') return;
+    const held = await db.userRole.findMany({ where: { userId: user.id }, select: { role: { select: { slug: true, name: true } } } });
+    const loginRefusal = loginRoleRefusal(held.map((h: { role: { slug: string; name: string } }) => h.role), managesPeople);
     if (loginRefusal) throw new Error(loginRefusal);
-  }
-  await prisma.$transaction(async (tx) => {
+  };
+  await loginRoleCheck(prisma);
+  const given = await prisma.$transaction(async (tx) => {
+    // The person's row is locked, then the login and the roles are read again inside: a role changed at the
+    // same moment (Staff records "Save details") waits, or is seen here and refused.
+    await lockRows(tx, 'user', [user.id]);
+    const now = await tx.user.findUnique({ where: { id: user.id }, select: { hasLogin: true } });
+    if (!now || now.hasLogin) throw new Error(`${user.fullName} already has a login.`);
+    await loginRoleCheck(tx);
     await tx.user.update({ where: { id: user.id }, data: { email, emailVerified: false, hasLogin: true, isActive: true } });
     if (!(await tx.account.count({ where: { userId: user.id, providerId: 'credential' } }))) await tx.account.create({ data: { userId: user.id, accountId: user.id, providerId: 'credential', password: unusable } });
     // From the Front Desk: someone with no role yet gets the workshop's Technician role (when switched on).
     if (role && !(await tx.userRole.count({ where: { userId: user.id } }))) await tx.userRole.create({ data: { userId: user.id, roleId: role.id } });
+    // The role(s) the person actually has now, for the audit trail.
+    return (await tx.userRole.findMany({ where: { userId: user.id }, select: { role: { select: { name: true } } } })).map((h: { role: { name: string } }) => h.role.name);
   }).catch((err) => {
     if (isUniqueClashOn(err, 'email')) throw new Error('Someone already has that email address.');
     throw err;
   });
-  await writeAuditLog({ userId: p.userId, action: 'user.login_given', entityType: 'User', entityId: user.id, metadata: { person: user.fullName, email, ...(role ? { role: role.name } : {}) } });
+  await writeAuditLog({ userId: p.userId, action: 'user.login_given', entityType: 'User', entityId: user.id, metadata: { person: user.fullName, email, ...(given.length ? { role: given.join(', ') } : {}) } });
   const emailSent = await sendStaffAccessEmail(user.id, 'welcome');
   revalidatePath('/users');
   revalidatePath('/workshop/staff');
@@ -601,6 +616,11 @@ async function setRecordRole({ p, user }: { p: { userId: string; roleSlugs: stri
   if (held.length === 1 && held[0]!.roleId === r.id) return;
   if (held.some((h: { role: { slug: string; permissions: { permission: { key: string } }[] } }) => !frontDeskMayGiveRole(h.role.slug, h.role.permissions.map((x) => x.permission.key)))) throw new Error(`${user.fullName}'s role is changed by the MD on Users.`);
   await prisma.$transaction(async (tx) => {
+    // The person's row is locked, then read again: a login given at the same moment ("Send the invitation")
+    // waits for this, or this waits for it and then refuses (a record with a login is the MD's on Users).
+    await lockRows(tx, 'user', [user.id]);
+    const now = await tx.user.findUnique({ where: { id: user.id }, select: { hasLogin: true } });
+    if (!now || now.hasLogin) throw new Error(`${user.fullName} now has a login: the MD changes their role on Users.`);
     await tx.userRole.deleteMany({ where: { userId: user.id } });
     await tx.userRole.create({ data: { userId: user.id, roleId: r.id } });
   });

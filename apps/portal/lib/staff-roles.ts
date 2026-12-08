@@ -79,6 +79,28 @@ export function looksLikeTestLeftover(email: string | null | undefined, name: st
   return /(^|[^a-z0-9])(test|demo|e2e)($|[^a-z0-9])/.test(n);
 }
 
+/** A whole-word test, demo or e2e in a name (not "Ademola", "Testimony"). */
+export function nameLooksLikeTest(name: string | null | undefined): boolean {
+  return /(^|[^a-z0-9])(test|demo|e2e)($|[^a-z0-9])/.test((name ?? '').toLowerCase());
+}
+
+/**
+ * Customers, vehicles and job cards on the Organisation check: listed only
+ * when clearly test data — a test word in the name, or an @e2e.test /
+ * @no-login.invalid address. An example.com / example.org address alone is
+ * NOT enough (staff may type one as a placeholder for a real customer):
+ * such customers are counted, never listed.
+ */
+export function customerLooksLikeTest(email: string | null | undefined, name: string | null | undefined): boolean {
+  const e = (email ?? '').trim().toLowerCase();
+  if (e.endsWith('@e2e.test') || e.endsWith('@no-login.invalid')) return true;
+  return nameLooksLikeTest(name);
+}
+export function hasExampleAddress(email: string | null | undefined): boolean {
+  const e = (email ?? '').trim().toLowerCase();
+  return e.endsWith('@example.com') || e.endsWith('@example.org');
+}
+
 /**
  * The roles a LOGIN may be given with by someone who does not manage people
  * (the Front Desk on Workshop → Staff records). Before Part A an invitation

@@ -50,7 +50,7 @@ export default async function OrganisationCheckPage() {
   return (
     <div className="p-4 sm:p-8">
       <PageTitle icon="search">Organisation check</PageTitle>
-      <p className="mb-6 mt-1 max-w-2xl text-sm text-[var(--ejo-text-muted)]">Read-only: what is in {check.organisation.name} now. Nothing here changes or deletes anything. Customers, vehicles and job cards are counted only: their details are the business’s, so only rows that look like test leftovers (a test address, or the word test, demo or e2e in the name; up to 20 of the newest) are listed. “Looks like a test leftover” is a hint only; a clean-up is decided separately.</p>
+      <p className="mb-6 mt-1 max-w-2xl text-sm text-[var(--ejo-text-muted)]">Read-only: what is in {check.organisation.name} now. Nothing here changes or deletes anything. Customers, vehicles and job cards are counted only: their details are the business’s, so only rows that are clearly test data (an @e2e.test address, or the word test, demo or e2e in the name; up to 20 of the newest) are listed; an example.com address alone is only counted. “Looks like a test leftover” is a hint only; a clean-up is decided separately.</p>
       <SubNav tabs={organisationTabs(true)} active="/organisation/check" label="Organisation" />
 
       <div className="max-w-5xl space-y-6">
@@ -93,6 +93,7 @@ export default async function OrganisationCheckPage() {
         </section>
 
         <Recent title="Customers that look like test leftovers" rows={check.customers} testId="check-customers" />
+        {check.exampleAddressCustomers ? <p className="text-sm text-[var(--ejo-text-muted)] lg:col-span-full" data-testid="check-example-customers">{check.exampleAddressCustomers} {check.exampleAddressCustomers === 1 ? 'customer has' : 'customers have'} an example.com address — not listed (it may stand in for a real customer).</p> : null}
         <Recent title="Vehicles that look like test leftovers" rows={check.vehicles} testId="check-vehicles" />
         <Recent title="Job cards that look like test leftovers" rows={check.jobCards} testId="check-job-cards" />
       </div>

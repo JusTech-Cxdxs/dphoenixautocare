@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { test, expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { CUSTOMER, MASTER, ORGANISATION_SLUG, SOLO_OWNER } from './people';
@@ -33,8 +33,9 @@ const TECH_LOGIN = `Sola Firstlogin${tag}`;
 const TECH_LOGIN_EMAIL = `first.tech.${tag}@e2e.test`;
 const MANAGER_REC = `Bode Firstmanager${tag}`;
 const MANAGER_EMAIL = `first.manager.${tag}@e2e.test`;
-const S = { link: '', newLink: '', deskLink: '', ownerIdsWereActive: [] as string[], realCustomerId: '' };
+const S = { link: '', newLink: '', deskLink: '', ownerIdsWereActive: [] as string[], realCustomerId: '', exampleCustomerId: '' };
 const REAL_CUSTOMER = `Ademola Okonkwo${tag}`;
+const EXAMPLE_CUSTOMER = { name: `Chinedu Okafor${tag}`, email: `chinedu.okafor.${tag}@example.com` };
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 
 async function shot(page: Page, name: string) {
@@ -48,6 +49,14 @@ async function platformContext(browser: Browser, phone = false): Promise<{ ctx: 
   const page = await ctx.newPage();
   await signIn(page, MASTER.email, MASTER.password);
   return { ctx, page };
+}
+
+/** Open a staff record's "Change details or send an invitation" (a <details>), whatever state it is in. */
+async function openRecord(row: Locator) {
+  const details = row.locator('details').filter({ has: row.page().getByText('Change details or send an invitation') }).first();
+  await expect(details).toBeVisible();
+  await details.evaluate((d) => { (d as HTMLDetailsElement).open = true; });
+  await expect(details.locator('input:not([type=hidden])').first()).toBeVisible();
 }
 
 /** Set a password from a one-time link in a fresh browser (nobody signed in), then sign in with it. */
@@ -74,14 +83,17 @@ test.beforeAll(async () => {
   await db().session.deleteMany({ where: { userId: { in: S.ownerIdsWereActive } } });
   // A real-looking customer (no test word, no test address): the Organisation check must only count it.
   S.realCustomerId = (await db().customer.create({ data: { organisationId: org.id, fullName: REAL_CUSTOMER, phone: '0803 555 0101' }, select: { id: true } })).id;
+  // A real-looking customer typed with a placeholder example.com address: counted, never listed.
+  S.exampleCustomerId = (await db().customer.create({ data: { organisationId: org.id, fullName: EXAMPLE_CUSTOMER.name, email: EXAMPLE_CUSTOMER.email }, select: { id: true } })).id;
 });
 
 test.afterAll(async () => {
-  const mine = await db().user.findMany({ where: { OR: [{ email: { in: [MD.email, DESK.email, TECH_LOGIN_EMAIL, MANAGER_EMAIL] } }, { fullName: { in: [TECH, TECH_LOGIN, MANAGER_REC] } }] }, select: { id: true } });
+  const mine = await db().user.findMany({ where: { OR: [{ email: { in: [MD.email, DESK.email, TECH_LOGIN_EMAIL, MANAGER_EMAIL] } }, { fullName: { in: [TECH, TECH_LOGIN, MANAGER_REC] } }, { fullName: { startsWith: `Race Firsttech${tag}` } }] }, select: { id: true } });
   await db().user.updateMany({ where: { id: { in: mine.map((m) => m.id) } }, data: { isActive: false } });
   await db().session.deleteMany({ where: { userId: { in: mine.map((m) => m.id) } } });
   await db().user.updateMany({ where: { id: { in: S.ownerIdsWereActive } }, data: { isActive: true } });
   if (S.realCustomerId) await db().customer.delete({ where: { id: S.realCustomerId } }).catch(() => undefined);
+  if (S.exampleCustomerId) await db().customer.delete({ where: { id: S.exampleCustomerId } }).catch(() => undefined);
 });
 
 test('the platform account still has no access to people, customers, job cards or money', async ({ browser }) => {
@@ -361,12 +373,12 @@ test('the Front Desk adds a technician staff record with the role from the picke
   expect(mgr.hasLogin).toBe(false);
   // "Send the invitation" later: not offered for the Manager record, and refused if posted anyway.
   const mgrRow = page.getByTestId('staff-record').filter({ hasText: MANAGER_REC });
-  await mgrRow.getByText('Change details or send an invitation').click();
+  await openRecord(mgrRow);
   await expect(mgrRow.getByTestId('staff-record-invite')).toHaveCount(0);
   await expect(mgrRow.getByTestId('staff-record-invite-md-only')).toContainText(`Only the MD can give a login with the ${managerRole.name} role`);
   await page.goto(`/workshop/staff?q=${encodeURIComponent(TECH)}`);
   const techRow = page.getByTestId('staff-record').filter({ hasText: TECH });
-  await techRow.getByText('Change details or send an invitation').click();
+  await openRecord(techRow);
   const invite = techRow.getByTestId('staff-record-invite');
   await invite.locator('input[name="userId"]').evaluate((el, id) => { (el as HTMLInputElement).value = id; }, mgr.id);
   await invite.getByLabel(`Email for ${TECH}`).fill(MANAGER_EMAIL);
@@ -399,13 +411,43 @@ test('the Front Desk adds a technician staff record with the role from the picke
   await ctx.close();
 });
 
+test('a role change and an invitation sent at the same moment never give the Front Desk a Manager login', async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await signIn(page, DESK.email, DESK.password);
+  const org = await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { id: true } });
+  const roleOf = (slug: string) => db().role.findUniqueOrThrow({ where: { organisationId_slug: { organisationId: org.id, slug } }, select: { id: true } });
+  const tech = await roleOf('technician');
+  const manager = await roleOf('workshop-manager');
+  const bad: string[] = [];
+  for (let i = 0; i < 10; i++) {
+    const name = `Race Firsttech${tag} ${i}`;
+    const u = await db().user.create({ data: { email: `race-${tag}-${i}@no-login.invalid`, fullName: name, organisationId: org.id, accountType: 'EMPLOYEE', hasLogin: false, emailVerified: false, isActive: true }, select: { id: true } });
+    await db().userRole.create({ data: { userId: u.id, roleId: tech.id } });
+    await page.goto(`/workshop/staff?q=${encodeURIComponent(name)}`);
+    const row = page.getByTestId('staff-record').filter({ hasText: name });
+    const fields = (testId: string) => row.getByTestId(testId).evaluate((f) => [...new FormData(f as HTMLFormElement).entries()].map(([k, v]) => [k, String(v)] as [string, string]));
+    const details = (await fields('staff-record-details')).map(([k, v]) => [k, k === 'roleId' ? manager.id : v]);
+    const invite = (await fields('staff-record-invite')).map(([k, v]) => [k, k === 'email' ? `race.${tag}.${i}@e2e.test` : v]);
+    await page.evaluate(async ({ details, invite, delay }) => {
+      const post = (f: string[][]) => { const fd = new FormData(); for (const [k, v] of f) fd.append(k!, v!); return fetch('/workshop/staff', { method: 'POST', body: fd, redirect: 'manual' }).then((r) => r.status); };
+      await Promise.all([post(invite), new Promise((r) => setTimeout(r, delay)).then(() => post(details))]);
+    }, { details, invite, delay: [0, 0, 5, 10, 20, 30, 40, 60, 80, 120][i]! });
+    const after = await db().user.findUniqueOrThrow({ where: { id: u.id }, select: { hasLogin: true, roles: { select: { role: { select: { slug: true } } } } } });
+    const slugs = after.roles.map((r) => r.role.slug);
+    if (after.hasLogin && slugs.some((x) => x !== 'technician')) bad.push(`${i}: login with ${slugs.join(',')}`);
+  }
+  expect(bad, 'no Front Desk login with a role other than Technician').toEqual([]);
+  await ctx.close();
+});
+
 test('the MD gives the Manager record a login (only the MD may)', async ({ browser }) => {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await signIn(page, MD.email, MD.password);
   await page.goto(`/workshop/staff?q=${encodeURIComponent(MANAGER_REC)}`);
   const row = page.getByTestId('staff-record').filter({ hasText: MANAGER_REC });
-  await row.getByText('Change details or send an invitation').click();
+  await openRecord(row);
   await row.getByLabel(`Email for ${MANAGER_REC}`).fill(MANAGER_EMAIL);
   await row.getByRole('button', { name: 'Send the invitation' }).click();
   await waitOutcome(page, /status=record_invite/);
@@ -437,6 +479,9 @@ test('the Organisation check shows the accounts and counts, read-only, and flags
   await expect(leftovers.getByTestId('test-leftover').first()).toBeVisible();
   expect(await leftovers.locator('li').count()).toBe(await leftovers.getByTestId('test-leftover').count());
   await expect(page.locator('main')).not.toContainText(REAL_CUSTOMER);
+  await expect(page.locator('main')).not.toContainText(EXAMPLE_CUSTOMER.name);
+  await expect(page.locator('main')).not.toContainText(EXAMPLE_CUSTOMER.email);
+  await expect(page.getByTestId('check-example-customers')).toContainText('an example.com address — not listed');
   // Read-only: no buttons to change or delete anything.
   await expect(page.locator('main').getByRole('button', { name: /delete|remove|clean/i })).toHaveCount(0);
   await expect(page.locator('main form')).toHaveCount(0);

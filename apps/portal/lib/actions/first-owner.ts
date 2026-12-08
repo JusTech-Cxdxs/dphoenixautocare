@@ -11,7 +11,7 @@ import { issueSetPasswordLink, nextEmployeeId, SET_PASSWORD_HOURS } from '@/lib/
 import { cleanEmail, cleanName, cleanPhone } from '@/lib/crm';
 import { friendlyError } from '@/lib/errors';
 import { isNoLoginEmail } from '@/lib/staff-status';
-import { looksLikeTestLeftover } from '@/lib/staff-roles';
+import { customerLooksLikeTest, hasExampleAddress, looksLikeTestLeftover } from '@/lib/staff-roles';
 
 /**
  * The platform account's two organisation tools (Organisation page):
@@ -202,6 +202,8 @@ export type OrganisationCheck = {
   accounts: CheckAccount[];
   counts: { label: string; value: number }[];
   customers: CheckRow[];
+  /** Customers with an example.com / example.org address (and no test word in the name): counted, never listed. */
+  exampleAddressCustomers: number;
   vehicles: CheckRow[];
   jobCards: CheckRow[];
 };
@@ -218,7 +220,7 @@ export async function getOrganisationCheck(): Promise<OrganisationCheck> {
   const { p, org } = await platformOrganisation('organisation.check');
   const id = org.id;
   const inOrgBranch = { branch: { businessUnit: { organisationId: id } } };
-  const [users, staff, customers, vehicles, jobCards, estimates, invoices, payments, recentCustomers, recentVehicles, recentJobs] = await Promise.all([
+  const [users, staff, customers, vehicles, jobCards, estimates, invoices, payments, recentCustomers, recentVehicles, recentJobs, exampleCustomers] = await Promise.all([
     prisma.user.findMany({
       // Every account of the organisation; the platform account itself is not one of the business's people.
       where: { organisationId: id, NOT: { roles: { some: { role: { isSuperAdmin: true } } } } },
@@ -236,6 +238,8 @@ export async function getOrganisationCheck(): Promise<OrganisationCheck> {
     prisma.customer.findMany({ where: { organisationId: id }, orderBy: { createdAt: 'desc' }, take: 300, select: { id: true, fullName: true, email: true, createdAt: true } }),
     prisma.customerVehicle.findMany({ where: { customer: { organisationId: id } }, orderBy: { createdAt: 'desc' }, take: 300, select: { id: true, plateNumber: true, make: true, model: true, createdAt: true, customer: { select: { fullName: true, email: true } } } }),
     prisma.jobCard.findMany({ where: inOrgBranch, orderBy: { createdAt: 'desc' }, take: 300, select: { id: true, jobNumber: true, status: true, createdAt: true, customer: { select: { fullName: true, email: true } } } }),
+    // Customers with an example.com / example.org address: counted only (a placeholder may stand for a real customer).
+    prisma.customer.findMany({ where: { organisationId: id, OR: [{ email: { endsWith: '@example.com', mode: 'insensitive' } }, { email: { endsWith: '@example.org', mode: 'insensitive' } }] }, take: 5000, select: { email: true, fullName: true } }),
   ]);
   await writeAuditLog({ userId: p.userId, action: 'organisation.check_viewed', entityType: 'Organisation', entityId: id, organisationId: id, metadata: { organisation: org.name, accounts: users.length } });
   const shownEmail = (e: string, hasLogin: boolean) => (!hasLogin && isNoLoginEmail(e) ? '' : e);
@@ -256,8 +260,9 @@ export async function getOrganisationCheck(): Promise<OrganisationCheck> {
     ],
     // Customers' personal details are not the platform account's to see: only rows that look like test
     // leftovers (test data) are listed, at most 20 from the newest 300; real-looking rows only count.
-    customers: recentCustomers.map((c) => ({ id: c.id, label: c.fullName, detail: c.email ?? '', createdAt: c.createdAt.toISOString(), testHint: looksLikeTestLeftover(c.email, c.fullName) })).filter((r) => r.testHint).slice(0, 20),
-    vehicles: recentVehicles.map((v) => ({ id: v.id, label: v.plateNumber ?? 'No plate', detail: [[v.make, v.model].filter(Boolean).join(' '), v.customer.fullName].filter(Boolean).join(' · '), createdAt: v.createdAt.toISOString(), testHint: looksLikeTestLeftover(v.customer.email, `${v.customer.fullName} ${v.plateNumber ?? ''}`) })).filter((r) => r.testHint).slice(0, 20),
-    jobCards: recentJobs.map((j) => ({ id: j.id, label: j.jobNumber, detail: [j.customer.fullName, j.status.replace(/_/g, ' ').toLowerCase()].join(' · '), createdAt: j.createdAt.toISOString(), testHint: looksLikeTestLeftover(j.customer.email, j.customer.fullName) })).filter((r) => r.testHint).slice(0, 20),
+    exampleAddressCustomers: exampleCustomers.filter((c: { email: string | null; fullName: string }) => hasExampleAddress(c.email) && !customerLooksLikeTest(c.email, c.fullName)).length,
+    customers: recentCustomers.map((c) => ({ id: c.id, label: c.fullName, detail: c.email ?? '', createdAt: c.createdAt.toISOString(), testHint: customerLooksLikeTest(c.email, c.fullName) })).filter((r) => r.testHint).slice(0, 20),
+    vehicles: recentVehicles.map((v) => ({ id: v.id, label: v.plateNumber ?? 'No plate', detail: [[v.make, v.model].filter(Boolean).join(' '), v.customer.fullName].filter(Boolean).join(' · '), createdAt: v.createdAt.toISOString(), testHint: customerLooksLikeTest(v.customer.email, `${v.customer.fullName} ${v.plateNumber ?? ''}`) })).filter((r) => r.testHint).slice(0, 20),
+    jobCards: recentJobs.map((j) => ({ id: j.id, label: j.jobNumber, detail: [j.customer.fullName, j.status.replace(/_/g, ' ').toLowerCase()].join(' · '), createdAt: j.createdAt.toISOString(), testHint: customerLooksLikeTest(j.customer.email, j.customer.fullName) })).filter((r) => r.testHint).slice(0, 20),
   };
 }
