@@ -52,7 +52,7 @@ export function EstimateAnswerForm({ token, jobCardId, revisionId, declined, ans
   if (state?.ok) {
     return (
       <div className={`space-y-3 ${note === undefined ? className : ''}`}>
-        <p role="status" className="rounded-xl bg-[var(--ejo-primary)]/10 px-4 py-3 text-sm font-medium text-[var(--ejo-primary-dark,var(--ejo-primary))]" data-testid="estimate-answer-done">{state.message}</p>
+        <p role="status" className="rounded-xl border border-slate-300 bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-950" data-testid="estimate-answer-done">{state.message}</p>
         {state.pay ? (
           <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800" data-testid="estimate-pay-details">
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">How to pay</p>
