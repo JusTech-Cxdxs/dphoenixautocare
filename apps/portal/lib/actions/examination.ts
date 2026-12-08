@@ -219,13 +219,27 @@ export async function declineFinding(findingId: string): Promise<{ lineLeft: boo
   const { job, user, rec } = await examiningThe(f.jobCardId, 'examination.declineFinding');
   await deskOn(rec, 'examination.declineFinding');
   if (f.decision === 'DECLINED') return { lineLeft: false };
+  // Claim the decision with compare-and-set before removing an estimate line.
+  // A second tap (or two requests arriving together) must not try to delete
+  // the same line or write a second audit entry.
+  const decidedAt = new Date();
+  const claimed = await prisma.jobCardFinding.updateMany({
+    where: { id: f.id, decision: f.decision },
+    data: { decision: 'DECLINED', decidedAt, decidedById: user.id },
+  });
+  if (claimed.count !== 1) return { lineLeft: false };
   let lineLeft = false;
   if (f.estimateLineId) {
     const line = await prisma.estimateLineItem.findUnique({ where: { id: f.estimateLineId }, select: { id: true, estimate: { select: { status: true } } } });
-    if (line && line.estimate.status === 'DRAFT') await deleteEstimateLineItem(line.id);
-    else if (line) lineLeft = true;
+    if (line && line.estimate.status === 'DRAFT') {
+      try {
+        await deleteEstimateLineItem(line.id);
+        await prisma.jobCardFinding.updateMany({ where: { id: f.id, decision: 'DECLINED', estimateLineId: f.estimateLineId }, data: { estimateLineId: null } });
+      } catch {
+        lineLeft = true;
+      }
+    } else if (line) lineLeft = true;
   }
-  await prisma.jobCardFinding.update({ where: { id: f.id }, data: { decision: 'DECLINED', decidedAt: new Date(), decidedById: user.id, estimateLineId: lineLeft ? f.estimateLineId : null } });
   await writeAuditLog({ userId: user.id, action: 'job_card.finding_declined', entityType: 'JobCard', entityId: job.id, metadata: { findingId: f.id, title: f.title } });
   done(job.id);
   return { lineLeft };
