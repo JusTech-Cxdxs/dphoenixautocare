@@ -464,11 +464,11 @@ export default async function JobCardDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ status?: string; error?: string; editLineId?: string; editStatus?: string; technician?: string }>;
+  searchParams: Promise<{ status?: string; error?: string; paymentError?: string; editLineId?: string; editStatus?: string; technician?: string }>;
 }) {
   await guardAnyPage(['workshop.view'], '/workshop');
   const { id } = await params;
-  const { status, error, editLineId, editStatus, technician: technicianParam } = await searchParams;
+  const { status, error, paymentError, editLineId, editStatus, technician: technicianParam } = await searchParams;
   // Round 1: everything that needs only the id, in parallel (each database
   // round trip crosses regions). An id the viewer can't see is a 404.
   if (!(await jobCardVisible(id, 'page'))) notFound();
@@ -1654,7 +1654,8 @@ export default async function JobCardDetailPage({
                         : 'No deposit applies. A payment here counts as the customer’s approval, and the Job Card moves to In Progress.'}
                     {' '}Pick a suggested amount or choose &quot;Other&quot; to enter a different one.
                   </p>
-                  <SaveForm key={payments.length} action={recordPaymentFormAction} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {paymentError ? <div id="payments" className="mt-3 scroll-mt-24"><FormFeedbackBanner kind="error" message={paymentError} /></div> : null}
+                  <SaveForm id="payments" key={payments.length} action={recordPaymentFormAction} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <IdempotencyKey />
                     <input type="hidden" name="jobCardId" value={jobCard.id} />
                     <FormPendingOverlay />
