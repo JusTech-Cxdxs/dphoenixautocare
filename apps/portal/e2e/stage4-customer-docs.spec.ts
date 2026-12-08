@@ -183,6 +183,19 @@ test('extra work found: a revision with the new line only; the MD approves, then
 
   await as(page, SOLO_OWNER);
   await open(page, `${J.url}/revisions`);
+  await page.locator('#rv-back').fill('Please confirm the disc measurements before approval.');
+  await page.getByRole('button', { name: 'Send back' }).click();
+  await waitOutcome(page, /status=sent-back/);
+  await expect(page.getByTestId('revision-return-reason')).toContainText('Please confirm the disc measurements before approval.');
+
+  await as(page, SOLO_DESK);
+  await open(page, `${J.url}/revisions`);
+  await expect(page.getByTestId('revision-return-reason')).toContainText('Please confirm the disc measurements before approval.');
+  await page.getByRole('button', { name: 'Send to the MD for approval' }).click();
+  await waitOutcome(page, /status=submitted/);
+
+  await as(page, SOLO_OWNER);
+  await open(page, `${J.url}/revisions`);
   await page.getByRole('button', { name: 'Approve the extra work' }).first().click();
   await waitOutcome(page, /status=md-approved/);
 
