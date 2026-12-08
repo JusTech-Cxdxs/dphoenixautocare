@@ -14,6 +14,8 @@ export async function OwnerMdCard() {
   return (
     <section className="mb-6 max-w-3xl rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-4 sm:p-6" id="owner-md" data-testid="owner-md-card" aria-labelledby="owner-md-title">
       <h2 id="owner-md-title" className="text-lg font-semibold text-[var(--ejo-text)]">Owner / MD of {organisation.name}</h2>
+      {/* Always here, so the one-time link survives a refresh once the Owner / MD exists. */}
+      <AppointOwnerForm organisationName={organisation.name} open={!owners.length && card.mayAppoint} />
       {owners.length ? (
         <>
           <ul className="mt-3 divide-y divide-[var(--ejo-border)]" data-testid="owner-md-holders">
@@ -30,11 +32,7 @@ export async function OwnerMdCard() {
           </ul>
           <p className="mt-3 text-sm text-[var(--ejo-text-muted)]">{organisation.name} has its Owner / MD: people are managed by the MD (Users).</p>
         </>
-      ) : card.mayAppoint ? (
-        <>
-          <AppointOwnerForm organisationName={organisation.name} />
-        </>
-      ) : (
+      ) : card.mayAppoint ? null : (
         <p className="mt-2 text-sm text-[var(--ejo-text-muted)]">{organisation.isDemo ? 'This is the demo organisation: its MD comes with the demo people.' : 'Nobody holds the Owner / MD role.'}</p>
       )}
     </section>

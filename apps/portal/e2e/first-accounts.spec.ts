@@ -153,6 +153,10 @@ test('the platform account appoints the Owner / MD on a phone: the link shows on
   await noSidewaysScroll(page);
   await shown.scrollIntoViewIfNeeded();
   await shot(page, '02-one-time-link-phone');
+  // The page updates itself within about 10 s of any change: the link must still be there afterwards.
+  await page.waitForTimeout(15_000);
+  await expect(shown).toBeVisible();
+  expect(await shown.getByTestId('one-time-link-value').inputValue()).toBe(S.link);
 
   // The account: active, the Owner / MD role, a branch and an employee ID, an unusable password.
   const md = await db().user.findUniqueOrThrow({ where: { email: MD.email }, select: { id: true, isActive: true, hasLogin: true, branchId: true, employeeId: true, phone: true, lastLoginAt: true, roles: { select: { role: { select: { slug: true } } } }, accounts: { select: { providerId: true } } } });
@@ -267,6 +271,10 @@ test('the MD adds the Front Desk (Admin) with an on-screen link; the Front Desk 
   await expect(shown).toBeVisible();
   await expect(shown).toContainText('It works once and expires in 72 hours. It will not be shown again.');
   const first = await shown.getByTestId('one-time-link-value').inputValue();
+  // Still there after the page's own live update (within about 10 s of a change).
+  await page.waitForTimeout(15_000);
+  await expect(shown).toBeVisible();
+  expect(await shown.getByTestId('one-time-link-value').inputValue()).toBe(first);
   const desk = await db().user.findUniqueOrThrow({ where: { email: DESK.email }, select: { id: true, hasLogin: true, roles: { select: { role: { select: { slug: true } } } } } });
   expect(desk.hasLogin).toBe(true);
   expect(desk.roles.map((r) => r.role.slug)).toEqual(['front-desk-admin']);
