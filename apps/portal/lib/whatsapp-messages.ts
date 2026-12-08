@@ -223,7 +223,7 @@ export function revisionMessage(o: {
   const takenOff = o.removed > 0 ? (named.length ? ` We are also taking ${named.join(', ')} off the estimate (${nairaText(o.removed)}).` : ` We are also taking ${nairaText(o.removed)} off the estimate.`) : '';
   return [
     greeting(o.customerName, Boolean(o.organisation)),
-    `While working on your ${vehicleText(o.vehicle)} (job card ${o.jobNumber}), we found something else that needs attention: ${o.reason.trim().replace(/[.!\s]+$/, '')}.`,
+    `While working on your ${vehicleText(o.vehicle)} for job card ${o.jobNumber}, we found something else that needs attention: ${o.reason.trim().replace(/[.!\s]+$/, '')}.`,
     `The extra work comes to ${nairaText(o.added)}.${takenOff} ${o.removed > 0 ? 'You are approving the new items and what comes off; the rest of the work you approved before is not affected.' : 'You are only approving the new items; the work you approved before is not affected.'}`,
     `Please approve or decline it here: ${o.approvalUrl}`,
     signOff(o.workshop),
