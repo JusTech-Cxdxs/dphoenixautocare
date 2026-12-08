@@ -192,10 +192,10 @@ export async function recordEstimateAnswer(o: { via: AnswerVia; answer: Estimate
       }
       // Already approved (a second press, two at once, or another tab): the same thanks, nothing recorded or sent again.
       if (o.answer === 'approve' && jc.estimate?.customerApprovedAt) return { jc, workStarted: workUnderWay(jc), figures: estimateFigures(jc), repeat: true, firstStart: false };
+      // A repeated decline must be recognised before the waiting-state guard: the first decline leaves the job awaiting follow-up, not an open answer.
+      if (o.answer === 'decline' && jc.estimate?.customerDeclinedAt && sameAnswer(jc, o.answer, true)) return { jc, workStarted: false, figures: estimateFigures(jc), repeat: true, firstStart: false };
       if (!awaitingAnswer(jc)) throw new Refused('not-waiting');
       if (jc.estimate!.customerApprovedAt) throw new Refused('answered');
-      // Declined already, in the portal (where Decline is no longer offered once given): a repeat of the same press.
-      if (o.via === 'PORTAL' && sameAnswer(jc, o.answer, true)) return { jc, workStarted: false, figures: estimateFigures(jc), repeat: true, firstStart: false };
       const estimateId = jc.estimate!.id;
       if (o.answer === 'approve') {
         const set = await tx.estimate.updateMany({
