@@ -5,12 +5,13 @@ import { db, freshVehicle } from './db';
 
 const DESK = who('receptionist');
 const FINANCE = who('finance-officer');
-const S = { branchId: '', deskId: '' };
+const S = { branchId: '', deskId: '', financeId: '' };
 
 test.beforeAll(async () => {
   const prisma = db();
   const desk = await prisma.user.findUniqueOrThrow({ where: { email: DESK.email }, select: { id: true, branchId: true } });
   S.deskId = desk.id;
+  S.financeId = (await prisma.user.findUniqueOrThrow({ where: { email: FINANCE.email }, select: { id: true } })).id;
   S.branchId = desk.branchId ?? (await prisma.branch.findFirstOrThrow({
     where: { businessUnit: { organisation: { slug: ORGANISATION_SLUG } }, type: 'WORKSHOP' },
     orderBy: { createdAt: 'asc' }, select: { id: true },
@@ -75,7 +76,7 @@ test('Finance records partial refunds once and the balance reaches zero', async 
   expect(rows).toHaveLength(2);
   expect(rows.reduce((sum, row) => sum + Number(row.amount), 0)).toBe(25000);
   expect(new Set(rows.map((row) => row.referenceNumber)).size).toBe(2);
-  expect(rows.every((row) => row.recordedById === FINANCE.id)).toBe(true);
+  expect(rows.every((row) => row.recordedById === S.financeId)).toBe(true);
   expect(await prisma.payment.count({ where: { jobCardId: job.id } })).toBe(1);
   await expect(page.locator('#refunds')).toContainText('Fully refunded');
   await expect(page.locator('#refunds')).toContainText('₦0.00');
