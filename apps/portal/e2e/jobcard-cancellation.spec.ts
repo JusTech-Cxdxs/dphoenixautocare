@@ -99,9 +99,13 @@ test('the vehicle cannot be handed back until Finance refunds the deposit', asyn
   await expect(page.getByRole('button', { name: 'Record refund' })).toHaveCount(0);
 
   await as(page, 'finance-officer');
-  await open(page, S.url);
   const refunds = page.locator('#refunds');
-  await expect(refunds).toContainText('Refund due');
+  for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(viewport);
+    await open(page, S.url);
+    await expect(refunds).toContainText('Refund due');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `refund page fits at ${viewport.width}px`).toBeLessThanOrEqual(1);
+  }
   const form = jcForm(page, 'Record refund');
   await expect(form.locator('input[name="paidToName"]')).toHaveValue(CUSTOMER.name);
   await form.locator('select[name="method"]').selectOption('BANK_TRANSFER');
