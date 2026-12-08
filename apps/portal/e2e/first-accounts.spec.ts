@@ -434,6 +434,11 @@ test('a role change and an invitation sent at the same moment never give the Fro
     await db().userRole.create({ data: { userId: u.id, roleId: tech.id } });
     await page.goto(`/workshop/staff?q=${encodeURIComponent(name)}`);
     const row = page.getByTestId('staff-record').filter({ hasText: name });
+    // Read the forms only once React has taken them over: before that their action fields
+    // are the server-rendered ones and the server answers "Failed to find Server Action".
+    for (const id of ['staff-record-details', 'staff-record-invite']) {
+      await row.getByTestId(id).evaluate((el) => new Promise<void>((done) => { const t = setInterval(() => { if (Object.keys(el).some((k) => k.startsWith('__reactProps'))) { clearInterval(t); done(); } }, 50); }));
+    }
     const fields = (testId: string) => row.getByTestId(testId).evaluate((f) => [...new FormData(f as HTMLFormElement).entries()].map(([k, v]) => [k, String(v)] as [string, string]));
     const details = (await fields('staff-record-details')).map(([k, v]) => [k, k === 'roleId' ? manager.id : v]);
     const invite = (await fields('staff-record-invite')).map(([k, v]) => [k, k === 'email' ? `race.${tag}.${i}@e2e.test` : v]);
