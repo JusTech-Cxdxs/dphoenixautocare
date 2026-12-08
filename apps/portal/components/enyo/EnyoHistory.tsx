@@ -5,11 +5,13 @@ import type { EnyoConversationSummary } from '@/lib/enyo/client-contract';
 import { formatRelative } from '@/lib/utils/format-date';
 import { deleteChat, loadConversations, renameChat } from './api';
 import { EIcon } from './icons';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 const iconBtn = 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--ejo-text-muted)] hover:bg-[color-mix(in_srgb,var(--ejo-text)_6%,transparent)] hover:text-[var(--ejo-text)]';
 
 /** Past chats: open, rename, delete. */
 export function EnyoHistory({ currentId, onOpen, onDeleted }: { currentId: string | null; onOpen: (id: string) => void; onDeleted: (id: string) => void }) {
+  const hydrated = useHydrated();
   const [items, setItems] = useState<EnyoConversationSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -62,7 +64,7 @@ export function EnyoHistory({ currentId, onOpen, onDeleted }: { currentId: strin
                 <form className="flex items-center gap-1 p-1" onSubmit={(e) => { e.preventDefault(); void saveTitle(c.id); }}>
                   <label htmlFor={`rename-${c.id}`} className="sr-only">New name for this chat</label>
                   <input id={`rename-${c.id}`} autoFocus value={draft} maxLength={80} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setEditing(null); } }} className="min-h-11 min-w-0 flex-1 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 text-sm text-[var(--ejo-text)]" />
-                  <button type="submit" className="min-h-11 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-3 text-sm font-medium text-white">Save</button>
+                  <button type="submit" disabled={!hydrated} className="min-h-11 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-3 text-sm font-medium text-white">Save</button>
                 </form>
               ) : confirming === c.id ? (
                 <div className="flex flex-wrap items-center gap-2 p-2 text-sm">

@@ -2,12 +2,14 @@
 
 import { useContext } from 'react';
 import { useFormStatus } from 'react-dom';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 import { EjoSpinner } from './EjoSpinner';
 import { SavingContext } from './useSave';
 
 /**
  * Submit button for server-action forms. Disabled while pending (prevents
- * double submission) and shows a spinner with the pending label.
+ * double submission) and shows a spinner with the pending label. Disabled
+ * too until the page has hydrated: a tap before that would be lost silently.
  * useFormStatus() only works inside the form, hence a client component.
  */
 export function SubmitButton({
@@ -34,10 +36,11 @@ export function SubmitButton({
   const saving = useContext(SavingContext);
   const status = useFormStatus();
   const pending = saving ?? status.pending;
+  const ready = useHydrated();
   return (
     <button
       type="submit"
-      disabled={pending}
+      disabled={pending || !ready}
       aria-label={ariaLabel}
       aria-busy={pending || undefined}
       name={name}

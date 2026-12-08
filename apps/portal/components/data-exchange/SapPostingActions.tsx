@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { answerSapPostings, makeSapPostingFile, sendPostingAgain } from '@/lib/actions/sap-postings';
 import { readFileRows, sniffKind } from '@/lib/data-exchange/read-file';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 const btn = 'rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-xs font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)] disabled:opacity-50';
 const primary = 'rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-3 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50';
@@ -11,6 +12,7 @@ const field = 'mt-1 block w-full rounded-[var(--ejo-radius-md)] border border-[v
 
 /** Make the next file of one kind, up to a day (yesterday by default). */
 export function MakePostingFile({ scope, kinds, today, yesterday }: { scope: string; kinds: { kind: string; label: string }[]; today: string; yesterday: string }) {
+  const hydrated = useHydrated();
   const router = useRouter();
   const [kind, setKind] = useState(kinds[0]?.kind ?? '');
   const [upTo, setUpTo] = useState(yesterday);
@@ -38,7 +40,7 @@ export function MakePostingFile({ scope, kinds, today, yesterday }: { scope: str
       <label className="text-xs font-medium text-[var(--ejo-text)]">Up to and including
         <input type="date" value={upTo} max={today} onChange={(e) => setUpTo(e.target.value)} className={field} disabled={pending} required aria-label="Up to and including" />
       </label>
-      <button type="submit" disabled={pending || !kind} className={primary}>{pending ? 'Making the file…' : 'Make the file for SAP'}</button>
+      <button type="submit" disabled={(pending || !kind) || !hydrated} className={primary}>{pending ? 'Making the file…' : 'Make the file for SAP'}</button>
       {note ? <p role={note.ok ? 'status' : 'alert'} className={`w-full text-xs ${note.ok ? 'text-[var(--ejo-text)]' : 'text-[var(--ejo-error)]'}`}>{note.text}</p> : null}
     </form>
   );

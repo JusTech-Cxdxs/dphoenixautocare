@@ -8,6 +8,7 @@ import { FormPendingOverlay } from '@/components/FormPendingOverlay';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { BackLink, PageTitle } from '@/components/ui';
 import { RefineTextButton } from '@/components/enyo/RefineTextButton';
+import { orNotFound } from '@/lib/or-not-found';
 
 /**
  * Edits a part and its alternative units. Tracking type and base unit are
@@ -23,7 +24,7 @@ export default async function EditPartPage({
   await guardAnyPage(['store.parts.manage'], '/inventory/parts/edit');
   const { id } = await params;
   const { error } = await searchParams;
-  const part = await getPart(id);
+  const part = await orNotFound(getPart(id));
   if (!part) notFound();
 
   // An empty row is rendered separately below so there is always somewhere

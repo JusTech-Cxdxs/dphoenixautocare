@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { closeDataRequest, findCustomersForRequest, recordDataRequest, verifyDataRequest } from '@/lib/actions/data-requests';
 import { KIND_LABEL, REQUEST_KINDS, VIAS, VIA_LABEL } from '@/lib/privacy/requests';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 const field = 'mt-1 block w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
 const label = 'block text-xs font-medium text-[var(--ejo-text)]';
@@ -15,6 +16,7 @@ type Found = Awaited<ReturnType<typeof findCustomersForRequest>>[number];
 
 /** Record a request as received: the customer (searched), what they ask, how and when it came in, and their words. */
 export function NewRequestForm({ today, customer: preset }: { today: string; customer: { id: string; name: string } | null }) {
+  const hydrated = useHydrated();
   const router = useRouter();
   const [q, setQ] = useState('');
   const [found, setFound] = useState<Found[]>([]);
@@ -83,13 +85,14 @@ export function NewRequestForm({ today, customer: preset }: { today: string; cus
         <textarea value={details} onChange={(e) => setDetails(e.target.value)} rows={4} maxLength={2000} className={field} />
       </label>
       <Alert text={error} />
-      <button type="submit" className={primary} disabled={pending}>{pending ? 'Recording…' : 'Record the request'}</button>
+      <button type="submit" className={primary} disabled={pending || !hydrated}>{pending ? 'Recording…' : 'Record the request'}</button>
     </form>
   );
 }
 
 /** A colleague confirms who is asking, saying how — never a document's number. */
 export function VerifyForm({ id }: { id: string }) {
+  const hydrated = useHydrated();
   const router = useRouter();
   const [how, setHow] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -108,13 +111,14 @@ export function VerifyForm({ id }: { id: string }) {
       </label>
       <p className="text-xs text-[var(--ejo-text-muted)]">Write how, never the document’s number: EJO keeps no ID numbers.</p>
       <Alert text={error} />
-      <button type="submit" className={primary} disabled={pending}>{pending ? 'Confirming…' : 'Confirm who is asking'}</button>
+      <button type="submit" className={primary} disabled={pending || !hydrated}>{pending ? 'Confirming…' : 'Confirm who is asking'}</button>
     </form>
   );
 }
 
 /** Close the request: answered, refused (with the reason the customer is told) or withdrawn. */
 export function CloseForm({ id, canAnswer, answerHint }: { id: string; canAnswer: boolean; answerHint: string }) {
+  const hydrated = useHydrated();
   const router = useRouter();
   const [outcome, setOutcome] = useState<'FULFILLED' | 'REFUSED' | 'WITHDRAWN'>(canAnswer ? 'FULFILLED' : 'REFUSED');
   const [note, setNote] = useState('');
@@ -140,7 +144,7 @@ export function CloseForm({ id, canAnswer, answerHint }: { id: string; canAnswer
         <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={2000} className={field} required />
       </label>
       <Alert text={error} />
-      <button type="submit" className={outcome === 'FULFILLED' ? primary : secondary} disabled={pending}>{pending ? 'Closing…' : 'Close the request'}</button>
+      <button type="submit" className={outcome === 'FULFILLED' ? primary : secondary} disabled={pending || !hydrated}>{pending ? 'Closing…' : 'Close the request'}</button>
     </form>
   );
 }

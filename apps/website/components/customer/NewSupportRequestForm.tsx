@@ -7,6 +7,7 @@ import { Spinner } from '@/components/Spinner';
 import { openSupportRequest } from '@/lib/customer-portal/support';
 import type { ActionState } from '@/lib/customer-portal/actions';
 import { moduleOn } from '@/lib/edition';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 const initial: ActionState = { ok: false };
 const notSent = (why: NoAnswer): ActionState => ({ ok: false, error: why === 'late' ? TAKING_LONG : NOT_SENT, at: Date.now() });
@@ -22,6 +23,7 @@ const field = 'w-full rounded-[var(--ejo-radius-md)] border bg-[var(--ejo-bg)] p
 
 /** A new support request or complaint, written by the signed-in customer (Help & support). */
 export function NewSupportRequestForm() {
+  const hydrated = useHydrated();
   const { state, onSubmit, pending, fallback } = useSave(openSupportRequest, initial, notSent);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => { if (state.ok && state.at) form.current?.reset(); }, [state.ok, state.at]);
@@ -57,7 +59,7 @@ export function NewSupportRequestForm() {
           <span className="text-[var(--ejo-text)]">{state.ok ? state.message : state.error}</span>
         </p>
       ) : null}
-      <button type="submit" disabled={pending} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:opacity-95 disabled:opacity-60">
+      <button type="submit" disabled={pending || !hydrated} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:opacity-95 disabled:opacity-60">
         {pending ? <Spinner /> : <Icon name="arrowRight" size={16} />}{pending ? 'Sending…' : 'Send my request'}
       </button>
     </form>

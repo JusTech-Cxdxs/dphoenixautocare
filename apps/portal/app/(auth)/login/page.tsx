@@ -8,6 +8,7 @@ import { AuthShell } from '@/components/AuthShell';
 import { AuthNotice, authButton, authInput } from '@/components/AuthNotice';
 import { PasswordField } from '@/components/PasswordField';
 import { EjoSpinner } from '@/components/EjoSpinner';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 export default function LoginPage() {
   return (
@@ -37,6 +38,7 @@ function explain(err: { status?: number; code?: string; message?: string }): str
 }
 
 function LoginForm() {
+  const hydrated = useHydrated();
   const router = useRouter();
   const params = useSearchParams();
   // Only ever return to a page on THIS site — never an outside address
@@ -113,7 +115,7 @@ function LoginForm() {
         {error ? <AuthNotice kind="error">{error}</AuthNotice> : null}
         {state === 'success' ? <AuthNotice kind="success">Signed in — opening your dashboard…</AuthNotice> : null}
 
-        <button type="submit" disabled={state !== 'idle'} className={authButton}>
+        <button type="submit" disabled={(state !== 'idle') || !hydrated} className={authButton}>
           {state !== 'idle' ? <EjoSpinner /> : null}
           {state === 'working' ? 'Signing in…' : state === 'success' ? 'Opening…' : 'Sign in'}
         </button>

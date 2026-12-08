@@ -4,6 +4,7 @@ import { LoadingLink } from '@/components/LoadingLink';
 import { SubmitButton } from '@/components/SubmitButton';
 import { FormPendingOverlay } from '@/components/FormPendingOverlay';
 import { UnitOfMeasureInput } from '@/components/UnitOfMeasureInput';
+import { ReadyButton } from '@/components/ReadyButton';
 
 /** One estimate line, already worked out by the page (Job Card or Vehicle Service). */
 export type EstimateLineView = {
@@ -142,9 +143,9 @@ export function EstimateLineEditLink({ href }: { href: string }) {
 /** The "Remove" button on an estimate line (inside the page's own remove form). */
 export function EstimateLineRemoveButton() {
   return (
-    <button type="submit" className={`${ACTION} text-[var(--ejo-error)]`}>
+    <ReadyButton type="submit" className={`${ACTION} text-[var(--ejo-error)]`}>
       Remove
-    </button>
+    </ReadyButton>
   );
 }
 

@@ -7,13 +7,14 @@ import { ScheduleNav } from '@/components/ScheduleNav';
 import { AppointmentForm } from '@/components/AppointmentForm';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { BackLink, PageTitle } from '@/components/ui';
+import { orNotFound } from '@/lib/or-not-found';
 
 export default async function EditAppointmentPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
   // Calendars are for people who keep one (an appointment itself stays open to the people in it).
   await guardAnyPage(['schedule.view', 'schedule.manage'], '/schedule');
   const { id } = await params;
   const { error } = await searchParams;
-  const [access, a, rooms] = await Promise.all([getSchedulingAccess(), getAppointment(id), listRooms()]);
+  const [access, a, rooms] = await orNotFound(Promise.all([getSchedulingAccess(), getAppointment(id), listRooms()]));
   if (!a) notFound();
   const local = new Date(new Date(a.startsAt).getTime() + 3600000).toISOString();
   const owners = access.owners.some((o) => o.id === a.ownerId) ? access.owners : [{ id: a.owner.id, fullName: a.owner.fullName, mine: false }, ...access.owners];

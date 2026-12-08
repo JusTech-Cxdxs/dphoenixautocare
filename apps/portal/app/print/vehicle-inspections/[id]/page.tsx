@@ -7,6 +7,7 @@ import { getOrganisation } from '@/lib/actions/organisation';
 import { DocumentHeader, SignatureBlock, DocumentFooter } from '@/components/print/DocumentHeader';
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { formatDateTime } from '@/lib/utils/format-date';
+import { orNotFound } from '@/lib/or-not-found';
 
 const SEVERITY_LABEL: Record<string, string> = {
   GOOD: 'Good',
@@ -109,11 +110,11 @@ export default async function PrintVehicleInspectionPage({
 
   // An id the viewer can't see is a 404.
   if (!(await serviceVisible(id, '[id]'))) notFound();
-  const [service, inspection, organisation] = await Promise.all([
+  const [service, inspection, organisation] = await orNotFound(Promise.all([
     getVehicleService(id),
     getVehicleInspection(id),
     getOrganisation(),
-  ]);
+  ]));
   if (!service || !organisation) notFound();
   if (!inspection || inspection.status === 'SKIPPED') notFound();
 

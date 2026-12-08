@@ -8,6 +8,7 @@ import { DocumentHeader, SignatureBlock, DocumentFooter } from '@/components/pri
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { pluralizeWord, pluralize } from '@/lib/utils/pluralize';
 import { formatDateTime } from '@/lib/utils/format-date';
+import { orNotFound } from '@/lib/or-not-found';
 
 function formatNaira(amount: number): string {
   return `₦${amount.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -43,8 +44,8 @@ export default async function PrintPartRequestSlipPage({
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';
 
-  const [slip, organisation] = await Promise.all([getPartRequestSlip(id), getOrganisation()]);
-  const issuedWarranties = await listWarrantiesFor({ slipId: id });
+  const [slip, organisation] = await orNotFound(Promise.all([getPartRequestSlip(id), getOrganisation()]));
+  const issuedWarranties = await orNotFound(listWarrantiesFor({ slipId: id }));
   if (!slip || !organisation) notFound();
   if (slip.status !== 'RELEASED') notFound();
 

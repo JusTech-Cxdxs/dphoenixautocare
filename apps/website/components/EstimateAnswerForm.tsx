@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { answerByLink, answerInPortal, answerRevisionInPortal, type AnswerState } from '@/lib/estimate-approval';
 import { naira } from '@/lib/customer-portal/format';
 import { TAKING_LONG, useSave, type NoAnswer } from '@/components/useSave';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 /** The request did not reach us: nothing was recorded, so the buttons stay. */
 const notSent = (why: NoAnswer): AnswerState => ({ ok: false, message: why === 'late' ? TAKING_LONG : 'We couldn’t send your answer just now. Please check your connection and try again.' });
@@ -45,6 +46,7 @@ const btn = 'inline-flex min-h-12 items-center justify-center rounded-xl px-5 te
  * page refreshes around it.
  */
 export function EstimateAnswerForm({ token, jobCardId, revisionId, declined, answered = false, className = '', approveLabel = 'Approve the estimate', declineLabel = 'Decline the estimate', mayPay = false, note }: { token?: string; jobCardId?: string; revisionId?: string; declined?: boolean; /** Already approved: nothing to show unless the answer was just given here. */ answered?: boolean; className?: string; approveLabel?: string; declineLabel?: string; /** Show "Approve and pay" (individual customers; never fleet customers, who approve without paying). */ mayPay?: boolean; /** The page's own words, shown until this form has an answer of its own. */ note?: ReactNode }) {
+  const hydrated = useHydrated();
   const { state, onSubmit, pending, fallback } = useSave<AnswerState>(token ? answerByLink : revisionId ? answerRevisionInPortal : answerInPortal, null, notSent, CHECK);
   const [declining, setDeclining] = useState(false);
   if (state?.ok) {
@@ -79,12 +81,12 @@ export function EstimateAnswerForm({ token, jobCardId, revisionId, declined, ans
           <div className={`grid gap-3 ${mayPay && !revisionId ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
             <form action={fallback} onSubmit={onSubmit}>
               {hidden}<input type="hidden" name="answer" value="approve" />
-              <button type="submit" disabled={pending} className={`${btn} w-full bg-[var(--ejo-primary)] text-white hover:brightness-110`}>{approveLabel}</button>
+              <button type="submit" disabled={pending || !hydrated} className={`${btn} w-full bg-[var(--ejo-primary)] text-white hover:brightness-110`}>{approveLabel}</button>
             </form>
             {mayPay && !revisionId ? (
               <form action={fallback} onSubmit={onSubmit}>
                 {hidden}<input type="hidden" name="answer" value="approve" /><input type="hidden" name="pay" value="1" />
-                <button type="submit" disabled={pending} className={`${btn} w-full border-2 border-[var(--ejo-primary)] bg-white text-[var(--ejo-primary-dark,var(--ejo-primary))] hover:bg-[var(--ejo-primary)]/5`} data-testid="estimate-approve-pay">Approve and pay</button>
+                <button type="submit" disabled={pending || !hydrated} className={`${btn} w-full border-2 border-[var(--ejo-primary)] bg-white text-[var(--ejo-primary-dark,var(--ejo-primary))] hover:bg-[var(--ejo-primary)]/5`} data-testid="estimate-approve-pay">Approve and pay</button>
               </form>
             ) : null}
             {!declined ? (
@@ -98,7 +100,7 @@ export function EstimateAnswerForm({ token, jobCardId, revisionId, declined, ans
               <textarea name="note" rows={3} maxLength={500} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm" />
             </label>
             <div className="flex flex-wrap gap-3">
-              <button type="submit" disabled={pending} className={`${btn} border border-slate-300 bg-white text-slate-900 hover:border-slate-400`}>{declineLabel}</button>
+              <button type="submit" disabled={pending || !hydrated} className={`${btn} border border-slate-300 bg-white text-slate-900 hover:border-slate-400`}>{declineLabel}</button>
               <button type="button" disabled={pending} onClick={() => setDeclining(false)} className="text-sm font-semibold text-[var(--ejo-primary)] underline">Go back</button>
             </div>
           </form>

@@ -9,6 +9,7 @@ import { renderWorkflowNoticeEmail } from './email-templates/workflow-notice';
 import { renderEmailLayout, html, greeting, para } from './email-templates/layout';
 import { portalConfig } from './site-config';
 import { portalBaseUrl } from './portal-url';
+import { unlessWithheld } from './mail/withhold-rule';
 
 /**
  * Staff authentication (Better Auth), on User/Session/Account/Verification
@@ -57,7 +58,8 @@ export const auth = betterAuth({
       const org = await prisma.user.findUnique({ where: { id: user.id }, select: { organisation: { select: { name: true } } } }).catch(() => null);
       const companyName = org?.organisation?.name ?? portalConfig.organisationName;
       const message = renderPasswordResetEmail({ fullName: name, email: user.email, url, companyName, logoUrl: `${base}/images/logo/email-logo.png` });
-      await sendEmail(user.email, message.subject, message.html, undefined, { observer: false });
+      // The demo's people never get real email (lib/mail/withhold-rule.ts): the reset page reads the same.
+      await sendEmail(user.email, message.subject, message.html, undefined, { observer: false }).catch(unlessWithheld);
     },
     // Afterwards: a notice that the password was set or changed, so someone
     // who did not do it knows at once (every session was already signed out).
@@ -89,7 +91,7 @@ export const auth = betterAuth({
         }),
         undefined,
         { observer: false },
-      );
+      ).catch(unlessWithheld);
     },
     sendOnSignUp: true,
     autoSignInAfterVerification: true,

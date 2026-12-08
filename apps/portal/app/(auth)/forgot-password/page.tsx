@@ -6,12 +6,14 @@ import { authClient } from '@/lib/auth-client';
 import { AuthShell } from '@/components/AuthShell';
 import { AuthNotice, authButton, authInput } from '@/components/AuthNotice';
 import { EjoSpinner } from '@/components/EjoSpinner';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 /**
  * Ask for a set-password link. The answer is always the same ("if an account
  * exists…") — this page never reveals whether an email has an account.
  */
 export default function ForgotPasswordPage() {
+  const hydrated = useHydrated();
   const [email, setEmail] = useState('');
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -60,7 +62,7 @@ export default function ForgotPasswordPage() {
             <input id="email" type="email" inputMode="email" autoComplete="username" autoCapitalize="off" spellCheck={false} required maxLength={200} autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.com" aria-invalid={Boolean(error) || undefined} className={authInput} />
           </div>
           {error ? <AuthNotice kind="error">{error}</AuthNotice> : null}
-          <button type="submit" disabled={loading} className={authButton}>
+          <button type="submit" disabled={loading || !hydrated} className={authButton}>
             {loading ? <EjoSpinner /> : null}
             {loading ? 'Sending…' : 'Send reset link'}
           </button>

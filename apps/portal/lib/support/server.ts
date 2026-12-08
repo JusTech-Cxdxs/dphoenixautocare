@@ -29,6 +29,8 @@ import {
 } from './core';
 import { answerMessages, hoursSentence, parseAnswer, parseTriage, summaryMessages, triageMessages, type AiAnswer, type Knowledge } from './ai-core';
 import { recordsReadyFor, senderFacts, SENDER_KIND_LABEL, type SenderContext } from './context-core';
+import { isDemoOrganisation } from '@/lib/demo/demo-organisations';
+import { EmailWithheldError } from '@/lib/mail/withhold-rule';
 
 // ─────────────────────────────────────────────────────────── settings & queues
 
@@ -294,6 +296,8 @@ export type Outgoing = { organisationId: string; ticketId: string; mailboxId: st
  * Reply-To. Returns the Message-ID used (kept on the reply, for threading).
  */
 export async function sendFromSupport(o: Outgoing): Promise<{ messageId: string; via: 'mailbox' | 'system' }> {
+  // The demo's tickets never reach a real inbox (lib/mail/withhold-rule.ts): not sent, never counted as sent.
+  if (await isDemoOrganisation(o.organisationId).catch(() => false)) throw new EmailWithheldError();
   const box = o.mailboxId ? await prisma.supportMailbox.findFirst({ where: { id: o.mailboxId, organisationId: o.organisationId, status: { not: 'PAUSED' } }, select: MAILBOX_SECRET_SELECT }) : null;
   const domain = box?.address ? box.address.replace(/^.*@/, '').replace(/[>\s].*$/, '') : senderDomain();
   const messageId = newMessageId(o.ticketId, domain, randomBytes(6).toString('hex'));

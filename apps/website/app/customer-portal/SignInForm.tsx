@@ -8,6 +8,7 @@ import { AuthNotice, authButton, authInput } from '@/components/customer/AuthNot
 import { PasswordField } from '@/components/customer/PasswordField';
 import { Spinner } from '@/components/Spinner';
 import { safeRedirect } from '@/lib/customer-portal/redirect';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 const INACTIVE = 'This account is switched off. Please contact your branch and we’ll help you straight away.';
 const ARRIVAL: Record<string, { kind: 'error' | 'success' | 'info'; text: string }> = {
@@ -35,6 +36,7 @@ function explain(err: { status?: number; code?: string; message?: string }): str
  * gets: one form, in place, with nothing streamed in later beside it.
  */
 export function CustomerSignInForm({ redirect, reset, reason }: { redirect: string | null; reset: string | null; reason: string | null }) {
+  const hydrated = useHydrated();
   // Only ever return to a page on THIS site's customer area — never an
   // outside address (blocks "…?redirect=https://fake-site" phishing links).
   const redirectTo = safeRedirect(redirect);
@@ -118,7 +120,7 @@ export function CustomerSignInForm({ redirect, reset, reason }: { redirect: stri
         {error ? <AuthNotice kind="error">{error}</AuthNotice> : null}
         {state === 'success' ? <AuthNotice kind="success">Signed in — opening your dashboard…</AuthNotice> : null}
 
-        <button type="submit" disabled={state !== 'idle'} className={authButton}>
+        <button type="submit" disabled={(state !== 'idle') || !hydrated} className={authButton}>
           {state !== 'idle' ? <Spinner /> : null}
           {state === 'working' ? 'Signing in…' : state === 'success' ? 'Opening…' : 'Sign in'}
         </button>

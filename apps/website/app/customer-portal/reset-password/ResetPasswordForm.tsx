@@ -9,6 +9,7 @@ import { AuthNotice, authButton } from '@/components/customer/AuthNotice';
 import { PasswordField, StrengthMeter, passwordStrength } from '@/components/customer/PasswordField';
 import { Spinner } from '@/components/Spinner';
 import { Icon } from '@/components/customer/Icon';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 const backLink = (
   <Link href="/customer-portal" className="flex items-center justify-center gap-1.5 text-sm font-medium text-[var(--ejo-text-muted)] hover:text-[var(--ejo-primary)]">
@@ -23,6 +24,7 @@ const backLink = (
  * token gets a clear way forward instead of a dead end.
  */
 export function ResetPasswordForm({ token, arrivedWith }: { token: string; arrivedWith: string | null }) {
+  const hydrated = useHydrated();
   const router = useRouter();
   const [expired, setExpired] = useState(!token || arrivedWith === 'INVALID_TOKEN');
 
@@ -85,7 +87,7 @@ export function ResetPasswordForm({ token, arrivedWith }: { token: string; arriv
           </div>
           <PasswordField id="confirmPassword" label="Type it again" value={confirm} onChange={setConfirm} autoComplete="new-password" invalid={Boolean(confirm) && confirm !== password} />
           {error ? <AuthNotice kind="error">{error}</AuthNotice> : null}
-          <button type="submit" disabled={state !== 'idle'} className={authButton}>
+          <button type="submit" disabled={(state !== 'idle') || !hydrated} className={authButton}>
             {state === 'working' ? <Spinner /> : null}
             {state === 'working' ? 'Saving…' : 'Set password'}
           </button>

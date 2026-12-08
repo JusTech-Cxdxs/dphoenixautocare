@@ -6,12 +6,14 @@ import { Icon } from './Icon';
 import { Spinner } from '@/components/Spinner';
 import { replyToSupportTicket } from '@/lib/customer-portal/support';
 import type { ActionState } from '@/lib/customer-portal/actions';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 const initial: ActionState = { ok: false };
 const notSent = (why: NoAnswer): ActionState => ({ ok: false, error: why === 'late' ? TAKING_LONG : NOT_SENT, at: Date.now() });
 
 /** Reply box under one of the customer's own support requests. */
 export function SupportReplyForm({ ticketId, number }: { ticketId: string; number: string }) {
+  const hydrated = useHydrated();
   const { state, onSubmit, pending, fallback } = useSave(replyToSupportTicket, initial, notSent);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => { if (state.ok && state.at) form.current?.reset(); }, [state.ok, state.at]);
@@ -38,7 +40,7 @@ export function SupportReplyForm({ ticketId, number }: { ticketId: string; numbe
           <span className="text-[var(--ejo-text)]">{state.ok ? state.message : state.error}</span>
         </p>
       ) : null}
-      <button type="submit" disabled={pending} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:opacity-95 disabled:opacity-60">
+      <button type="submit" disabled={pending || !hydrated} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:opacity-95 disabled:opacity-60">
         {pending ? <Spinner /> : <Icon name="arrowRight" size={16} />}{pending ? 'Sending…' : 'Send reply'}
       </button>
     </form>

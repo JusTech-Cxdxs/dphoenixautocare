@@ -41,6 +41,7 @@ import { formatDateTime, formatDateTimeCompact, formatDateOnly } from '@/lib/uti
 import { BackLink, PageTitle } from '@/components/ui';
 import { CustomerLink } from '@/components/CustomerLink';
 import { isChassisLike, vehiclePagePath } from '@/lib/vin';
+import { orNotFound } from '@/lib/or-not-found';
 
 const AUDIT_ACTION_LABEL: Record<string, string> = {
   'vehicle.gate_exit': 'Left through the gate',
@@ -98,7 +99,7 @@ export default async function VehiclePage({
   const { id } = await params;
   const { error, edit, status } = await searchParams;
   // Everything on this page needs only the vehicle's id — one round, all at once.
-  const [vehicle, vehicleWarranties, partsFitted, lastEdit, auditTrail, binOffer, serviceHealth, analytics, reminderHistory, coveredValue, beforeEjo] = await Promise.all([
+  const [vehicle, vehicleWarranties, partsFitted, lastEdit, auditTrail, binOffer, serviceHealth, analytics, reminderHistory, coveredValue, beforeEjo] = await orNotFound(Promise.all([
     getVehicle(id),
     // No warranties to show or register when Warranty is switched off (the D'Phoenix Autocare edition).
     moduleIsOn('warranty') ? listWarrantiesFor({ vehicleId: id }) : Promise.resolve([]),
@@ -111,7 +112,7 @@ export default async function VehiclePage({
     getVehicleReminderHistory(id),
     getVehicleCoveredValue(id),
     getVehicleHistoryBeforeEjo(id),
-  ]);
+  ]));
   if (!vehicle) notFound();
   const origin = await provenanceOf({ organisationId: vehicle.customer.organisationId, createdAt: vehicle.createdAt, createdBy: vehicle.createdBy?.fullName ?? null, importJobId: vehicle.importJobId, externalSource: vehicle.externalSource, externalId: vehicle.externalId, numberLabel: 'equipment number' });
   // Customer names link to their Customers (CRM) page for those who may open it.

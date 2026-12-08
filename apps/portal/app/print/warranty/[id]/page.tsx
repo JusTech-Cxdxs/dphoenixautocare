@@ -8,6 +8,7 @@ import { DocumentHeader, SignatureBlock, DocumentFooter } from '@/components/pri
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { warrantyCoverage, WARRANTY_STATE_LABEL, splitLines } from '@/lib/warranty-state';
 import { formatDateOnly, formatDateTime } from '@/lib/utils/format-date';
+import { orNotFound } from '@/lib/or-not-found';
 
 function Field({ label, value }: { label: string; value: string }) {
   return (
@@ -39,7 +40,7 @@ export default async function PrintWarrantyPage({ params, searchParams }: { para
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';
-  const [w, organisation] = await Promise.all([getWarranty(id), getOrganisation()]);
+  const [w, organisation] = await orNotFound(Promise.all([getWarranty(id), getOrganisation()]));
   if (!w || !organisation) notFound();
   const cov = warrantyCoverage(w, w.vehicle?.mileage ?? null);
   // The issuing branch: the Job Card's / Vehicle Service's own branch, or

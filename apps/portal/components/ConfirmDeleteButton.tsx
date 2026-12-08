@@ -2,11 +2,13 @@
 
 import { useContext } from 'react';
 import { useFormStatus } from 'react-dom';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 import { EjoSpinner } from './EjoSpinner';
 import { SavingContext } from './useSave';
 
 /** Submit button for destructive actions: like SubmitButton, but asks confirm() first.
- * A form that is not filled in yet shows the browser's own hints instead of the question. */
+ * A form that is not filled in yet shows the browser's own hints instead of the question.
+ * Disabled until the page has hydrated: before that a tap would skip the question. */
 export function ConfirmDeleteButton({
   confirmMessage,
   label = 'Delete',
@@ -21,10 +23,11 @@ export function ConfirmDeleteButton({
   const saving = useContext(SavingContext);
   const status = useFormStatus();
   const pending = saving ?? status.pending;
+  const ready = useHydrated();
   return (
     <button
       type="submit"
-      disabled={pending}
+      disabled={pending || !ready}
       onClick={(e) => {
         const form = e.currentTarget.form;
         if (form && !form.checkValidity()) return;

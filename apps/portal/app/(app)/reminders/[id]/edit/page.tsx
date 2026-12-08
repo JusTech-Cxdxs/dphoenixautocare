@@ -6,6 +6,7 @@ import { PageHeader, EmptyState, HeaderAction } from '@/components/ui';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { ReminderForm } from '@/components/reminders/ReminderForm';
 import { isId, lagosLocalInput } from '@/lib/reminders-rules';
+import { orNotFound } from '@/lib/or-not-found';
 
 export const metadata: Metadata = { title: 'Edit reminder' };
 
@@ -13,7 +14,7 @@ export default async function EditReminderPage({ params, searchParams }: { param
   const { id } = await params;
   const { error } = await searchParams;
   if (!isId(id)) notFound();
-  const r = await getMyReminder(id);
+  const r = await orNotFound(getMyReminder(id));
   if (!r) notFound();
   const closed = r.status === 'DONE' || r.status === 'CANCELLED';
   return (

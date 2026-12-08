@@ -8,6 +8,7 @@ import { AuthShell } from '@/components/AuthShell';
 import { AuthNotice, authButton } from '@/components/AuthNotice';
 import { PasswordField, StrengthMeter, passwordStrength } from '@/components/PasswordField';
 import { EjoSpinner } from '@/components/EjoSpinner';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 export default function ResetPasswordPage() {
   return (
@@ -23,6 +24,7 @@ export default function ResetPasswordPage() {
  * link arrives here as ?error=INVALID_TOKEN and gets a clear way forward.
  */
 function ResetPasswordForm() {
+  const hydrated = useHydrated();
   const router = useRouter();
   const params = useSearchParams();
   const token = params.get('token') ?? '';
@@ -90,7 +92,7 @@ function ResetPasswordForm() {
           </div>
           <PasswordField id="confirmPassword" label="Type it again" value={confirm} onChange={setConfirm} autoComplete="new-password" invalid={Boolean(confirm) && confirm !== password} />
           {error ? <AuthNotice kind="error">{error}</AuthNotice> : null}
-          <button type="submit" disabled={state !== 'idle'} className={authButton}>
+          <button type="submit" disabled={(state !== 'idle') || !hydrated} className={authButton}>
             {state === 'working' ? <EjoSpinner /> : null}
             {state === 'working' ? 'Saving…' : 'Set password'}
           </button>

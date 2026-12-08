@@ -3,12 +3,14 @@
 import { useState, useTransition } from 'react';
 import { findDocuments, type DocumentsFound } from '@/lib/actions/documents';
 import { DOCUMENT_KIND, DOCUMENT_KINDS, DOCUMENTS_PER_ZIP, MAX_DAYS } from '@/lib/exports/documents';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 const field = 'mt-1 block w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
 const label = 'block text-xs font-medium text-[var(--ejo-text)]';
 
 /** Choose the kind, the workshop and the period; see how many documents there are; download each zip. */
 export function DocumentsForm({ branches, today, monthStart }: { branches: { id: string; name: string }[]; today: string; monthStart: string }) {
+  const hydrated = useHydrated();
   const [kind, setKind] = useState<string>('JOB_ESTIMATE');
   const [branchId, setBranchId] = useState(branches[0]?.id ?? '');
   const [from, setFrom] = useState(monthStart);
@@ -50,7 +52,7 @@ export function DocumentsForm({ branches, today, monthStart }: { branches: { id:
           </label>
         </div>
         {error ? <p role="alert" className="text-sm text-[var(--ejo-error)]">{error}</p> : null}
-        <button type="submit" disabled={pending || !branchId} className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-3 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50">{pending ? 'Counting…' : 'Find the documents'}</button>
+        <button type="submit" disabled={(pending || !branchId) || !hydrated} className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-3 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50">{pending ? 'Counting…' : 'Find the documents'}</button>
       </form>
       {found ? (
         <div role="status" className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] p-4" data-testid="documents-found">
