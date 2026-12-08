@@ -3,9 +3,9 @@
  * organisation this website belongs to. Mirrors the staff portal's
  * apps/portal/lib/enyo/settings.ts (the two apps never import each other).
  */
+import { soleSiteOrganisation } from '@/lib/site-organisation-rule';
 import { prisma } from '@ejo/database';
 import { readLlmConfig, type LlmConfig } from '@ejo/enyo';
-import { siteConfig } from '@/lib/site-config';
 
 export type WebsiteEnyoFeature = 'customerAssistant' | 'publicAssistant';
 
@@ -58,10 +58,13 @@ const MEMO_MS = 5 * 60_000;
 
 /**
  * The organisation this website belongs to (each installation is one
- * company's customer portal). In order: WEBSITE_ORGANISATION_SLUG (server setting, read
- * at run time), NEXT_PUBLIC_ACTIVE_ORGANISATION_SLUG, an organisation whose
- * name or legal name is the site's configured name, or the only active
- * organisation. None found → null, and the public assistant stays off.
+ * company's customer portal). WEBSITE_ORGANISATION_SLUG (server setting, read
+ * at run time) or NEXT_PUBLIC_ACTIVE_ORGANISATION_SLUG: that organisation
+ * only — a slug that matches nothing gives none (fail closed), never a guess.
+ * Unset: the only active organisation when there is exactly one, never a demo
+ * (lib/site-organisation-rule.ts); never a match by name (the demo and the
+ * real organisation carry the same name). None found → null, and the public
+ * assistant stays off.
  */
 export async function siteOrganisation(): Promise<SiteOrganisation | null> {
   if (memo && Date.now() - memo.at < MEMO_MS) return memo.value;
@@ -69,14 +72,12 @@ export async function siteOrganisation(): Promise<SiteOrganisation | null> {
   try {
     const slug = (process.env.WEBSITE_ORGANISATION_SLUG || process.env.NEXT_PUBLIC_ACTIVE_ORGANISATION_SLUG || '').trim();
     const select = { id: true, name: true } as const;
-    if (slug) value = await prisma.organisation.findFirst({ where: { slug, isActive: true }, select });
-    if (!value) {
-      const names = [...new Set([siteConfig.organisationName, siteConfig.legalName].filter(Boolean))];
-      value = await prisma.organisation.findFirst({ where: { isActive: true, OR: [{ name: { in: names } }, { legalName: { in: names } }] }, orderBy: { createdAt: 'asc' }, select });
-    }
-    if (!value) {
-      const all = await prisma.organisation.findMany({ where: { isActive: true }, take: 2, select });
-      value = all.length === 1 ? all[0]! : null;
+    if (slug) {
+      value = await prisma.organisation.findFirst({ where: { slug, isActive: true }, select });
+    } else {
+      // Every active organisation counts (a demo too): with two, there is no "only" one.
+      const all = await prisma.organisation.findMany({ where: { isActive: true }, take: 2, select: { ...select, isDemo: true, slug: true } });
+      value = soleSiteOrganisation(all);
     }
   } catch {
     // Not remembered: the next request tries again.
