@@ -1,0 +1,352 @@
+import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { CUSTOMER, MASTER, ORGANISATION_SLUG, SOLO_OWNER } from './people';
+import { countMail, noSidewaysScroll, signIn, waitOutcome } from './helpers';
+import { db, freshVehicle } from './db';
+import { jcForm } from './workflows';
+
+/**
+ * Part A: creating the first accounts, on an organisation with no Owner / MD.
+ *
+ *  1. The platform account appoints the Owner / MD (Organisation page); a
+ *     one-time set-password link shows once; a second appointment is refused.
+ *  2. The MD opens the link in a fresh browser, sets a password, signs in.
+ *  3. The MD adds the Front Desk (Admin) with an on-screen link (no email);
+ *     the Front Desk sets a password and signs in.
+ *  4. The Front Desk adds a technician staff record (role from the picker),
+ *     offered in a job card's technician picker; a forged role is refused.
+ *  5. The platform account's Organisation check, and its "no access" pages.
+ *
+ * The seeded organisation's Owner / MD accounts are switched off for this
+ * file and switched back on after; everything it makes is switched off at
+ * the end, so the other specs see the organisation as before.
+ */
+test.describe.configure({ mode: 'serial' });
+
+const SHOTS = process.env.PART_A_SHOTS ?? '';
+const tag = Date.now().toString(36);
+const MD = { name: `Ola Firstowner${tag}`, email: `first.md.${tag}@e2e.test`, phone: '0803 123 4567', password: 'First-Md-Pass-2026!' };
+const DESK = { name: `Dami Firstdesk${tag}`, email: `first.desk.${tag}@e2e.test`, password: 'First-Desk-Pass-2026!' };
+const TECH = `Kunle Firsttech${tag}`;
+const S = { link: '', newLink: '', deskLink: '', ownerIdsWereActive: [] as string[] };
+const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+
+async function shot(page: Page, name: string) {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true });
+}
+
+async function platformContext(browser: Browser, phone = false): Promise<{ ctx: BrowserContext; page: Page }> {
+  const ctx = await browser.newContext(phone ? PHONE : {});
+  const page = await ctx.newPage();
+  await signIn(page, MASTER.email, MASTER.password);
+  return { ctx, page };
+}
+
+/** Set a password from a one-time link in a fresh browser (nobody signed in), then sign in with it. */
+async function setPasswordFromLink(browser: Browser, link: string, email: string, password: string, shotName?: string) {
+  const ctx = await browser.newContext(PHONE);
+  const page = await ctx.newPage();
+  await page.goto(link);
+  await expect(page.getByRole('heading', { name: 'Set your password' })).toBeVisible();
+  if (shotName) await shot(page, shotName);
+  await page.getByLabel('New password').fill(password);
+  await page.getByLabel('Type it again').fill(password);
+  await page.getByRole('button', { name: 'Set password' }).click();
+  await page.waitForURL(/\/login\?reset=done/);
+  await signIn(page, email, password);
+  return { ctx, page };
+}
+
+test.beforeAll(async () => {
+  const org = await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { id: true } });
+  // No active Owner / MD in the organisation for this file (put back after).
+  const owners = await db().user.findMany({ where: { organisationId: org.id, isActive: true, roles: { some: { role: { slug: 'owner', organisationId: org.id } } } }, select: { id: true } });
+  S.ownerIdsWereActive = owners.map((o) => o.id);
+  await db().user.updateMany({ where: { id: { in: S.ownerIdsWereActive } }, data: { isActive: false } });
+  await db().session.deleteMany({ where: { userId: { in: S.ownerIdsWereActive } } });
+});
+
+test.afterAll(async () => {
+  const mine = await db().user.findMany({ where: { OR: [{ email: { in: [MD.email, DESK.email] } }, { fullName: TECH }] }, select: { id: true } });
+  await db().user.updateMany({ where: { id: { in: mine.map((m) => m.id) } }, data: { isActive: false } });
+  await db().session.deleteMany({ where: { userId: { in: mine.map((m) => m.id) } } });
+  await db().user.updateMany({ where: { id: { in: S.ownerIdsWereActive } }, data: { isActive: true } });
+});
+
+test('the platform account still has no access to people, customers, job cards or money', async ({ browser }) => {
+  const { ctx, page } = await platformContext(browser);
+  for (const url of ['/users', '/users/new', '/crm', '/workshop/job-cards', '/workshop/staff', '/workshop/refunds', '/analytics']) {
+    await page.goto(url);
+    await expect(page.getByRole('heading', { name: "You don't have access to this page" }), url).toBeVisible();
+  }
+  await ctx.close();
+});
+
+test('the platform account appoints the Owner / MD on a phone: the link shows once; a second appointment is refused', async ({ browser }) => {
+  // A second window, open on the form before the appointment (desktop), to try again after it.
+  const second = await platformContext(browser);
+  await second.page.goto('/organisation');
+  await expect(second.page.getByTestId('appoint-owner')).toBeVisible();
+
+  const { ctx, page } = await platformContext(browser, true);
+  await page.goto('/organisation');
+  const card = page.getByTestId('owner-md-card');
+  await expect(card.getByRole('heading', { name: /^Owner \/ MD of / })).toBeVisible();
+  const form = card.getByTestId('appoint-owner');
+  await noSidewaysScroll(page);
+  await card.scrollIntoViewIfNeeded();
+  await shot(page, '01-appoint-form-phone');
+  // Checked on the server: a bad phone, then an old switched-off account's email (never reused).
+  await form.getByLabel('Full name').fill(MD.name);
+  await form.getByLabel('Email').fill(MD.email);
+  await form.getByLabel('Phone').fill('call me');
+  await form.getByRole('button', { name: 'Appoint the Owner / MD' }).click();
+  await expect(form.getByRole('alert')).toContainText('Phone number can only contain digits');
+  await form.getByLabel('Email').fill(SOLO_OWNER.email);
+  await form.getByLabel('Phone').fill(MD.phone);
+  await form.getByRole('button', { name: 'Appoint the Owner / MD' }).click();
+  await expect(form.getByRole('alert')).toContainText('switched off (a leftover). It is not reused');
+  expect(await db().user.count({ where: { fullName: MD.name } })).toBe(0);
+
+  await form.getByLabel('Email').fill(MD.email);
+  await form.getByRole('button', { name: 'Appoint the Owner / MD' }).click();
+  const shown = page.getByTestId('one-time-link');
+  await expect(shown).toBeVisible();
+  await expect(shown).toContainText("Open this on the MD's phone or computer so he sets his own password. It works once and expires in 72 hours. It will not be shown again.");
+  S.link = await shown.getByTestId('one-time-link-value').inputValue();
+  expect(S.link).toMatch(/\/reset-password\/[A-Za-z0-9_-]{20,}/);
+  expect(page.url()).not.toContain(S.link.split('/reset-password/')[1]!.split('?')[0]!);
+  await noSidewaysScroll(page);
+  await shown.scrollIntoViewIfNeeded();
+  await shot(page, '02-one-time-link-phone');
+
+  // The account: active, the Owner / MD role, a branch and an employee ID, an unusable password.
+  const md = await db().user.findUniqueOrThrow({ where: { email: MD.email }, select: { id: true, isActive: true, hasLogin: true, branchId: true, employeeId: true, phone: true, lastLoginAt: true, roles: { select: { role: { select: { slug: true } } } }, accounts: { select: { providerId: true } } } });
+  expect(md).toMatchObject({ isActive: true, hasLogin: true, phone: MD.phone, lastLoginAt: null });
+  expect(md.branchId).toBeTruthy();
+  expect(md.employeeId).toBeTruthy();
+  expect(md.roles.map((r) => r.role.slug)).toEqual(['owner']);
+  expect(md.accounts.map((a) => a.providerId)).toEqual(['credential']);
+  // Audited: who, which organisation, the person; never the link or its token.
+  const token = S.link.split('/reset-password/')[1]!.split('?')[0]!;
+  const audit = await db().auditLog.findMany({ where: { entityId: md.id }, select: { action: true, metadata: true, userId: true } });
+  expect(audit.map((a) => a.action)).toContain('organisation.owner_appointed');
+  const appointed = audit.find((a) => a.action === 'organisation.owner_appointed')!;
+  expect(appointed.metadata).toMatchObject({ email: MD.email, organisationId: expect.any(String) });
+  expect(JSON.stringify(audit)).not.toContain(token);
+  const anywhere = await db().$queryRaw<{ n: bigint }[]>`SELECT count(*)::bigint AS n FROM audit_logs WHERE metadata::text LIKE ${'%' + token + '%'}`;
+  expect(Number(anywhere[0]!.n)).toBe(0);
+
+  // Done: the card shows who holds the role, and no form.
+  await shown.getByRole('button', { name: 'Done: I have copied it' }).click();
+  await expect(card.getByTestId('owner-md-holders')).toContainText(MD.email);
+  await expect(card).toContainText('people are managed by the MD');
+  await expect(card.getByTestId('appoint-owner')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('one-time-link')).toHaveCount(0);
+  expect(await page.content()).not.toContain(token);
+
+  // The old form in the second window: refused on the server.
+  const old = second.page.getByTestId('appoint-owner');
+  await old.getByLabel('Full name').fill('Second Owner');
+  await old.getByLabel('Email').fill(`second.md.${tag}@e2e.test`);
+  await old.getByLabel('Phone').fill('0803 999 0000');
+  await old.getByRole('button', { name: 'Appoint the Owner / MD' }).click();
+  await expect(old.getByRole('alert')).toContainText('already has an Owner / MD');
+  expect(await db().user.count({ where: { email: `second.md.${tag}@e2e.test` } })).toBe(0);
+
+  // A new link (desktop) for the MD who has not signed in yet: the first one stops working.
+  await second.page.goto('/organisation');
+  await second.page.getByRole('button', { name: `Get a new set-password link for ${MD.name}` }).click();
+  const again = second.page.getByTestId('one-time-link');
+  await expect(again).toBeVisible();
+  S.newLink = await again.getByTestId('one-time-link-value').inputValue();
+  expect(S.newLink).not.toBe(S.link);
+  await noSidewaysScroll(second.page);
+  expect(await db().auditLog.count({ where: { action: 'user.set_password_link_issued', entityId: md.id } })).toBe(1);
+  await ctx.close();
+  await second.ctx.close();
+});
+
+test('the MD opens the link in a fresh browser, sets his password, signs in and lands on the dashboard', async ({ browser }) => {
+  // The first link was replaced: it no longer works.
+  const stale = await browser.newContext();
+  const sp = await stale.newPage();
+  await sp.goto(S.link);
+  await expect(sp.getByRole('heading', { name: 'This link can’t be used' })).toBeVisible();
+  await stale.close();
+
+  const { ctx, page } = await setPasswordFromLink(browser, S.newLink, MD.email, MD.password, '03-set-password-phone');
+  await expect(page).toHaveURL(/\/dashboard/);
+  await noSidewaysScroll(page);
+  await shot(page, '04-md-first-dashboard-phone');
+  // He manages people now.
+  await page.goto('/users');
+  await expect(page.getByRole('heading', { name: 'Users', level: 1 })).toBeVisible();
+  await ctx.close();
+
+  // Single use: the link cannot be used again.
+  const again = await browser.newContext();
+  const ap = await again.newPage();
+  await ap.goto(S.newLink);
+  await expect(ap.getByRole('heading', { name: 'This link can’t be used' })).toBeVisible();
+  await again.close();
+
+  // Signed in: the platform account's card offers no new link any more.
+  const platform = await platformContext(browser);
+  await platform.page.goto('/organisation');
+  await expect(platform.page.getByTestId('owner-md-holders')).toContainText(MD.email);
+  await expect(platform.page.getByRole('button', { name: /Get a new set-password link/ })).toHaveCount(0);
+  await platform.ctx.close();
+});
+
+test('the MD adds the Front Desk (Admin) with an on-screen link; the Front Desk sets a password and signs in', async ({ browser, request }) => {
+  const ctx = await browser.newContext(PHONE);
+  const page = await ctx.newPage();
+  await signIn(page, MD.email, MD.password);
+  await page.goto('/users/new');
+  const form = page.locator('#add-staff');
+  await form.getByLabel('Full name').fill(DESK.name);
+  await form.getByLabel('Job title').fill('Front office');
+  await form.getByLabel('Work email').fill(DESK.email);
+  await form.getByLabel('Show me a set-password link now (no email needed)').check();
+  await form.getByRole('textbox', { name: 'First role' }).fill('Front Desk');
+  await page.getByRole('option', { name: 'Front Desk (Admin)' }).first().click();
+  await noSidewaysScroll(page);
+  await shot(page, '05-users-new-role-picker-and-link-option-phone');
+  await form.getByRole('button', { name: 'Add and show the link' }).click();
+  const shown = page.getByTestId('one-time-link');
+  await expect(shown).toBeVisible();
+  await expect(shown).toContainText('It works once and expires in 72 hours. It will not be shown again.');
+  const first = await shown.getByTestId('one-time-link-value').inputValue();
+  const desk = await db().user.findUniqueOrThrow({ where: { email: DESK.email }, select: { id: true, hasLogin: true, roles: { select: { role: { select: { slug: true } } } } } });
+  expect(desk.hasLogin).toBe(true);
+  expect(desk.roles.map((r) => r.role.slug)).toEqual(['front-desk-admin']);
+  // No email was needed (none sent).
+  expect(await countMail(request, DESK.email, /./)).toBe(0);
+
+  // On the person's card: "Get a new set-password link" (not signed in yet); the first link stops working.
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto(`/users?q=${encodeURIComponent(DESK.email)}`);
+  const cardItem = page.getByRole('listitem', { name: DESK.name });
+  await cardItem.getByText('More actions…').click();
+  await cardItem.getByRole('button', { name: `Get a new set-password link for ${DESK.name}` }).click();
+  await expect(cardItem.getByTestId('one-time-link')).toBeVisible();
+  S.deskLink = await cardItem.getByTestId('one-time-link-value').inputValue();
+  expect(S.deskLink).not.toBe(first);
+  await ctx.close();
+
+  const signedIn = await setPasswordFromLink(browser, S.deskLink, DESK.email, DESK.password);
+  await expect(signedIn.page).toHaveURL(/\/dashboard/);
+  await signedIn.ctx.close();
+  expect(await db().auditLog.count({ where: { action: 'user.set_password_link_issued', entityId: desk.id } })).toBe(2);
+});
+
+test('the Front Desk adds a technician staff record with the role from the picker; a forged role is refused; the technician is offered on a job card', async ({ browser }) => {
+  const ctx = await browser.newContext(PHONE);
+  const page = await ctx.newPage();
+  await signIn(page, DESK.email, DESK.password);
+  await page.goto('/workshop/staff');
+  const form = page.getByTestId('add-staff-record');
+  const roleSelect = form.getByLabel('Role');
+  // Only real, switched-on roles the Front Desk may give: never the Owner / MD or Front Desk (Admin).
+  await expect(roleSelect.locator('option', { hasText: 'Technician' })).toHaveCount(1);
+  await expect(roleSelect.locator('option', { hasText: 'Owner / MD' })).toHaveCount(0);
+  await expect(roleSelect.locator('option', { hasText: 'Front Desk (Admin)' })).toHaveCount(0);
+  await form.getByLabel('Full name').fill(TECH);
+  await roleSelect.selectOption({ label: 'Technician' });
+  await form.getByLabel('Job title').fill('Auto electrician');
+  await noSidewaysScroll(page);
+  await shot(page, '06-staff-record-role-picker-phone');
+  await form.getByRole('button', { name: 'Add the staff record' }).click();
+  await waitOutcome(page, /status=record_added/);
+  const row = page.getByTestId('staff-record').filter({ hasText: TECH });
+  await expect(row.getByTestId('staff-record-role-line')).toHaveText('Technician');
+  const t = await db().user.findFirstOrThrow({ where: { fullName: TECH }, select: { hasLogin: true, roles: { select: { role: { select: { slug: true } } } }, employeeProfile: { select: { jobTitle: true } } } });
+  expect(t.hasLogin).toBe(false);
+  expect(t.roles.map((r) => r.role.slug)).toEqual(['technician']);
+  expect(t.employeeProfile?.jobTitle).toBe('Auto electrician');
+
+  // A forged role (the Owner / MD's, and a made-up one) is refused on the server, whatever the page sends.
+  const org = await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { id: true } });
+  const ownerRole = await db().role.findUniqueOrThrow({ where: { organisationId_slug: { organisationId: org.id, slug: 'owner' } }, select: { id: true } });
+  for (const [forged, message] of [[ownerRole.id, 'Only the MD gives the Owner / MD role'], ['typed-role-technician', 'Choose a role from the list.']] as const) {
+    await page.goto('/workshop/staff');
+    const f = page.getByTestId('add-staff-record');
+    await f.getByLabel('Full name').fill(`Forged Role${tag}`);
+    await f.getByLabel('Role').evaluate((el, value) => {
+      const s = el as HTMLSelectElement;
+      const o = document.createElement('option');
+      o.value = value; o.text = 'Forged';
+      s.appendChild(o);
+      s.value = value;
+    }, forged);
+    await f.getByRole('button', { name: 'Add the staff record' }).click();
+    await expect(f.getByRole('alert')).toContainText(message);
+  }
+  expect(await db().user.count({ where: { fullName: `Forged Role${tag}` } })).toBe(0);
+
+  // Offered in the job card's technician picker; the Front Desk (not a technician) is not.
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const { plate } = await freshVehicle('FAC');
+  await page.goto('/workshop/job-cards');
+  const jobForm = jcForm(page, 'Open Job Card');
+  const reveal = page.getByRole('button', { name: 'Open a new Job Card' });
+  if (await reveal.isVisible().catch(() => false)) {
+    await expect(async () => {
+      if (!(await jobForm.isVisible()) && (await reveal.isVisible())) await reveal.click();
+      await expect(jobForm).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 30_000 });
+  }
+  await jobForm.getByPlaceholder('Search by name, email, or phone…').fill(CUSTOMER.name);
+  await page.getByRole('option', { name: new RegExp(CUSTOMER.name) }).first().click();
+  const vehicle = jobForm.locator('select[name="vehicleId"]');
+  await expect(vehicle.locator('option', { hasText: plate })).toHaveCount(1);
+  await vehicle.selectOption((await vehicle.locator('option', { hasText: plate }).first().getAttribute('value'))!);
+  const pick = jobForm.locator('select[name="technicianId"]');
+  await expect(pick.locator('option', { hasText: TECH })).toHaveCount(1);
+  await expect(pick.locator('option', { hasText: DESK.name })).toHaveCount(0);
+  await expect(pick.locator('option', { hasText: MD.name })).toHaveCount(0);
+  await ctx.close();
+});
+
+test('the Organisation check shows the accounts and counts, read-only, and flags test leftovers', async ({ browser }) => {
+  const { ctx, page } = await platformContext(browser, true);
+  await page.goto('/organisation');
+  await page.getByRole('link', { name: 'Organisation check' }).click();
+  await expect(page).toHaveURL(/\/organisation\/check/);
+  await expect(page.getByRole('heading', { name: 'Organisation check', level: 1 })).toBeVisible();
+  const counts = page.getByTestId('check-counts');
+  for (const label of ['Staff records', 'Customers', 'Vehicles', 'Job cards', 'Estimates', 'Invoices', 'Payments']) await expect(counts.getByText(label, { exact: true })).toBeVisible();
+  const accounts = page.getByTestId('check-accounts');
+  const mdRow = accounts.getByTestId('check-account').filter({ hasText: MD.email });
+  await expect(mdRow).toContainText('Owner / MD');
+  await expect(mdRow).toContainText('Has a login');
+  await expect(mdRow.getByTestId('test-leftover')).toBeVisible();
+  // A staff record without a login: its placeholder address is never shown or flagged.
+  const techRow = accounts.getByTestId('check-account').filter({ hasText: TECH });
+  await expect(techRow).toContainText('No login');
+  await expect(techRow.getByTestId('test-leftover')).toHaveCount(0);
+  await expect(page.getByTestId('check-customers')).toContainText(CUSTOMER.name);
+  // Read-only: no buttons to change or delete anything.
+  await expect(page.locator('main').getByRole('button', { name: /delete|remove|clean/i })).toHaveCount(0);
+  await expect(page.locator('main form')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText('₦');
+  await noSidewaysScroll(page);
+  await shot(page, '07-organisation-check-phone');
+  expect(await db().auditLog.count({ where: { action: 'organisation.check_viewed' } })).toBeGreaterThan(0);
+  await ctx.close();
+
+  // Nobody but the platform account opens it (the MD holds audit.view, but this is the platform's tool).
+  const md = await browser.newContext();
+  const mp = await md.newPage();
+  await signIn(mp, MD.email, MD.password);
+  await mp.goto('/organisation/check');
+  await expect(mp.getByRole('heading', { name: "You don't have access to this page" })).toBeVisible();
+  await mp.goto('/organisation');
+  await expect(mp.getByTestId('owner-md-card')).toHaveCount(0);
+  await md.close();
+});

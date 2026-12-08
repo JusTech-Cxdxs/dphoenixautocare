@@ -86,5 +86,6 @@ test('the setting says what it does: off applies to new jobs; releasing stays wi
 test('a staff record without a login is not told it can request exit passes', () => {
   const users = read('app/(app)/users/page.tsx');
   assert.ok(!users.includes('they can only request exit passes'));
-  assert.ok(users.includes('A staff record without a login: no role is needed.'));
+  // Part A: every person has a role chosen from the list, with or without a login (it drives the pickers).
+  assert.ok(users.includes('{ROLE_NOT_SET} below.'));
 });

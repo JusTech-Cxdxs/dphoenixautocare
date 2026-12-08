@@ -23,24 +23,26 @@ test.afterAll(async () => {
   await db().user.updateMany({ where: { email: { in: bosses } }, data: { isActive: false } });
 });
 
-test('the Front Desk adds a staff record with only a name: Not verified, no login, and offered as technician at once', async ({ page }) => {
+test('the Front Desk adds a staff record with a name and a role from the list: Not verified, no login, and offered as technician at once', async ({ page }) => {
   await as(page, SOLO_DESK);
   await open(page, '/workshop');
   await page.getByRole('link', { name: /Staff records/ }).click();
   await expect(page).toHaveURL(/\/workshop\/staff/);
   const form = page.getByTestId('add-staff-record');
   await form.getByLabel('Full name').fill(NAME);
-  await form.getByLabel('Role / job title').fill('Auto electrician');
+  await form.getByLabel('Role', { exact: true }).selectOption({ label: 'Technician' });
+  await form.getByLabel('Job title').fill('Auto electrician');
   await form.getByRole('button', { name: 'Add the staff record' }).click();
   await waitOutcome(page, /status=record_added/);
   const row = page.getByTestId('staff-record').filter({ hasText: NAME });
   await expect(row.getByTestId('staff-verification')).toHaveText('Not verified');
   await expect(row).toContainText('Auto electrician');
-  const u = await db().user.findFirstOrThrow({ where: { fullName: NAME }, select: { hasLogin: true, email: true, accounts: { select: { id: true } }, roles: { select: { id: true } } } });
+  await expect(row.getByTestId('staff-record-role-line')).toHaveText('Technician');
+  const u = await db().user.findFirstOrThrow({ where: { fullName: NAME }, select: { hasLogin: true, email: true, accounts: { select: { id: true } }, roles: { select: { role: { select: { slug: true } } } } } });
   expect(u.hasLogin).toBe(false);
   expect(u.email).toMatch(/@no-login\.invalid$/);
   expect(u.accounts).toHaveLength(0);
-  expect(u.roles).toHaveLength(0);
+  expect(u.roles.map((r) => r.role.slug)).toEqual(['technician']);
   // Chosen from the staff list when a job card is opened.
   const { plate } = await freshVehicle('REC');
   await page.goto('/workshop/job-cards');
