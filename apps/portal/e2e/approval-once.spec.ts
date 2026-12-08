@@ -138,6 +138,26 @@ test('"Approve and pay" pressed twice on a phone: one approval, one message, the
   expect(await staffEmails(request, job, since)).toBe(1);
 });
 
+test('a customer double-taps "Decline" on a phone: the same thanks, no error, one decline in the database', async ({ page }) => {
+  test.skip(!(await websiteUp(page.request)), 'the client portal (apps/website) is not running');
+  const job = await jobAwaitingAnswer('DBD');
+  await page.setViewportSize(PHONE);
+  await customerSignedIn(page, PORTAL_CUSTOMER);
+  await openJobAsCustomer(page, job.id);
+  await page.getByRole('button', { name: 'Decline', exact: true }).click();
+  const decline = page.getByRole('button', { name: 'Decline the estimate' });
+  await expect(decline).toBeVisible();
+  await decline.dblclick();
+  const done = page.getByTestId('estimate-answer-done');
+  await expect(done).toBeVisible({ timeout: 15_000 });
+  await expect(done).toContainText('Thank you for letting us know. We have told the team');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  const estimate = await db().estimate.findUniqueOrThrow({ where: { jobCardId: job.id }, select: { customerDeclinedAt: true, customerApprovedAt: true } });
+  expect(estimate.customerDeclinedAt).not.toBeNull();
+  expect(estimate.customerApprovedAt).toBeNull();
+  expect(await db().auditLog.count({ where: { entityType: 'JobCard', entityId: job.id, action: 'estimate.customer_declined' } })).toBe(1);
+});
+
 test('two pages answer at the same moment: both see "approved", the job is approved once', async ({ browser, request }) => {
   test.skip(!(await websiteUp(request)), 'the client portal (apps/website) is not running');
   const job = await jobAwaitingAnswer('DB2');
