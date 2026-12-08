@@ -17,10 +17,10 @@ export type StaffRecordState = { error: string | null; values: Record<string, st
 /** Workshop → Staff records: add a person. What was typed stays when something is wrong. */
 export async function addStaffRecordAction(_prev: StaffRecordState, formData: FormData): Promise<StaffRecordState> {
   const v = (k: string) => String(formData.get(k) ?? '').trim();
-  const values = { fullName: v('fullName'), phone: v('phone'), secondPhone: v('secondPhone'), address: v('address'), jobTitle: v('jobTitle'), departmentId: v('departmentId'), email: v('email') };
+  const values = { fullName: v('fullName'), phone: v('phone'), secondPhone: v('secondPhone'), address: v('address'), jobTitle: v('jobTitle'), departmentId: v('departmentId'), email: v('email'), roleId: v('roleId') };
   let r: { emailSent: boolean; login: boolean };
   try {
-    r = await addStaffRecord({ fullName: values.fullName, phone: values.phone || undefined, secondPhone: values.secondPhone || undefined, address: values.address || undefined, jobTitle: values.jobTitle || undefined, departmentId: values.departmentId || undefined, email: values.email || undefined });
+    r = await addStaffRecord({ fullName: values.fullName, phone: values.phone || undefined, secondPhone: values.secondPhone || undefined, address: values.address || undefined, jobTitle: values.jobTitle || undefined, departmentId: values.departmentId || undefined, email: values.email || undefined, roleId: values.roleId || undefined });
   } catch (err) {
     return { error: friendlyError(err, 'Could not add the staff record.', 'staff-records-form-handlers'), values };
   }
@@ -32,7 +32,7 @@ export async function setStaffRecordDetailsFormAction(formData: FormData): Promi
   const v = (k: string) => String(formData.get(k) ?? '');
   let error = '';
   try {
-    await setStaffRecordDetails(v('userId'), { fullName: v('fullName'), phone: v('phone'), secondPhone: v('secondPhone'), address: v('address'), jobTitle: v('jobTitle'), departmentId: v('departmentId') || null });
+    await setStaffRecordDetails(v('userId'), { fullName: v('fullName'), phone: v('phone'), secondPhone: v('secondPhone'), address: v('address'), jobTitle: v('jobTitle'), departmentId: v('departmentId') || null, roleId: v('roleId') || null });
   } catch (err) {
     error = friendlyError(err, 'Could not save the details.', 'staff-records-form-handlers');
   }

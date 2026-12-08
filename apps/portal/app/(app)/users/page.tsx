@@ -10,6 +10,8 @@ import { Avatar } from '@/components/Avatar';
 import { redirect } from 'next/navigation';
 import { PageTitle } from '@/components/ui';
 import { ExportAction } from '@/components/ExportAction';
+import { StaffLinkButton } from '@/components/StaffLinkButton';
+import { ROLE_NOT_SET } from '@/lib/staff-roles';
 
 const chip = 'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium';
 const field = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
@@ -60,17 +62,17 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const notice: Notice | null = error ? { kind: 'error', title: 'That didn’t work', text: error }
     : status === 'saved' ? { kind: 'success', title: 'Saved', text: 'The person has been emailed their updated access.' }
     : status === 'added' ? { kind: 'success', title: `Staff member added${id ? ` — employee ID ${id}` : ''}`, text: 'Their welcome email is on its way: employee ID, role, branch, what they can do, the rules, and a link to set their own password (valid 72 hours).' }
-    : status === 'added_no_email' ? { kind: 'warning', title: `Staff member added${id ? ` — employee ID ${id}` : ''}, but the welcome email was not sent`, text: 'The mail server refused it — see Settings → Email delivery for the reason. Use “Send the welcome email again” on their card once mail is working.' }
+    : status === 'added_no_email' ? { kind: 'warning', title: `Staff member added${id ? ` — employee ID ${id}` : ''}, but the welcome email was not sent`, text: 'The email could not be sent (Settings → Email delivery says why). No email needed: on their card, open “More actions…” and use “Get a new set-password link”, then open it on their phone or computer. Or use “Send the welcome email again” once mail is working.' }
     : status === 'deleted' ? { kind: 'success', title: 'Staff member deleted', text: 'The account is switched off and in the Recycle bin; it can be restored from there. Their name stays on the work they did.' }
     : status === 'company_email_saved' ? { kind: 'success', title: 'Company email saved' }
     : status === 'added_record' ? { kind: 'success', title: `Staff record added${id ? ` — employee ID ${id}` : ''}`, text: 'Not verified: no login and no emails. They can be chosen on any job now. Add their email from their card when they need a login.' }
     : status === 'login_given' ? { kind: 'success', title: 'Login given', text: 'Their welcome email is on its way, with a link to set their own password (valid 72 hours).' }
-    : status === 'login_given_no_email' ? { kind: 'warning', title: 'Login given, but the welcome email was not sent', text: 'The mail server refused it — see Settings → Email delivery. Use “Send the welcome email again” on their card once mail is working.' }
+    : status === 'login_given_no_email' ? { kind: 'warning', title: 'Login given, but the welcome email was not sent', text: 'The email could not be sent (Settings → Email delivery says why). No email needed: on their card, open “More actions…” and use “Get a new set-password link”, then open it on their phone or computer. Or use “Send the welcome email again” once mail is working.' }
     : status === 'department_saved' ? { kind: 'success', title: 'Department saved' }
     : status === 'details_saved' ? { kind: 'success', title: 'Details saved' }
     : status === 'access_saved' ? { kind: 'success', title: 'Extra access saved', text: 'It applies from their next page.' }
     : status === 'welcome_sent' ? { kind: 'success', title: 'Welcome email sent again', text: 'With a new set-password link — any earlier link no longer works.' }
-    : status === 'welcome_failed' ? { kind: 'warning', title: 'The welcome email could not be sent', text: 'The mail server refused it — see Settings → Email delivery for the reason.' }
+    : status === 'welcome_failed' ? { kind: 'warning', title: 'The welcome email could not be sent', text: 'The email could not be sent (Settings → Email delivery says why). No email needed: on their card, open “More actions…” and use “Get a new set-password link”, then open it on their phone or computer.' }
     : idsGiven !== null ? { kind: 'success', title: idsGiven === 0 ? 'Everyone already has an employee ID' : `${idsGiven} employee ${idsGiven === 1 ? 'ID' : 'IDs'} issued` }
     : null;
 
@@ -174,7 +176,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
               <div className="mt-3 border-t border-[var(--ejo-border)] pt-3">
                 <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--ejo-text-muted)]">Roles</p>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {u.roles.length === 0 ? <span className="text-xs text-[var(--ejo-text-muted)]">{u.hasLogin ? 'No role yet: give one below.' : 'A staff record without a login: no role is needed.'}</span> : null}
+                  {u.roles.length === 0 ? <span className="text-xs text-[var(--ejo-warning-text)]" data-testid="role-not-set">{ROLE_NOT_SET} below.</span> : null}
                   {u.roles.map((r) => (
                     u.id === me || (r.isPlatform && !isPlatformTeam) ? (
                       <span key={r.id} className={`${chip} ${r.isPlatform ? 'bg-[var(--ejo-primary)] text-white' : 'bg-[var(--ejo-bg)] text-[var(--ejo-text)]'}`}>{r.isPlatform ? `Platform team — ${r.name}` : r.name}</span>
@@ -214,7 +216,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                       <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="q" value={q ?? ''} />
                       <p className="text-[11px] font-semibold text-[var(--ejo-text)]">Details</p>
                       <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Full name<input name="fullName" required minLength={2} maxLength={120} defaultValue={u.fullName} aria-label={`Full name of ${u.fullName}`} placeholder="Full name" className={smallField} /></label>
-                      <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Role / job title<input name="jobTitle" maxLength={120} defaultValue={u.jobTitle ?? ''} aria-label={`Job title of ${u.fullName}`} placeholder="Role / job title" className={smallField} /></label>
+                      <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Job title<input name="jobTitle" maxLength={120} defaultValue={u.jobTitle ?? ''} aria-label={`Job title of ${u.fullName}`} placeholder="e.g. Panel beater" className={smallField} /></label>
                       <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Phone<input name="phone" type="tel" maxLength={40} defaultValue={u.phone ?? ''} aria-label={`Phone of ${u.fullName}`} placeholder="Phone" className={smallField} /></label>
                       <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Second phone<input name="secondPhone" type="tel" maxLength={40} defaultValue={u.secondPhone ?? ''} aria-label={`Second phone of ${u.fullName}`} placeholder="Second phone" className={smallField} /></label>
                       <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Address<input name="address" maxLength={300} defaultValue={u.address ?? ''} aria-label={`Address of ${u.fullName}`} placeholder="Address" className={smallField} /></label>
@@ -246,6 +248,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                       <input name="companyEmail" type="email" maxLength={200} autoComplete="off" defaultValue={u.companyEmail ?? ''} aria-label={`Company email for ${u.fullName}`} placeholder="Company email (e.g. frontdesk@company.com)" className="min-w-0 flex-1 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-2 py-1 text-xs" />
                       <SubmitButton label="Save email" pendingLabel="…" className={ghost} />
                     </form>
+                    {u.isActive && u.neverSignedIn && !u.roles.some((r) => r.isPlatform) ? <StaffLinkButton userId={u.id} name={u.fullName} className={ghost} /> : null}
                     {u.isActive && u.hasLogin ? (
                       <form action={resendWelcomeFormAction}>
                         <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="q" value={q ?? ''} />

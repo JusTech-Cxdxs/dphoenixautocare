@@ -99,6 +99,7 @@ import { schedulePrediction, scheduleResolution } from '@/lib/enyo/predict/lines
 import { scheduleDuration } from '@/lib/enyo/ml/models';
 import { customerLinks } from '@/lib/customer-links-core';
 import { isVerifiedStaff } from '@/lib/staff-status';
+import { technicianPickerWhere } from '@/lib/staff-roles';
 import { answerLine, REASON_MAX, type AssignmentAnswer } from '@/lib/workshop/on-behalf';
 
 class WorkshopActionError extends Error {}
@@ -1887,7 +1888,8 @@ async function mayRunAssignment(job: { supervisorId: string | null; branchId: st
 async function assignableStaff(branchId: string, staffId: string) {
   const org = await prisma.branch.findUnique({ where: { id: branchId }, select: { businessUnit: { select: { organisationId: true } } } });
   return prisma.user.findFirst({
-    where: { id: staffId, organisationId: org?.businessUnit.organisationId ?? '__none__', accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null },
+    // The staff record's role decides: a Technician or Workshop Supervisor (or an older record whose role is not set yet).
+    where: { id: staffId, organisationId: org?.businessUnit.organisationId ?? '__none__', accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, ...technicianPickerWhere() },
     select: { id: true, fullName: true, email: true, hasLogin: true, emailVerified: true },
   });
 }
@@ -2123,7 +2125,7 @@ export async function rejectTechnicianAssignment(jobCardId: string, reason?: str
   await answerTechnicianAssignment(jobCardId, 'REJECTED', reason);
 }
 
-/** The staff records a technician can be picked from (anyone active in the organisation; a login is not needed). */
+/** The staff records a technician can be picked from: active, with the Technician or Workshop Supervisor role (or no role set yet); a login is not needed. */
 export async function listAssignableStaff(jobCardId: string): Promise<{ id: string; fullName: string; department: string | null; jobTitle: string | null; verified: boolean }[]> {
   const job = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true, branch: { select: { businessUnit: { select: { organisationId: true } } } } } });
   if (!job) return [];
@@ -2132,7 +2134,8 @@ export async function listAssignableStaff(jobCardId: string): Promise<{ id: stri
   if (!(await allows('workshop.technician.assign', { branchId: job.branchId, assigneeIds: [job.supervisorId, job.assignedTechnicianId], ownerIds: [job.createdById] }))) return [];
   if (!(await mayRunAssignment(job, user.id))) return [];
   const rows = await prisma.user.findMany({
-    where: { organisationId: job.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } } }, // the platform team is invisible to organisations
+    // The platform team is invisible to organisations; the role decides who is offered (lib/staff-roles.ts).
+    where: { organisationId: job.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } }, ...technicianPickerWhere() },
     orderBy: { fullName: 'asc' },
     select: { id: true, fullName: true, email: true, hasLogin: true, emailVerified: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
     take: 500,
@@ -2149,7 +2152,8 @@ export async function listStaffForNewJobCard(): Promise<{ id: string; fullName: 
   const org = (await getPrincipal()).organisationId;
   if (!org) return [];
   const rows = await prisma.user.findMany({
-    where: { organisationId: org, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } } }, // the platform team is invisible to organisations
+    // The platform team is invisible to organisations; the role decides who is offered (lib/staff-roles.ts).
+    where: { organisationId: org, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } }, ...technicianPickerWhere() },
     orderBy: { fullName: 'asc' },
     select: { id: true, fullName: true, email: true, hasLogin: true, emailVerified: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
     take: 500,

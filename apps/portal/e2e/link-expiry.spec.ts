@@ -53,7 +53,7 @@ test('staff: an expired "forgot password" link is refused, with a way forward', 
   await db().verification.update({ where: { id: row.id }, data: { expiresAt: new Date(Date.now() - 60_000) } });
   await page.goto(link);
   await expect(page.getByRole('heading', { name: 'This link can’t be used' })).toBeVisible();
-  await expect(page.getByText(/1 hour for “forgot password”, 72 hours for a welcome email/)).toBeVisible();
+  await expect(page.getByText(/works once, for a limited time. Ask whoever gave you the link for a new one/)).toBeVisible();
 });
 
 test('customer: an expired "forgot password" link is refused, with a way forward', async ({ page, request }) => {

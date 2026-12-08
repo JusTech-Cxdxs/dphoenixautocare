@@ -96,12 +96,23 @@ export class ResendError extends Error {
   }
 }
 
+/**
+ * How long one email may take before it is given up (Resend's API, and each
+ * SMTP step: connecting, the greeting, any quiet moment on the line). A mail
+ * server that cannot be reached then fails in seconds, so a save that sends
+ * an email (a staff member, a customer, a job card) is never held up until
+ * the server's own time limit: the record is saved, the email is reported as
+ * not sent.
+ */
+export const MAIL_TIMEOUT_MS = 10_000;
+export const SMTP_TIMEOUTS = { connectionTimeout: MAIL_TIMEOUT_MS, greetingTimeout: MAIL_TIMEOUT_MS, socketTimeout: MAIL_TIMEOUT_MS } as const;
+
 /** Sends through Resend's API. Throws ResendError with a plain message on refusal. */
 export async function sendViaResend(msg: OutboundMessage, env: Env = process.env, fetchImpl: typeof fetch = fetch): Promise<{ id: string | null }> {
   const key = (env.RESEND_API_KEY ?? '').trim();
   if (!key) throw new ResendError('RESEND_API_KEY is not set.', 0);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20_000);
+  const timer = setTimeout(() => controller.abort(), MAIL_TIMEOUT_MS);
   let res: Response;
   try {
     res = await fetchImpl('https://api.resend.com/emails', {

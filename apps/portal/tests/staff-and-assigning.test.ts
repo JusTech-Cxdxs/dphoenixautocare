@@ -176,10 +176,11 @@ test('every staff-record action checks staff.records.manage, and touches records
   assert.match(only, /if \(user\.hasLogin\) throw new Error/, 'a person with a login is refused');
   assert.match(only, /organisationId: organisationId \?\? '__none__'/, 'only in the Front Desk\'s own organisation');
   assert.match(only, /isSuperAdmin: true/, 'never the platform account');
-  // From the Front Desk: no role picked, no company email, the Front Desk's own branch; an email means an invitation.
+  // From the Front Desk: the role chosen from the list (checked as the Front Desk's), no company email, the Front Desk's own branch, never the on-screen link; an email means an invitation.
   const create = fn(src, 'createStaff');
-  assert.match(create, /mode === 'records'\) input = \{ \.\.\.input, roleId: undefined, companyEmail: undefined, branchId: p\.branchId \?\? undefined/);
-  assert.match(create, /if \(mode === 'records' && giveLogin\) role = await workshopStaffRole/);
+  assert.match(create, /mode === 'records'\) input = \{ \.\.\.input, companyEmail: undefined, branchId: p\.branchId \?\? undefined, giveLogin: Boolean\(\(input\.email \?\? ''\)\.trim\(\)\), showLink: false \}/);
+  assert.match(create, /by: mode === 'records' \? 'front-desk' : 'md'/);
+  assert.match(create, /if \(mode === 'records' && giveLogin && !role\) role = await workshopStaffRole/);
   // The MD's own ways in still need admin.users.manage.
   assert.match(fn(src, 'createStaffMember'), /authorize\('admin\.users\.manage'/);
   assert.match(fn(src, 'giveStaffLogin'), /authorize\('admin\.users\.manage'/);

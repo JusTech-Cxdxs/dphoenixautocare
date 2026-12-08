@@ -34,6 +34,9 @@ test.beforeAll(async () => {
     update: { fullName: TECH_NAME, isActive: true, hasLogin: false, emailVerified: false },
     select: { id: true },
   })).id;
+  // Part A: the technician picker offers people with the Technician role only (a staff record's role is chosen, never typed).
+  const techRole = await db().role.findUniqueOrThrow({ where: { organisationId_slug: { organisationId: org.id, slug: 'technician' } }, select: { id: true } });
+  await db().userRole.upsert({ where: { userId_roleId: { userId: S.techId, roleId: techRole.id } }, create: { userId: S.techId, roleId: techRole.id }, update: {} });
   await setRules({ estimateNeedsMdApproval: false, frontDeskSeesMoney: true });
 });
 test.afterAll(async () => {

@@ -33,6 +33,8 @@ export const PERMISSIONS = {
   'dataexchange.export.run': { module: 'Data Exchange', label: 'Export the lists they can open to Excel or CSV (what they see, with their filters; every export is recorded)' },
   'dataexchange.export.sensitive': { module: 'Data Exchange', label: 'Export files with customers’ contact details or payments' },
   'privacy.requests.manage': { module: 'Administration', label: 'Handle customers’ data requests (NDPA 2023): record a request, confirm who is asking (never the person who recorded it), give them a copy of their data, and close it with what was done' },
+  // The platform account only (PLATFORM_ONLY_KEYS): never held by an organisation's own roles, never grantable on the Roles page.
+  'platform.owner.appoint': { module: 'Administration', label: 'Appoint the Owner / MD of an organisation that has none, and give them a one-time set-password link (the platform account only)' },
   'integrity.review': { module: 'Administration', label: 'Review integrity alerts (unusual money, parts, warranty, gate and sign-in activity) and Speak up reports — never alerts about themselves' },
   // Analytics
   'analytics.business.view': { module: 'Analytics', label: 'View Business Analytics (sales, cost, profit, cash)' },
@@ -109,6 +111,17 @@ export const PERMISSIONS = {
   'support.assist': { module: 'Support', label: 'Help colleagues with their tasks (assisted session)' },
 } as const;
 export type PermissionKey = keyof typeof PERMISSIONS;
+
+/**
+ * The platform account's own steps: appointing an organisation's first Owner /
+ * MD. Held by the platform account alone — no role's defaults, no grant on the
+ * Roles page and no extra access ever gives them to anyone in an organisation
+ * (scopeFor refuses them to everyone but the platform account).
+ */
+export const PLATFORM_ONLY_KEYS: readonly PermissionKey[] = ['platform.owner.appoint'];
+export function isPlatformOnlyKey(key: string): boolean {
+  return (PLATFORM_ONLY_KEYS as readonly string[]).includes(key);
+}
 
 /**
  * Everyone signed in: only requesting their own exit pass. Everything else
@@ -308,7 +321,8 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
  */
 const EVERYTHING: Partial<Record<PermissionKey, Scope>> = Object.fromEntries((Object.keys(PERMISSIONS) as PermissionKey[])
   // Never by default: working on a colleague's account with their password.
-  .filter((k) => k !== 'support.assist')
+  // Never at all: the platform account's own steps (PLATFORM_ONLY_KEYS).
+  .filter((k) => k !== 'support.assist' && !isPlatformOnlyKey(k))
   .map((k) => [k, 'ALL' as Scope]));
 /** Owner / MD: everything. */
 ROLE_GRANTS.owner = { ...EVERYTHING };
@@ -398,7 +412,8 @@ export const MD_ONLY_KEYS: readonly PermissionKey[] = [
  * room and system settings only. Customers, vehicles, job cards, money,
  * staff records and broadcasts are the workshop's own business.
  */
-export const PLATFORM_KEYS: readonly PermissionKey[] = ['audit.view', 'admin.settings.manage', 'admin.roles.manage', 'admin.organisation.manage', 'admin.structure.manage', 'enyo.manage'];
+export const PLATFORM_KEYS: readonly PermissionKey[] = ['audit.view', 'admin.settings.manage', 'admin.roles.manage', 'admin.organisation.manage', 'admin.structure.manage', 'enyo.manage', 'platform.owner.appoint'];
+
 
 /**
  * The permissions held back from a person: the Administrator's held-back
@@ -436,6 +451,8 @@ export type Decision = { allowed: boolean; scope: Scope | null; reason: string }
 export function scopeFor(p: Principal, key: PermissionKey): Scope | null {
   // The platform support account: the IT control room and system settings only.
   if (p.isSuperAdmin) return PLATFORM_KEYS.includes(key) ? 'ALL' : null;
+  // The platform account's own steps: nobody in an organisation, whatever their roles or grants.
+  if (isPlatformOnlyKey(key)) return null;
   if (p.withheld?.includes(key)) return null;
   let best: Scope | null = BASELINE[key] ?? null;
   const consider = (s?: Scope) => { if (s && (!best || RANK[s] > RANK[best])) best = s; };

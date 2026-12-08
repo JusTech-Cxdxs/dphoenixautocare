@@ -101,6 +101,7 @@ const READ_EXCEPTIONS: Record<string, string> = {
   'dashboard.ts:listActiveAnnouncements': 'compares the id with myOrganisationId() and returns nothing otherwise',
   'organisation.ts:getOrganisation': "the person's own organisation (platform team: the first)",
   'security.ts:getMe': 'the signed-in person only',
+  'first-owner.ts:newOwnerSetPasswordLink': "the platform account's own organisation only: where { id, ...activeOwnerWhere(org.id) } (an Owner / MD it appointed there)",
 };
 
 test('every read action that takes an id checks the record it reads', () => {
