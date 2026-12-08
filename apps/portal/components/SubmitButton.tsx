@@ -20,6 +20,7 @@ export function SubmitButton({
   name,
   value,
   formAction,
+  testId,
 }: {
   label: string;
   pendingLabel: string;
@@ -31,6 +32,8 @@ export function SubmitButton({
   value?: string;
   /** A second submit on the same form that runs a different server action (the reliable way). */
   formAction?: (f: FormData) => void | Promise<void>;
+  /** For the browser tests: the button's data-testid. */
+  testId?: string;
 }) {
   // Inside a SaveForm (or a useSave form): its own "on its way", which ends when the server answers.
   const saving = useContext(SavingContext);
@@ -46,6 +49,7 @@ export function SubmitButton({
       name={name}
       value={value}
       formAction={formAction}
+      data-testid={testId}
       className={`${className ?? ''} inline-flex items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-70`}
     >
       {pending ? <EjoSpinner size={16} /> : null}

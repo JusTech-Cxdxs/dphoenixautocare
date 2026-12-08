@@ -300,8 +300,8 @@ function OpenRevision({ rev, jobCardId, data }: { rev: RevisionView; jobCardId: 
                 <input id="rv-note" name="note" maxLength={400} className={input} />
               </div>
               <div className="flex flex-wrap gap-2 sm:col-span-2">
-                <button type="submit" name="answer" value="approve" className={primary} data-testid="revision-customer-approve">Customer approved</button>
-                <button type="submit" name="answer" value="decline" className={plain} data-testid="revision-customer-decline">Customer declined</button>
+                <SubmitButton name="answer" value="approve" label="Customer approved" pendingLabel="Saving…" className={primary} testId="revision-customer-approve" />
+                <SubmitButton name="answer" value="decline" label="Customer declined" pendingLabel="Saving…" className={plain} testId="revision-customer-decline" />
               </div>
             </SaveForm>
             {data.mayApprove ? (
