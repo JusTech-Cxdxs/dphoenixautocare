@@ -192,7 +192,7 @@ test('/data-exchange refuses in place too: its page guard returns the refusal, n
 
 // As getPrincipal builds them: what the organisation holds back from a role (the MD grants it) included.
 const person = (roles: string[]): Principal => ({ userId: 'u', isSuperAdmin: false, roleSlugs: roles, branchId: 'b1', departmentId: null, organisationId: 'o1', orgBranchIds: ['b1'], withheld: withheldFor(roles, { frontDeskSeesMoney: true }) });
-const opensFor = (roles: string[]) => (href: string) => pageOpens(href, (k) => decide(person(roles), k).allowed);
+const opensFor = (roles: string[]) => (href: string) => pageOpens(href, (k) => decide(person(roles), k).allowed, person(roles));
 
 test('pageOpens follows the guards: the most specific section, both halves of a paired guard', () => {
   const tech = opensFor(['technician']);
@@ -201,6 +201,9 @@ test('pageOpens follows the guards: the most specific section, both halves of a 
   assert.equal(tech('/crm'), false);
   assert.equal(tech('/crm/customers/abc?tab=x'), false);
   assert.equal(tech('/workshop/job-cards/abc'), true);
+  assert.equal(tech('/workshop/vehicles'), false, 'assigned-only technicians cannot open vehicle history');
+  assert.equal(tech('/workshop/vehicles/abc/edit'), false, 'the edit route is hidden too');
+  assert.equal(md('/workshop/vehicles/abc/edit'), true, 'the MD retains vehicle access');
   assert.equal(tech('/support/help'), true, 'an address in no listed section is open');
   assert.equal(desk('/settings/support'), false, 'support.manage alone is not enough: the /settings section needs admin.settings.manage');
   assert.equal(md('/settings/support'), true);
