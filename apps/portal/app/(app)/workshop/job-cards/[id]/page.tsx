@@ -1655,7 +1655,7 @@ export default async function JobCardDetailPage({
                     {' '}Pick a suggested amount or choose &quot;Other&quot; to enter a different one.
                   </p>
                   {paymentError ? <div id="payments" className="mt-3 scroll-mt-24"><FormFeedbackBanner kind="error" message={paymentError} /></div> : null}
-                  <SaveForm id="payments" key={payments.length} action={recordPaymentFormAction} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <SaveForm key={payments.length} action={recordPaymentFormAction} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <IdempotencyKey />
                     <input type="hidden" name="jobCardId" value={jobCard.id} />
                     <FormPendingOverlay />
