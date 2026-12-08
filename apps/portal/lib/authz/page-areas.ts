@@ -97,6 +97,13 @@ export function pageOpens(href: string, allowed: (k: PermissionKey) => boolean, 
   const modulePath = path.split('/').filter(Boolean)[0];
   const moduleKey = modulePath === 'inventory' ? 'inventory' : modulePath === 'warranty' ? 'warranty' : modulePath === 'plant' ? 'plant' : modulePath === 'security' ? 'security' : null;
   if (moduleKey && !moduleIsOn(moduleKey)) return false;
+  // Edition features are not platform modules, but their shortcuts must be hidden too.
+  if ((path === '/workshop/external-procurement' || path.startsWith('/workshop/external-procurement/')) && !featureOn('externalProcurement')) return false;
+  if ((path === '/data-requests' || path.startsWith('/data-requests/')) && !featureOn('dataRequests')) return false;
+  if ((path === '/news' || path.startsWith('/news/')) && !featureOn('news')) return false;
+  if ((path === '/roadmap' || path.startsWith('/roadmap/')) && !featureOn('roadmap')) return false;
+  if ((path === '/support/speak-up' || path.startsWith('/support/speak-up/')) && !featureOn('speakUp')) return false;
+  if ((path === '/data-exchange/sap' || path.startsWith('/data-exchange/sap/')) && !featureOn('sap')) return false;
   // Technicians have assigned-job access only; the vehicle history page intentionally refuses that scope.
   if (principal && (path === '/workshop/vehicles' || path.startsWith('/workshop/vehicles/')) && scopeFor(principal, 'workshop.job_card.view') === 'ASSIGNED') return false;
   const within = (url: string) => path === url || path.startsWith(`${url}/`);
