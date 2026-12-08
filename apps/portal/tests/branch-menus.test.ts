@@ -100,7 +100,7 @@ test('dashboard tiles and shortcuts never lead into an area the branch in view d
   assert.equal(hrefInView(who(['executive']), '/inventory/parts', { lensBranchType: 'ASSEMBLY_PLANT' }), false, 'until they choose the plant in the branch bar');
   const dash = read('app/(app)/dashboard/page.tsx');
   assert.match(dash, /quickAllowed\[i\] && inView\(q\.href\)/);
-  assert.match(dash, /glance\.filter\(\(t\) => inView\(t\.href\)\)/);
+  assert.match(dash, /glance\.filter\(\(t\) => inView\(t\.href\) && pageOpens\(/);
   for (const page of ['app/(app)/headquarters/page.tsx', 'app/(app)/headquarters/team/page.tsx']) assert.match(read(page), /await guardOrganisationWide\('analytics\.business\.view'/, page);
   assert.match(read('lib/authz/server.ts'), /if \(!isOffPermission\(key\) && \(p\.isSuperAdmin \|\| scopeFor\(p, key\) === 'ALL'\)\) return;/);
   const dx = read('lib/actions/data-exchange.ts');
