@@ -61,7 +61,7 @@ const MEMO_MS = 5 * 60_000;
  * company's customer portal). WEBSITE_ORGANISATION_SLUG (server setting, read
  * at run time) or NEXT_PUBLIC_ACTIVE_ORGANISATION_SLUG: that organisation
  * only — a slug that matches nothing gives none (fail closed), never a guess.
- * Unset: the only active organisation when there is exactly one, never a demo
+ * Unset: the only active organisation that is not a demo
  * (lib/site-organisation-rule.ts); never a match by name (the demo and the
  * real organisation carry the same name). None found → null, and the public
  * assistant stays off.
@@ -75,8 +75,8 @@ export async function siteOrganisation(): Promise<SiteOrganisation | null> {
     if (slug) {
       value = await prisma.organisation.findFirst({ where: { slug, isActive: true }, select });
     } else {
-      // Every active organisation counts (a demo too): with two, there is no "only" one.
-      const all = await prisma.organisation.findMany({ where: { isActive: true }, take: 2, select: { ...select, isDemo: true, slug: true } });
+      // The demo never counts; two real organisations mean none (fail closed).
+      const all = await prisma.organisation.findMany({ where: { isActive: true }, take: 20, select: { ...select, isDemo: true, slug: true } });
       value = soleSiteOrganisation(all);
     }
   } catch {

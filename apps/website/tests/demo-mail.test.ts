@@ -35,7 +35,8 @@ test('the site organisation: the slug only when set; unset, only a sole non-demo
   const real = { id: 'r', name: "D'Phoenix Autocare", slug: 'dphoenix-autocare', isDemo: false };
   const demo = { id: 'd', name: "D'Phoenix Autocare", slug: 'dphoenix-demo', isDemo: true };
   assert.deepEqual(soleSiteOrganisation([real]), { id: 'r', name: "D'Phoenix Autocare" });
-  assert.equal(soleSiteOrganisation([real, demo]), null);
+  assert.deepEqual(soleSiteOrganisation([real, demo]), { id: 'r', name: "D'Phoenix Autocare" });
+  assert.equal(soleSiteOrganisation([real, { ...real, id: 'r2', slug: 'other' }]), null);
   assert.equal(soleSiteOrganisation([demo]), null);
   assert.equal(soleSiteOrganisation([]), null);
 });
