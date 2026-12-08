@@ -385,8 +385,22 @@ test('one workshop: the MD keeps the bank details on Organisation → Workshop d
   await expect(page).toHaveURL(/access-denied/);
 });
 
-test('customers never hear about the quality check, and every customer email says not to reply', async ({ request }) => {
+test('customers see Work in progress during quality check on phone, tablet and desktop; no QC-only notice or email leaks', async ({ page, request }) => {
   test.skip(!J.id, 'needs the job above');
+  const job = await db().jobCard.findUniqueOrThrow({ where: { id: J.id }, select: { status: true, workStartedAt: true } });
+  await db().jobCard.update({ where: { id: J.id }, data: { status: 'QUALITY_CHECK', workStartedAt: job.workStartedAt ?? new Date() } });
+  try {
+    await customerSignedIn(page, PORTAL_CUSTOMER);
+    for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      await page.goto(`${WEB}/customer-portal/dashboard/services/jc/${J.id}`);
+      await expect(page.getByText('Work in progress', { exact: true }).first()).toBeVisible();
+      await expect(page.getByText(/quality check|final check|road test/i)).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `no horizontal overflow at ${viewport.width}px`).toBeLessThanOrEqual(1);
+    }
+  } finally {
+    await db().jobCard.update({ where: { id: J.id }, data: { status: job.status } });
+  }
   expect(await countMail(request, PORTAL_CUSTOMER.email, /quality|final check|road test/i)).toBe(0);
   const latest = await latestMail(request, PORTAL_CUSTOMER.email, /./, { since });
   expect(latest.html).toContain('This is an automated message. Please do not reply to this email.');
