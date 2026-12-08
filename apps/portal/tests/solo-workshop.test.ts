@@ -165,7 +165,7 @@ test('a role is switched on and off by an administrator of its own organisation;
   const users = src('lib/actions/users-admin.ts');
   assert.match(fn('lib/actions/users-admin.ts', 'assignRole'), /is switched off\. Switch it on first/);
   // Adding a person (Users and Staff records): one check, roleRefusal, refuses a switched-off role.
-  assert.match(fn('lib/actions/users-admin.ts', 'createStaff'), /const refusal = roleRefusal\(/);
+  assert.match(fn('lib/actions/users-admin.ts', 'createStaffMember'), /const refusal = roleRefusal\(/);
   assert.match(src('lib/staff-roles.ts'), /if \(!roleInUse\(role\.slug, ctx\.extraRoles\)\) return `\$\{role\.name\} is switched off\. The MD switches it on first/);
   assert.match(users, /role\.slug === 'owner' && !p\.isSuperAdmin && !p\.roleSlugs\.includes\('owner'\)/);
   // Every organisation gets the two roles, and a role people already hold is switched on, by the deploy's own SQL.
