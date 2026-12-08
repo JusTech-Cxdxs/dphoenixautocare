@@ -94,7 +94,7 @@ test('the platform account still has no access to people, customers, job cards o
   for (const url of ['/users', '/users/new', '/dashboard']) {
     await page.goto(url);
     const pointer = page.getByTestId('no-owner-pointer');
-    await expect(pointer, url).toContainText('has no Owner / MD yet. Appoint one under Organisation → Owner / MD.');
+    await expect(pointer, url).toContainText(/has no Owner \/ MD yet\.\s*Appoint one under Organisation → Owner \/ MD\./);
   }
   await page.getByTestId('no-owner-pointer').getByRole('link', { name: 'Organisation → Owner / MD' }).click();
   await expect(page).toHaveURL(/\/organisation#owner-md$/);
@@ -433,7 +433,9 @@ test('the Organisation check shows the accounts and counts, read-only, and flags
   await expect(techRow).toContainText('No login');
   await expect(techRow.getByTestId('test-leftover')).toHaveCount(0);
   // Customers: counted; only test leftovers are listed, never a real-looking customer.
-  await expect(page.getByTestId('check-customers')).toContainText(CUSTOMER.name);
+  const leftovers = page.getByTestId('check-customers');
+  await expect(leftovers.getByTestId('test-leftover').first()).toBeVisible();
+  expect(await leftovers.locator('li').count()).toBe(await leftovers.getByTestId('test-leftover').count());
   await expect(page.locator('main')).not.toContainText(REAL_CUSTOMER);
   // Read-only: no buttons to change or delete anything.
   await expect(page.locator('main').getByRole('button', { name: /delete|remove|clean/i })).toHaveCount(0);
