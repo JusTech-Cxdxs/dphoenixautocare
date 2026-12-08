@@ -91,12 +91,14 @@ export const BOTH: { url: string; needs: PermissionKey[] }[] = [
  * needs both permissions). An address in no listed section counts as open.
  * Used to offer a link only to someone it will not refuse.
  */
-export function pageOpens(href: string, allowed: (k: PermissionKey) => boolean): boolean {
+export function pageOpens(href: string, allowed: (k: PermissionKey) => boolean, principal?: Principal): boolean {
   const path = (href.split(/[?#]/)[0] ?? '').replace(/(.)\/$/, '$1');
   // Do not offer a shortcut into an edition module that is switched off.
   const modulePath = path.split('/').filter(Boolean)[0];
   const moduleKey = modulePath === 'inventory' ? 'inventory' : modulePath === 'warranty' ? 'warranty' : modulePath === 'plant' ? 'plant' : modulePath === 'security' ? 'security' : null;
   if (moduleKey && !moduleIsOn(moduleKey)) return false;
+  // Technicians have assigned-job access only; the vehicle history page intentionally refuses that scope.
+  if (principal && (path === '/workshop/vehicles' || path.startsWith('/workshop/vehicles/')) && scopeFor(principal, 'workshop.job_card.view') === 'ASSIGNED') return false;
   const within = (url: string) => path === url || path.startsWith(`${url}/`);
   const longest = <T extends { url: string }>(list: T[]) => list.filter((x) => within(x.url)).sort((a, b) => b.url.length - a.url.length)[0];
   const pair = longest(BOTH);
