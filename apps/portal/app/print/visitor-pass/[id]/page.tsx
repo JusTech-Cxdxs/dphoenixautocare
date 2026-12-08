@@ -6,6 +6,7 @@ import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { PassSheet, PassLine } from '@/components/print/PassSheet';
 import { durationText, VEHICLE_TYPE_LABEL } from '@/lib/security-rules';
 import { formatDateTime } from '@/lib/utils/format-date';
+import { orNotFound } from '@/lib/or-not-found';
 
 /** Visitor pass — Organisation copy (gate file, with internal details) or
  * Visitor copy (worn on the premises; no staff names). */
@@ -13,7 +14,7 @@ export default async function VisitorPassPrint({ params, searchParams }: { param
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrg = variant !== 'client';
-  const [v, org] = await Promise.all([getVisit(id), getOrganisation()]);
+  const [v, org] = await orNotFound(Promise.all([getVisit(id), getOrganisation()]));
   if (!v || !v.passNumber) notFound();
   const validUntil = v.checkedInAt ? new Date(new Date(v.checkedInAt).getTime() + v.expectedDurationMinutes * 60000) : null;
   return (

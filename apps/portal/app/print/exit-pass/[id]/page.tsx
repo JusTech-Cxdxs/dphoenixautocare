@@ -6,13 +6,14 @@ import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { PassSheet, PassLine } from '@/components/print/PassSheet';
 import { EXIT_PASS_STATUS_LABEL, durationText } from '@/lib/security-rules';
 import { formatDateOnly, formatDateTime } from '@/lib/utils/format-date';
+import { orNotFound } from '@/lib/or-not-found';
 
 /** The Employee Exit Pass — the paper form, printed from the record. */
 export default async function ExitPassPrint({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ variant?: string }> }) {
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrg = variant !== 'client';
-  const [p, org] = await Promise.all([getExitPass(id), getOrganisation()]);
+  const [p, org] = await orNotFound(Promise.all([getExitPass(id), getOrganisation()]));
   if (!p) notFound();
   const valid = ['APPROVED', 'OUT', 'RETURNED', 'CLOSED'].includes(p.status);
   const box = (on: boolean) => `[ ${on ? '✓' : ' '} ]`;

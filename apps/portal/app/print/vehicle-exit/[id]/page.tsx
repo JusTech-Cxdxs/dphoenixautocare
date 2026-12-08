@@ -5,6 +5,7 @@ import { getOrganisation } from '@/lib/actions/organisation';
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { PassSheet, PassLine } from '@/components/print/PassSheet';
 import { formatDateTime } from '@/lib/utils/format-date';
+import { orNotFound } from '@/lib/or-not-found';
 
 /** The gate slip for a vehicle released by the Workshop — the
  * organisation keeps one copy; the customer signs the acknowledgement. */
@@ -12,7 +13,7 @@ export default async function VehicleExitSlip({ params, searchParams }: { params
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrg = variant !== 'client';
-  const [x, org] = await Promise.all([getVehicleGateExit(id), getOrganisation()]);
+  const [x, org] = await orNotFound(Promise.all([getVehicleGateExit(id), getOrganisation()]));
   if (!x) notFound();
   const rec = x.jobCard
     ? { number: x.jobCard.jobNumber, released: x.jobCard.checkedOutAt, collector: x.jobCard.collectedByName, customer: x.jobCard.customer.fullName }

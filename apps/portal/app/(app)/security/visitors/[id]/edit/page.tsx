@@ -6,13 +6,14 @@ import { SecurityNav } from '@/components/SecurityNav';
 import { VisitorRegisterForm } from '@/components/VisitorRegisterForm';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { BackLink, PageTitle } from '@/components/ui';
+import { orNotFound } from '@/lib/or-not-found';
 
 /** Change a booking before the visitor arrives. */
 export default async function EditBookingPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
   await guardAnyPage(['security.view'], '/security/visitors/edit');
   const { id } = await params;
   const { error } = await searchParams;
-  const [v, roles] = await Promise.all([getVisit(id), getSecurityRoles()]);
+  const [v, roles] = await orNotFound(Promise.all([getVisit(id), getSecurityRoles()]));
   if (!v) notFound();
   // Bookings are changed at the desk only (updateBooking refuses anyone else).
   if (!roles.isFrontDesk) redirect(`/security/visitors/${v.id}`);

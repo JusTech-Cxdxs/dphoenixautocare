@@ -6,6 +6,7 @@ import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { PassSheet, PassLine } from '@/components/print/PassSheet';
 import { ROAD_TEST_STATUS_LABEL, durationText } from '@/lib/security-rules';
 import { formatDateTime } from '@/lib/utils/format-date';
+import { orNotFound } from '@/lib/or-not-found';
 
 /** Road Test Permit — Organisation copy (gate file) or Driver copy (kept in
  * the vehicle while out). */
@@ -13,7 +14,7 @@ export default async function RoadTestPrint({ params, searchParams }: { params: 
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrg = variant !== 'client';
-  const [r, org] = await Promise.all([getRoadTest(id), getOrganisation()]);
+  const [r, org] = await orNotFound(Promise.all([getRoadTest(id), getOrganisation()]));
   if (!r) notFound();
   const valid = ['APPROVED', 'OUT', 'RETURNED'].includes(r.status);
   const km = r.startOdometer !== null && r.endOdometer !== null ? r.endOdometer - r.startOdometer : null;

@@ -6,6 +6,7 @@ import { balanceDue, billingOf, jobCardTotals } from '@/lib/estimate-billing';
 import { DocumentHeader, SignatureBlock, DocumentFooter } from '@/components/print/DocumentHeader';
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { formatDateTime } from '@/lib/utils/format-date';
+import { orNotFound } from '@/lib/or-not-found';
 
 function naira(n: number): string {
   return `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -27,7 +28,7 @@ function Field({ label, value }: { label: string; value: string }) {
  */
 export default async function PrintReceiptPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [payment, organisation] = await Promise.all([getReceipt(id), getOrganisation()]);
+  const [payment, organisation] = await orNotFound(Promise.all([getReceipt(id), getOrganisation()]));
   if (!payment?.jobCard || !organisation) notFound();
   const jc = payment.jobCard;
   const at = new Date(payment.recordedAt).getTime();

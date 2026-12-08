@@ -5,6 +5,7 @@ import { getOrganisation } from '@/lib/actions/organisation';
 import { DocumentHeader, SignatureBlock, DocumentFooter } from '@/components/print/DocumentHeader';
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { formatDateTime } from '@/lib/utils/format-date';
+import { orNotFound } from '@/lib/or-not-found';
 
 function naira(n: number): string {
   return `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -28,7 +29,7 @@ export default async function PrintRefundPage({ params, searchParams }: { params
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';
-  const [refund, organisation] = await Promise.all([getRefund(id), getOrganisation()]);
+  const [refund, organisation] = await orNotFound(Promise.all([getRefund(id), getOrganisation()]));
   if (!refund || !organisation) notFound();
   const record = refund.jobCard ?? refund.vehicleService;
   if (!record) notFound();

@@ -6,6 +6,7 @@ import { getOrganisation } from '@/lib/actions/organisation';
 import { EstimatePrintDocument, isEstimateAuditAction } from '@/components/print/EstimatePrintDocument';
 import { bankDetailsFor } from '@/lib/workshop-core';
 import { billingOf, depositFractionFor, jobCardTotals } from '@/lib/estimate-billing';
+import { orNotFound } from '@/lib/or-not-found';
 
 const TYPE_ORDER = ['STORE_PART', 'EXTERNAL_PART', 'EXTERNAL_JOB', 'INTERNAL_JOB', 'LABOUR', 'SUNDRY'];
 const TYPE_LABEL: Record<string, string> = {
@@ -29,13 +30,13 @@ export default async function PrintJobCardEstimatePage({
   const { variant } = await searchParams;
   // An id the viewer can't see is a 404.
   if (!(await jobCardVisible(id, 'estimate'))) notFound();
-  const [jobCard, estimate, payments, auditTrail, organisation] = await Promise.all([
+  const [jobCard, estimate, payments, auditTrail, organisation] = await orNotFound(Promise.all([
     getJobCard(id),
     getJobCardEstimate(id),
     getJobCardPayments(id),
     getJobCardAuditTrail(id),
     getOrganisation(),
-  ]);
+  ]));
   if (!jobCard || !estimate || !organisation) notFound();
   if (estimate.status !== 'MANAGER_APPROVED') notFound();
 

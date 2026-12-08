@@ -10,6 +10,7 @@ import { formatDateTime } from '@/lib/utils/format-date';
 import {
   FUEL_LEVELS, INVENTORY_SECTIONS, OBSERVATIONS_TITLE, WARNING_LIGHTS, inventoryItem, isOtherItem, photoSlotLabel,
 } from '@/lib/check-in/job-order';
+import { orNotFound } from '@/lib/or-not-found';
 
 const small = { fontSize: '10px', color: '#94A3B8', fontWeight: 600, letterSpacing: '0.02em' } as const;
 const heading = { fontSize: '11px', fontWeight: 700, color: '#475569', margin: '16px 0 6px' } as const;
@@ -33,9 +34,9 @@ function Field({ label, value }: { label: string; value: string }) {
  */
 export default async function PrintCheckInPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [jobCard, organisation] = await Promise.all([getJobCard(id), getOrganisation()]);
+  const [jobCard, organisation] = await orNotFound(Promise.all([getJobCard(id), getOrganisation()]));
   if (!jobCard || !organisation) notFound();
-  const [v, photoData] = await Promise.all([getCheckIn(id), listJobCardPhotos(id)]);
+  const [v, photoData] = await orNotFound(Promise.all([getCheckIn(id), listJobCardPhotos(id)]));
   if (!v) notFound();
   const photos = photoData.photos.filter((p) => p.stage === 'CHECK_IN');
   const otherLight = v.warningOther ?? '';

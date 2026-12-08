@@ -8,6 +8,7 @@ import { getOrganisation } from '@/lib/actions/organisation';
 import { EstimatePrintDocument, isEstimateAuditAction } from '@/components/print/EstimatePrintDocument';
 import { depositFractionFor } from '@/lib/estimate-billing';
 import { bankDetailsFor } from '@/lib/workshop-core';
+import { orNotFound } from '@/lib/or-not-found';
 
 const TYPE_ORDER = ['STORE_PART', 'INTERNAL_JOB', 'LABOUR', 'SUNDRY'];
 const TYPE_LABEL: Record<string, string> = {
@@ -32,13 +33,13 @@ export default async function PrintVehicleServiceEstimatePage({
   const { variant } = await searchParams;
   // An id the viewer can't see is a 404.
   if (!(await serviceVisible(id, 'estimate'))) notFound();
-  const [service, estimate, payments, auditTrail, organisation] = await Promise.all([
+  const [service, estimate, payments, auditTrail, organisation] = await orNotFound(Promise.all([
     getVehicleService(id),
     getServiceEstimate(id),
     getVehicleServicePayments(id),
     getVehicleServiceAuditTrail(id),
     getOrganisation(),
-  ]);
+  ]));
   if (!service || !estimate || !organisation) notFound();
   if (estimate.status !== 'MANAGER_APPROVED') notFound();
 
