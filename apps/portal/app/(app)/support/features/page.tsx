@@ -25,7 +25,7 @@ export default async function FeaturesPage() {
   const highlights = highlightsFor(p);
   const groups = guideFor(p);
   // A link only where its page lets this person in: the feature stays listed either way.
-  const opens = (href: string) => pageOpens(href, (k) => decide(p, k).allowed);
+  const opens = (href: string) => pageOpens(href, (k) => decide(p, k).allowed, p);
   const roles = p.roleSlugs.map((s) => ROLE_LABELS[s]).filter(Boolean);
   return (
     <div className="w-full max-w-6xl space-y-6 p-4 sm:p-8">
