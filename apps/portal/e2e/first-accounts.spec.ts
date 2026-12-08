@@ -24,6 +24,12 @@ import { jcForm } from './workflows';
  */
 test.describe.configure({ mode: 'serial' });
 
+/**
+ * Waits until React has taken over this element. A press before that is lost:
+ * the server-rendered form does nothing until the page has hydrated.
+ */
+const reactReady = (l: Locator) => l.evaluate((el) => new Promise<void>((done) => { const t = setInterval(() => { if (Object.keys(el).some((k) => k.startsWith('__reactProps'))) { clearInterval(t); done(); } }, 50); }));
+
 const SHOTS = process.env.PART_A_SHOTS ?? '';
 const tag = Date.now().toString(36);
 const MD = { name: `Ola Firstowner${tag}`, email: `first.md.${tag}@e2e.test`, phone: '0803 123 4567', password: 'First-Md-Pass-2026!' };
@@ -195,7 +201,9 @@ test('the platform account appoints the Owner / MD on a phone: the link shows on
 
   // A new link (desktop) for the MD who has not signed in yet: the first one stops working.
   await second.page.goto('/organisation');
-  await second.page.getByRole('button', { name: `Get a new set-password link for ${MD.name}` }).click();
+  const newMdLink = second.page.getByRole('button', { name: `Get a new set-password link for ${MD.name}` });
+  await reactReady(newMdLink);
+  await newMdLink.click();
   const again = second.page.getByTestId('one-time-link');
   await expect(again).toBeVisible();
   S.newLink = await again.getByTestId('one-time-link-value').inputValue();
@@ -286,7 +294,9 @@ test('the MD adds the Front Desk (Admin) with an on-screen link; the Front Desk 
   await page.goto(`/users?q=${encodeURIComponent(DESK.email)}`);
   const cardItem = page.getByRole('listitem', { name: DESK.name });
   await cardItem.getByText('More actions…').click();
-  await cardItem.getByRole('button', { name: `Get a new set-password link for ${DESK.name}` }).click();
+  const newDeskLink = cardItem.getByRole('button', { name: `Get a new set-password link for ${DESK.name}` });
+  await reactReady(newDeskLink);
+  await newDeskLink.click();
   await expect(cardItem.getByTestId('one-time-link')).toBeVisible();
   S.deskLink = await cardItem.getByTestId('one-time-link-value').inputValue();
   expect(S.deskLink).not.toBe(first);
