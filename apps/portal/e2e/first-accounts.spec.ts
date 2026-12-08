@@ -433,14 +433,29 @@ test('a role change and an invitation sent at the same moment never give the Fro
     const u = await db().user.create({ data: { email: `race-${tag}-${i}@no-login.invalid`, fullName: name, organisationId: org.id, accountType: 'EMPLOYEE', hasLogin: false, emailVerified: false, isActive: true }, select: { id: true } });
     await db().userRole.create({ data: { userId: u.id, roleId: tech.id } });
     await page.goto(`/workshop/staff?q=${encodeURIComponent(name)}`);
-    const row = page.getByTestId('staff-record').filter({ hasText: name });
-    const fields = (testId: string) => row.getByTestId(testId).evaluate((f) => [...new FormData(f as HTMLFormElement).entries()].map(([k, v]) => [k, String(v)] as [string, string]));
-    const details = (await fields('staff-record-details')).map(([k, v]) => [k, k === 'roleId' ? manager.id : v]);
-    const invite = (await fields('staff-record-invite')).map(([k, v]) => [k, k === 'email' ? `race.${tag}.${i}@e2e.test` : v]);
-    await page.evaluate(async ({ details, invite, delay }) => {
-      const post = (f: string[][]) => { const fd = new FormData(); for (const [k, v] of f) fd.append(k!, v!); return fetch('/workshop/staff', { method: 'POST', body: fd, redirect: 'manual' }).then((r) => r.status); };
-      await Promise.all([post(invite), new Promise((r) => setTimeout(r, delay)).then(() => post(details))]);
-    }, { details, invite, delay: [0, 0, 5, 10, 20, 30, 40, 60, 80, 120][i]! });
+    // Both forms exactly as the server renders them (the posts a browser makes before or without
+    // JavaScript): read from the page's HTML, so the action fields are always the server's own.
+    await page.evaluate(async ({ url, name, managerId, email, delay }) => {
+      const html = await (await fetch(url)).text();
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const row = [...doc.querySelectorAll('[data-testid="staff-record"]')].find((r) => r.textContent?.includes(name));
+      if (!row) throw new Error(`no staff record for ${name}`);
+      const form = (id: string) => row.querySelector(`form[data-testid="${id}"]`) as HTMLFormElement | null;
+      const details = form('staff-record-details');
+      const invite = form('staff-record-invite');
+      if (!details || !invite) throw new Error('forms not found');
+      const fd = (f: HTMLFormElement, set: Record<string, string>) => {
+        const out = new FormData();
+        for (const el of [...f.querySelectorAll('input[name], select[name], textarea[name]')] as (HTMLInputElement | HTMLSelectElement)[]) {
+          if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio') && !el.checked) continue;
+          const value = el instanceof HTMLSelectElement ? (el.querySelector('option[selected]') as HTMLOptionElement | null)?.value ?? (el.options[0]?.value ?? '') : el.value;
+          out.append(el.name, el.name in set ? set[el.name]! : value);
+        }
+        return out;
+      };
+      const post = (body: FormData) => fetch(url, { method: 'POST', body, redirect: 'manual' }).then((r) => r.status);
+      await Promise.all([post(fd(invite, { email })), new Promise((r) => setTimeout(r, delay)).then(() => post(fd(details, { roleId: managerId })))]);
+    }, { url: `/workshop/staff?q=${encodeURIComponent(name)}`, name, managerId: manager.id, email: `race.${tag}.${i}@e2e.test`, delay: [0, 0, 5, 10, 20, 30, 40, 60, 80, 120][i]! });
     const after = await db().user.findUniqueOrThrow({ where: { id: u.id }, select: { hasLogin: true, roles: { select: { role: { select: { slug: true } } } } } });
     const slugs = after.roles.map((r) => r.role.slug);
     if (after.hasLogin && slugs.some((x) => x !== 'technician')) bad.push(`${i}: login with ${slugs.join(',')}`);
