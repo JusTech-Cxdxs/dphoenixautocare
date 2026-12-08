@@ -373,6 +373,20 @@ test('a fleet customer gets a proforma and approves on WhatsApp without paying; 
   await page.goto(`/print/job-cards/${J.id}/estimate?variant=proforma`);
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
   await expect(page.getByTestId('proforma-notice')).toHaveCount(0);
+
+  // Independent Stage 4 check: a fleet customer approved for 30-day credit gets an invoice due 30 days after issue.
+  const fleetCustomer = await db().customer.findUniqueOrThrow({ where: { email: FLEET.email }, select: { id: true } });
+  const md = await db().user.findUniqueOrThrow({ where: { email: SOLO_OWNER.email }, select: { id: true } });
+  await db().customerCompany.update({ where: { customerId: fleetCustomer.id }, data: { paymentTermsDays: 30, creditLimit: 500000, creditApprovedById: md.id, creditApprovedAt: new Date() } });
+  const fleetJobId = new URL(F.url, 'http://localhost').pathname.split('/').pop()!;
+  await db().jobCard.update({ where: { id: fleetJobId }, data: { status: 'READY_FOR_COLLECTION' } });
+  await as(page, SOLO_DESK);
+  await open(page, F.url);
+  await page.getByRole('button', { name: 'Issue invoice' }).click();
+  await waitOutcome(page, /status=invoice-issued/);
+  const fleetInvoice = await db().invoice.findUniqueOrThrow({ where: { jobCardId: fleetJobId }, select: { issuedAt: true, dueDate: true } });
+  expect(fleetInvoice.dueDate, 'credit invoice has a due date').not.toBeNull();
+  expect(Math.round((fleetInvoice.dueDate!.getTime() - fleetInvoice.issuedAt.getTime()) / 86_400_000), '30-day credit term').toBe(30);
 });
 
 test('one workshop: the MD keeps the bank details on Organisation → Workshop details; the Front Desk cannot open it', async ({ page }) => {
