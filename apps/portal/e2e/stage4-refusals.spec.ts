@@ -76,4 +76,14 @@ test('a technician is offered no link into Customers on "What I can do here"', a
   // The guide still lists the technician's own pages, each with its link (inside the closed steps).
   expect(await page.locator('#main a', { hasText: /^Open( the page)?$/ }).count()).toBeGreaterThan(0);
   await expect(page.locator('#main a[href="/crm"], #main a[href^="/crm/"], #main a[href^="/crm?"]')).toHaveCount(0);
+  await expect(page.locator('#main a[href="/workshop/vehicles"], #main a[href^="/workshop/vehicles/"]')).toHaveCount(0);
+
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { name: 'Dashboard' }).first()).toBeVisible();
+  await expect(page.locator('#main a[href="/workshop/vehicles"], #main a[href^="/workshop/vehicles/"]')).toHaveCount(0);
+
+  await page.goto('/workshop/job-cards');
+  await expect(page.locator('td[data-label="Vehicle"] a')).toHaveCount(0);
+  const vehicleCells = page.locator('td[data-label="Vehicle"]');
+  if (await vehicleCells.count()) await expect(vehicleCells.first()).toContainText(/.+/);
 });
