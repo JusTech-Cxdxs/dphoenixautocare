@@ -99,10 +99,12 @@ test('Front Desk examines the vehicle: graded findings, one to the estimate, one
   const line = await db().estimateLineItem.findFirst({ where: { estimate: { jobCardId: J.id }, description: 'Front brake pads worn: 2 mm left' } });
   expect(line, 'the finding is an estimate line').toBeTruthy();
 
-  await finding('Wiper blades streaking').getByRole('button', { name: 'Customer declined' }).click();
+  await finding('Wiper blades streaking').getByRole('button', { name: 'Customer declined' }).dblclick();
   await waitOutcome(page, /status=finding-declined/);
   const declined = await db().jobCardFinding.findFirstOrThrow({ where: { jobCardId: J.id, title: 'Wiper blades streaking' } });
   expect(declined.decision).toBe('DECLINED');
+  expect(await db().auditLog.count({ where: { entityType: 'JobCard', entityId: J.id, action: 'job_card.finding_declined', metadata: { path: ['findingId'], equals: declined.id } } })).toBe(1);
+  expectNoUrlError(page);
   await fitsPhone(page, `${J.url}/examination`);
 });
 
