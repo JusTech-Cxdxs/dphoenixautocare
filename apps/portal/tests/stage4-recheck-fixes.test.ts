@@ -217,7 +217,7 @@ test('pageOpens follows the guards: the most specific section, both halves of a 
 test('What I can do here: a technician is never offered a link to a page that refuses them', () => {
   const p = person(['technician']);
   const cards = guideFor(p).flatMap((g) => g.entries);
-  for (const c of cards) assert.equal(c.opens, pageOpens(c.href, (k) => decide(p, k).allowed), c.id);
+  for (const c of cards) assert.equal(c.opens, pageOpens(c.href, (k) => decide(p, k).allowed, p), c.id);
   assert.ok(cards.filter((c) => c.href.startsWith('/crm')).every((c) => !c.opens), 'no Customers link for the technician');
   assert.match(read('components/support/GuideBrowser.tsx'), /\{e\.opens \? <Link href=\{e\.href\}/);
   assert.match(read('app/(app)/support/features/page.tsx'), /\{opens\(h\.href\) \? <Link href=\{h\.href\}/);
