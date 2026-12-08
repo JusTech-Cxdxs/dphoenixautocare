@@ -36,6 +36,9 @@ test.beforeAll(async () => {
     update: { isActive: true },
     select: { id: true },
   })).id;
+  // The technician picker offers staff with the Technician role, never arbitrary staff records.
+  const techRole = await db().role.findUniqueOrThrow({ where: { organisationId_slug: { organisationId: org.id, slug: 'technician' } }, select: { id: true } });
+  await db().userRole.upsert({ where: { userId_roleId: { userId: J.techId, roleId: techRole.id } }, create: { userId: J.techId, roleId: techRole.id }, update: {} });
   await db().organisation.update({ where: { slug: ORGANISATION_SLUG }, data: { estimateNeedsMdApproval: false, frontDeskSeesMoney: true, invoiceWarrantyOn: false, invoiceWarrantyText: null } });
   await resetCustomerAccount(PORTAL_CUSTOMER.email, PORTAL_CUSTOMER.password);
   J.plate = (await freshVehicle('S4', { customerEmail: PORTAL_CUSTOMER.email })).plate;
