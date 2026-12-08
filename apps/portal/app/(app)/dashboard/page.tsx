@@ -282,11 +282,11 @@ export default async function DashboardPage() {
         </SectionCard>
       </div>
 
-      {glance.some((t) => inView(t.href)) ? (
+      {glance.some((t) => inView(t.href) && pageOpens(t.href, (key) => decide(principal, key).allowed, principal)) ? (
         <div className="mb-6">
           <h2 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ejo-text-muted)]"><Icon name="globe" size={13} />{overviews.leadership ? 'The whole business at a glance' : seesWorkshop ? 'Your branch at a glance' : 'Your areas at a glance'}</h2>
           <div className="ejo-stagger grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-            {glance.filter((t) => inView(t.href)).map((t) => (
+            {glance.filter((t) => inView(t.href) && pageOpens(t.href, (key) => decide(principal, key).allowed, principal)).map((t) => (
               <StatTile key={t.label} icon={GLANCE_ICON[t.href] ?? 'grid'} label={t.label} value={t.value} hint={t.hint} href={t.href} tone={GLANCE_TONE[t.tone] ?? 'brand'} emphasis={t.tone === 'warning' || t.tone === 'error'} />
             ))}
           </div>
