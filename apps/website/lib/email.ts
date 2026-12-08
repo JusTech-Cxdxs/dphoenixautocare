@@ -1,7 +1,7 @@
 import { siteConfig } from './site-config';
 import nodemailer, { type Transporter } from 'nodemailer';
 import { htmlToText, CONTACT_MARKER, contactFooterHtml, type BranchContact } from './email-templates/layout';
-import { mailProvider, sendViaResend, shouldFallBack, systemSender, type OutboundMessage } from './mail/outbound';
+import { mailProvider, sendViaResend, shouldFallBack, SMTP_TIMEOUTS, systemSender, type OutboundMessage } from './mail/outbound';
 
 /**
  * Outbound email for the website (customer portal: password reset, support,
@@ -21,6 +21,8 @@ function getTransporter(): Transporter {
       auth: process.env.SMTP_USER
         ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD ?? process.env.SMTP_PASS }
         : undefined,
+      // Fails in seconds when the mail server cannot be reached (nodemailer waits 2 minutes by default).
+      ...SMTP_TIMEOUTS,
     });
   }
   return transporter;

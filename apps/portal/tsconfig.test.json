@@ -17,6 +17,7 @@
     "tests/**/*.ts",
     "lib/authz/catalogue.ts",
     "lib/governance/data-inventory.ts",
-    "lib/integrity-core.ts"
+    "lib/integrity-core.ts",
+    "lib/staff-roles.ts"
   ]
 }
