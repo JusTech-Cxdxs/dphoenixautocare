@@ -44,6 +44,9 @@ test('the demo console says the demo is switched off; making, marking and loadin
   await gotoSettled(page, '/it');
   await expect(consoleCard(page)).toBeVisible();
   await expect(consoleCard(page).getByTestId('demo-switched-off')).toContainText('DEMO_STAFF_PASSWORD is not set');
+  // The card's own description matches the switch: no daily working day is promised.
+  await expect(consoleCard(page)).not.toContainText('a new working day added each day');
+  await expect(consoleCard(page)).toContainText('while the demo is switched off, nothing is loaded and no working day is added');
 
   // Make the demo organisation (when there is none yet): refused, nothing made.
   if (!demoBefore) {

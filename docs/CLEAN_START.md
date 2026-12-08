@@ -13,6 +13,9 @@ short phone checklist is built from it. When it is done:
 
 Until the clean start, the demo on live stays as it is and keeps working.
 
+**The step-by-step checklist for the day** (short, for a phone):
+[`docs/CLEAN_START_CHECKLIST.md`](CLEAN_START_CHECKLIST.md).
+
 ## 1. What a deploy rebuilds on an empty database
 
 The staff project's build (`npm run vercel:portal`) runs these steps on every
@@ -194,7 +197,7 @@ folder.
 The reset empties everything people typed into the system. The first install
 brings back only what the seed knows. After it, enter again:
 
-**Settings → Organisation:**
+**Organisation** (do this before the first real job, or invoice 000001 has no VAT or bank details):
 
 - legal name and RC number, P.O. box;
 - VAT: on or off, rate and VAT number;
@@ -208,7 +211,7 @@ brings back only what the seed knows. After it, enter again:
 
 Check the address, email, website and hotlines the seed filled in.
 
-**The workshop branch:**
+**Branches → Victoria Island Workshop:**
 
 - bank name, account name and account number (printed on invoices);
 - address, email and hotlines, if different.
@@ -248,7 +251,9 @@ account is gone: customers register again or are added again.
 
 - The platform account's password is whatever `MASTER_ADMIN_PASSWORD` says
   at the redeploy. A password changed in the app earlier is gone with the old
-  account.
+  account. Once the account exists, changing `MASTER_ADMIN_PASSWORD` and
+  redeploying does not change it: use **Forgot password?** on the sign-in page
+  (the email goes to `MASTER_ADMIN_EMAIL`, so it must be a mailbox you can open).
 - Every person sets their own password again from their one-time link.
 - The portal has no 2-step sign-in of its own, so there is nothing to set up
   again for it.
