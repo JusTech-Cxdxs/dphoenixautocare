@@ -14,8 +14,13 @@ const req = <span className="text-[var(--ejo-error)]" aria-hidden="true"> *</spa
  * The platform account appoints the organisation's Owner / MD. On success the
  * form gives way to the one-time link (shown once); "Done" reloads the card,
  * which then shows who holds the role.
+ *
+ * The card renders this at the same place whether or not an Owner / MD exists
+ * (`open` says whether one may be appointed now), so a refresh of the page
+ * after the appointment (the live updates) keeps the link on screen instead
+ * of swapping the form out and losing the link with it.
  */
-export function AppointOwnerForm({ organisationName }: { organisationName: string }) {
+export function AppointOwnerForm({ organisationName, open }: { organisationName: string; open: boolean }) {
   const [state, action] = useActionState<OwnerLinkState, FormData>(appointOwnerAction, { error: null });
   const router = useRouter();
   const val = (k: string) => state.values?.[k] ?? '';
@@ -27,6 +32,7 @@ export function AppointOwnerForm({ organisationName }: { organisationName: strin
       </div>
     );
   }
+  if (!open) return null;
   return (
     <>
     <p className="mt-1 mb-4 text-sm text-[var(--ejo-text-muted)]" data-testid="no-owner-yet">Nobody holds the Owner / MD role yet, so nobody can add people. Appoint the Owner / MD here; from then on people are managed by the MD.</p>
