@@ -315,7 +315,8 @@ test('the Front Desk adds a technician staff record with the role from the picke
   const page = await ctx.newPage();
   await signIn(page, DESK.email, DESK.password);
   await page.goto('/workshop/staff');
-  const form = page.getByTestId('add-staff-record');
+  // A streamed page briefly holds a hidden copy of the form and rows: act on the visible one only.
+  const form = page.getByTestId('add-staff-record').filter({ visible: true });
   const roleSelect = form.getByTestId('staff-record-role');
   // Only real, switched-on roles the Front Desk may give: never the Owner / MD or Front Desk (Admin).
   await expect(roleSelect.locator('option', { hasText: 'Technician' })).toHaveCount(1);
@@ -328,7 +329,7 @@ test('the Front Desk adds a technician staff record with the role from the picke
   await shot(page, '06-staff-record-role-picker-phone');
   await form.getByRole('button', { name: 'Add the staff record' }).click();
   await waitOutcome(page, /status=record_added/);
-  const row = page.getByTestId('staff-record').filter({ hasText: TECH });
+  const row = page.getByTestId('staff-record').filter({ hasText: TECH, visible: true });
   await expect(row.getByTestId('staff-record-role-line')).toHaveText('Technician');
   const t = await db().user.findFirstOrThrow({ where: { fullName: TECH }, select: { hasLogin: true, roles: { select: { role: { select: { slug: true } } } }, employeeProfile: { select: { jobTitle: true } } } });
   expect(t.hasLogin).toBe(false);
@@ -340,7 +341,7 @@ test('the Front Desk adds a technician staff record with the role from the picke
   const ownerRole = await db().role.findUniqueOrThrow({ where: { organisationId_slug: { organisationId: org.id, slug: 'owner' } }, select: { id: true } });
   for (const [forged, message] of [[ownerRole.id, 'Only the MD gives the Owner / MD role'], ['typed-role-technician', 'Choose a role from the list.']] as const) {
     await page.goto('/workshop/staff');
-    const f = page.getByTestId('add-staff-record');
+    const f = page.getByTestId('add-staff-record').filter({ visible: true });
     await f.getByLabel('Full name').fill(`Forged Role${tag}`);
     await f.getByTestId('staff-record-role').evaluate((el, value) => {
       const s = el as HTMLSelectElement;
@@ -358,7 +359,7 @@ test('the Front Desk adds a technician staff record with the role from the picke
   // A LOGIN from the Front Desk: the Technician role only (as before Part A). The MD gives other roles a login.
   const managerRole = await db().role.findUniqueOrThrow({ where: { organisationId_slug: { organisationId: org.id, slug: 'workshop-manager' } }, select: { id: true, name: true } });
   await page.goto('/workshop/staff');
-  let f = page.getByTestId('add-staff-record');
+  let f = page.getByTestId('add-staff-record').filter({ visible: true });
   await f.getByLabel('Full name').fill(TECH_LOGIN);
   await f.getByTestId('staff-record-role').selectOption({ label: 'Technician' });
   await f.getByLabel('Email').fill(TECH_LOGIN_EMAIL);
@@ -369,7 +370,7 @@ test('the Front Desk adds a technician staff record with the role from the picke
   expect(tl.roles.map((r) => r.role.slug)).toEqual(['technician']);
   // With an email typed, Manager cannot be picked; forced anyway, the server refuses it.
   await page.goto('/workshop/staff');
-  f = page.getByTestId('add-staff-record');
+  f = page.getByTestId('add-staff-record').filter({ visible: true });
   await f.getByLabel('Full name').fill(MANAGER_REC);
   await f.getByLabel('Email').fill(MANAGER_EMAIL);
   await expect(f.getByTestId('staff-record-role').locator(`option[value="${managerRole.id}"]`)).toBeDisabled();
@@ -384,7 +385,7 @@ test('the Front Desk adds a technician staff record with the role from the picke
   expect(await db().user.count({ where: { email: MANAGER_EMAIL } })).toBe(0);
   // Without an email (no login) a Manager record is fine: the role only decides the pickers.
   await page.goto('/workshop/staff');
-  f = page.getByTestId('add-staff-record');
+  f = page.getByTestId('add-staff-record').filter({ visible: true });
   await f.getByLabel('Full name').fill(MANAGER_REC);
   await f.getByTestId('staff-record-role').selectOption(managerRole.id);
   await f.getByRole('button', { name: 'Add the staff record' }).click();
