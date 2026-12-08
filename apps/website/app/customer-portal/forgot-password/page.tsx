@@ -7,6 +7,7 @@ import { CustomerAuthShell } from '@/components/customer/CustomerAuthShell';
 import { AuthNotice, authButton, authInput } from '@/components/customer/AuthNotice';
 import { Spinner } from '@/components/Spinner';
 import { Icon } from '@/components/customer/Icon';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 const backLink = (
   <Link href="/customer-portal" className="flex items-center justify-center gap-1.5 text-sm font-medium text-[var(--ejo-text-muted)] hover:text-[var(--ejo-primary)]">
@@ -20,6 +21,7 @@ const backLink = (
  * belongs to a customer.
  */
 export default function CustomerForgotPasswordPage() {
+  const hydrated = useHydrated();
   const [email, setEmail] = useState('');
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -74,7 +76,7 @@ export default function CustomerForgotPasswordPage() {
             <input id="email" name="email" type="email" inputMode="email" autoComplete="username" autoCapitalize="off" spellCheck={false} required maxLength={200} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" aria-invalid={Boolean(error) || undefined} className={authInput} />
           </div>
           {error ? <AuthNotice kind="error">{error}</AuthNotice> : null}
-          <button type="submit" disabled={loading} className={authButton}>
+          <button type="submit" disabled={loading || !hydrated} className={authButton}>
             {loading ? <Spinner /> : null}
             {loading ? 'Sending…' : 'Send reset link'}
           </button>

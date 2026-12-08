@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from 'react';
 import { answerByLink, answerInPortal, type AnswerState } from '@/lib/estimate-approval';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 const btn = 'inline-flex min-h-12 items-center justify-center rounded-xl px-5 text-sm font-semibold transition disabled:opacity-60';
 
@@ -11,6 +12,7 @@ const btn = 'inline-flex min-h-12 items-center justify-center rounded-xl px-5 te
  * button is pressed; declining asks for an optional note.
  */
 export function EstimateAnswerForm({ token, jobCardId, declined }: { token?: string; jobCardId?: string; declined?: boolean }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState<AnswerState, FormData>(token ? answerByLink : answerInPortal, null);
   const [declining, setDeclining] = useState(false);
   if (state?.ok) {
@@ -25,7 +27,7 @@ export function EstimateAnswerForm({ token, jobCardId, declined }: { token?: str
         <div className="grid gap-3 sm:grid-cols-2">
           <form action={action}>
             {hidden}<input type="hidden" name="answer" value="approve" />
-            <button type="submit" disabled={pending} className={`${btn} w-full bg-[var(--ejo-primary)] text-white hover:brightness-110`}>Approve the estimate</button>
+            <button type="submit" disabled={pending || !hydrated} className={`${btn} w-full bg-[var(--ejo-primary)] text-white hover:brightness-110`}>Approve the estimate</button>
           </form>
           {!declined ? (
             <button type="button" disabled={pending} onClick={() => setDeclining(true)} className={`${btn} w-full border border-slate-300 bg-white text-slate-900 hover:border-slate-400`}>Decline</button>
@@ -38,7 +40,7 @@ export function EstimateAnswerForm({ token, jobCardId, declined }: { token?: str
             <textarea name="note" rows={3} maxLength={500} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm" />
           </label>
           <div className="flex flex-wrap gap-3">
-            <button type="submit" disabled={pending} className={`${btn} border border-slate-300 bg-white text-slate-900 hover:border-slate-400`}>Decline the estimate</button>
+            <button type="submit" disabled={pending || !hydrated} className={`${btn} border border-slate-300 bg-white text-slate-900 hover:border-slate-400`}>Decline the estimate</button>
             <button type="button" disabled={pending} onClick={() => setDeclining(false)} className="text-sm font-semibold text-[var(--ejo-primary)] underline">Go back</button>
           </div>
         </form>

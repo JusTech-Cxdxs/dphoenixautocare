@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { EnyoAdminSettings, EnyoConnectionTest, EnyoProviderInfo } from '@/lib/enyo/client-contract';
 import { getEnyoStatus, saveSettings, testConnection } from './api';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 const card = 'rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 sm:p-6';
 
@@ -47,6 +48,7 @@ function Switch({ id, checked, onChange, label, help, disabled }: { id: string; 
 
 /** Enyo's switches for the organisation, the model status and a connection test. */
 export function EnyoSettingsForm({ initial, provider }: { initial: EnyoAdminSettings; provider: EnyoProviderInfo }) {
+  const hydrated = useHydrated();
   const router = useRouter();
   const [s, setS] = useState<EnyoAdminSettings>(initial);
   const [saving, setSaving] = useState(false);
@@ -124,7 +126,7 @@ export function EnyoSettingsForm({ initial, provider }: { initial: EnyoAdminSett
         </div>
 
         <div className="mt-6 flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={saving || !changed} className="min-h-11 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-5 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50">
+          <button type="submit" disabled={(saving || !changed) || !hydrated} className="min-h-11 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-5 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50">
             {saving ? 'Saving…' : 'Save Enyo settings'}
           </button>
           <button type="button" onClick={() => { setS(initial); setFeedback(null); setEditing(false); }} className="min-h-11 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-4 text-sm font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]">Cancel</button>

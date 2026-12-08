@@ -28,6 +28,7 @@ import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { formatDateTimeCompact, formatDateTime, formatDateOnly } from '@/lib/utils/format-date';
 import { BackLink, PageTitle } from '@/components/ui';
 import { CustomerLink } from '@/components/CustomerLink';
+import { ReadyButton } from '@/components/ReadyButton';
 
 const TRACKING_TYPE_LABEL: Record<string, string> = {
   QUANTITY: 'Quantity',
@@ -767,9 +768,9 @@ export default async function PartDetailPage({
                               <form action={deletePartFitmentFormAction} className="inline">
                                 <input type="hidden" name="partId" value={part.id} />
                                 <input type="hidden" name="fitmentId" value={fitment.id} />
-                                <button type="submit" className="text-xs text-[var(--ejo-error)] hover:underline">
+                                <ReadyButton type="submit" className="text-xs text-[var(--ejo-error)] hover:underline">
                                   Remove
-                                </button>
+                                </ReadyButton>
                               </form>
                             </div>
                           </td>

@@ -9,6 +9,7 @@ import { EnyoMarkdown } from './EnyoMarkdown';
 import { usePathname } from 'next/navigation';
 import { NUDGE_AFTER_MS, nudgeFor } from '@/lib/enyo/nudge';
 import { moduleOn } from '@/lib/edition';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 /**
  * Enyo's chat on the website: a floating button that opens a chat panel.
@@ -117,6 +118,7 @@ function VoiceBar(p: { listening: boolean; paused: boolean; processing: boolean;
 }
 
 export function EnyoChat({ variant }: { variant: 'portal' | 'public' }) {
+  const hydrated = useHydrated();
   const [status, setStatus] = useState<Status | null>(null);
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Msg[]>([]);
@@ -448,7 +450,7 @@ export function EnyoChat({ variant }: { variant: 'portal' | 'public' }) {
                   <Glyph d={ICON.stop} />
                 </button>
               ) : (
-                <button type="submit" aria-label="Send" disabled={!draft.trim() || over} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--ejo-primary)] text-white disabled:opacity-40">
+                <button type="submit" aria-label="Send" disabled={(!draft.trim() || over) || !hydrated} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--ejo-primary)] text-white disabled:opacity-40">
                   <Glyph d={ICON.send} />
                 </button>
               )}

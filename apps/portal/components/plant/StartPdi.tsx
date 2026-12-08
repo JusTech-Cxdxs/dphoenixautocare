@@ -6,6 +6,7 @@ import { Icon } from '@/components/ui';
 import { findPlantVehicle, startPdi } from '@/lib/actions/plant';
 import { PLANT_MODELS } from '@/lib/plant/pdi';
 import { normaliseVin, vinFromScan } from '@/lib/vin';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 const input = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2.5 text-sm text-[var(--ejo-text)]';
 const label = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]';
@@ -17,6 +18,7 @@ const label = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]';
  * it by (all but the model optional).
  */
 export function StartPdi({ branches, defaultBranchId, canRegister }: { branches: { id: string; name: string; sapPlant: string | null }[]; defaultBranchId: string | null; canRegister: boolean }) {
+  const hydrated = useHydrated();
   const router = useRouter();
   const [vin, setVin] = useState('');
   const [busy, setBusy] = useState(false);
@@ -64,7 +66,7 @@ export function StartPdi({ branches, defaultBranchId, canRegister }: { branches:
           <label htmlFor="pdi-vin" className={label}>Scan the label or type the VIN</label>
           <input id="pdi-vin" autoFocus autoComplete="off" spellCheck={false} value={vin} onChange={(e) => { setVin(e.target.value); setRegistering(false); setError(null); }} placeholder="e.g. JAANLR85EL7100001" className={`${input} font-mono uppercase tracking-wide placeholder:normal-case placeholder:tracking-normal`} />
         </div>
-        <button type="submit" disabled={busy || !vin.trim()} className="ejo-press inline-flex min-h-11 items-center gap-1.5 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"><Icon name="clipboard" size={16} />{busy ? 'Opening…' : 'Start the PDI'}</button>
+        <button type="submit" disabled={(busy || !vin.trim()) || !hydrated} className="ejo-press inline-flex min-h-11 items-center gap-1.5 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"><Icon name="clipboard" size={16} />{busy ? 'Opening…' : 'Start the PDI'}</button>
       </form>
       {error ? <p role="alert" className="text-sm text-[var(--ejo-error)]">{error}</p> : null}
       {registering ? (
@@ -88,7 +90,7 @@ export function StartPdi({ branches, defaultBranchId, canRegister }: { branches:
             <div><label htmlFor="pdi-aufnr" className={label}>Production order (AUFNR)</label><input id="pdi-aufnr" name="sapProductionOrder" className={`${input} font-mono`} /></div>
             <div><label htmlFor="pdi-equnr" className={label}>Equipment (EQUNR)</label><input id="pdi-equnr" name="sapEquipment" className={`${input} font-mono`} /></div>
           </fieldset>
-          <button type="submit" disabled={busy} className="ejo-press inline-flex min-h-11 items-center gap-1.5 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{busy ? 'Registering…' : 'Register and start the PDI'}</button>
+          <button type="submit" disabled={busy || !hydrated} className="ejo-press inline-flex min-h-11 items-center gap-1.5 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{busy ? 'Registering…' : 'Register and start the PDI'}</button>
         </form>
       ) : null}
     </div>

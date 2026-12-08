@@ -8,6 +8,7 @@ import {
   addAddress, changePassword, removeAddress, updateAddress, updateContactDetails, updateEmailPreference, updateWhatsAppPreference, type ActionState,
 } from '@/lib/customer-portal/actions';
 import { playChime, setSoundEnabled, soundEnabled } from '@/lib/customer-portal/sound';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 const initial: ActionState = { ok: false };
 
@@ -41,6 +42,7 @@ const cls = (bad?: string) => `${input} ${bad ? 'border-[var(--ejo-error)]' : 'b
 // ------------------------------------------------------------- Contact details
 
 export function ContactForm({ phone, altPhone, address }: { phone: string; altPhone: string; address: string }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(updateContactDetails, initial);
   const [addr, setAddr] = useState(address);
   const fe = state.fieldErrors ?? {};
@@ -58,7 +60,7 @@ export function ContactForm({ phone, altPhone, address }: { phone: string; altPh
         <input id="address" name="address" required maxLength={120} value={addr} onChange={(e) => setAddr(e.target.value)} autoComplete="street-address" aria-invalid={Boolean(fe.address) || undefined} aria-describedby={fe.address ? 'address-error' : undefined} className={cls(fe.address)} placeholder="e.g. 12 Adeola Odeku St, Victoria Island" />
       </Field>
       <Banner key={state.at ?? state.error} state={state} />
-      <button type="submit" disabled={pending} className={primaryBtn}>{pending ? <Spinner /> : <Icon name="check" size={16} strokeWidth={2.4} />}{pending ? 'Saving…' : 'Save contact details'}</button>
+      <button type="submit" disabled={pending || !hydrated} className={primaryBtn}>{pending ? <Spinner /> : <Icon name="check" size={16} strokeWidth={2.4} />}{pending ? 'Saving…' : 'Save contact details'}</button>
     </form>
   );
 }
@@ -81,6 +83,7 @@ function AddressFields({ a, fe, idPrefix }: { a?: AddressView; fe: Record<string
 }
 
 function AddressRow({ a }: { a: AddressView }) {
+  const hydrated = useHydrated();
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [state, action, pending] = useActionState(updateAddress, initial);
@@ -95,7 +98,7 @@ function AddressRow({ a }: { a: AddressView }) {
           <AddressFields a={a} fe={state.fieldErrors ?? {}} idPrefix={`edit-${a.id}`} />
           <Banner key={state.at ?? state.error} state={state} />
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={pending} className={primaryBtn}>{pending ? <Spinner /> : null}{pending ? 'Saving…' : 'Save address'}</button>
+            <button type="submit" disabled={pending || !hydrated} className={primaryBtn}>{pending ? <Spinner /> : null}{pending ? 'Saving…' : 'Save address'}</button>
             <button type="button" onClick={() => setEditing(false)} className={ghostBtn}>Cancel</button>
           </div>
         </form>
@@ -116,7 +119,7 @@ function AddressRow({ a }: { a: AddressView }) {
         {confirming ? (
           <form action={rmAction} className="flex gap-2">
             <input type="hidden" name="id" value={a.id} />
-            <button type="submit" disabled={removing} className="inline-flex h-10 items-center rounded-full bg-[var(--ejo-error)] px-4 text-sm font-semibold text-white sm:h-9 sm:text-xs">{removing ? 'Removing…' : 'Yes, remove'}</button>
+            <button type="submit" disabled={removing || !hydrated} className="inline-flex h-10 items-center rounded-full bg-[var(--ejo-error)] px-4 text-sm font-semibold text-white sm:h-9 sm:text-xs">{removing ? 'Removing…' : 'Yes, remove'}</button>
             <button type="button" onClick={() => setConfirming(false)} className="inline-flex h-10 items-center rounded-full border border-[var(--ejo-border)] px-4 text-sm font-medium text-[var(--ejo-text)] sm:h-9 sm:text-xs">Keep</button>
           </form>
         ) : (
@@ -132,6 +135,7 @@ function AddressRow({ a }: { a: AddressView }) {
 }
 
 export function AddressManager({ addresses, max }: { addresses: AddressView[]; max: number }) {
+  const hydrated = useHydrated();
   const [adding, setAdding] = useState(false);
   const [state, action, pending] = useActionState(addAddress, initial);
   const formRef = useRef<HTMLFormElement>(null);
@@ -145,7 +149,7 @@ export function AddressManager({ addresses, max }: { addresses: AddressView[]; m
           <AddressFields fe={state.fieldErrors ?? {}} idPrefix="new" />
           {!state.ok ? <Banner key={state.at ?? state.error} state={state} /> : null}
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={pending} className={primaryBtn}>{pending ? <Spinner /> : <Icon name="plus" size={16} />}{pending ? 'Adding…' : 'Add address'}</button>
+            <button type="submit" disabled={pending || !hydrated} className={primaryBtn}>{pending ? <Spinner /> : <Icon name="plus" size={16} />}{pending ? 'Adding…' : 'Add address'}</button>
             <button type="button" onClick={() => setAdding(false)} className={ghostBtn}>Cancel</button>
           </div>
         </form>
@@ -243,6 +247,7 @@ export function PreferencesForm({ notifyByEmail, whatsappOptIn = false }: { noti
 // ------------------------------------------------------------- Password
 
 export function ChangePasswordForm() {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(changePassword, initial);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -269,7 +274,7 @@ export function ChangePasswordForm() {
         {fe.confirmPassword ? <p id="confirmPassword-error" className="mt-1.5 text-xs font-medium text-[var(--ejo-error)]">{fe.confirmPassword}</p> : null}
       </div>
       <Banner key={state.at ?? state.error} state={state} />
-      <button type="submit" disabled={pending} className={primaryBtn}>{pending ? <Spinner /> : <Icon name="key" size={16} />}{pending ? 'Changing…' : 'Change password'}</button>
+      <button type="submit" disabled={pending || !hydrated} className={primaryBtn}>{pending ? <Spinner /> : <Icon name="key" size={16} />}{pending ? 'Changing…' : 'Change password'}</button>
     </form>
   );
 }

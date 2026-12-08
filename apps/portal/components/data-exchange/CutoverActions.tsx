@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { markCutoverStep, reopenCutover, signOffCutover } from '@/lib/actions/data-exchange-cutover';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 const btn = 'rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-xs font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)] disabled:opacity-50';
 const input = 'mt-1 block w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
@@ -25,6 +26,7 @@ function useAct() {
 
 /** "Not needed here", with its reason — or "Needed after all" for a step marked so. */
 export function CutoverStepMark({ branchId, entity, label, notNeeded }: { branchId: string; entity: string; label: string; notNeeded: boolean }) {
+  const hydrated = useHydrated();
   const { error, pending, run } = useAct();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
@@ -43,7 +45,7 @@ export function CutoverStepMark({ branchId, entity, label, notNeeded }: { branch
       <label htmlFor={id} className="text-xs font-medium text-[var(--ejo-text)]">Why does this branch have no {label.toLowerCase()}?</label>
       <input id={id} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} required disabled={pending} placeholder="e.g. No open warranty claims on the day" className={input} />
       <div className="mt-2 flex gap-2">
-        <button type="submit" disabled={pending} className={btn}>Mark as not needed</button>
+        <button type="submit" disabled={pending || !hydrated} className={btn}>Mark as not needed</button>
         <button type="button" disabled={pending} className={btn} onClick={() => setOpen(false)}>Keep it</button>
       </div>
       {error ? <p role="alert" className="mt-1 text-xs text-[var(--ejo-error)]">{error}</p> : null}
@@ -53,6 +55,7 @@ export function CutoverStepMark({ branchId, entity, label, notNeeded }: { branch
 
 /** Sign the branch off as cut over (only when every step is settled), or reopen it with a reason. */
 export function CutoverSignOff({ branchId, branchName, ready, signedOff }: { branchId: string; branchName: string; ready: boolean; signedOff: boolean }) {
+  const hydrated = useHydrated();
   const { error, pending, run } = useAct();
   const [reason, setReason] = useState('');
   if (signedOff) {
@@ -60,7 +63,7 @@ export function CutoverSignOff({ branchId, branchName, ready, signedOff }: { bra
       <form className="max-w-md" onSubmit={(e) => { e.preventDefault(); run(() => reopenCutover(branchId, reason), () => setReason('')); }}>
         <label htmlFor="reopen-why" className="text-xs font-medium text-[var(--ejo-text)]">Reopen the checklist (for a file that has to be loaded again)</label>
         <input id="reopen-why" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} required disabled={pending} placeholder="Why it is reopened" className={input} />
-        <button type="submit" disabled={pending} className={`${btn} mt-2`}>Reopen</button>
+        <button type="submit" disabled={pending || !hydrated} className={`${btn} mt-2`}>Reopen</button>
         {error ? <p role="alert" className="mt-1 text-xs text-[var(--ejo-error)]">{error}</p> : null}
       </form>
     );

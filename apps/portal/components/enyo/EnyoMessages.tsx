@@ -8,6 +8,7 @@ import { plainText, safeHref } from '@/lib/enyo/markdown';
 import { EnyoMarkdown } from './Markdown';
 import { EIcon } from './icons';
 import { rateAnswer } from './api';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 /** One line of the conversation as the panel shows it. */
 export type Turn = {
@@ -99,6 +100,7 @@ export function DraftCard({ draft, onNavigate }: { draft: EnyoDraft; onNavigate?
 }
 
 function Rating({ turn, onRated }: { turn: Turn; onRated: (r: 1 | -1 | undefined) => void }) {
+  const hydrated = useHydrated();
   const [noteFor, setNoteFor] = useState<1 | -1 | null>(null);
   const [note, setNote] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
@@ -141,7 +143,7 @@ function Rating({ turn, onRated }: { turn: Turn; onRated: (r: 1 | -1 | undefined
         <form className="mt-1 flex w-full flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void sendNote(); }}>
           <label className="sr-only" htmlFor={`note-${turn.key}`}>A note about this answer (optional)</label>
           <input id={`note-${turn.key}`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder={noteFor === 1 ? 'What helped? (optional)' : 'What was wrong? (optional)'} className="min-h-11 min-w-0 flex-1 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 text-sm text-[var(--ejo-text)]" />
-          <button type="submit" disabled={busy} className="min-h-11 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 text-sm font-medium text-[var(--ejo-text)] hover:border-[var(--ejo-primary)]">Send note</button>
+          <button type="submit" disabled={busy || !hydrated} className="min-h-11 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 text-sm font-medium text-[var(--ejo-text)] hover:border-[var(--ejo-primary)]">Send note</button>
           <button type="button" onClick={() => setNoteFor(null)} className="min-h-11 px-2 text-sm text-[var(--ejo-text-muted)] hover:text-[var(--ejo-text)]">Skip</button>
         </form>
       ) : null}

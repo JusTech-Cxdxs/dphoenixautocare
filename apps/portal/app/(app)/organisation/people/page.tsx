@@ -10,6 +10,7 @@ import { EmptyState, Icon, PageHeader, SectionCard, StatusChip, SubNav } from '@
 import { organisationTabs } from '../tabs';
 import { getPrincipal } from '@/lib/authz/server';
 import { RefineTextButton } from '@/components/enyo/RefineTextButton';
+import { ReadyButton } from '@/components/ReadyButton';
 
 export const metadata = { title: 'People we publish' };
 
@@ -102,8 +103,8 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
                     {r.profileUrl ? <a href={r.profileUrl} target="_blank" rel="noopener noreferrer nofollow" className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-[var(--ejo-primary)] hover:underline"><Icon name="globe" size={12} />Public profile</a> : null}
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                    <form action={movePublicProfileFormAction}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="direction" value="up" /><button type="submit" disabled={i === 0} aria-label={`Move ${r.name} up`} className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-2 py-1 text-xs disabled:opacity-40">↑</button></form>
-                    <form action={movePublicProfileFormAction}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="direction" value="down" /><button type="submit" disabled={i === rows.length - 1} aria-label={`Move ${r.name} down`} className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-2 py-1 text-xs disabled:opacity-40">↓</button></form>
+                    <form action={movePublicProfileFormAction}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="direction" value="up" /><ReadyButton type="submit" disabled={i === 0} aria-label={`Move ${r.name} up`} className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-2 py-1 text-xs disabled:opacity-40">↑</ReadyButton></form>
+                    <form action={movePublicProfileFormAction}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="direction" value="down" /><ReadyButton type="submit" disabled={i === rows.length - 1} aria-label={`Move ${r.name} down`} className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-2 py-1 text-xs disabled:opacity-40">↓</ReadyButton></form>
                     <LoadingLink href={`/organisation/people?edit=${r.id}`} className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--ejo-bg)]">Edit</LoadingLink>
                     <form action={removePublicProfileFormAction}><input type="hidden" name="id" value={r.id} /><ConfirmDeleteButton confirmMessage={`Remove ${r.name} from the list? Enyo will stop answering questions about them.`} label="Remove" pendingLabel="Removing…" className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-danger)]/40 px-2.5 py-1 text-xs font-medium text-[var(--ejo-danger)] hover:bg-[var(--ejo-danger)]/10" /></form>
                   </div>

@@ -2,11 +2,13 @@
 
 import { useActionState, useState } from 'react';
 import { sendReleaseFeedback, type FeedbackState } from '@/lib/release-feedback';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 const LABELS = ['', 'Very poor', 'Poor', 'Okay', 'Good', 'Excellent'];
 
 /** 1 to 5 stars and an optional comment. Nothing is saved until Send is pressed. */
 export function ReleaseFeedbackForm({ token, rated, comment }: { token: string; rated: number | null; comment: string | null }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState<FeedbackState, FormData>(sendReleaseFeedback, null);
   const [score, setScore] = useState<number>(rated ?? 0);
   return (
@@ -29,7 +31,7 @@ export function ReleaseFeedbackForm({ token, rated, comment }: { token: string; 
       <label className="block text-sm text-slate-700">Anything you would like to tell us? (optional)
         <textarea name="comment" rows={3} maxLength={1000} defaultValue={comment ?? ''} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm" />
       </label>
-      <button type="submit" disabled={pending || !score} className="inline-flex min-h-12 items-center justify-center rounded-xl bg-[var(--ejo-primary)] px-5 text-sm font-semibold text-white transition hover:brightness-110 disabled:opacity-50">
+      <button type="submit" disabled={(pending || !score) || !hydrated} className="inline-flex min-h-12 items-center justify-center rounded-xl bg-[var(--ejo-primary)] px-5 text-sm font-semibold text-white transition hover:brightness-110 disabled:opacity-50">
         {pending ? 'Sending…' : rated ? 'Update my feedback' : 'Send my feedback'}
       </button>
     </form>
