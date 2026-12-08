@@ -193,14 +193,16 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
                     <span>Item</span><span className="text-right">Qty</span><span className="text-right">Unit price</span><span className="text-right">Amount</span>
                   </div>
                   <ul className="divide-y divide-[var(--ejo-border)]">
-                    {lines.map((l) => {
+                    {lines.map((l, index) => {
+                      const group = groupOf(l.type);
+                      const firstInGroup = lines.findIndex((item) => groupOf(item.type) === group) === index;
                       const qty = `${l.quantity.toLocaleString('en-NG')}${l.unit ? ` ${l.unit}` : ''}`;
                       const unitPrice = l.unitPrice ?? (l.amount !== null && l.quantity ? l.amount / l.quantity : null);
                       return (
                         <li key={l.id} data-testid="estimate-line" className="px-4 py-3 text-sm @lg:grid @lg:grid-cols-[minmax(0,1fr)_5.5rem_7.5rem_8.5rem] @lg:items-baseline @lg:gap-3">
                           <div className="min-w-0">
+                            {firstInGroup ? <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--ejo-text-muted)]">{group}</p> : null}
                             <p className="break-words font-medium leading-snug text-[var(--ejo-text)]">{l.description}</p>
-                            <p className="mt-0.5 text-xs text-[var(--ejo-text-muted)]">{groupOf(l.type)}</p>
                           </div>
                           <div className="mt-2 flex items-baseline justify-between gap-3 @lg:contents">
                             <span className="min-w-0 text-xs text-[var(--ejo-text-muted)] @lg:hidden">Qty {qty}{unitPrice !== null ? ` × ${naira(unitPrice)}` : ''}</span>
