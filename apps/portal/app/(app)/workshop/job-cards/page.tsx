@@ -61,6 +61,7 @@ export default async function WorkshopJobCardsPage({
   const prefill = enyoPrefill ?? (forService ? await checkServiceVehiclePrefill(sp.vehicle) : null);
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
+  const canOpenVehicle = await allows('workshop.customer.manage');
   // Front Desk (acting supervisor, while that setting is on) or the MD opens the Job Card and supervises it: no supervisor to choose.
   const runsAlone = await actsForAnyRole(await getWorkshopBranchId().catch(() => null));
   // The technician is chosen from the staff records at check-in (or later on the job card).
@@ -159,9 +160,9 @@ export default async function WorkshopJobCardsPage({
                     </td>
                     <td data-label="Customer" className="px-4 py-3 text-[var(--ejo-text-muted)]"><CustomerLink id={jc.customerId} name={jc.customer.fullName} canView={canSeeCustomers} /></td>
                     <td data-label="Vehicle" className="px-4 py-3 text-[var(--ejo-text-muted)]">
-                      <LoadingLink href={`/workshop/vehicles/${jc.vehicle.id}/edit`} className="hover:underline hover:text-[var(--ejo-text)]">
+                      {canOpenVehicle ? <LoadingLink href={`/workshop/vehicles/${jc.vehicle.id}/edit`} className="hover:underline hover:text-[var(--ejo-text)]">
                         {jc.vehicle.plateNumber || [jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ') || '—'}
-                      </LoadingLink>
+                      </LoadingLink> : <span>{jc.vehicle.plateNumber || [jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ') || '—'}</span>}
                     </td>
                     <td data-label="Technician" className="px-4 py-3 text-[var(--ejo-text-muted)]">
                       {jc.assignedTechnician?.fullName ?? 'Unassigned'}
