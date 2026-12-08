@@ -195,7 +195,7 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
                   <ul className="divide-y divide-[var(--ejo-border)]">
                     {lines.map((l, index) => {
                       const group = groupOf(l.type);
-                      const firstInGroup = lines.findIndex((item) => groupOf(item.type) === group) === index;
+                      const firstInGroup = index === 0 || groupOf(lines[index - 1]!.type) !== group;
                       const qty = `${l.quantity.toLocaleString('en-NG')}${l.unit ? ` ${l.unit}` : ''}`;
                       const unitPrice = l.unitPrice ?? (l.amount !== null && l.quantity ? l.amount / l.quantity : null);
                       return (
