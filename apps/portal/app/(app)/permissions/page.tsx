@@ -1,4 +1,4 @@
-import { PERMISSIONS, ROLE_GRANTS, ROLE_LABELS, PLATFORM_ONLY, scopeFor, type PermissionKey } from '@/lib/authz/catalogue';
+import { PERMISSIONS, ROLE_GRANTS, ROLE_LABELS, PLATFORM_ONLY, isPlatformOnlyKey, scopeFor, type PermissionKey } from '@/lib/authz/catalogue';
 import { getPrincipal, guardPage } from '@/lib/authz/server';
 import { PermissionsMatrix, type MatrixRow } from '@/components/PermissionsMatrix';
 import { PageHeader } from '@/components/ui';
@@ -15,7 +15,7 @@ export default async function PermissionsPage() {
   const me = await getPrincipal();
   // This edition's roles and permissions (with Store, Warranty and the plant off, none of theirs; lib/edition.ts).
   const slugs = Object.keys(ROLE_GRANTS).filter((s) => roleShown(s));
-  const keys = (Object.keys(PERMISSIONS) as PermissionKey[]).filter((k) => permissionShown(k));
+  const keys = (Object.keys(PERMISSIONS) as PermissionKey[]).filter((k) => permissionShown(k) && !isPlatformOnlyKey(k));
   const rows: MatrixRow[] = keys.map((k) => ({
     key: k,
     module: PERMISSIONS[k].module,

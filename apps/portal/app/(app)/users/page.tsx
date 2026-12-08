@@ -10,6 +10,8 @@ import { Avatar } from '@/components/Avatar';
 import { redirect } from 'next/navigation';
 import { PageTitle } from '@/components/ui';
 import { ExportAction } from '@/components/ExportAction';
+import { StaffLinkButton } from '@/components/StaffLinkButton';
+import { ROLE_NOT_SET } from '@/lib/staff-roles';
 
 const chip = 'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium';
 const field = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
@@ -174,7 +176,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
               <div className="mt-3 border-t border-[var(--ejo-border)] pt-3">
                 <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--ejo-text-muted)]">Roles</p>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {u.roles.length === 0 ? <span className="text-xs text-[var(--ejo-text-muted)]">{u.hasLogin ? 'No role yet: give one below.' : 'A staff record without a login: no role is needed.'}</span> : null}
+                  {u.roles.length === 0 ? <span className="text-xs text-[var(--ejo-warning-text)]" data-testid="role-not-set">{ROLE_NOT_SET} below.</span> : null}
                   {u.roles.map((r) => (
                     u.id === me || (r.isPlatform && !isPlatformTeam) ? (
                       <span key={r.id} className={`${chip} ${r.isPlatform ? 'bg-[var(--ejo-primary)] text-white' : 'bg-[var(--ejo-bg)] text-[var(--ejo-text)]'}`}>{r.isPlatform ? `Platform team — ${r.name}` : r.name}</span>
@@ -214,7 +216,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                       <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="q" value={q ?? ''} />
                       <p className="text-[11px] font-semibold text-[var(--ejo-text)]">Details</p>
                       <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Full name<input name="fullName" required minLength={2} maxLength={120} defaultValue={u.fullName} aria-label={`Full name of ${u.fullName}`} placeholder="Full name" className={smallField} /></label>
-                      <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Role / job title<input name="jobTitle" maxLength={120} defaultValue={u.jobTitle ?? ''} aria-label={`Job title of ${u.fullName}`} placeholder="Role / job title" className={smallField} /></label>
+                      <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Job title<input name="jobTitle" maxLength={120} defaultValue={u.jobTitle ?? ''} aria-label={`Job title of ${u.fullName}`} placeholder="e.g. Panel beater" className={smallField} /></label>
                       <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Phone<input name="phone" type="tel" maxLength={40} defaultValue={u.phone ?? ''} aria-label={`Phone of ${u.fullName}`} placeholder="Phone" className={smallField} /></label>
                       <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Second phone<input name="secondPhone" type="tel" maxLength={40} defaultValue={u.secondPhone ?? ''} aria-label={`Second phone of ${u.fullName}`} placeholder="Second phone" className={smallField} /></label>
                       <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Address<input name="address" maxLength={300} defaultValue={u.address ?? ''} aria-label={`Address of ${u.fullName}`} placeholder="Address" className={smallField} /></label>
@@ -246,6 +248,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                       <input name="companyEmail" type="email" maxLength={200} autoComplete="off" defaultValue={u.companyEmail ?? ''} aria-label={`Company email for ${u.fullName}`} placeholder="Company email (e.g. frontdesk@company.com)" className="min-w-0 flex-1 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-2 py-1 text-xs" />
                       <SubmitButton label="Save email" pendingLabel="…" className={ghost} />
                     </form>
+                    {u.isActive && u.neverSignedIn && !u.roles.some((r) => r.isPlatform) ? <StaffLinkButton userId={u.id} name={u.fullName} className={ghost} /> : null}
                     {u.isActive && u.hasLogin ? (
                       <form action={resendWelcomeFormAction}>
                         <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="q" value={q ?? ''} />

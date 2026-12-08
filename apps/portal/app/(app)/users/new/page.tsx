@@ -18,8 +18,8 @@ export default async function AddStaffPage() {
   const branchName = new Map(placement.branches.map((b) => [b.id, b.name]));
   const next: { icon: 'badge' | 'mail' | 'key' | 'history'; title: string; text: string }[] = [
     { icon: 'badge', title: 'An employee ID is issued', text: 'Automatically, from the branch: organisation, branch and a number. Nobody types it.' },
-    { icon: 'mail', title: 'With a login: a welcome email goes to them', text: 'Their employee ID, role, exactly what they may do, the house rules, and a link to set their own password (valid 72 hours). Without a login: a staff record only, and no emails.' },
-    { icon: 'key', title: 'They choose their own password', text: 'You never see it and it is never emailed. If the link runs out, send the welcome again from their card.' },
+    { icon: 'mail', title: 'With a login: an email, or a link on screen', text: 'Either a welcome email (employee ID, role, what they may do, the house rules and a link to set their own password, valid 72 hours), or a one-time link shown here to open on their phone: no email needed. Without a login: a staff record only, and no emails.' },
+    { icon: 'key', title: 'They choose their own password', text: 'You never see it and it is never emailed. If the link runs out, use “Get a new set-password link” or “Send the welcome email again” on their card.' },
     { icon: 'history', title: 'It is all on record', text: 'Adding them, every role change and every switch-off is in the audit trail, and they are emailed whenever their access changes.' },
   ];
   return (

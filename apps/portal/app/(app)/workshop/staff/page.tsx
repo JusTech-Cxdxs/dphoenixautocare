@@ -5,6 +5,7 @@ import { StaffRecordForm } from '@/components/StaffRecordForm';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { SubmitButton } from '@/components/SubmitButton';
 import { PageHeader } from '@/components/ui';
+import { ROLE_NOT_SET } from '@/lib/staff-roles';
 
 export const metadata = { title: 'Staff records' };
 
@@ -29,17 +30,17 @@ export default async function StaffRecordsPage({ searchParams }: { searchParams:
   await guardPage('staff.records.manage', '/workshop/staff');
   const sp = await searchParams;
   const q = (sp.q ?? '').slice(0, 80);
-  const { staff, departments, technicianRole } = await listStaffRecords(q);
+  const { staff, departments, roles } = await listStaffRecords(q);
   const status = sp.status ? STATUS[sp.status] : undefined;
   return (
     <div className="w-full max-w-5xl p-4 pb-24 sm:p-8">
-      <PageHeader icon="users" title="Staff records" back={{ href: '/workshop', label: 'Workshop' }} description="The workshop's people. Add someone with just a name: they can be chosen as technician, examiner or QC on any job. An email is only needed for a login." />
+      <PageHeader icon="users" title="Staff records" back={{ href: '/workshop', label: 'Workshop' }} description="The workshop's people. Add someone with a name and their role: a Technician is offered as the technician on job cards, and anyone can be chosen as examiner or QC. An email is only needed for a login." />
       {sp.error ? <div className="mb-4"><FormFeedbackBanner kind="error" message={sp.error} /></div> : null}
       {status ? <div className="mb-4"><FormFeedbackBanner kind={status.kind} message={status.text} /></div> : null}
 
       <section className={`${card} mb-6`}>
         <h2 className="mb-3 text-base font-semibold text-[var(--ejo-text)]">Add a staff record</h2>
-        <StaffRecordForm departments={departments} technicianRole={technicianRole} />
+        <StaffRecordForm departments={departments} roles={roles} />
       </section>
 
       <form className="mb-4 flex gap-2" role="search">
@@ -55,6 +56,7 @@ export default async function StaffRecordsPage({ searchParams }: { searchParams:
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-semibold text-[var(--ejo-text)]">{s.fullName}</p>
+                  <p className="text-sm text-[var(--ejo-text)]" data-testid="staff-record-role-line">{s.roles.length ? s.roles.map((r) => r.name).join(', ') : <span className="font-medium text-[var(--ejo-warning-text)]">{ROLE_NOT_SET}</span>}</p>
                   <p className="text-sm text-[var(--ejo-text-muted)]">{[s.jobTitle, s.department, s.phone].filter(Boolean).join(' · ') || 'No details yet'}</p>
                 </div>
                 <span className={`${chip} ${s.verification.label === 'Verified' ? 'bg-[var(--ejo-success)]/15 text-[var(--ejo-success)]' : 'bg-[var(--ejo-warning)]/15 text-[var(--ejo-warning)]'}`} title={s.verification.hint} data-testid="staff-verification">{s.verification.label}</span>
@@ -67,7 +69,15 @@ export default async function StaffRecordsPage({ searchParams }: { searchParams:
                   <form action={setStaffRecordDetailsFormAction} className="mt-3 grid gap-2 sm:grid-cols-2" data-testid="staff-record-details">
                     <input type="hidden" name="userId" value={s.id} /><input type="hidden" name="q" value={q} />
                     <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Full name<input name="fullName" required minLength={2} maxLength={120} defaultValue={s.fullName} aria-label={`Full name of ${s.fullName}`} className={small} /></label>
-                    <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Role / job title<input name="jobTitle" maxLength={120} defaultValue={s.jobTitle ?? ''} aria-label={`Job title of ${s.fullName}`} placeholder="Role / job title" className={small} /></label>
+                    {s.roleEditable ? (
+                      <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Role
+                      <select name="roleId" defaultValue={s.roles[0]?.id ?? ''} aria-label={`Role of ${s.fullName}`} className={small}>
+                        <option value="">{s.roles.length ? 'Keep as it is' : ROLE_NOT_SET}</option>
+                        {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                      </select>
+                      </label>
+                    ) : <p className="text-[11px] text-[var(--ejo-text-muted)]">Role: {s.roles.map((r) => r.name).join(', ')} (changed by the MD on Users)</p>}
+                    <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Job title<input name="jobTitle" maxLength={120} defaultValue={s.jobTitle ?? ''} aria-label={`Job title of ${s.fullName}`} placeholder="e.g. Panel beater" className={small} /></label>
                     <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Phone<input name="phone" type="tel" maxLength={40} defaultValue={s.phone ?? ''} aria-label={`Phone of ${s.fullName}`} placeholder="Phone" className={small} /></label>
                     <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Second phone<input name="secondPhone" type="tel" maxLength={40} defaultValue={s.secondPhone ?? ''} aria-label={`Second phone of ${s.fullName}`} placeholder="Second phone" className={small} /></label>
                     <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Address<input name="address" maxLength={300} defaultValue={s.address ?? ''} aria-label={`Address of ${s.fullName}`} placeholder="Address" className={small} /></label>

@@ -7,7 +7,8 @@ import { ConfirmDeleteButton } from '@/components/ConfirmDeleteButton';
 import { FilterSelect } from '@/components/FilterSelect';
 import { LoadingLink } from '@/components/LoadingLink';
 import { EmptyState, Icon, PageHeader, SectionCard, StatusChip, SubNav } from '@/components/ui';
-import { ORGANISATION_TABS } from '../tabs';
+import { organisationTabs } from '../tabs';
+import { getPrincipal } from '@/lib/authz/server';
 import { RefineTextButton } from '@/components/enyo/RefineTextButton';
 
 export const metadata = { title: 'People we publish' };
@@ -60,7 +61,7 @@ function ProfileForm({ row, areas }: { row?: PublicProfileRow; areas: string[] }
 
 export default async function PeoplePage({ searchParams }: { searchParams: Promise<{ error?: string; status?: string; edit?: string; add?: string }> }) {
   const { error, status, edit, add } = await searchParams;
-  const { rows, areas } = await listPublicProfiles();
+  const [{ rows, areas }, principal] = await Promise.all([listPublicProfiles(), getPrincipal()]);
   const editing = edit ? rows.find((r) => r.id === edit) : undefined;
   const done: Record<string, string> = { added: 'Person added.', saved: 'Changes saved.', removed: 'Person removed from the list.' };
   const shown = rows.filter((r) => r.isPublic).length;
@@ -72,7 +73,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
         title="People we publish"
         description="The organisation's leadership and other people it introduces publicly. Enyo answers “who is …” questions from this list: on the website and in the customer portal for people shown publicly, and in the staff portal for everyone here."
       />
-      <SubNav tabs={ORGANISATION_TABS} active="/organisation/people" label="Organisation" />
+      <SubNav tabs={organisationTabs(principal.isSuperAdmin)} active="/organisation/people" label="Organisation" />
 
       {error ? <FormFeedbackBanner kind="error" message={error} /> : null}
       {status && done[status] ? <FormFeedbackBanner kind="success" message={done[status]!} /> : null}

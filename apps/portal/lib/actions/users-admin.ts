@@ -3,7 +3,8 @@
 import { lockRows } from '@/lib/integrity';
 import { isUniqueClashOn, retryOnNumberClash } from '@/lib/integrity-core';
 import { after } from 'next/server';
-import { nextEmployeeId, sendStaffAccessEmail } from '@/lib/staff-onboarding';
+import { issueSetPasswordLink, nextEmployeeId, sendStaffAccessEmail, SET_PASSWORD_HOURS } from '@/lib/staff-onboarding';
+import { frontDeskMayGiveRole, roleRefusal } from '@/lib/staff-roles';
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@ejo/database';
 import { writeAuditLog } from '@/lib/workshop-core';
@@ -22,7 +23,9 @@ import { renderWorkflowNoticeEmail } from '@/lib/email-templates/workflow-notice
 import { portalConfig } from '@/lib/site-config';
 import { isNoLoginEmail, NO_LOGIN_DOMAIN, staffStatusLabel, VERIFIED_STAFF_WHERE } from '@/lib/staff-status';
 
-export type AdminUserRow = { id: string; fullName: string; email: string; companyEmail: string | null; employeeId: string | null; phone: string | null; secondPhone: string | null; address: string | null; jobTitle: string | null; isActive: boolean; hasLogin: boolean; /** Verified or Not verified (lib/staff-status.ts), with the reason. */ verification: { label: 'Verified' | 'Not verified'; hint: string }; accessGrants: string[]; branch: string | null; department: string | null; departmentId: string | null; roles: { id: string; name: string; isPlatform: boolean }[] };
+export type AdminUserRow = { id: string; fullName: string; email: string; companyEmail: string | null; employeeId: string | null; phone: string | null; secondPhone: string | null; address: string | null; jobTitle: string | null; isActive: boolean; hasLogin: boolean; /** Verified or Not verified (lib/staff-status.ts), with the reason. */ verification: { label: 'Verified' | 'Not verified'; hint: string }; accessGrants: string[]; branch: string | null; department: string | null; departmentId: string | null; roles: { id: string; name: string; isPlatform: boolean }[];
+  /** Has a login but has never signed in: a new one-time set-password link can be shown on screen for them. */
+  neverSignedIn: boolean };
 export type AssignableRole = { id: string; name: string; isPlatform: boolean; slug: string };
 
 async function actorOrg() {
@@ -72,7 +75,7 @@ export async function listUsersForAdmin(q?: string, filters: UserFilters = {}): 
       where: { ...scope, ...status, ...branch, ...role, ...dept, ...(term ? { OR: [{ fullName: { contains: term, mode: 'insensitive' } }, { email: { contains: term, mode: 'insensitive' } }, { employeeId: { contains: term, mode: 'insensitive' } }] } : {}) },
       orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
       take: filters.all ? 20_000 : 300,
-      select: { id: true, fullName: true, email: true, emailVerified: true, companyEmail: true, employeeId: true, phone: true, isActive: true, hasLogin: true, accessGrants: true, employeeProfile: { select: { jobTitle: true, secondPhone: true, address: true } }, departmentId: true, branch: { select: { name: true } }, department: { select: { name: true } }, roles: { select: { role: { select: { id: true, name: true, isSuperAdmin: true } } } } },
+      select: { id: true, fullName: true, email: true, emailVerified: true, companyEmail: true, employeeId: true, phone: true, isActive: true, hasLogin: true, lastLoginAt: true, accessGrants: true, employeeProfile: { select: { jobTitle: true, secondPhone: true, address: true } }, departmentId: true, branch: { select: { name: true } }, department: { select: { name: true } }, roles: { select: { role: { select: { id: true, name: true, isSuperAdmin: true } } } } },
     }),
     prisma.role.findMany({ where: { ...(organisationId ? { organisationId } : {}), ...(branchOnly ? { slug: { notIn: ADMIN_ROLE_SLUGS } } : {}) }, orderBy: { name: 'asc' }, select: { id: true, name: true, slug: true, isSuperAdmin: true } }),
     prisma.user.groupBy({ by: ['isActive'], where: scope, _count: { _all: true } }),
@@ -86,7 +89,7 @@ export async function listUsersForAdmin(q?: string, filters: UserFilters = {}): 
     isPlatformTeam: p.isSuperAdmin,
     isMd: p.roleSlugs.includes('owner'),
     counts: { total: active + off, active, off, withoutId, notVerified },
-    users: users.map((u: (typeof users)[number]) => ({ id: u.id, fullName: u.fullName, email: u.hasLogin || !isNoLoginEmail(u.email) ? u.email : '', companyEmail: u.companyEmail, employeeId: u.employeeId, phone: u.phone, secondPhone: u.employeeProfile?.secondPhone ?? null, address: u.employeeProfile?.address ?? null, jobTitle: u.employeeProfile?.jobTitle ?? null, isActive: u.isActive, hasLogin: u.hasLogin, verification: staffStatusLabel(u), accessGrants: u.accessGrants, branch: u.branch?.name ?? null, department: u.department?.name ?? null, departmentId: u.departmentId, roles: u.roles.map((r: { role: { id: string; name: string; isSuperAdmin: boolean } }) => ({ id: r.role.id, name: r.role.name, isPlatform: r.role.isSuperAdmin })) })),
+    users: users.map((u: (typeof users)[number]) => ({ id: u.id, fullName: u.fullName, email: u.hasLogin || !isNoLoginEmail(u.email) ? u.email : '', companyEmail: u.companyEmail, employeeId: u.employeeId, phone: u.phone, secondPhone: u.employeeProfile?.secondPhone ?? null, address: u.employeeProfile?.address ?? null, jobTitle: u.employeeProfile?.jobTitle ?? null, isActive: u.isActive, hasLogin: u.hasLogin, verification: staffStatusLabel(u), accessGrants: u.accessGrants, branch: u.branch?.name ?? null, department: u.department?.name ?? null, departmentId: u.departmentId, roles: u.roles.map((r: { role: { id: string; name: string; isSuperAdmin: boolean } }) => ({ id: r.role.id, name: r.role.name, isPlatform: r.role.isSuperAdmin })), neverSignedIn: u.hasLogin && !u.lastLoginAt })),
     // Organisation administrators never see the platform role as an option.
     // …and, with Store, Warranty or the plant off, never a role that only does that work (holders keep theirs).
     roles: roles.filter((r: { isSuperAdmin: boolean; slug: string }) => (p.isSuperAdmin || !r.isSuperAdmin) && roleShown(r.slug) && (r.isSuperAdmin || offered(r.slug, extra))).map((r: { id: string; name: string; slug: string; isSuperAdmin: boolean }) => ({ id: r.id, name: r.name, slug: r.slug, isPlatform: r.isSuperAdmin })),
@@ -202,7 +205,12 @@ export async function staffPlacementOptions(): Promise<StaffPlacement> {
 
 export type NewStaffInput = { fullName: string; email?: string; companyEmail?: string; phone?: string; secondPhone?: string; address?: string; jobTitle?: string; branchId?: string; departmentId?: string; roleId?: string;
   /** Give the person a login now (a welcome email with a set-password link). Off: a staff record only. Default on. */
-  giveLogin?: boolean };
+  giveLogin?: boolean;
+  /** With a login: show a one-time set-password link on screen now instead of emailing the welcome (no email needed). */
+  showLink?: boolean };
+
+/** What adding a person gives back. `setPasswordLink` only when the link was asked for on screen: shown once, never stored or logged. */
+export type NewStaffResult = { id: string; employeeId: string; emailSent: boolean; login: boolean; setPasswordLink?: string; linkHours?: number };
 
 /** The placeholder sign-in address of a staff record without a login (never emailed: .invalid is a reserved domain). */
 function noLoginEmail(): string {
@@ -238,7 +246,7 @@ function cleanCompanyEmail(raw: string | undefined | null): string | null {
  * Headquarters places people in any branch of the organisation; a Branch
  * Administrator only in their own branch and never with an administrator role.
  */
-export async function createStaffMember(input: NewStaffInput): Promise<{ id: string; employeeId: string; emailSent: boolean; login: boolean }> {
+export async function createStaffMember(input: NewStaffInput): Promise<NewStaffResult> {
   await authorize('admin.users.manage', undefined, 'users.create');
   return createStaff(input, 'admin');
 }
@@ -250,9 +258,10 @@ export async function createStaffMember(input: NewStaffInput): Promise<{ id: str
  * person gets the workshop's Technician role when it is switched on: the MD
  * changes roles on Users). The caller has checked the permission.
  */
-async function createStaff(input: NewStaffInput, mode: 'admin' | 'records'): Promise<{ id: string; employeeId: string; emailSent: boolean; login: boolean }> {
+async function createStaff(input: NewStaffInput, mode: 'admin' | 'records'): Promise<NewStaffResult> {
   const { p, organisationId, branchOnly } = await actorOrg();
-  if (mode === 'records') input = { ...input, roleId: undefined, companyEmail: undefined, branchId: p.branchId ?? undefined, giveLogin: Boolean((input.email ?? '').trim()) };
+  // The Front Desk's record: its role is chosen from the list (checked below); the on-screen link is the MD's alone.
+  if (mode === 'records') input = { ...input, companyEmail: undefined, branchId: p.branchId ?? undefined, giveLogin: Boolean((input.email ?? '').trim()), showLink: false };
   const fullName = input.fullName.trim().replace(/\s+/g, ' ');
   const giveLogin = input.giveLogin !== false;
   const typedEmail = (input.email ?? '').trim().toLowerCase();
@@ -275,15 +284,19 @@ async function createStaff(input: NewStaffInput, mode: 'admin' | 'records'): Pro
   }
   let role: { id: string; name: string; slug: string } | null = null;
   if (input.roleId) {
-    const r = await prisma.role.findUnique({ where: { id: input.roleId }, select: { id: true, name: true, slug: true, isSuperAdmin: true, organisationId: true } });
-    if (!r || r.isSuperAdmin || r.organisationId !== branchOrg) throw new Error('Choose a role of this organisation.');
+    // Chosen from the list, never typed: a forged or switched-off role is refused here, whatever the page sent.
+    const r = await prisma.role.findUnique({ where: { id: String(input.roleId).slice(0, 60) }, select: { id: true, name: true, slug: true, isSuperAdmin: true, organisationId: true, permissions: { select: { permission: { select: { key: true } } } } } });
+    if (!r || r.isSuperAdmin || r.organisationId !== branchOrg) throw new Error('Choose a role from the list.');
     if (branchOnly && ADMIN_ROLE_SLUGS.includes(r.slug)) throw new Error('Administrator roles are given by headquarters.');
     if (r.slug === 'administrator' && !p.isSuperAdmin && !p.roleSlugs.includes('administrator')) throw new Error('Only an Organisation Administrator can give the Administrator role.');
-    if (r.slug === 'owner' && !p.isSuperAdmin && !p.roleSlugs.includes('owner')) throw new Error('Only the Owner / MD can give the Owner / MD role.');
-    if (!offered(r.slug, await extraRolesOf(branchOrg))) throw new Error(`${r.name} is switched off. Switch it on first (Roles → Other roles).`);
-    role = r;
+    const refusal = roleRefusal({ ...r, grantedKeys: r.permissions.map((x: { permission: { key: string } }) => x.permission.key) }, { organisationId: branchOrg, extraRoles: await extraRolesOf(branchOrg), by: mode === 'records' ? 'front-desk' : 'md', actorIsOwner: p.roleSlugs.includes('owner'), actorIsPlatform: p.isSuperAdmin, shown: roleShown });
+    if (refusal) throw new Error(refusal);
+    role = { id: r.id, name: r.name, slug: r.slug };
+  } else if (mode === 'records' && (await rolesForRecords(branchOrg)).length) {
+    throw new Error('Choose their role from the list.');
   }
-  if (mode === 'records' && giveLogin) role = await workshopStaffRole(branchOrg);
+  // From the Front Desk, an invitation without a role chosen: the workshop's Technician role (when switched on), as before.
+  if (mode === 'records' && giveLogin && !role) role = await workshopStaffRole(branchOrg);
   if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) throw new Error('Someone already has that email address.');
   const phone = input.phone?.trim().slice(0, 40) || null;
   // Unusable until the person sets their own password from the email link.
@@ -309,15 +322,45 @@ async function createStaff(input: NewStaffInput, mode: 'admin' | 'records'): Pro
     if (isUniqueClashOn(err, 'email')) throw new Error('Someone already has that email address.');
     throw err;
   });
-  await writeAuditLog({ userId: p.userId, action: 'user.created', entityType: 'User', entityId: created.id, metadata: { person: fullName, email: typedEmail || null, login: giveLogin, employeeId: created.employeeId, branchId: branch.id, role: role?.name } });
+  const showLink = giveLogin && input.showLink === true;
+  await writeAuditLog({ userId: p.userId, action: 'user.created', entityType: 'User', entityId: created.id, metadata: { person: fullName, email: typedEmail || null, login: giveLogin, employeeId: created.employeeId, branchId: branch.id, role: role?.name, ...(showLink ? { setPasswordLink: 'shown on screen' } : {}) } });
   if (role) await writeAuditLog({ userId: p.userId, action: 'user.role_assigned', entityType: 'User', entityId: created.id, metadata: { person: fullName, role: role.name } });
 
+  if (showLink) {
+    // No email: a one-time link shown once on the MD's screen (the link itself is never written to the audit trail or a log).
+    const setPasswordLink = await issueSetPasswordLink(created.id);
+    await writeAuditLog({ userId: p.userId, action: 'user.set_password_link_issued', entityType: 'User', entityId: created.id, metadata: { person: fullName, email: typedEmail, shown: 'on screen', hours: SET_PASSWORD_HOURS } });
+    revalidatePath('/workshop/staff');
+    return { id: created.id, employeeId: created.employeeId ?? '', emailSent: false, login: true, setPasswordLink, linkHours: SET_PASSWORD_HOURS };
+  }
   // "Sent" means the mail server accepted it; the page says so and points to
   // "Forgot password" (or "Send the welcome email again") if it does not arrive.
   const emailSent = giveLogin ? await sendStaffAccessEmail(created.id, 'welcome') : false;
   revalidatePath('/users');
   revalidatePath('/workshop/staff');
   return { id: created.id, employeeId: created.employeeId ?? '', emailSent, login: giveLogin };
+}
+
+/**
+ * "Get a new set-password link": a one-time link shown once on screen, for a
+ * person with a login who has not signed in yet (no email needed). Any
+ * earlier link stops working. People management (the MD in this edition);
+ * the link is never stored outside the auth library's own table, never logged.
+ */
+export async function issueStaffSetPasswordLink(userId: string): Promise<{ link: string; hours: number; name: string }> {
+  await authorize('admin.users.manage', undefined, 'users.set_password_link');
+  const { p, user } = await manageableStaff(userId);
+  const full = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { hasLogin: true, isActive: true, lastLoginAt: true, binnedAt: true, erasedAt: true, roles: { select: { role: { select: { slug: true, isSuperAdmin: true } } } } } });
+  if (full.erasedAt || full.binnedAt) throw new Error('That person no longer exists — refresh the page.');
+  if (full.roles.some((r: { role: { isSuperAdmin: boolean } }) => r.role.isSuperAdmin)) throw new Error('That person no longer exists — refresh the page.');
+  if (!full.hasLogin) throw new Error(`${user.fullName} has no login yet. Use “Give this person a login”.`);
+  if (!full.isActive) throw new Error('Switch the account back on first.');
+  if (full.lastLoginAt) throw new Error(`${user.fullName} has already signed in. If they forgot their password, they use “Forgot password” on the sign-in page.`);
+  if (user.id === p.userId) throw new Error('You cannot do this for your own account.');
+  if (!p.isSuperAdmin && !p.roleSlugs.includes('owner') && full.roles.some((r: { role: { slug: string } }) => r.role.slug === 'owner')) throw new Error('Only the Owner / MD can do this for an Owner / MD account.');
+  const link = await issueSetPasswordLink(user.id);
+  await writeAuditLog({ userId: p.userId, action: 'user.set_password_link_issued', entityType: 'User', entityId: user.id, metadata: { person: user.fullName, email: user.email, shown: 'on screen', hours: SET_PASSWORD_HOURS, earlierLinks: 'withdrawn' } });
+  return { link, hours: SET_PASSWORD_HOURS, name: user.fullName };
 }
 
 /**
@@ -448,43 +491,70 @@ async function workshopStaffRole(organisationId: string | null): Promise<{ id: s
   return prisma.role.findFirst({ where: { organisationId, slug: 'technician', isSuperAdmin: false }, select: { id: true, name: true, slug: true } });
 }
 
-export type StaffRecordRow = { id: string; fullName: string; jobTitle: string | null; department: string | null; departmentId: string | null; phone: string | null; secondPhone: string | null; address: string | null; email: string; hasLogin: boolean; verification: { label: 'Verified' | 'Not verified'; hint: string } };
+export type StaffRecordRow = { id: string; fullName: string; jobTitle: string | null; department: string | null; departmentId: string | null; phone: string | null; secondPhone: string | null; address: string | null; email: string; hasLogin: boolean; verification: { label: 'Verified' | 'Not verified'; hint: string };
+  /** The record's role(s), from the organisation's real roles (empty: "Role not set — choose one"). */
+  roles: { id: string; name: string }[];
+  /** Whether the Front Desk may change this record's role (no login, and no role only the MD gives). */
+  roleEditable: boolean };
+
+/**
+ * The roles the Front Desk can put on a staff record: the organisation's
+ * switched-on roles, never the Owner / MD, Front Desk (Admin) or a role that
+ * runs people or roles (lib/staff-roles.ts).
+ */
+async function rolesForRecords(organisationId: string | null): Promise<{ id: string; name: string; slug: string }[]> {
+  if (!organisationId) return [];
+  const [roles, extra] = await Promise.all([
+    prisma.role.findMany({ where: { organisationId, isSuperAdmin: false }, orderBy: { name: 'asc' }, select: { id: true, name: true, slug: true, permissions: { select: { permission: { select: { key: true } } } } } }),
+    extraRolesOf(organisationId),
+  ]);
+  return roles
+    .filter((r: { slug: string; permissions: { permission: { key: string } }[] }) => roleShown(r.slug) && offered(r.slug, extra) && frontDeskMayGiveRole(r.slug, r.permissions.map((x) => x.permission.key)))
+    .map((r: { id: string; name: string; slug: string }) => ({ id: r.id, name: r.name, slug: r.slug }));
+}
 
 /** The workshop's staff, for the Front Desk: who is who, and which records have no login yet. */
-export async function listStaffRecords(q?: string): Promise<{ staff: StaffRecordRow[]; departments: { id: string; name: string }[]; technicianRole: string | null }> {
+export async function listStaffRecords(q?: string): Promise<{ staff: StaffRecordRow[]; departments: { id: string; name: string }[]; technicianRole: string | null; roles: { id: string; name: string; slug: string }[] }> {
   await authorize('staff.records.manage', undefined, 'staff_records.list');
   const { organisationId } = await actorOrg();
   const term = q?.trim().slice(0, 80);
   const org = organisationId ?? '__none__';
-  const [users, departments, role] = await Promise.all([
+  const [users, departments, role, offeredRoles] = await Promise.all([
     prisma.user.findMany({
       where: { organisationId: org, accountType: 'EMPLOYEE', isActive: true, binnedAt: null, erasedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } }, ...(term ? { OR: [{ fullName: { contains: term, mode: 'insensitive' } }, { phone: { contains: term } }, { employeeProfile: { jobTitle: { contains: term, mode: 'insensitive' } } }] } : {}) },
       orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
       take: 300,
-      select: { id: true, fullName: true, email: true, emailVerified: true, phone: true, hasLogin: true, departmentId: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true, secondPhone: true, address: true } } },
+      select: { id: true, fullName: true, email: true, emailVerified: true, phone: true, hasLogin: true, departmentId: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true, secondPhone: true, address: true } }, roles: { select: { role: { select: { id: true, name: true, slug: true } } } } },
     }),
     prisma.department.findMany({ where: { isActive: true, branch: { businessUnit: { organisationId: org } } }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
     workshopStaffRole(organisationId),
+    rolesForRecords(organisationId),
   ]);
+  const giveable = new Set(offeredRoles.map((r) => r.id));
   return {
     technicianRole: role?.name ?? null,
     departments,
-    staff: users.map((u: (typeof users)[number]) => ({ id: u.id, fullName: u.fullName, jobTitle: u.employeeProfile?.jobTitle ?? null, department: u.department?.name ?? null, departmentId: u.departmentId, phone: u.phone, secondPhone: u.employeeProfile?.secondPhone ?? null, address: u.employeeProfile?.address ?? null, email: isNoLoginEmail(u.email) ? '' : u.email, hasLogin: u.hasLogin, verification: staffStatusLabel(u) })),
+    roles: offeredRoles,
+    staff: users.map((u: (typeof users)[number]) => ({ id: u.id, fullName: u.fullName, jobTitle: u.employeeProfile?.jobTitle ?? null, department: u.department?.name ?? null, departmentId: u.departmentId, phone: u.phone, secondPhone: u.employeeProfile?.secondPhone ?? null, address: u.employeeProfile?.address ?? null, email: isNoLoginEmail(u.email) ? '' : u.email, hasLogin: u.hasLogin, verification: staffStatusLabel(u),
+      roles: u.roles.map((r: { role: { id: string; name: string } }) => ({ id: r.role.id, name: r.role.name })),
+      roleEditable: !u.hasLogin && u.roles.every((r: { role: { id: string } }) => giveable.has(r.role.id)) })),
   };
 }
 
-export type StaffRecordInput = { fullName: string; phone?: string; secondPhone?: string; address?: string; jobTitle?: string; departmentId?: string; email?: string };
+export type StaffRecordInput = { fullName: string; phone?: string; secondPhone?: string; address?: string; jobTitle?: string; departmentId?: string; email?: string; roleId?: string };
 
-/** The Front Desk adds a staff record: no email, no login; with an email, the invitation goes out. */
-export async function addStaffRecord(input: StaffRecordInput): Promise<{ id: string; employeeId: string; emailSent: boolean; login: boolean }> {
+/** The Front Desk adds a staff record: its role picked from the list; no email, no login; with an email, the invitation goes out (with the same role). */
+export async function addStaffRecord(input: StaffRecordInput): Promise<NewStaffResult> {
   await authorize('staff.records.manage', undefined, 'staff_records.add');
   return createStaff({ ...input, giveLogin: Boolean((input.email ?? '').trim()) }, 'records');
 }
 
-/** The Front Desk corrects a record without a login: name, phones, address, job title, department. */
-export async function setStaffRecordDetails(userId: string, input: StaffDetailsInput & { departmentId?: string | null }): Promise<void> {
+/** The Front Desk corrects a record without a login: name, phones, address, job title, department and its role (from the list). */
+export async function setStaffRecordDetails(userId: string, input: StaffDetailsInput & { departmentId?: string | null; roleId?: string | null }): Promise<void> {
   await authorize('staff.records.manage', undefined, 'staff_records.details');
   const target = await recordOnly(userId);
+  // The role first: a refused role saves nothing.
+  if (input.roleId) await setRecordRole(target, input.roleId);
   await saveStaffDetails(target, input);
   if (input.departmentId !== undefined) {
     const now = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { departmentId: true, department: { select: { name: true } } } });
@@ -498,6 +568,27 @@ export async function setStaffRecordDetails(userId: string, input: StaffDetailsI
       await writeAuditLog({ userId: target.p.userId, action: 'user.department_set', entityType: 'User', entityId: userId, metadata: { person: target.user.fullName, from: now.department?.name ?? null, to: dept?.name ?? null } });
     }
   }
+}
+
+/**
+ * A staff record's role, chosen from the list (never typed). The record keeps
+ * one role; a record holding a role only the MD gives is the MD's to change.
+ */
+async function setRecordRole({ p, user }: { p: { userId: string; roleSlugs: string[]; isSuperAdmin: boolean }; user: { id: string; fullName: string; organisationId: string | null } }, roleIdRaw: string): Promise<void> {
+  const roleId = roleIdRaw.slice(0, 60);
+  const r = await prisma.role.findUnique({ where: { id: roleId }, select: { id: true, name: true, slug: true, isSuperAdmin: true, organisationId: true, permissions: { select: { permission: { select: { key: true } } } } } });
+  const refusal = roleRefusal(r ? { ...r, grantedKeys: r.permissions.map((x: { permission: { key: string } }) => x.permission.key) } : null, { organisationId: user.organisationId, extraRoles: await extraRolesOf(user.organisationId), by: 'front-desk', actorIsOwner: p.roleSlugs.includes('owner'), actorIsPlatform: p.isSuperAdmin, shown: roleShown });
+  if (refusal || !r) throw new Error(refusal ?? 'Choose a role from the list.');
+  const held = await prisma.userRole.findMany({ where: { userId: user.id }, select: { roleId: true, role: { select: { name: true, slug: true, permissions: { select: { permission: { select: { key: true } } } } } } } });
+  if (held.length === 1 && held[0]!.roleId === r.id) return;
+  if (held.some((h: { role: { slug: string; permissions: { permission: { key: string } }[] } }) => !frontDeskMayGiveRole(h.role.slug, h.role.permissions.map((x) => x.permission.key)))) throw new Error(`${user.fullName}'s role is changed by the MD on Users.`);
+  await prisma.$transaction(async (tx) => {
+    await tx.userRole.deleteMany({ where: { userId: user.id } });
+    await tx.userRole.create({ data: { userId: user.id, roleId: r.id } });
+  });
+  await writeAuditLog({ userId: p.userId, action: 'user.role_assigned', entityType: 'User', entityId: user.id, metadata: { person: user.fullName, role: r.name, from: held.map((h: { role: { name: string } }) => h.role.name), staffRecord: true } });
+  revalidatePath('/workshop/staff');
+  revalidatePath('/users');
 }
 
 /** The Front Desk adds the email of a record without a login: the invitation goes out (they become Verified once they set their password). */

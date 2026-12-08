@@ -16,7 +16,7 @@ import { portalBaseUrl } from '@/lib/portal-url';
  * the one-time set-password link, and the welcome / access-changed emails.
  */
 
-const SET_PASSWORD_HOURS = 72;
+export const SET_PASSWORD_HOURS = 72;
 
 const portalUrl = portalBaseUrl;
 

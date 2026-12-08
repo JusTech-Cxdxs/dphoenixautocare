@@ -7,14 +7,27 @@ import { SubmitButton } from '@/components/SubmitButton';
 const field = 'min-h-11 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
 const lbl = 'mb-1 block text-sm font-medium text-[var(--ejo-text)]';
 
-/** Add a staff record: a name is all that is needed. What was typed stays when something is wrong. */
-export function StaffRecordForm({ departments, technicianRole }: { departments: { id: string; name: string }[]; technicianRole: string | null }) {
+/**
+ * Add a staff record: a name and the role, picked from the organisation's
+ * switched-on roles (never typed; the job title is free text). The role
+ * decides which pickers they appear in (Technician: the technician pickers).
+ * What was typed stays when something is wrong.
+ */
+export function StaffRecordForm({ departments, roles }: { departments: { id: string; name: string }[]; roles: { id: string; name: string; slug: string }[] }) {
   const [state, action] = useActionState<StaffRecordState, FormData>(addStaffRecordAction, { error: null, values: {} });
   const val = (k: string) => state.values[k] ?? '';
   return (
     <form action={action} autoComplete="off" className="grid gap-4 sm:grid-cols-2" data-testid="add-staff-record">
       <div><label className={lbl} htmlFor="sr-name">Full name <span className="text-[var(--ejo-error)]" aria-hidden="true">*</span></label><input id="sr-name" name="fullName" required minLength={2} maxLength={120} defaultValue={val('fullName')} key={`n-${val('fullName')}`} placeholder="First and last name" className={field} /></div>
-      <div><label className={lbl} htmlFor="sr-title">Role / job title</label><input id="sr-title" name="jobTitle" maxLength={120} defaultValue={val('jobTitle')} key={`t-${val('jobTitle')}`} placeholder="e.g. Technician, Panel beater" className={field} /></div>
+      <div>
+        <label className={lbl} htmlFor="sr-role">Role{roles.length ? <span className="text-[var(--ejo-error)]" aria-hidden="true"> *</span> : null}</label>
+        <select id="sr-role" name="roleId" required={roles.length > 0} defaultValue={val('roleId')} key={`r-${val('roleId')}`} className={field} data-testid="staff-record-role">
+          <option value="">{roles.length ? 'Choose the role…' : 'No role to choose yet'}</option>
+          {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+        </select>
+        <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">{roles.some((r) => r.slug === 'technician') ? 'Technician: offered as the technician on job cards.' : 'Technician not in the list? The MD switches it on: Roles → Other roles.'}</p>
+      </div>
+      <div><label className={lbl} htmlFor="sr-title">Job title</label><input id="sr-title" name="jobTitle" maxLength={120} defaultValue={val('jobTitle')} key={`t-${val('jobTitle')}`} placeholder="e.g. Panel beater, Auto electrician" className={field} /></div>
       <div><label className={lbl} htmlFor="sr-phone">Phone</label><input id="sr-phone" name="phone" type="tel" maxLength={40} defaultValue={val('phone')} key={`p-${val('phone')}`} placeholder="e.g. 0803 000 0000" className={field} /></div>
       <div><label className={lbl} htmlFor="sr-phone2">Second phone</label><input id="sr-phone2" name="secondPhone" type="tel" maxLength={40} defaultValue={val('secondPhone')} key={`p2-${val('secondPhone')}`} placeholder="Optional" className={field} /></div>
       <div className="sm:col-span-2"><label className={lbl} htmlFor="sr-address">Address</label><input id="sr-address" name="address" maxLength={300} defaultValue={val('address')} key={`a-${val('address')}`} placeholder="Optional" className={field} /></div>
@@ -28,7 +41,7 @@ export function StaffRecordForm({ departments, technicianRole }: { departments: 
       <div>
         <label className={lbl} htmlFor="sr-email">Email <span className="font-normal text-[var(--ejo-text-muted)]">(optional)</span></label>
         <input id="sr-email" name="email" type="email" maxLength={200} defaultValue={val('email')} key={`e-${val('email')}`} placeholder="Leave blank for no login" className={field} />
-        <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">Without an email: Not verified, no login, no emails. With one, they get an invitation{technicianRole ? ` and the ${technicianRole} role` : ''}.</p>
+        <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">Without an email: Not verified, no login, no emails. With one, they get an invitation, with the same role.</p>
       </div>
       {state.error ? <p role="alert" className="text-sm font-medium text-[var(--ejo-error)] sm:col-span-2">{state.error}</p> : null}
       <div className="sm:col-span-2"><SubmitButton label="Add the staff record" pendingLabel="Adding…" className="min-h-11 w-full rounded-full bg-[var(--ejo-primary)] px-5 text-sm font-semibold text-white sm:w-auto" /></div>
