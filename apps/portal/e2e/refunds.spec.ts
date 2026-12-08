@@ -71,6 +71,7 @@ test('Finance records partial refunds once and the balance reaches zero', async 
   await page.locator('#refunds').getByLabel('Reason').fill('Final balance returned');
   await page.locator('#refunds').getByRole('button', { name: 'Record refund' }).click();
   await waitOutcome(page, /status=refund_recorded/);
+  await expect.poll(() => prisma.refund.count({ where: { jobCardId: job.id } }), { timeout: 15_000 }).toBe(2);
 
   rows = await prisma.refund.findMany({ where: { jobCardId: job.id }, orderBy: { recordedAt: 'asc' } });
   expect(rows).toHaveLength(2);
