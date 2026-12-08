@@ -196,7 +196,7 @@ export default async function DashboardPage() {
         <div className="mb-6">
           <h2 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ejo-text-muted)]"><Icon name="user" size={13} />My numbers this month</h2>
           <div className="ejo-stagger grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4" aria-label="My numbers">
-            {myNumbers.filter((t) => pageOpens(t.href, (key) => decide(principal, key).allowed, principal)).map((t) => (
+            {myNumbers.filter((t) => !t.href || pageOpens(t.href, (key) => decide(principal, key).allowed, principal)).map((t) => (
               <StatTile key={t.label} icon={t.icon as IconName} label={t.label} value={t.value} hint={t.hint} href={t.href} decimals={t.decimals} suffix={t.suffix} tone={t.tone ?? 'brand'} emphasis={t.tone === 'warning'} />
             ))}
           </div>
