@@ -151,7 +151,8 @@ test('a customer double-taps "Decline" on a phone: the same thanks, no error, on
   const done = page.getByTestId('estimate-answer-done');
   await expect(done).toBeVisible({ timeout: 15_000 });
   await expect(done).toContainText('Thank you for letting us know. We have told the team');
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  // Next.js keeps an empty, visually-hidden route announcer with role=alert; reject only real error messages.
+  await expect(page.getByRole('alert').filter({ hasText: /\\S/ })).toHaveCount(0);
   const estimate = await db().estimate.findUniqueOrThrow({ where: { jobCardId: job.id }, select: { customerDeclinedAt: true, customerApprovedAt: true } });
   expect(estimate.customerDeclinedAt).not.toBeNull();
   expect(estimate.customerApprovedAt).toBeNull();
