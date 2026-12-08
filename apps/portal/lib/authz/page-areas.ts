@@ -5,7 +5,7 @@
  * (lib/demo/tour.ts, tests/demo-tour.test.ts) and its e2e proof — so a
  * tour can never promise a page the catalogue refuses, or the reverse.
  */
-import { STORE_COST_PERMISSIONS, type PermissionKey } from './catalogue';
+import { STORE_COST_PERMISSIONS, scopeFor, type PermissionKey, type Principal } from './catalogue';
 import { featureOn, moduleIsOn } from '../modules';
 
 /** Protected areas and the permission(s) any of which opens them (from each page's guard). */
