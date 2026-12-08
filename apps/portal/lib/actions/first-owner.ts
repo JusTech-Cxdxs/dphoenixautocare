@@ -24,8 +24,8 @@ import { looksLikeTestLeftover } from '@/lib/staff-roles';
  *     then on (the platform account still has no Users, customers, job cards
  *     or money: PLATFORM_KEYS).
  *  2. "Organisation check": read-only — the accounts, how many records there
- *     are, and the latest customers, vehicles and job cards, with a hint on
- *     rows that look like test leftovers. Nothing is changed or deleted.
+ *     are, and only those customers, vehicles and job cards that look like
+ *     test leftovers. Nothing is changed or deleted.
  *
  * The link is returned to the screen once and is never written to the audit
  * trail, a log or the page address; its token lives only in the auth
@@ -61,6 +61,26 @@ export type OwnerCardData = {
 };
 
 /** The card's contents: who holds the Owner / MD role now, and whether one may be appointed. */
+/**
+ * For the platform account only: its organisation's name when that
+ * organisation has no active Owner / MD yet (and is not the demo), so the
+ * dashboard and the "no access" page can point to Organisation → Owner / MD.
+ * Anyone else, or an organisation with its MD: null. Never throws.
+ */
+export async function platformOwnerMissing(): Promise<{ organisationName: string } | null> {
+  try {
+    const p = await getPrincipal();
+    if (!p.isSuperAdmin) return null;
+    const me = await prisma.user.findUnique({ where: { id: p.userId }, select: { organisation: { select: { id: true, name: true, isDemo: true } } } });
+    const org = me?.organisation;
+    if (!org || org.isDemo) return null;
+    const owners = await prisma.user.count({ where: activeOwnerWhere(org.id) });
+    return owners ? null : { organisationName: org.name };
+  } catch {
+    return null;
+  }
+}
+
 export async function getOwnerCard(): Promise<OwnerCardData> {
   const { org } = await platformOrganisation('organisation.owner_card');
   const owners = await prisma.user.findMany({ where: activeOwnerWhere(org.id), orderBy: { createdAt: 'asc' }, select: { id: true, fullName: true, email: true, lastLoginAt: true } });
@@ -188,8 +208,10 @@ export type OrganisationCheck = {
 
 /**
  * What is in the platform account's organisation, read-only: every account
- * (never a password or token), the number of records, and the 20 newest
- * customers, vehicles and job cards. No money amounts. The view is recorded.
+ * (never a password or token) and the number of records. Customers,
+ * vehicles and job cards are counted only; of them, only rows that look like
+ * test leftovers are listed (no real customer's details). No money amounts.
+ * The view is recorded.
  */
 export async function getOrganisationCheck(): Promise<OrganisationCheck> {
   await authorize('audit.view', undefined, 'organisation.check');
@@ -211,9 +233,9 @@ export async function getOrganisationCheck(): Promise<OrganisationCheck> {
     prisma.estimate.count({ where: { jobCard: inOrgBranch } }),
     prisma.invoice.count({ where: { organisationId: id } }),
     prisma.payment.count({ where: { OR: [{ jobCard: inOrgBranch }, { vehicleService: inOrgBranch }] } }),
-    prisma.customer.findMany({ where: { organisationId: id }, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, fullName: true, email: true, createdAt: true } }),
-    prisma.customerVehicle.findMany({ where: { customer: { organisationId: id } }, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, plateNumber: true, make: true, model: true, createdAt: true, customer: { select: { fullName: true, email: true } } } }),
-    prisma.jobCard.findMany({ where: inOrgBranch, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, jobNumber: true, status: true, createdAt: true, customer: { select: { fullName: true, email: true } } } }),
+    prisma.customer.findMany({ where: { organisationId: id }, orderBy: { createdAt: 'desc' }, take: 300, select: { id: true, fullName: true, email: true, createdAt: true } }),
+    prisma.customerVehicle.findMany({ where: { customer: { organisationId: id } }, orderBy: { createdAt: 'desc' }, take: 300, select: { id: true, plateNumber: true, make: true, model: true, createdAt: true, customer: { select: { fullName: true, email: true } } } }),
+    prisma.jobCard.findMany({ where: inOrgBranch, orderBy: { createdAt: 'desc' }, take: 300, select: { id: true, jobNumber: true, status: true, createdAt: true, customer: { select: { fullName: true, email: true } } } }),
   ]);
   await writeAuditLog({ userId: p.userId, action: 'organisation.check_viewed', entityType: 'Organisation', entityId: id, organisationId: id, metadata: { organisation: org.name, accounts: users.length } });
   const shownEmail = (e: string, hasLogin: boolean) => (!hasLogin && isNoLoginEmail(e) ? '' : e);
@@ -232,8 +254,10 @@ export async function getOrganisationCheck(): Promise<OrganisationCheck> {
       { label: 'Invoices', value: invoices },
       { label: 'Payments', value: payments },
     ],
-    customers: recentCustomers.map((c) => ({ id: c.id, label: c.fullName, detail: c.email ?? '', createdAt: c.createdAt.toISOString(), testHint: looksLikeTestLeftover(c.email, c.fullName) })),
-    vehicles: recentVehicles.map((v) => ({ id: v.id, label: v.plateNumber ?? 'No plate', detail: [[v.make, v.model].filter(Boolean).join(' '), v.customer.fullName].filter(Boolean).join(' · '), createdAt: v.createdAt.toISOString(), testHint: looksLikeTestLeftover(v.customer.email, `${v.customer.fullName} ${v.plateNumber ?? ''}`) })),
-    jobCards: recentJobs.map((j) => ({ id: j.id, label: j.jobNumber, detail: [j.customer.fullName, j.status.replace(/_/g, ' ').toLowerCase()].join(' · '), createdAt: j.createdAt.toISOString(), testHint: looksLikeTestLeftover(j.customer.email, j.customer.fullName) })),
+    // Customers' personal details are not the platform account's to see: only rows that look like test
+    // leftovers (test data) are listed, at most 20 from the newest 300; real-looking rows only count.
+    customers: recentCustomers.map((c) => ({ id: c.id, label: c.fullName, detail: c.email ?? '', createdAt: c.createdAt.toISOString(), testHint: looksLikeTestLeftover(c.email, c.fullName) })).filter((r) => r.testHint).slice(0, 20),
+    vehicles: recentVehicles.map((v) => ({ id: v.id, label: v.plateNumber ?? 'No plate', detail: [[v.make, v.model].filter(Boolean).join(' '), v.customer.fullName].filter(Boolean).join(' · '), createdAt: v.createdAt.toISOString(), testHint: looksLikeTestLeftover(v.customer.email, `${v.customer.fullName} ${v.plateNumber ?? ''}`) })).filter((r) => r.testHint).slice(0, 20),
+    jobCards: recentJobs.map((j) => ({ id: j.id, label: j.jobNumber, detail: [j.customer.fullName, j.status.replace(/_/g, ' ').toLowerCase()].join(' · '), createdAt: j.createdAt.toISOString(), testHint: looksLikeTestLeftover(j.customer.email, j.customer.fullName) })).filter((r) => r.testHint).slice(0, 20),
   };
 }

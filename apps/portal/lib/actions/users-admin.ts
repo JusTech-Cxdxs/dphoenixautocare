@@ -4,12 +4,12 @@ import { lockRows } from '@/lib/integrity';
 import { isUniqueClashOn, retryOnNumberClash } from '@/lib/integrity-core';
 import { after } from 'next/server';
 import { issueSetPasswordLink, nextEmployeeId, sendStaffAccessEmail, SET_PASSWORD_HOURS } from '@/lib/staff-onboarding';
-import { frontDeskMayGiveRole, roleRefusal } from '@/lib/staff-roles';
+import { frontDeskMayGiveRole, loginRoleRefusal, roleRefusal } from '@/lib/staff-roles';
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@ejo/database';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { eraseStaffAccount } from '@/lib/staff-delete';
-import { authorize, getPrincipal, inMyOrganisation } from '@/lib/authz/server';
+import { allows, authorize, getPrincipal, inMyOrganisation } from '@/lib/authz/server';
 import { ACCESS_GRANT_KEYS, roleInUse, scopeFor } from '@/lib/authz/catalogue';
 import { featureOn } from '@/lib/modules';
 import { moveStaffToBin } from '@/lib/recycle-bin/server';
@@ -298,6 +298,13 @@ async function createStaff(input: NewStaffInput, mode: 'admin' | 'records'): Pro
   // From the Front Desk, an invitation without a role chosen: the workshop's Technician role (when switched on), as before.
   if (mode === 'records' && giveLogin && !role) role = await workshopStaffRole(branchOrg);
   if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) throw new Error('Someone already has that email address.');
+  // Users (the MD): every new person has one real, switched-on role, chosen from the list (it drives the pickers and what they may do).
+  if (mode === 'admin' && !role) throw new Error('Choose a role from the list.');
+  // A LOGIN from someone who does not manage people (the Front Desk): the Technician role only, as before Part A.
+  if (giveLogin && mode === 'records') {
+    const loginRefusal = loginRoleRefusal(role ? [role] : [], await allows('admin.users.manage'));
+    if (loginRefusal) throw new Error(loginRefusal);
+  }
   const phone = input.phone?.trim().slice(0, 40) || null;
   // Unusable until the person sets their own password from the email link.
   const unusable = await hashPassword(randomBytes(32).toString('hex'));
@@ -384,6 +391,12 @@ async function giveLogin(userId: string, emailRaw: string, mode: 'admin' | 'reco
   if (clash && clash.id !== user.id) throw new Error('Someone already has that email address.');
   const unusable = await hashPassword(randomBytes(32).toString('hex'));
   const role = mode === 'records' ? await workshopStaffRole(user.organisationId) : null;
+  if (mode === 'records') {
+    // "Send the invitation" from Staff records: a login with the record's role. Without people management, Technician only.
+    const held = await prisma.userRole.findMany({ where: { userId: user.id }, select: { role: { select: { slug: true, name: true } } } });
+    const loginRefusal = loginRoleRefusal(held.map((h) => h.role), await allows('admin.users.manage'));
+    if (loginRefusal) throw new Error(loginRefusal);
+  }
   await prisma.$transaction(async (tx) => {
     await tx.user.update({ where: { id: user.id }, data: { email, emailVerified: false, hasLogin: true, isActive: true } });
     if (!(await tx.account.count({ where: { userId: user.id, providerId: 'credential' } }))) await tx.account.create({ data: { userId: user.id, accountId: user.id, providerId: 'credential', password: unusable } });
@@ -493,7 +506,9 @@ async function workshopStaffRole(organisationId: string | null): Promise<{ id: s
 
 export type StaffRecordRow = { id: string; fullName: string; jobTitle: string | null; department: string | null; departmentId: string | null; phone: string | null; secondPhone: string | null; address: string | null; email: string; hasLogin: boolean; verification: { label: 'Verified' | 'Not verified'; hint: string };
   /** The record's role(s), from the organisation's real roles (empty: "Role not set — choose one"). */
-  roles: { id: string; name: string }[];
+  roles: { id: string; name: string; slug: string }[];
+  /** Why "Send the invitation" is refused to this person (a login with a role only the MD gives with a login), or null. */
+  loginRefusal: string | null;
   /** Whether the Front Desk may change this record's role (no login, and no role only the MD gives). */
   roleEditable: boolean };
 
@@ -514,7 +529,7 @@ async function rolesForRecords(organisationId: string | null): Promise<{ id: str
 }
 
 /** The workshop's staff, for the Front Desk: who is who, and which records have no login yet. */
-export async function listStaffRecords(q?: string): Promise<{ staff: StaffRecordRow[]; departments: { id: string; name: string }[]; technicianRole: string | null; roles: { id: string; name: string; slug: string }[] }> {
+export async function listStaffRecords(q?: string): Promise<{ staff: StaffRecordRow[]; departments: { id: string; name: string }[]; technicianRole: string | null; roles: { id: string; name: string; slug: string }[]; managesPeople: boolean }> {
   await authorize('staff.records.manage', undefined, 'staff_records.list');
   const { organisationId } = await actorOrg();
   const term = q?.trim().slice(0, 80);
@@ -531,12 +546,15 @@ export async function listStaffRecords(q?: string): Promise<{ staff: StaffRecord
     rolesForRecords(organisationId),
   ]);
   const giveable = new Set(offeredRoles.map((r) => r.id));
+  const managesPeople = await allows('admin.users.manage');
   return {
+    managesPeople,
     technicianRole: role?.name ?? null,
     departments,
     roles: offeredRoles,
     staff: users.map((u: (typeof users)[number]) => ({ id: u.id, fullName: u.fullName, jobTitle: u.employeeProfile?.jobTitle ?? null, department: u.department?.name ?? null, departmentId: u.departmentId, phone: u.phone, secondPhone: u.employeeProfile?.secondPhone ?? null, address: u.employeeProfile?.address ?? null, email: isNoLoginEmail(u.email) ? '' : u.email, hasLogin: u.hasLogin, verification: staffStatusLabel(u),
-      roles: u.roles.map((r: { role: { id: string; name: string } }) => ({ id: r.role.id, name: r.role.name })),
+      roles: u.roles.map((r: { role: { id: string; name: string; slug: string } }) => ({ id: r.role.id, name: r.role.name, slug: r.role.slug })),
+      loginRefusal: loginRoleRefusal(u.roles.map((r: { role: { slug: string; name: string } }) => r.role), managesPeople),
       roleEditable: !u.hasLogin && u.roles.every((r: { role: { id: string } }) => giveable.has(r.role.id)) })),
   };
 }

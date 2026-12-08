@@ -8,10 +8,9 @@ import { useRef, useState } from 'react';
  * address, stored or logged; once this screen is left it cannot be shown
  * again (a new link can be made, which stops this one working).
  */
-export function OneTimeLink({ link, hours, who, pronoun = 'they', onDone, doneLabel = 'Done' }: { link: string; hours: number; who: string; pronoun?: 'he' | 'she' | 'they'; onDone?: () => void; doneLabel?: string }) {
+export function OneTimeLink({ link, hours, who, onDone, doneLabel = 'Done' }: { link: string; hours: number; who: string; onDone?: () => void; doneLabel?: string }) {
   const [copied, setCopied] = useState(false);
   const box = useRef<HTMLInputElement>(null);
-  const sets = pronoun === 'they' ? 'they set their own password' : `${pronoun} sets ${pronoun === 'he' ? 'his' : 'her'} own password`;
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(link);
@@ -32,7 +31,7 @@ export function OneTimeLink({ link, hours, who, pronoun = 'they', onDone, doneLa
         {onDone ? <button type="button" onClick={onDone} className="min-h-11 rounded-full border border-[var(--ejo-border)] px-5 text-sm font-medium text-[var(--ejo-text)]">{doneLabel}</button> : null}
         <span className="sr-only" aria-live="polite">{copied ? 'The link is copied.' : ''}</span>
       </div>
-      <p className="text-sm text-[var(--ejo-text)]">Open this on {who} phone or computer so {sets}. It works once and expires in {hours} hours. It will not be shown again.</p>
+      <p className="text-sm text-[var(--ejo-text)]">Open this on {who} phone or computer so they set their own password. It works once and expires in {hours} hours. It will not be shown again.</p>
       <p className="text-xs text-[var(--ejo-text-muted)]">Nobody else ever sees the password, not even you. If the link runs out, make a new one here: the old one then stops working.</p>
     </div>
   );

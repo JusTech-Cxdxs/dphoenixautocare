@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decide, isPlatformOnlyKey, PERMISSIONS, PLATFORM_KEYS, PLATFORM_ONLY_KEYS, ROLE_GRANTS, scopeFor, withheldFor, type PermissionKey, type Principal } from '../lib/authz/catalogue';
-import { frontDeskMayGiveRole, inTechnicianPicker, looksLikeTestLeftover, roleRefusal, ROLE_NOT_SET, technicianPickerWhere, TECHNICIAN_PICKER_ROLES } from '../lib/staff-roles';
+import { frontDeskMayGiveRole, inTechnicianPicker, loginRoleAllowed, loginRoleRefusal, LOGIN_ROLES_WITHOUT_PEOPLE_MANAGEMENT, looksLikeTestLeftover, roleRefusal, ROLE_NOT_SET, technicianPickerWhere, TECHNICIAN_PICKER_ROLES } from '../lib/staff-roles';
 
 const root = join(__dirname, '..', '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -123,7 +123,9 @@ test('the screen says it once, plainly', () => {
   const c = read('components/OneTimeLink.tsx');
   assert.match(c, /It works once and expires in \{hours\} hours\. It will not be shown again\./);
   assert.match(c, /Copy the link/);
-  assert.match(read('components/OwnerMdCard.tsx'), /who="the MD's" pronoun="he"/);
+  assert.match(read('components/OwnerMdCard.tsx'), /who="the MD's"/);
+  assert.match(read('components/OneTimeLink.tsx'), /so they set their own password\. It works once and expires in \{hours\} hours\. It will not be shown again\./);
+  assert.doesNotMatch(read('components/OneTimeLink.tsx'), /his own password/);
 });
 
 // ── Roles: chosen, never typed ─────────────────────────────────────────
@@ -173,14 +175,14 @@ test('the server checks the role whatever the page sent, on Users and on Staff r
   assert.doesNotMatch(read('components/AddStaffForm.tsx'), /Role \/ job title/);
 });
 
-test('the role decides the technician pickers; records whose role is not set yet stay offered', () => {
+test('the role decides the technician pickers; a record whose role is not set is never offered', () => {
   assert.deepEqual([...TECHNICIAN_PICKER_ROLES], ['technician', 'workshop-supervisor']);
   assert.equal(inTechnicianPicker(['technician']), true);
   assert.equal(inTechnicianPicker(['workshop-supervisor', 'workshop-manager']), true);
-  assert.equal(inTechnicianPicker([]), true, 'Role not set: still offered');
+  assert.equal(inTechnicianPicker([]), false, 'Role not set: not offered until a role is chosen');
   assert.equal(inTechnicianPicker(['front-desk-admin']), false);
   assert.equal(inTechnicianPicker(['owner']), false);
-  assert.deepEqual(technicianPickerWhere(), { OR: [{ roles: { none: {} } }, { roles: { some: { role: { slug: { in: ['technician', 'workshop-supervisor'] } } } } }] });
+  assert.deepEqual(technicianPickerWhere(), { roles: { some: { role: { slug: { in: ['technician', 'workshop-supervisor'] } } } } });
   for (const name of ['assignableStaff', 'listAssignableStaff', 'listStaffForNewJobCard']) assert.match(fn('lib/actions/workshop.ts', name), /\.\.\.technicianPickerWhere\(\)/, name);
   assert.equal(ROLE_NOT_SET, 'Role not set — choose one');
 });
@@ -200,7 +202,42 @@ test('the test-leftover hint', () => {
   assert.equal(looksLikeTestLeftover('a@example.org', 'Ade'), true);
   assert.equal(looksLikeTestLeftover('x@something.invalid', 'Ade'), true);
   assert.equal(looksLikeTestLeftover('ade@dphoenix.ng', 'Demo Customer'), true);
-  assert.equal(looksLikeTestLeftover('ade@dphoenix.ng', 'Ade Testimony'), true, 'a hint only: a name containing "test" is flagged');
+  for (const real of ['Ade Testimony', 'Ademola Okafor', 'Demola Bello', 'Contest Winner', 'Latest Akin']) assert.equal(looksLikeTestLeftover('ade@dphoenix.ng', real), false, `${real}: whole words only`);
+  for (const t of ['Test Customer', 'Ada E2E', 'demo user', 'Ade (test)']) assert.equal(looksLikeTestLeftover('ade@dphoenix.ng', t), true, t);
   assert.equal(looksLikeTestLeftover('ade@dphoenix.ng', 'Ade Okafor'), false);
   assert.equal(looksLikeTestLeftover('', 'Musa Bello'), false);
+});
+
+test('without people management, a login is given with the Technician role only; the MD gives any role', () => {
+  assert.deepEqual([...LOGIN_ROLES_WITHOUT_PEOPLE_MANAGEMENT], ['technician']);
+  assert.equal(loginRoleAllowed(['technician'], false), true);
+  for (const slug of ['manager', 'executive', 'finance-officer', 'workshop-supervisor', 'owner', 'front-desk-admin']) assert.equal(loginRoleAllowed([slug], false), false, slug);
+  assert.equal(loginRoleAllowed(['manager'], true), true);
+  assert.equal(loginRoleRefusal([{ slug: 'manager', name: 'Manager' }], false), 'Only the MD can give a login with the Manager role — ask the MD to do it under Users.');
+  assert.equal(loginRoleRefusal([{ slug: 'technician', name: 'Technician' }], false), null);
+  assert.equal(loginRoleRefusal([{ slug: 'manager', name: 'Manager' }], true), null);
+  // Enforced on the server: adding a record with an email, and "Send the invitation" later.
+  const users = read('lib/actions/users-admin.ts');
+  assert.match(fn('lib/actions/users-admin.ts', 'createStaff'), /const loginRefusal = loginRoleRefusal\(/);
+  assert.match(users, /async function giveLogin[\s\S]*?loginRoleRefusal\(/);
+});
+
+test('every new person on Users needs a role chosen from the list', () => {
+  assert.match(fn('lib/actions/users-admin.ts', 'createStaff'), /if \(mode === 'admin' && !role\) throw new Error\('Choose a role from the list\.'\)/);
+});
+
+test('the Organisation check never lists a real-looking customer, vehicle or job card', () => {
+  const check = fn('lib/actions/first-owner.ts', 'getOrganisationCheck');
+  for (const k of ['customers: recentCustomers', 'vehicles: recentVehicles', 'jobCards: recentJobs']) {
+    const line = check.split('\n').find((l) => l.includes(k)) ?? '';
+    assert.match(line, /\.filter\(\(r\) => r\.testHint\)\.slice\(0, 20\)/, k);
+  }
+});
+
+test('the platform account is pointed to Organisation → Owner / MD while there is none', () => {
+  assert.match(read('app/(app)/organisation/no-owner-pointer.tsx'), /has no Owner \/ MD yet\./);
+  assert.match(read('app/(app)/organisation/no-owner-pointer.tsx'), /href="\/organisation#owner-md"/);
+  assert.match(read('app/(app)/access-denied/page.tsx'), /<NoOwnerPointer/);
+  assert.match(read('app/(app)/dashboard/page.tsx'), /<NoOwnerPointer/);
+  assert.match(fn('lib/actions/first-owner.ts', 'platformOwnerMissing'), /if \(!p\.isSuperAdmin\) return null;/);
 });

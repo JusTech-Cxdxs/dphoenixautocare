@@ -19,7 +19,7 @@ function Recent({ title, rows, testId }: { title: string; rows: CheckRow[]; test
   return (
     <section className={card} data-testid={testId} aria-labelledby={`${testId}-title`}>
       <h2 id={`${testId}-title`} className="text-base font-semibold text-[var(--ejo-text)]">{title}</h2>
-      {rows.length === 0 ? <p className="mt-2 text-sm text-[var(--ejo-text-muted)]">None.</p> : (
+      {rows.length === 0 ? <p className="mt-2 text-sm text-[var(--ejo-text-muted)]">None that look like test leftovers.</p> : (
         <ul className="mt-2 divide-y divide-[var(--ejo-border)]">
           {rows.map((r) => (
             <li key={r.id} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 py-2 text-sm">
@@ -50,7 +50,7 @@ export default async function OrganisationCheckPage() {
   return (
     <div className="p-4 sm:p-8">
       <PageTitle icon="search">Organisation check</PageTitle>
-      <p className="mb-6 mt-1 max-w-2xl text-sm text-[var(--ejo-text-muted)]">Read-only: what is in {check.organisation.name} now. Nothing here changes or deletes anything. “Looks like a test leftover” is a hint only (a test address, or test, demo or e2e in the name); a clean-up is decided separately.</p>
+      <p className="mb-6 mt-1 max-w-2xl text-sm text-[var(--ejo-text-muted)]">Read-only: what is in {check.organisation.name} now. Nothing here changes or deletes anything. Customers, vehicles and job cards are counted only: their details are the business’s, so only rows that look like test leftovers (a test address, or the word test, demo or e2e in the name; up to 20 of the newest) are listed. “Looks like a test leftover” is a hint only; a clean-up is decided separately.</p>
       <SubNav tabs={organisationTabs(true)} active="/organisation/check" label="Organisation" />
 
       <div className="max-w-5xl space-y-6">
@@ -92,9 +92,9 @@ export default async function OrganisationCheckPage() {
           )}
         </section>
 
-        <Recent title="Newest customers (20)" rows={check.customers} testId="check-customers" />
-        <Recent title="Newest vehicles (20)" rows={check.vehicles} testId="check-vehicles" />
-        <Recent title="Newest job cards (20)" rows={check.jobCards} testId="check-job-cards" />
+        <Recent title="Customers that look like test leftovers" rows={check.customers} testId="check-customers" />
+        <Recent title="Vehicles that look like test leftovers" rows={check.vehicles} testId="check-vehicles" />
+        <Recent title="Job cards that look like test leftovers" rows={check.jobCards} testId="check-job-cards" />
       </div>
     </div>
   );

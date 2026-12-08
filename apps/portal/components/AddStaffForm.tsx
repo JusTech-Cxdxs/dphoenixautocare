@@ -115,7 +115,7 @@ export function AddStaffForm({ branches, departments, roles, branchLocked, locke
         <div className="rounded-[var(--ejo-radius-md)] border border-dashed border-[var(--ejo-border)] bg-[var(--ejo-bg)] p-3 text-sm" aria-live="polite">
           {role ? (
             <><p className="font-medium text-[var(--ejo-text)]">{role.label}</p><p className="mt-1 text-xs leading-relaxed text-[var(--ejo-text-muted)]">{role.description ?? 'A role your organisation set up. Its permissions are on the Roles page.'}</p></>
-          ) : <p className="text-xs text-[var(--ejo-text-muted)]">Choose a role to see what it allows. Without one, they can only request their own exit passes.</p>}
+          ) : <p className="text-xs text-[var(--ejo-text-muted)]">Choose a role from the list (needed): it decides what they may do and which lists offer them.</p>}
         </div>
       </Step>
 

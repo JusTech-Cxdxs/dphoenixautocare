@@ -40,6 +40,9 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
       </p>
       <SubNav tabs={organisationTabs(isPlatform)} active="/organisation" label="Organisation" />
 
+      {/* The platform account's job here first: the Owner / MD (near the top, so it is easy to find). */}
+      {isPlatform ? <OwnerMdCard /> : null}
+
       {error ? (
         <div className="mb-6 max-w-3xl">
           <FormFeedbackBanner kind="error" message={error} />
@@ -60,8 +63,6 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
           <FormFeedbackBanner kind="success" message="Saved. The new rules apply from now on." />
         </div>
       ) : null}
-
-      {isPlatform ? <OwnerMdCard /> : null}
 
       {!organisation ? (
         <div className="rounded-[var(--ejo-radius-lg)] border border-dashed border-[var(--ejo-border)]"><EmptyState compact icon="building" title="No organisation record found yet." /></div>

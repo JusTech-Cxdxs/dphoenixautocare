@@ -46,7 +46,7 @@ function ResetPasswordForm() {
       if (resetError) {
         const code = (resetError as { code?: string }).code ?? '';
         setError(/INVALID_TOKEN|EXPIRED/i.test(code) || resetError.status === 400
-          ? 'This link has expired or was already used. Ask for a new one below.'
+          ? 'This link has expired or was already used. Ask whoever gave you the link for a new one.'
           : resetError.status === 429 ? 'Too many attempts. Wait a few minutes, then try again.'
           : 'Could not set your password. Please try again.');
         setState('idle');
@@ -64,7 +64,7 @@ function ResetPasswordForm() {
     return (
       <AuthShell title="This link can’t be used" footer={<Link href="/login" className="block text-center text-sm font-medium text-[var(--ejo-text-muted)] hover:text-[var(--ejo-primary)]">← Back to sign in</Link>}>
         <div className="space-y-5">
-          <AuthNotice kind="error">The link has expired or was already used. Links to set a password work once — 1 hour for “forgot password”, 72 hours for a welcome email.</AuthNotice>
+          <AuthNotice kind="error">The link has expired or was already used. A link to set a password works once, for a limited time. Ask whoever gave you the link for a new one — or, if you asked for it yourself with “Forgot password”, send yourself a new one.</AuthNotice>
           <Link href="/forgot-password" className={authButton}>Send me a new link</Link>
         </div>
       </AuthShell>

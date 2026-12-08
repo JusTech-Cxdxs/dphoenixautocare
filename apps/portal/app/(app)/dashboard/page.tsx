@@ -3,6 +3,7 @@ import { after } from 'next/server';
 import { ensureDemoPulse } from '@/lib/demo/pulse';
 import { prisma } from '@ejo/database';
 import { allows, getBranchView, getPrincipal } from '@/lib/authz/server';
+import { NoOwnerPointer } from '../organisation/no-owner-pointer';
 import { hrefInView } from '@/lib/authz/navigation';
 import { OrgTrail } from '@/components/OrgTrail';
 import { getWorkshopDashboardCounts, requireUser } from '@/lib/actions/workshop';
@@ -162,6 +163,7 @@ export default async function DashboardPage() {
           )
         }
       />
+      <NoOwnerPointer className="mb-6" />
 
       {/* Enyo's brief: what is waiting for this person, with links, to read or to hear. */}
       <EnyoBriefCard userKey={me.id} />

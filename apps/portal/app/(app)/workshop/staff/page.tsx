@@ -2,6 +2,7 @@ import { guardPage } from '@/lib/authz/server';
 import { listStaffRecords } from '@/lib/actions/users-admin';
 import { inviteStaffRecordFormAction, setStaffRecordDetailsFormAction } from '@/lib/actions/staff-records-form-handlers';
 import { StaffRecordForm } from '@/components/StaffRecordForm';
+import { LOGIN_ROLES_WITHOUT_PEOPLE_MANAGEMENT } from '@/lib/staff-roles';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { SubmitButton } from '@/components/SubmitButton';
 import { PageHeader } from '@/components/ui';
@@ -30,7 +31,7 @@ export default async function StaffRecordsPage({ searchParams }: { searchParams:
   await guardPage('staff.records.manage', '/workshop/staff');
   const sp = await searchParams;
   const q = (sp.q ?? '').slice(0, 80);
-  const { staff, departments, roles } = await listStaffRecords(q);
+  const { staff, departments, roles, managesPeople } = await listStaffRecords(q);
   const status = sp.status ? STATUS[sp.status] : undefined;
   return (
     <div className="w-full max-w-5xl p-4 pb-24 sm:p-8">
@@ -40,7 +41,7 @@ export default async function StaffRecordsPage({ searchParams }: { searchParams:
 
       <section className={`${card} mb-6`}>
         <h2 className="mb-3 text-base font-semibold text-[var(--ejo-text)]">Add a staff record</h2>
-        <StaffRecordForm departments={departments} roles={roles} />
+        <StaffRecordForm departments={departments} roles={roles} loginRoles={managesPeople ? null : [...LOGIN_ROLES_WITHOUT_PEOPLE_MANAGEMENT]} />
       </section>
 
       <form className="mb-4 flex gap-2" role="search">
@@ -89,11 +90,15 @@ export default async function StaffRecordsPage({ searchParams }: { searchParams:
                     </label>
                     <div className="sm:col-span-2"><SubmitButton label="Save details" pendingLabel="Saving…" className="min-h-11 rounded-full border border-[var(--ejo-border)] px-4 text-sm font-semibold" /></div>
                   </form>
-                  <form action={inviteStaffRecordFormAction} className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--ejo-border)] pt-3" data-testid="staff-record-invite">
-                    <input type="hidden" name="userId" value={s.id} /><input type="hidden" name="q" value={q} />
-                    <input name="email" type="email" required maxLength={200} aria-label={`Email for ${s.fullName}`} placeholder="Their email" className={`${small} flex-1`} />
-                    <SubmitButton label="Send the invitation" pendingLabel="Sending…" className="min-h-11 rounded-full bg-[var(--ejo-primary)] px-4 text-sm font-semibold text-white" />
-                  </form>
+                  {s.loginRefusal ? (
+                    <p className="mt-3 border-t border-[var(--ejo-border)] pt-3 text-xs text-[var(--ejo-text-muted)]" data-testid="staff-record-invite-md-only">{s.loginRefusal}</p>
+                  ) : (
+                    <form action={inviteStaffRecordFormAction} className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--ejo-border)] pt-3" data-testid="staff-record-invite">
+                      <input type="hidden" name="userId" value={s.id} /><input type="hidden" name="q" value={q} />
+                      <input name="email" type="email" required maxLength={200} aria-label={`Email for ${s.fullName}`} placeholder="Their email" className={`${small} flex-1`} />
+                      <SubmitButton label="Send the invitation" pendingLabel="Sending…" className="min-h-11 rounded-full bg-[var(--ejo-primary)] px-4 text-sm font-semibold text-white" />
+                    </form>
+                  )}
                 </details>
               )}
             </li>

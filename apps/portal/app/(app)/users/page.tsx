@@ -62,17 +62,17 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const notice: Notice | null = error ? { kind: 'error', title: 'That didn’t work', text: error }
     : status === 'saved' ? { kind: 'success', title: 'Saved', text: 'The person has been emailed their updated access.' }
     : status === 'added' ? { kind: 'success', title: `Staff member added${id ? ` — employee ID ${id}` : ''}`, text: 'Their welcome email is on its way: employee ID, role, branch, what they can do, the rules, and a link to set their own password (valid 72 hours).' }
-    : status === 'added_no_email' ? { kind: 'warning', title: `Staff member added${id ? ` — employee ID ${id}` : ''}, but the welcome email was not sent`, text: 'The mail server refused it — see Settings → Email delivery for the reason. Use “Send the welcome email again” on their card once mail is working.' }
+    : status === 'added_no_email' ? { kind: 'warning', title: `Staff member added${id ? ` — employee ID ${id}` : ''}, but the welcome email was not sent`, text: 'The email could not be sent (Settings → Email delivery says why). No email needed: on their card, open “More actions…” and use “Get a new set-password link”, then open it on their phone or computer. Or use “Send the welcome email again” once mail is working.' }
     : status === 'deleted' ? { kind: 'success', title: 'Staff member deleted', text: 'The account is switched off and in the Recycle bin; it can be restored from there. Their name stays on the work they did.' }
     : status === 'company_email_saved' ? { kind: 'success', title: 'Company email saved' }
     : status === 'added_record' ? { kind: 'success', title: `Staff record added${id ? ` — employee ID ${id}` : ''}`, text: 'Not verified: no login and no emails. They can be chosen on any job now. Add their email from their card when they need a login.' }
     : status === 'login_given' ? { kind: 'success', title: 'Login given', text: 'Their welcome email is on its way, with a link to set their own password (valid 72 hours).' }
-    : status === 'login_given_no_email' ? { kind: 'warning', title: 'Login given, but the welcome email was not sent', text: 'The mail server refused it — see Settings → Email delivery. Use “Send the welcome email again” on their card once mail is working.' }
+    : status === 'login_given_no_email' ? { kind: 'warning', title: 'Login given, but the welcome email was not sent', text: 'The email could not be sent (Settings → Email delivery says why). No email needed: on their card, open “More actions…” and use “Get a new set-password link”, then open it on their phone or computer. Or use “Send the welcome email again” once mail is working.' }
     : status === 'department_saved' ? { kind: 'success', title: 'Department saved' }
     : status === 'details_saved' ? { kind: 'success', title: 'Details saved' }
     : status === 'access_saved' ? { kind: 'success', title: 'Extra access saved', text: 'It applies from their next page.' }
     : status === 'welcome_sent' ? { kind: 'success', title: 'Welcome email sent again', text: 'With a new set-password link — any earlier link no longer works.' }
-    : status === 'welcome_failed' ? { kind: 'warning', title: 'The welcome email could not be sent', text: 'The mail server refused it — see Settings → Email delivery for the reason.' }
+    : status === 'welcome_failed' ? { kind: 'warning', title: 'The welcome email could not be sent', text: 'The email could not be sent (Settings → Email delivery says why). No email needed: on their card, open “More actions…” and use “Get a new set-password link”, then open it on their phone or computer.' }
     : idsGiven !== null ? { kind: 'success', title: idsGiven === 0 ? 'Everyone already has an employee ID' : `${idsGiven} employee ${idsGiven === 1 ? 'ID' : 'IDs'} issued` }
     : null;
 

@@ -23,11 +23,13 @@ export function AppointOwnerForm({ organisationName }: { organisationName: strin
     return (
       <div className="space-y-3" data-testid="owner-appointed">
         <p className="text-sm text-[var(--ejo-text)]"><span className="font-semibold">{state.name}</span> is now the Owner / MD of {organisationName}{state.email ? ` (signs in with ${state.email})` : ''}.</p>
-        <OneTimeLink link={state.link} hours={state.hours ?? 72} who="the MD's" pronoun="he" onDone={() => router.refresh()} doneLabel="Done: I have copied it" />
+        <OneTimeLink link={state.link} hours={state.hours ?? 72} who="the MD's" onDone={() => router.refresh()} doneLabel="Done: I have copied it" />
       </div>
     );
   }
   return (
+    <>
+    <p className="mt-1 mb-4 text-sm text-[var(--ejo-text-muted)]" data-testid="no-owner-yet">Nobody holds the Owner / MD role yet, so nobody can add people. Appoint the Owner / MD here; from then on people are managed by the MD.</p>
     <form action={action} autoComplete="off" className="grid gap-4 sm:grid-cols-2" data-testid="appoint-owner">
       <div className="sm:col-span-2"><label className={lbl} htmlFor="owner-name">Full name{req}</label><input id="owner-name" name="fullName" required minLength={2} maxLength={120} defaultValue={val('fullName')} key={`n-${val('fullName')}`} placeholder="First and last name" className={field} /></div>
       <div><label className={lbl} htmlFor="owner-email">Email{req}</label><input id="owner-email" name="email" type="email" required maxLength={200} defaultValue={val('email')} key={`e-${val('email')}`} placeholder="The email they will sign in with" className={field} /></div>
@@ -38,6 +40,7 @@ export function AppointOwnerForm({ organisationName }: { organisationName: strin
         <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">No email is sent. You get a one-time link to give them; they choose their own password. You never see it.</p>
       </div>
     </form>
+    </>
   );
 }
 
@@ -46,7 +49,7 @@ export function NewOwnerLinkButton({ userId, name }: { userId: string; name: str
   const [state, action] = useActionState<OwnerLinkState, FormData>(newOwnerLinkAction, { error: null });
   // Once put away it is gone from the screen; a new click makes a new link (the earlier one stops working).
   const [doneWith, setDoneWith] = useState<string | null>(null);
-  if (state.link && state.link !== doneWith) return <OneTimeLink link={state.link} hours={state.hours ?? 72} who="the MD's" pronoun="he" onDone={() => setDoneWith(state.link ?? null)} doneLabel="Done: I have copied it" />;
+  if (state.link && state.link !== doneWith) return <OneTimeLink link={state.link} hours={state.hours ?? 72} who="the MD's" onDone={() => setDoneWith(state.link ?? null)} doneLabel="Done: I have copied it" />;
   return (
     <form action={action} className="space-y-2">
       <input type="hidden" name="userId" value={userId} />

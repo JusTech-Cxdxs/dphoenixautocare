@@ -23,14 +23,14 @@ export const ROLE_NOT_SET = 'Role not set — choose one';
 /** The roles whose holders are offered in the technician pickers (a supervisor can do anything a technician can). */
 export const TECHNICIAN_PICKER_ROLES: readonly string[] = ['technician', 'workshop-supervisor'];
 
-/** Whether a person with these roles appears in a technician picker: a workshop hand, or a record whose role is not set yet. */
+/** Whether a person with these roles appears in a technician picker: a workshop hand only (never someone whose role is not set). */
 export function inTechnicianPicker(roleSlugs: readonly string[]): boolean {
-  return roleSlugs.length === 0 || roleSlugs.some((s) => TECHNICIAN_PICKER_ROLES.includes(s));
+  return roleSlugs.some((s) => TECHNICIAN_PICKER_ROLES.includes(s));
 }
 
 /** The same rule as a database filter on users (Prisma `where`). */
 export function technicianPickerWhere() {
-  return { OR: [{ roles: { none: {} } }, { roles: { some: { role: { slug: { in: [...TECHNICIAN_PICKER_ROLES] } } } } }] };
+  return { roles: { some: { role: { slug: { in: [...TECHNICIAN_PICKER_ROLES] } } } } };
 }
 
 /** Permissions that make a role one that runs people or roles. */
@@ -75,5 +75,25 @@ export function looksLikeTestLeftover(email: string | null | undefined, name: st
   const e = (email ?? '').trim().toLowerCase();
   const n = (name ?? '').toLowerCase();
   if (e && (TEST_DOMAINS.some((d) => e.endsWith(d)) || e.endsWith('.invalid'))) return true;
-  return /test|demo|e2e/.test(n);
+  // Whole words only: "Ademola", "Demola" or "Testimony" are real names, not tests.
+  return /(^|[^a-z0-9])(test|demo|e2e)($|[^a-z0-9])/.test(n);
+}
+
+/**
+ * The roles a LOGIN may be given with by someone who does not manage people
+ * (the Front Desk on Workshop → Staff records). Before Part A an invitation
+ * from Staff records always gave Technician, so that is the set. A staff
+ * record WITHOUT a login may hold any switched-on operational role (it only
+ * decides which pickers offer the person); people-managing roles stay the
+ * MD's (frontDeskMayGiveRole). The MD (admin.users.manage) gives any role.
+ */
+export const LOGIN_ROLES_WITHOUT_PEOPLE_MANAGEMENT: readonly string[] = ['technician'];
+export function loginRoleAllowed(roleSlugs: readonly string[], actorManagesPeople: boolean): boolean {
+  if (actorManagesPeople) return true;
+  return roleSlugs.every((s) => LOGIN_ROLES_WITHOUT_PEOPLE_MANAGEMENT.includes(s));
+}
+export function loginRoleRefusal(roles: readonly { slug: string; name: string }[], actorManagesPeople: boolean): string | null {
+  if (actorManagesPeople) return null;
+  const bad = roles.find((r) => !LOGIN_ROLES_WITHOUT_PEOPLE_MANAGEMENT.includes(r.slug));
+  return bad ? `Only the MD can give a login with the ${bad.name} role — ask the MD to do it under Users.` : null;
 }

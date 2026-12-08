@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
 import { addStaffRecordAction, type StaffRecordState } from '@/lib/actions/staff-records-form-handlers';
 import { SubmitButton } from '@/components/SubmitButton';
 
@@ -13,17 +13,23 @@ const lbl = 'mb-1 block text-sm font-medium text-[var(--ejo-text)]';
  * decides which pickers they appear in (Technician: the technician pickers).
  * What was typed stays when something is wrong.
  */
-export function StaffRecordForm({ departments, roles }: { departments: { id: string; name: string }[]; roles: { id: string; name: string; slug: string }[] }) {
+export function StaffRecordForm({ departments, roles, loginRoles }: { departments: { id: string; name: string }[]; roles: { id: string; name: string; slug: string }[]; loginRoles: string[] | null }) {
   const [state, action] = useActionState<StaffRecordState, FormData>(addStaffRecordAction, { error: null, values: {} });
   const val = (k: string) => state.values[k] ?? '';
+  // With an email (a login), someone who does not manage people gives the Technician role only; the server checks it too.
+  const [email, setEmail] = useState(val('email'));
+  const [roleId, setRoleId] = useState(val('roleId'));
+  const wantsLogin = email.trim() !== '';
+  const loginOk = (slug: string) => !wantsLogin || loginRoles === null || loginRoles.includes(slug);
+  const chosen = roles.find((r) => r.id === roleId);
   return (
     <form action={action} autoComplete="off" className="grid gap-4 sm:grid-cols-2" data-testid="add-staff-record">
       <div><label className={lbl} htmlFor="sr-name">Full name <span className="text-[var(--ejo-error)]" aria-hidden="true">*</span></label><input id="sr-name" name="fullName" required minLength={2} maxLength={120} defaultValue={val('fullName')} key={`n-${val('fullName')}`} placeholder="First and last name" className={field} /></div>
       <div>
         <label className={lbl} htmlFor="sr-role">Role{roles.length ? <span className="text-[var(--ejo-error)]" aria-hidden="true"> *</span> : null}</label>
-        <select id="sr-role" name="roleId" required={roles.length > 0} defaultValue={val('roleId')} key={`r-${val('roleId')}`} className={field} data-testid="staff-record-role">
+        <select id="sr-role" name="roleId" required={roles.length > 0} value={roleId} onChange={(e) => setRoleId(e.target.value)} className={field} data-testid="staff-record-role">
           <option value="">{roles.length ? 'Choose the role…' : 'No role to choose yet'}</option>
-          {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+          {roles.map((r) => <option key={r.id} value={r.id} disabled={!loginOk(r.slug)}>{r.name}{loginOk(r.slug) ? '' : ' (no login: leave the email empty)'}</option>)}
         </select>
         <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">{roles.some((r) => r.slug === 'technician') ? 'Technician: offered as the technician on job cards.' : 'Technician not in the list? The MD switches it on: Roles → Other roles.'}</p>
       </div>
@@ -40,8 +46,9 @@ export function StaffRecordForm({ departments, roles }: { departments: { id: str
       </div>
       <div>
         <label className={lbl} htmlFor="sr-email">Email <span className="font-normal text-[var(--ejo-text-muted)]">(optional)</span></label>
-        <input id="sr-email" name="email" type="email" maxLength={200} defaultValue={val('email')} key={`e-${val('email')}`} placeholder="Leave blank for no login" className={field} />
-        <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">Without an email: Not verified, no login, no emails. With one, they get an invitation, with the same role.</p>
+        <input id="sr-email" name="email" type="email" maxLength={200} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Leave blank for no login" className={field} />
+        <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">Without an email: Not verified, no login, no emails. With one, they get an invitation, with the same role{loginRoles ? ' (a login: Technician only; the MD gives other roles a login under Users)' : ''}.</p>
+        {chosen && !loginOk(chosen.slug) ? <p className="mt-1 text-xs font-medium text-[var(--ejo-warning-text)]" data-testid="staff-record-login-md-only">Only the MD can give a login with the {chosen.name} role — leave the email empty, or ask the MD to do it under Users.</p> : null}
       </div>
       {state.error ? <p role="alert" className="text-sm font-medium text-[var(--ejo-error)] sm:col-span-2">{state.error}</p> : null}
       <div className="sm:col-span-2"><SubmitButton label="Add the staff record" pendingLabel="Adding…" className="min-h-11 w-full rounded-full bg-[var(--ejo-primary)] px-5 text-sm font-semibold text-white sm:w-auto" /></div>
