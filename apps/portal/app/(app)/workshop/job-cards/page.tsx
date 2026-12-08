@@ -1,6 +1,6 @@
 import { FormJumpLink } from '@/components/ui/FormJumpLink';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
-import { guardAnyPage, allows } from '@/lib/authz/server';
+import { guardAnyPage, allows, jobsAssignedOnly } from '@/lib/authz/server';
 import { OrgTrail } from '@/components/OrgTrail';
 import { LoadingLink } from '@/components/LoadingLink';
 import { getJobCardOutcomes } from '@/lib/actions/visit-outcomes';
@@ -61,7 +61,7 @@ export default async function WorkshopJobCardsPage({
   const prefill = enyoPrefill ?? (forService ? await checkServiceVehiclePrefill(sp.vehicle) : null);
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
-  const canOpenVehicle = await allows('workshop.customer.manage');
+  const canOpenVehicle = !(await jobsAssignedOnly());
   // Front Desk (acting supervisor, while that setting is on) or the MD opens the Job Card and supervises it: no supervisor to choose.
   const runsAlone = await actsForAnyRole(await getWorkshopBranchId().catch(() => null));
   // The technician is chosen from the staff records at check-in (or later on the job card).
