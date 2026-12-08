@@ -93,6 +93,10 @@ export const BOTH: { url: string; needs: PermissionKey[] }[] = [
  */
 export function pageOpens(href: string, allowed: (k: PermissionKey) => boolean): boolean {
   const path = (href.split(/[?#]/)[0] ?? '').replace(/(.)\/$/, '$1');
+  // Do not offer a shortcut into an edition module that is switched off.
+  const modulePath = path.split('/').filter(Boolean)[0];
+  const moduleKey = modulePath === 'inventory' ? 'inventory' : modulePath === 'warranty' ? 'warranty' : modulePath === 'plant' ? 'plant' : modulePath === 'security' ? 'security' : null;
+  if (moduleKey && !moduleIsOn(moduleKey)) return false;
   const within = (url: string) => path === url || path.startsWith(`${url}/`);
   const longest = <T extends { url: string }>(list: T[]) => list.filter((x) => within(x.url)).sort((a, b) => b.url.length - a.url.length)[0];
   const pair = longest(BOTH);
