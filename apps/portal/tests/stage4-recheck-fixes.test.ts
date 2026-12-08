@@ -224,6 +224,17 @@ test('What I can do here: a technician is never offered a link to a page that re
   assert.match(read('app/(app)/support/features/page.tsx'), /\{opens\(h\.href\) \? <Link href=\{h\.href\}/);
 });
 
+
+test('a refused payment returns directly to its visible error beside the payment form, with unique anchors', () => {
+  const page = read('app/(app)/workshop/job-cards/[id]/page.tsx');
+  const handler = read('lib/actions/workshop-form-handlers.ts');
+  assert.match(handler, /paymentError=\$\{encodeURIComponent\(message\)\}#payment-error/);
+  assert.match(page, /id="payments"/);
+  assert.match(page, /id="payment-error"[\s\S]{0,180}FormFeedbackBanner kind="error" message=\{paymentError\}/);
+  assert.equal((page.match(/id="payments"/g) ?? []).length, 1, 'one payments section anchor');
+  assert.equal((page.match(/id="payment-error"/g) ?? []).length, 1, 'one payment error anchor');
+});
+
 test('the support centre offers "Set up" only to someone Settings lets in', () => {
   assert.match(read('lib/actions/support.ts'), /canSetUp: canManage && canSettings/);
   assert.match(read('lib/actions/support.ts'), /allows\('support\.manage'\), allows\('admin\.settings\.manage'\)/);
