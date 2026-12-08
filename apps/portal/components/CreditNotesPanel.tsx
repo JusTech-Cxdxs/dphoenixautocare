@@ -43,7 +43,7 @@ export function CreditNotesPanel({ jobCardId, invoiceId, rows, mayAsk, mayApprov
                     <FormPendingOverlay />
                     <input type="hidden" name="jobCardId" value={jobCardId} />
                     <input type="hidden" name="creditNoteId" value={r.id} />
-                    <SubmitButton label="Approve credit note" pendingLabel="Approving…" className="inline-flex min-h-10 items-center rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-3 text-xs font-semibold text-white" />
+                    <SubmitButton label="Approve" pendingLabel="Approving…" className="inline-flex min-h-10 items-center rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-3 text-xs font-semibold text-white" />
                   </SaveForm>
                   <SaveForm action={declineCreditNoteFormAction} className="flex flex-wrap items-end gap-2">
                     <FormPendingOverlay />
