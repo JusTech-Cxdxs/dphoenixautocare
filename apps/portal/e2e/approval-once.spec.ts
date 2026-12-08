@@ -138,8 +138,8 @@ test('"Approve and pay" pressed twice on a phone: one approval, one message, the
   expect(await staffEmails(request, job, since)).toBe(1);
 });
 
-test('a customer double-taps "Decline" on a phone: the same thanks, no error, one decline in the database', async ({ page }) => {
-  test.skip(!(await websiteUp(page.request)), 'the client portal (apps/website) is not running');
+test('a customer double-taps "Decline" on a phone: the same thanks, no error, one decline in the database', async ({ page, request }) => {
+  test.skip(!(await websiteUp(request)), 'the client portal (apps/website) is not running');
   const job = await jobAwaitingAnswer('DBD');
   await page.setViewportSize(PHONE);
   await customerSignedIn(page, PORTAL_CUSTOMER);
