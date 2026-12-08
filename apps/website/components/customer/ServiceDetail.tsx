@@ -74,6 +74,9 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
 }) {
   const m = item.money;
   const owe = item.phase === 'cancelled' || item.status === 'ESCALATED' ? 0 : (m.balance ?? 0);
+  // "call the branch on 0800 …": the branch's number when it has one (no bank account to pay into).
+  const branchPhone = branch?.hotlines.map((h) => h.trim()).find(Boolean) ?? null;
+  const callBranch = `call the branch${branchPhone ? ` on ${branchPhone}` : ''}`;
   const reference = `${item.number} — ${item.vehicle.label}${item.vehicle.plate ? ` — ${item.vehicle.plate}` : ''}`;
   const groups = new Map<string, number>();
   for (const l of lines ?? []) groups.set(groupOf(l.type), (groups.get(groupOf(l.type)) ?? 0) + (l.amount ?? 0));
@@ -109,11 +112,11 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
           <EstimateAnswerForm
             jobCardId={item.id} declined={Boolean(item.answer?.declinedAt)} answered={Boolean(item.answer?.approvedAt)} mayPay={mayPay} className="mt-4"
             note={item.answer?.approvedAt ? (
-              <><strong>Thank you — you approved the estimate on {fmtDate(item.answer.approvedAt)}.</strong> Work starts as soon as the deposit of <strong>{naira(m.depositDue ?? 0)}</strong> ({m.depositPercent}% of the estimate) is received. {bankUsable(branch?.bank) ? 'Details on how to pay are below.' : 'Please call the branch for how to pay it.'}</>
+              <><strong>Thank you — you approved the estimate on {fmtDate(item.answer.approvedAt)}.</strong> Work starts as soon as the deposit of <strong>{naira(m.depositDue ?? 0)}</strong> ({m.depositPercent}% of the estimate) is received. {bankUsable(branch?.bank) ? 'Details on how to pay are below.' : `Please ${callBranch} for how to pay it.`}</>
             ) : (
               <>
                 <strong>Your approval is needed.</strong> Please look over the estimate below and approve it{item.approvalDeadline ? <> by <strong>{fmtDate(item.approvalDeadline)}</strong></> : null}
-                {(m.depositDue ?? 0) > 0 ? <>, and pay the deposit of <strong>{naira(m.depositDue ?? 0)}</strong> ({m.depositPercent}% of the estimate){bankUsable(branch?.bank) ? ' — details on how to pay are below' : ' — please call the branch for how to pay it'}. We start as soon as both are in.</> : <> and we’ll start straight away.</>}
+                {(m.depositDue ?? 0) > 0 ? <>, and pay the deposit of <strong>{naira(m.depositDue ?? 0)}</strong> ({m.depositPercent}% of the estimate){bankUsable(branch?.bank) ? ' — details on how to pay are below' : ` — please ${callBranch} for how to pay it`}. We start as soon as both are in.</> : <> and we’ll start straight away.</>}
               </>
             )}
           />
@@ -125,7 +128,7 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
         <Notice tone="success" icon="receipt">
           <EstimateAnswerForm
             jobCardId={item.id} answered mayPay={mayPay} className="mt-4"
-            note={<><strong data-testid="estimate-just-approved">Thank you — you approved the estimate on {fmtDate(item.answer.approvedAt)}.</strong> We have started the work.{owe > 0 ? <> {bankUsable(branch?.bank) ? 'Details on how to pay are below.' : 'Please call the branch for how to pay the balance.'}</> : null}</>}
+            note={<><strong data-testid="estimate-just-approved">Thank you — you approved the estimate on {fmtDate(item.answer.approvedAt)}.</strong> We have started the work.{owe > 0 ? <> {bankUsable(branch?.bank) ? 'Details on how to pay are below.' : <>To pay the <strong>{naira(owe)}</strong>, please {callBranch} for how to pay it.</>}</> : null}</>}
           />
         </Notice>
       ) : item.awaitingApproval ? (
