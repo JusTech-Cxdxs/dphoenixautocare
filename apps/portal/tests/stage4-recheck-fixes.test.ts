@@ -118,6 +118,8 @@ test('every WhatsApp invoice and receipt text comes from the shared figures: no 
   assert.match(inv, /export const invoiceBalance = \(inv: InvoiceDocument\) => invoiceMoney\(inv\)\.balance;/);
   assert.match(inv, /export const paidTowards = \(inv: InvoiceDocument\) => invoiceMoney\(inv\)\.paidToDate;/);
   assert.match(read('lib/pdf/document-props.ts'), /invoiceFigures\(\{ total, creditNotes: p\.credits \?\? \[\], payments: \[\{ amount: p\.amountPaid \}\] \}\)\.balance/);
+  // What an organisation owes on its invoices (credit limit, the owed list): credit notes count there too.
+  assert.match(read('lib/credit.ts'), /const \{ paidToDate: paid, balance \} = invoiceMoney\(r\);/);
   // The client portal's invoice page and money picture: the same rule.
   assert.match(readWeb('app/customer-portal/dashboard/services/jc/[id]/invoice/page.tsx'), /invoiceFigures\(\{ total: inv\.total, creditNotes: inv\.creditNotes/);
   assert.match(readWeb('lib/customer-portal/format.ts'), /balance: invoiceFigures\(/);
