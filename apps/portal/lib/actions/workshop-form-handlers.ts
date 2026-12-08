@@ -404,7 +404,7 @@ export async function recordPaymentFormAction(formData: FormData) {
     );
   } catch (err) {
     const message = friendlyError(err, 'Could not record payment.', 'workshop-form-handlers');
-    redirect(`/workshop/job-cards/${jobCardId}?paymentError=${encodeURIComponent(message)}#payments`);
+    redirect(`/workshop/job-cards/${jobCardId}?paymentError=${encodeURIComponent(message)}#payment-error`);
   }
   revalidatePath(`/workshop/job-cards/${jobCardId}`);
 }
