@@ -180,3 +180,9 @@ test('the MD-only sections refuse in place (lib/authz/layout-guard), never by th
   }
   assert.match(read('lib/authz/layout-guard.tsx'), /return to \? <AccessDeniedRedirect href=\{to\} \/> : null;/);
 });
+
+test('/data-exchange refuses in place too: its page guard returns the refusal, never throws a redirect while streaming', () => {
+  const s = read('app/(app)/data-exchange/page.tsx');
+  assert.match(s, /const refused = await layoutGuardAny\(\['dataexchange\.import\.run', 'dataexchange\.import\.approve'\], '\/data-exchange'\);\s*\n(?:\s*\/\/.*\n)*\s*if \(refused\) return refused;/);
+  assert.doesNotMatch(s, /guardAnyPage\(|guardPage\(/);
+});
