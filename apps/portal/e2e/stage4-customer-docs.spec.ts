@@ -266,11 +266,11 @@ test('the invoice is issued once; a part-payment gets a receipt; a credit note n
   await ask.getByRole('button', { name: 'Send to the MD' }).click();
   await waitOutcome(page, /status=credit-note-asked/);
   await expect(page.getByTestId('credit-note').first()).toContainText('Consumables charged twice');
-  await expect(page.getByRole('button', { name: 'Approve credit note' })).toHaveCount(0);
+  await expect(page.getByTestId('credit-note').first().getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
 
   await as(page, SOLO_OWNER);
   await open(page, J.url);
-  await page.getByRole('button', { name: 'Approve credit note' }).click();
+  await page.getByTestId('credit-note').first().getByRole('button', { name: 'Approve', exact: true }).click();
   await waitOutcome(page, /status=credit-note-approved/);
   const cn = await db().creditNote.findFirstOrThrow({ where: { invoiceId: inv.id }, select: { creditNoteNumber: true, status: true } });
   expect(cn.status).toBe('APPROVED');
