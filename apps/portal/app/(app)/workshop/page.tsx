@@ -10,7 +10,7 @@ const allSections: { name: string; href: string; desc: string; icon: IconName; n
   { name: 'Customers', href: '/workshop/customers', icon: 'users', desc: 'Customer records and vehicle ownership history.', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage'] },
   { name: 'Vehicles', href: '/workshop/vehicles', icon: 'car', desc: 'Vehicle registry, chassis/VIN, and service history.', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage'] },
   { name: 'Job Cards', href: '/workshop/job-cards', icon: 'clipboard', desc: separateVehicleServiceOn() ? 'Repair jobs, open and past.' : 'Repairs and routine services, open and past.', needs: ['workshop.job_card.view'] },
-  { name: 'Vehicle Service', href: '/workshop/vehicle-service', icon: 'droplet', desc: 'Routine maintenance and minor requests. Repairs are escalated to a Job Card.', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage'] },
+  { name: 'Vehicle Service', href: '/workshop/vehicle-service', icon: 'droplet', desc: 'Routine maintenance and minor requests. Repairs are escalated to a Job Card.', needs: ['workshop.job_card.view'] },
   { name: 'QC queue', href: '/workshop/qc', icon: 'shield-check', desc: 'Jobs with the work done, waiting for the quality check.', needs: [] },
   { name: 'Vehicles In Custody — Job Card', href: '/workshop/custody', icon: 'garage', desc: 'Vehicles in the workshop under a Job Card, grouped by what needs attention.', needs: ['workshop.job_card.view'] },
   { name: 'Vehicles In Custody — Vehicle Service', href: '/workshop/vehicle-service-custody', icon: 'key', desc: 'Vehicles in for service, awaiting collection, or due and overdue for their next service.', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage'] },
