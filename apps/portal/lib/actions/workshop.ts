@@ -1,4 +1,5 @@
 'use server';
+import { completionBlockedByRevision } from '@/lib/workshop/revisions';
 import { NO_CUSTOMER_EMAIL } from '@/lib/customer-email';
 import { cleanColour, colourSuggestions } from '@/lib/vehicle-colours';
 import { parseSourceFilter, sourceWhere, type SOURCE_PARAMS } from '@/lib/source-filter';
@@ -35,7 +36,8 @@ import { unstable_cache } from 'next/cache';
 import { notifyGateOfRelease } from '@/lib/security-notify';
 import { readQcAnswers } from '@/lib/workshop/qc-checklist';
 import { isCustomerLine, coveredLabel, vatSettingFor, BILLING_SETTINGS_SELECT, jobCardTotals, billingOf, paidInFull, balanceDue, depositDueOn, depositFractionFor, paymentApproves, discountNeedsManager, discountPercent, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT, type BillingTotals } from '@/lib/estimate-billing';
-import { ensureInvoice, sendInvoiceEmail, setInvoiceDueDate } from '@/lib/invoices';
+import { creditedOnJobCard, ensureInvoice, sendInvoiceEmail, setInvoiceDueDate } from '@/lib/invoices';
+import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT, receiptMoney } from '@/lib/receipt-money';
 import { creditStanding } from '@/lib/credit';
 import { CLEARED_CUSTOMER_ANSWER, issueApprovalLink, revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
 import { approvalLinkUrl } from '@ejo/utils/approval-link';
@@ -87,9 +89,10 @@ import { renderJobCardClosedStaffEmail } from '@/lib/email-templates/job-card-cl
 import { renderVehicleCheckedOutStaffEmail } from '@/lib/email-templates/vehicle-checked-out-staff';
 import { renderCustomerCollectionOverdueEmail } from '@/lib/email-templates/customer-collection-overdue';
 import { renderCustomerJobWorkUpdateEmail } from '@/lib/email-templates/customer-job-work-update';
-import { renderCustomerJobInProgressEmail } from '@/lib/email-templates/customer-job-in-progress';
+import { tellCustomerWorkStarted, tellCustomerWorkStartedLater } from '@/lib/workshop/work-started';
 import { renderCustomerQualityCheckEmail } from '@/lib/email-templates/customer-quality-check';
 import { renderCustomerJobCompletedEmail } from '@/lib/email-templates/customer-job-completed';
+import { INTERNAL_STEP_STATUSES, customerStatusMessage } from '@/lib/workshop/customer-status-messages';
 import { renderCustomerReadyForCollectionEmail } from '@/lib/email-templates/customer-ready-for-collection';
 import { lagosYear } from '@/lib/utils/format-date';
 import { schedulePrediction, scheduleResolution } from '@/lib/enyo/predict/lines';
@@ -886,7 +889,7 @@ async function getJobCardUnscoped(id: string) {
       department: { select: { id: true, name: true } },
       createdBy: { select: { id: true, fullName: true } },
       // The organisation's billing switches travel with the branch (lib/estimate-billing billingOf).
-      branch: { select: { name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisation: { select: BILLING_SETTINGS_SELECT } } } } },
+      branch: { select: { name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisation: { select: { ...BILLING_SETTINGS_SELECT, customerHearsInternalSteps: true } } } } } },
       complaints: { orderBy: { sequenceNumber: 'asc' } },
       // Estimate lines and payments, for the Vehicle Collection Receipt.
       estimate: { include: { lineItems: { orderBy: estimateLineOrder(), include: { coveringWarranty: { select: { id: true, warrantyNumber: true } } } } } },
@@ -1169,8 +1172,8 @@ export async function createJobCard(input: CreateJobCardInput) {
     await sendEmail(
       created.customer.email,
       input.escalatedFromServiceNumber
-        ? `Your service continues as Job Card ${created.jobNumber}`
-        : `Your vehicle is checked in — Job Card ${created.jobNumber}`,
+        ? `Your service continues as job card ${created.jobNumber}`
+        : `Your vehicle is checked in: job card ${created.jobNumber}`,
       renderCustomerJobCardAcknowledgmentEmail({
         customerName: created.customer.fullName,
         jobNumber: created.jobNumber,
@@ -1270,6 +1273,12 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
   if (jobCard.status === status) {
     return (await prisma.jobCard.findUnique({ where: { id } }))!;
   }
+  // Stage 4: the work is not complete while extra work waits for the MD or the customer.
+  if (status === JobCardStatus.QUALITY_CHECK || status === JobCardStatus.COMPLETED || status === JobCardStatus.READY_FOR_COLLECTION) {
+    const waiting = await prisma.estimateRevision.findMany({ where: { estimate: { jobCardId: id }, status: { in: ['SUBMITTED', 'MD_APPROVED'] } }, select: { status: true } });
+    const blocked = completionBlockedByRevision(waiting.map((r) => r.status));
+    if (blocked) throw new WorkshopActionError(blocked);
+  }
   // CLOSED and CANCELLED are only set by the Manager approval flows
   // (approveCloseRequest, approveCancellationRequest), never here.
   if (status === JobCardStatus.CLOSED) {
@@ -1304,7 +1313,8 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
     status === JobCardStatus.CHECKED_OUT
     && jobCard.status !== JobCardStatus.CANCELLED
   ) {
-    const totalEstimate = jobCardTotals(jobCard.estimate, billingOf(jobCard)).total;
+    // Stage 4: approved credit notes lower what is owed.
+    const totalEstimate = Math.max(0, Math.round((jobCardTotals(jobCard.estimate, billingOf(jobCard)).total - (await creditedOnJobCard(id))) * 100) / 100);
     const totalPaid = jobCard.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
     if (!paidInFull(totalPaid, totalEstimate)) {
       await leaveOnCredit(id, balanceDue(totalEstimate, totalPaid), user.id, {
@@ -1431,24 +1441,33 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
   }
 
   // Customer emails on an actual transition into these statuses only.
-  // AWAITING_PARTS is internal and sends no customer email.
-  if (priorStatus !== status && (
-    status === JobCardStatus.IN_PROGRESS
-    || status === JobCardStatus.QUALITY_CHECK
-    || status === JobCardStatus.COMPLETED
-    || status === JobCardStatus.READY_FOR_COLLECTION
-  )) {
+  // Stage 4: the customer hears only about the steps that matter to them:
+  // work started (the first time only) and ready for collection. Internal
+  // steps (quality checks and road tests, passing them, rework after a failed
+  // check, parts arriving) go to the customer only when the organisation
+  // switches on "Tell customers about internal steps"
+  // (Organisation.customerHearsInternalSteps, off in this edition). When the
+  // work is complete the invoice email (issued above) tells them.
+  // The first start only: no work start recorded before (an approval or a
+  // deposit that started the work has told the customer already).
+  const firstStart = status === JobCardStatus.IN_PROGRESS && !isReworkTransition && priorStatus !== JobCardStatus.AWAITING_PARTS && !jobCard.workStartedAt
+    && !(await prisma.auditLog.count({ where: { entityType: 'JobCard', entityId: id, action: { in: ['job_card.status_updated', 'job_card.step_skipped'] }, metadata: { path: ['to'], equals: 'IN_PROGRESS' } } }).catch(() => 0));
+  const internalSteps = priorStatus !== status && INTERNAL_STEP_STATUSES.includes(status)
+    ? (await prisma.branch.findUnique({ where: { id: jobCard.branchId }, select: { businessUnit: { select: { organisation: { select: { customerHearsInternalSteps: true } } } } } }).catch(() => null))?.businessUnit.organisation.customerHearsInternalSteps === true
+    : false;
+  // Has this Job Card been sent back for rework before? (This move isn't
+  // counted; its audit entry is written after these emails.) Asked only when
+  // the internal steps are told.
+  const reworkedBefore = internalSteps && (isReworkTransition
+    || (await prisma.auditLog.count({ where: { entityType: 'JobCard', entityId: id, action: 'job_card.rework_requested' } })) > 0);
+  const message = customerStatusMessage({ status, priorStatus, rework: isReworkTransition, firstStart, reworkedBefore, internalSteps });
+  if (message) {
     try {
       const orgContext = await getWorkshopOrgContext(jobCard.department?.name);
       const websiteUrl = websiteBaseUrl();
       const vehicleDescription = [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle';
       const dashboardUrl = `${customerLinks(websiteUrl).jobCard(id)}`;
       const logoUrl = `${websiteUrl}/images/logo/email-logo.png`;
-      // Has this Job Card been sent back for rework before? (This move isn't
-      // counted; its audit entry is written after these emails.)
-      const reworkedBefore =
-        isReworkTransition ||
-        (await prisma.auditLog.count({ where: { entityType: 'JobCard', entityId: id, action: 'job_card.rework_requested' } })) > 0;
       const shared = {
         customerName: jobCard.customer.fullName,
         jobNumber: jobCard.jobNumber,
@@ -1463,44 +1482,39 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
       const wa = { customerId: jobCard.customerId, related: { type: 'JobCard', id }, vehicle: vehicleText(jobCard.vehicle), record: jobRecord(jobCard.jobNumber), link: dashboardUrl };
       const waBase = { customerId: wa.customerId, related: wa.related };
 
-      // After a rework, tell the customer it's a rework, not "work has started" again.
-      if (status === JobCardStatus.IN_PROGRESS && isReworkTransition) {
+      if (message === 'work_started') {
+        // The one sender for this message, whichever step starts the work.
+        await tellCustomerWorkStarted(id);
+      } else if (message === 'rework') {
+        // Only with Organisation.customerHearsInternalSteps on (off in this edition).
         await whatsAppToCustomer({ ...waBase, key: 'job_work_update', values: { vehicle: wa.vehicle, record: wa.record, link: wa.link, update: 'during our final checks we found something we want to put right before we hand the vehicle back, so it has gone back into the workshop for that work.' } });
         await sendEmail(
           jobCard.customer.email,
-          `An update on your vehicle — Job Card ${jobCard.jobNumber}`,
+          `An update on your vehicle: job card ${jobCard.jobNumber}`,
           renderCustomerJobWorkUpdateEmail({ ...shared, kind: 'REWORK' }),
         );
-      } else if (status === JobCardStatus.IN_PROGRESS && priorStatus === JobCardStatus.AWAITING_PARTS) {
+      } else if (message === 'work_resumed') {
+        // Only with Organisation.customerHearsInternalSteps on (off in this edition).
         await whatsAppToCustomer({ ...waBase, key: 'job_work_update', values: { vehicle: wa.vehicle, record: wa.record, link: wa.link, update: 'the parts we were waiting for have arrived, and work has started again.' } });
         await sendEmail(
           jobCard.customer.email,
-          `Work on your vehicle has resumed — Job Card ${jobCard.jobNumber}`,
+          `Work on your vehicle has resumed: job card ${jobCard.jobNumber}`,
           renderCustomerJobWorkUpdateEmail({ ...shared, kind: 'RESUMED' }),
         );
-      } else if (status === JobCardStatus.IN_PROGRESS) {
-        await whatsAppToCustomer({ ...waBase, key: 'job_work_started', values: { vehicle: wa.vehicle, record: wa.record, link: wa.link } });
+      } else if (message === 'quality_check') {
+        // Only with Organisation.customerHearsInternalSteps on (off in this edition).
+        await whatsAppToCustomer({ ...waBase, key: 'job_quality_check', values: { vehicle: wa.vehicle, record: wa.record, link: wa.link } });
         await sendEmail(
           jobCard.customer.email,
-          `Work on your vehicle has started — Job Card ${jobCard.jobNumber}`,
-          renderCustomerJobInProgressEmail(shared),
+          `Your vehicle is in final quality checks: job card ${jobCard.jobNumber}`,
+          renderCustomerQualityCheckEmail(shared),
         );
-      } else if (status === JobCardStatus.QUALITY_CHECK) {
-        // After a rework the customer already knows checks are under way; no
-        // duplicate quality-check email.
-        if (!reworkedBefore) {
-          await whatsAppToCustomer({ ...waBase, key: 'job_quality_check', values: { vehicle: wa.vehicle, record: wa.record, link: wa.link } });
-          await sendEmail(
-            jobCard.customer.email,
-            `Your vehicle is in final quality checks — Job Card ${jobCard.jobNumber}`,
-            renderCustomerQualityCheckEmail(shared),
-          );
-        }
-      } else if (status === JobCardStatus.COMPLETED) {
+      } else if (message === 'work_completed') {
+        // Only with Organisation.customerHearsInternalSteps on (off in this edition).
         await whatsAppToCustomer({ ...waBase, key: 'job_completed', values: { vehicle: wa.vehicle, record: wa.record, link: wa.link } });
         await sendEmail(
           jobCard.customer.email,
-          `Your vehicle passed its quality inspection — Job Card ${jobCard.jobNumber}`,
+          `Your vehicle passed its quality inspection: job card ${jobCard.jobNumber}`,
           renderCustomerJobCompletedEmail({ ...shared, afterRework: reworkedBefore }),
         );
       } else {
@@ -1508,11 +1522,11 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
         await whatsAppToCustomer({ ...waBase, key: 'ready_for_collection', values: { vehicle: wa.vehicle, record: wa.record, branch: orgContext.branchName || 'the branch', collectBy: waLongDate(dueDate) } });
         await sendEmail(
           jobCard.customer.email,
-          `Your vehicle is ready for collection — Job Card ${jobCard.jobNumber}`,
+          `Your vehicle is ready for collection: job card ${jobCard.jobNumber}`,
           renderCustomerReadyForCollectionEmail({
             ...shared,
             dueDate: dueDate.toLocaleDateString('en-NG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Africa/Lagos' }),
-            afterRework: reworkedBefore,
+            afterRework: internalSteps && reworkedBefore,
           }),
         );
       }
@@ -1595,7 +1609,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
       });
       await sendEmail(
         jobCard.customer.email,
-        `Your vehicle has been collected — Job Card ${jobCard.jobNumber}`,
+        `Your vehicle has been collected: job card ${jobCard.jobNumber}`,
         renderCustomerVehicleCheckedOutEmail({
           customerName: jobCard.customer.fullName,
           jobNumber: jobCard.jobNumber,
@@ -2284,6 +2298,8 @@ export async function getJobCardEstimate(jobCardId: string) {
       managerApprovedBy: { select: { fullName: true } },
       matchingRequestedBy: { select: { fullName: true } },
       customerApprovedByStaff: { select: { fullName: true } },
+      // Stage 4: the revisions (extra work found), newest first, for the Job Card's estimate box.
+      revisions: { select: { id: true, number: true, status: true, reason: true }, orderBy: { number: 'desc' } },
     },
   });
 }
@@ -3449,21 +3465,25 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
     }), 'This Job Card was just cancelled or closed — refresh the page.');
   });
 
+  // The customer sees three figures: Parts & Services (all parts and work
+  // types combined), Labour and Sundry, then any discount and VAT. Never
+  // the internal line types. The same figures as the attached PDF.
+  // The deposit, when one applies to this customer (the one rule; never for an organisation).
+  const billing = { discountAmount: estimate.discountAmount, vat: vatSettingFor(estimate, estimate.jobCard.branch.businessUnit.organisation), depositFraction: depositFractionFor(estimate.jobCard.branch.businessUnit.organisation, String(estimate.jobCard.customer.customerType)) };
+  const t = jobEstimateTotals(estimate.lineItems, billing);
+
+  // The total and deposit as sent are kept with the entry, so the client portal's timeline shows what the customer was sent
+  // (never today's total after extra work).
   await writeAuditLog({
     userId: user.id,
     action: 'estimate.customer_notified',
     entityType: 'JobCard',
     entityId: jobCardId,
+    metadata: { total: t.total, deposit: t.minimumDeposit },
   });
 
   const sent: EstimateSent = { emailed: false, whatsAppUrl: null };
   try {
-    // The customer sees three figures: Parts & Services (all parts and work
-    // types combined), Labour and Sundry, then any discount and VAT. Never
-    // the internal line types. The same figures as the attached PDF.
-    // The deposit, when one applies to this customer (the one rule; never for an organisation).
-    const billing = { discountAmount: estimate.discountAmount, vat: vatSettingFor(estimate, estimate.jobCard.branch.businessUnit.organisation), depositFraction: depositFractionFor(estimate.jobCard.branch.businessUnit.organisation, String(estimate.jobCard.customer.customerType)) };
-    const t = jobEstimateTotals(estimate.lineItems, billing);
     const formatNaira = nairaForPdf;
     // The secure link to approve or decline online: the token is only in this email.
     const approval = await issueApprovalLink(estimate.id, user.id)
@@ -3495,7 +3515,7 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
     });
     await sendEmail(
       estimate.jobCard.customer.email,
-      `Estimate ready for ${estimate.jobCard.jobNumber} — ${[vehicleDescription, estimate.jobCard.vehicle.plateNumber ? `(${estimate.jobCard.vehicle.plateNumber})` : ''].filter(Boolean).join(' ')}`,
+      `Your estimate is ready: job card ${estimate.jobCard.jobNumber}, ${[vehicleDescription, estimate.jobCard.vehicle.plateNumber ? `(${estimate.jobCard.vehicle.plateNumber})` : ''].filter(Boolean).join(' ')}`,
       renderCustomerEstimateApprovedEmail({
         customerName: estimate.jobCard.customer.fullName,
         jobNumber: estimate.jobCard.jobNumber,
@@ -3691,7 +3711,9 @@ export async function recordPayment(
   }
 
   // The total after discounts and VAT: the one shared calculation, as on every screen and document.
-  const total = jobCardTotals(jobCard.estimate, billingOf(jobCard)).total;
+  // Stage 4: approved credit notes lower what is owed on the invoice.
+  const credited = await creditedOnJobCard(jobCardId);
+  const total = Math.max(0, Math.round((jobCardTotals(jobCard.estimate, billingOf(jobCard)).total - credited) * 100) / 100);
   const alreadyPaid = jobCard.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount ?? 0), 0);
   const formatNaira = (value: number) => `₦${value.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -3724,7 +3746,7 @@ export async function recordPayment(
     if (!now || !payable(now.status, Boolean(now.invoice))) {
       throw new WorkshopActionError('This Job Card changed while you were recording the payment — refresh the page.');
     }
-    const totalNow = jobCardTotals(now.estimate, billingOf(now)).total;
+    const totalNow = Math.max(0, Math.round((jobCardTotals(now.estimate, billingOf(now)).total - credited) * 100) / 100);
     const paidNow = now.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount ?? 0), 0);
     if (exceedsBalance(paidNow, roundedAmount, totalNow)) {
       const remaining = balanceDue(totalNow, paidNow);
@@ -3764,6 +3786,8 @@ export async function recordPayment(
     // compare-and-set move as an approval by link, portal or phone.
     const autoApprove = await startWorkIfReady(tx, jobCardId);
     return {
+      // No work start recorded before: the customer hears "work has started" (once per job).
+      firstStart: autoApprove && !now.workStartedAt,
       approvedByPayment: approvesNow,
       newTotal: afterNow,
       totalNow,
@@ -3805,6 +3829,8 @@ export async function recordPayment(
       metadata: { totalPaid: newTotal },
     });
   }
+  // The deposit started the work: the customer hears it, as when a colleague starts it.
+  if (settled.firstStart) tellCustomerWorkStartedLater(jobCardId);
 
   // "Payment recorded" goes to Finance and the Manager only. Other parties
   // only hear about the milestones below.
@@ -3921,19 +3947,28 @@ export async function recordPayment(
   try {
     const orgContext = await getWorkshopOrgContext(jobCard.department?.name);
     const websiteUrl = websiteBaseUrl();
-    const balance = balanceDue(settled.totalNow, newTotal);
+    // The receipt's own reading (lib/receipt-money), as its PDF, the printed receipt, WhatsApp and the
+    // client portal show it: the total, each credit note approved by then, paid so far, the balance then.
+    const paid = await prisma.payment.findUnique({
+      where: { id: settled.paymentId },
+      select: { recordedAt: true, jobCard: { select: { estimate: { select: ESTIMATE_RECEIPT_SELECT }, invoice: { select: INVOICE_RECEIPT_SELECT }, payments: { select: { amount: true, recordedAt: true } }, refunds: { select: { amount: true, recordedAt: true } }, ...JOB_CARD_BILLING_SELECT } } },
+    });
+    const m = paid?.jobCard ? receiptMoney({ ...paid.jobCard, vat: billingOf(paid.jobCard) }, paid.recordedAt) : null;
+    const balance = m ? m.balance : balanceDue(settled.totalNow, newTotal);
     // On WhatsApp too (when the customer agreed), with the receipt PDF.
     await whatsAppPaymentReceipt(settled.paymentId, user.id);
     await sendEmail(
       jobCard.customer.email,
-      `Payment received — Job Card ${jobCard.jobNumber}`,
+      `Payment received: job card ${jobCard.jobNumber}`,
       renderCustomerPaymentReceivedEmail({
         customerName: jobCard.customer.fullName,
         jobNumber: jobCard.jobNumber,
         receiptNumber: settled.receiptNumber,
         amountReceived: formatNaira(roundedAmount),
-        totalPaidSoFar: formatNaira(newTotal),
-        totalEstimate: formatNaira(settled.totalNow),
+        totalPaidSoFar: formatNaira(m ? m.paidToDate : newTotal),
+        totalEstimate: formatNaira(m ? m.total : settled.totalNow),
+        totalLabel: m?.totalLabel,
+        credits: m?.credits.map((c) => ({ label: `Credit note ${c.number}`, amount: `−${formatNaira(c.amount)}` })),
         balanceRemaining: balance > 0 ? formatNaira(balance) : undefined,
         dashboardUrl: `${customerLinks(websiteUrl).jobCard(jobCardId)}`,
         logoUrl: `${websiteUrl}/images/logo/email-logo.png`,
@@ -3952,6 +3987,12 @@ export async function recordPayment(
 // Manager approves or declines it. JobCard.status only changes on
 // approval, so a decline has nothing to revert.
 // ---------------------------------------------------------------------------
+
+/** Does this branch's organisation tell customers about internal steps (off in this edition)? */
+async function customerHearsInternalSteps(branchId: string): Promise<boolean> {
+  const b = await prisma.branch.findUnique({ where: { id: branchId }, select: { businessUnit: { select: { organisation: { select: { customerHearsInternalSteps: true } } } } } }).catch(() => null);
+  return b?.businessUnit.organisation.customerHearsInternalSteps === true;
+}
 
 async function requireJobCardCreatorOrSupervisor(jobCard: {
   createdById: string;
@@ -4216,7 +4257,7 @@ export async function approveCancellationRequest(requestId: string, decisionNote
     await whatsAppToCustomer({ customerId: request.jobCard.customerId, key: 'job_cancelled', related: { type: 'JobCard', id: request.jobCardId }, values: { record: jobRecord(request.jobCard.jobNumber), vehicle: vehicleText(request.jobCard.vehicle) } });
     await sendEmail(
       request.jobCard.customer.email,
-      `Your Job Card ${request.jobCard.jobNumber} has been cancelled`,
+      `Your job card ${request.jobCard.jobNumber} has been cancelled`,
       renderCustomerJobCardCancelledEmail({
         customerName: request.jobCard.customer.fullName,
         jobNumber: request.jobCard.jobNumber,
@@ -4359,7 +4400,8 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
   // never be approved isn't sent to a Manager. An organisation on credit:
   // its invoice is issued now, and the Manager deciding sees whether it fits
   // the credit limit (only a Manager can close over it).
-  const totalEstimate = jobCardTotals(jobCard.estimate, billingOf(jobCard)).total;
+  // Stage 4: approved credit notes lower what is owed.
+  const totalEstimate = Math.max(0, Math.round((jobCardTotals(jobCard.estimate, billingOf(jobCard)).total - (await creditedOnJobCard(jobCardId))) * 100) / 100);
   const totalPaid = jobCard.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
   if (!paidInFull(totalPaid, totalEstimate)) {
     await leaveOnCredit(jobCardId, balanceDue(totalEstimate, totalPaid), user.id, {
@@ -4474,7 +4516,8 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
   // on credit (invoiced). Over its credit limit only the Manager's explicit
   // tick closes it, and that is recorded.
   const money = await prisma.jobCard.findUnique({ where: { id: request.jobCardId }, select: { estimate: { select: ESTIMATE_TOTALS_SELECT }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true } } } });
-  const owedTotal = money ? jobCardTotals(money.estimate, billingOf(money)).total : 0;
+  // Stage 4: approved credit notes lower what is owed.
+  const owedTotal = money ? Math.max(0, Math.round((jobCardTotals(money.estimate, billingOf(money)).total - (await creditedOnJobCard(request.jobCardId))) * 100) / 100) : 0;
   const owedPaid = (money?.payments ?? []).reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
   const credit = paidInFull(owedPaid, owedTotal)
     ? null
@@ -4530,20 +4573,26 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
     const portalUrl = portalBaseUrl();
     const vehicleDescription = [request.jobCard.vehicle.make, request.jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle';
 
-    await whatsAppToCustomer({ customerId: request.jobCard.customerId, key: 'job_closed', related: { type: 'JobCard', id: request.jobCardId }, values: { record: jobRecord(request.jobCard.jobNumber), vehicle: vehicleText(request.jobCard.vehicle), link: `${websiteUrl}/customer-portal/dashboard` } });
-    await sendEmail(
-      request.jobCard.customer.email,
-      `Your Job Card ${request.jobCard.jobNumber} is closed`,
-      renderCustomerJobCardClosedEmail({
-        customerName: request.jobCard.customer.fullName,
-        jobNumber: request.jobCard.jobNumber,
-        vehicleDescription,
-        dashboardUrl: `${websiteUrl}/customer-portal/dashboard`,
-        logoUrl: `${websiteUrl}/images/logo/email-logo.png`,
-        companyName: orgContext.companyName,
-        branchName: orgContext.branchName,
-      }),
-    );
+    // Closing the Job Card is the workshop's own step (Stage 4, item 19): the customer hears "ready for
+    // collection", the invoice and receipts, and "collected" at check-out. "Closed" reaches them only
+    // when the organisation tells customers about internal steps (Organisation.customerHearsInternalSteps,
+    // off in this edition).
+    if (await customerHearsInternalSteps(request.jobCard.branchId)) {
+      await whatsAppToCustomer({ customerId: request.jobCard.customerId, key: 'job_closed', related: { type: 'JobCard', id: request.jobCardId }, values: { record: jobRecord(request.jobCard.jobNumber), vehicle: vehicleText(request.jobCard.vehicle), link: `${websiteUrl}/customer-portal/dashboard` } });
+      await sendEmail(
+        request.jobCard.customer.email,
+        `Your job card ${request.jobCard.jobNumber} is closed`,
+        renderCustomerJobCardClosedEmail({
+          customerName: request.jobCard.customer.fullName,
+          jobNumber: request.jobCard.jobNumber,
+          vehicleDescription,
+          dashboardUrl: `${websiteUrl}/customer-portal/dashboard`,
+          logoUrl: `${websiteUrl}/images/logo/email-logo.png`,
+          companyName: orgContext.companyName,
+          branchName: orgContext.branchName,
+        }),
+      );
+    }
 
     const recipientIds = new Set<string>();
     if (request.jobCard.createdById) recipientIds.add(request.jobCard.createdById);
@@ -4964,7 +5013,7 @@ export async function sendApprovalReminder(jobCardId: string): Promise<void> {
   });
   await sendEmail(
     jobCard.customer.email,
-    `Reminder: your estimate is waiting — Job Card ${jobCard.jobNumber}`,
+    `Reminder: your estimate is waiting: job card ${jobCard.jobNumber}`,
     renderCustomerApprovalReminderEmail({
       customerName: jobCard.customer.fullName,
       jobNumber: jobCard.jobNumber,
@@ -5081,7 +5130,7 @@ export async function notifyOverdueCancelledVehicle(jobCardId: string, notes?: s
   await whatsAppToCustomer({ customerId: jobCard.customerId, key: 'cancelled_vehicle_waiting', related: { type: 'JobCard', id: jobCardId }, values: { vehicle: vehicleText(jobCard.vehicle), branch: orgContext.branchName || 'the branch', record: jobRecord(jobCard.jobNumber) } });
   await sendEmail(
     jobCard.customer.email,
-    `Please collect your vehicle — Job Card ${jobCard.jobNumber}`,
+    `Please collect your vehicle: job card ${jobCard.jobNumber}`,
     renderCustomerCollectionOverdueEmail({
       customerName: jobCard.customer.fullName,
       jobNumber: jobCard.jobNumber,
@@ -5147,7 +5196,7 @@ export async function sendReadyForCollectionReminder(jobCardId: string): Promise
   await whatsAppToCustomer({ customerId: jobCard.customerId, key: 'ready_for_collection', related: { type: 'JobCard', id: jobCardId }, values: { vehicle: vehicleText(jobCard.vehicle), branch: orgContext.branchName || 'the branch', record: jobRecord(jobCard.jobNumber), collectBy: waLongDate(dueDate) } });
   await sendEmail(
     jobCard.customer.email,
-    `Reminder: your vehicle is ready for collection — Job Card ${jobCard.jobNumber}`,
+    `Reminder: your vehicle is ready for collection: job card ${jobCard.jobNumber}`,
     renderCustomerReadyForCollectionEmail({
       customerName: jobCard.customer.fullName,
       jobNumber: jobCard.jobNumber,

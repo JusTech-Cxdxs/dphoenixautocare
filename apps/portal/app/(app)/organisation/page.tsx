@@ -1,4 +1,5 @@
 import { getPrincipal, guardPage } from '@/lib/authz/server';
+import { DEFAULT_WARRANTY_TEXT } from '@/lib/invoices';
 import { prisma } from '@ejo/database';
 import { getOrganisation } from '@/lib/actions/organisation';
 import { updateBillingSettingsFormAction, updateOrganisationFormAction, updateWorkshopRulesFormAction } from '@/lib/actions/organisation-form-handlers';
@@ -11,6 +12,8 @@ import { EditIcon, BuildingIcon } from '@/components/icons';
 import { EmptyState, PageTitle, SubNav } from '@/components/ui';
 import { organisationTabs } from './tabs';
 import { OwnerMdCard } from './owner-card';
+import { branchDetailsPath } from '@/lib/branch-links';
+import { featureOn } from '@/lib/modules';
 
 /**
  * The organisation's printed identity (name, legal name, hotlines, address,
@@ -56,6 +59,11 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
       {status === 'billing-updated' ? (
         <div className="mb-6 max-w-3xl">
           <FormFeedbackBanner kind="success" message="Billing and tax settings updated." />
+        </div>
+      ) : null}
+      {status === 'workshop-updated' ? (
+        <div className="mb-6 max-w-3xl">
+          <FormFeedbackBanner kind="success" message="Workshop details saved. Estimates, invoices and payment requests show them from now on." />
         </div>
       ) : null}
       {status === 'rules-updated' ? (
@@ -224,7 +232,7 @@ const inputClass = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--e
  * printed on invoices, and when a discount on an estimate needs the Manager.
  * Saved on its own, so changing a rate never touches the printed identity.
  */
-function BillingAndTax({ organisation, isEditing }: { organisation: { id: string; vatEnabled: boolean; vatRate: unknown; vatNumber: string | null; discountApprovalPercent: number | null; depositRequired: boolean; depositPercent: number }; isEditing: boolean }) {
+function BillingAndTax({ organisation, isEditing }: { organisation: { id: string; vatEnabled: boolean; vatRate: unknown; vatNumber: string | null; discountApprovalPercent: number | null; depositRequired: boolean; depositPercent: number; invoiceWarrantyOn: boolean; invoiceWarrantyText: string | null }; isEditing: boolean }) {
   const rate = Number(organisation.vatRate);
   return (
     <section className="mt-8 max-w-3xl" aria-labelledby="billing-and-tax">
@@ -266,6 +274,17 @@ function BillingAndTax({ organisation, isEditing }: { organisation: { id: string
             </div>
             <p className="text-xs text-[var(--ejo-text-muted)]">Off: the customer&apos;s approval (by link, in the portal or by phone) starts the work. On: an individual customer also pays this share of the estimate first. Organisations (company and fleet customers) never pay a deposit.</p>
           </div>
+          <div className="space-y-2 border-t border-[var(--ejo-border)] pt-4">
+            <label className="flex items-center gap-2 text-sm text-[var(--ejo-text)]">
+              <input type="checkbox" name="invoiceWarrantyOn" defaultChecked={organisation.invoiceWarrantyOn} />
+              Print a workmanship warranty line on invoices
+            </label>
+            <div>
+              <label htmlFor="invoiceWarrantyText" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Warranty wording</label>
+              <textarea id="invoiceWarrantyText" name="invoiceWarrantyText" rows={2} maxLength={400} defaultValue={organisation.invoiceWarrantyText ?? ''} placeholder={DEFAULT_WARRANTY_TEXT} className={inputClass} />
+              <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">Leave it blank to use the wording shown.</p>
+            </div>
+          </div>
           <div className="flex gap-2">
             <SubmitButton label="Save Billing & Tax" pendingLabel="Saving…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white hover:opacity-90" />
             <LoadingLink href="/organisation" className="inline-flex items-center rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-4 py-2 text-sm font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]">
@@ -292,6 +311,10 @@ function BillingAndTax({ organisation, isEditing }: { organisation: { id: string
               <dt className="text-xs font-medium text-[var(--ejo-text-muted)]">Require a deposit before work starts (individual customers only)</dt>
               <dd className="mt-0.5 text-sm text-[var(--ejo-text)]">{organisation.depositRequired ? `Yes, ${organisation.depositPercent}% of the estimate` : 'No — the customer’s approval starts the work'}</dd>
             </div>
+            <div className="sm:col-span-2">
+              <dt className="text-xs font-medium text-[var(--ejo-text-muted)]">Workmanship warranty line on invoices</dt>
+              <dd className="mt-0.5 text-sm text-[var(--ejo-text)]" data-testid="warranty-setting">{organisation.invoiceWarrantyOn ? `Yes: “${organisation.invoiceWarrantyText || DEFAULT_WARRANTY_TEXT}”` : 'No'}</dd>
+            </div>
           </dl>
           <LoadingLink
             href="/organisation?editBilling=true"
@@ -315,14 +338,17 @@ async function WhereCustomersPay({ organisationId }: { organisationId: string })
   const branches = await prisma.branch.findMany({
     where: { businessUnit: { organisationId }, isActive: true },
     orderBy: { name: 'asc' },
-    select: { id: true, name: true, bankName: true, bankAccountName: true, bankAccountNumber: true },
+    select: { id: true, name: true, address: true, hotlines: true, email: true, bankName: true, bankAccountName: true, bankAccountNumber: true },
   });
   if (!branches.length) return null;
+  const oneWorkshop = !featureOn('multiBranch');
   return (
     <section className="mt-8 max-w-3xl" aria-labelledby="where-customers-pay">
       <h2 id="where-customers-pay" className="text-base font-semibold text-[var(--ejo-text)]">Where customers pay</h2>
       <p className="mb-3 mt-1 text-sm text-[var(--ejo-text-muted)]">
-        The bank account printed on estimates, invoices and payment requests, set for each branch.
+        {oneWorkshop
+          ? 'The workshop’s address, hotlines, email and the bank account printed on estimates, invoices and payment requests.'
+          : 'The bank account printed on estimates, invoices and payment requests, set for each branch.'}
       </p>
       <ul className="divide-y divide-[var(--ejo-border)] rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]">
         {branches.map((b) => {
@@ -331,12 +357,17 @@ async function WhereCustomersPay({ organisationId }: { organisationId: string })
             <li key={b.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4" data-testid="branch-bank">
               <div className="min-w-0">
                 <p className="text-sm font-medium text-[var(--ejo-text)]">{b.name}</p>
-                <p className="mt-0.5 text-sm text-[var(--ejo-text-muted)]">
+                <p className="mt-0.5 break-words text-sm text-[var(--ejo-text-muted)]">
                   {set ? `${b.bankName} · ${b.bankAccountName} · ${b.bankAccountNumber}` : 'Not set yet: customers will not see where to pay.'}
                 </p>
+                {oneWorkshop ? (
+                  <p className="mt-0.5 break-words text-xs text-[var(--ejo-text-muted)]">
+                    {[b.address, b.hotlines.join(', '), b.email].filter(Boolean).join(' · ') || 'No address, hotline or email yet.'}
+                  </p>
+                ) : null}
               </div>
-              <LoadingLink href={`/branches/${b.id}?edit=true`} className="text-sm font-medium text-[var(--ejo-primary)] hover:underline">
-                {set ? 'Edit' : 'Add bank details'}
+              <LoadingLink href={branchDetailsPath(b.id, { edit: true })} className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--ejo-primary)] hover:underline" data-testid="branch-bank-edit">
+                {set ? (oneWorkshop ? 'Edit workshop details' : 'Edit') : 'Add bank details'}
               </LoadingLink>
             </li>
           );
@@ -352,7 +383,7 @@ async function WhereCustomersPay({ organisationId }: { organisationId: string })
  * Desk sees the money totals. The Owner / MD changes these; everyone else
  * with this page reads them.
  */
-function HowTheWorkshopRuns({ organisation, mayChange }: { organisation: { id: string; estimateNeedsMdApproval: boolean; frontDeskSeesMoney: boolean; frontDeskActsAsSupervisor: boolean; qcBy?: string | null }; mayChange: boolean }) {
+function HowTheWorkshopRuns({ organisation, mayChange }: { organisation: { id: string; estimateNeedsMdApproval: boolean; frontDeskSeesMoney: boolean; frontDeskActsAsSupervisor: boolean; qcBy?: string | null; customerHearsInternalSteps?: boolean }; mayChange: boolean }) {
   const rows = [
     {
       name: 'estimateNeedsMdApproval', on: organisation.estimateNeedsMdApproval, label: 'The MD approves every estimate',
@@ -368,6 +399,11 @@ function HowTheWorkshopRuns({ organisation, mayChange }: { organisation: { id: s
       name: 'frontDeskActsAsSupervisor', on: organisation.frontDeskActsAsSupervisor, label: 'Front Desk acts as the workshop supervisor',
       off: 'Off: on new jobs, only the MD assigns technicians, accepts or declines for them and records their steps. A job opened while this was on keeps the Front Desk as its supervisor.',
       onText: 'On: the Front Desk assigns technicians, accepts or declines for them in one tap, and records their steps. Releasing a vehicle stays with the MD.',
+    },
+    {
+      name: 'customerHearsInternalSteps', on: organisation.customerHearsInternalSteps === true, label: 'Tell customers about internal steps',
+      off: 'Off: customers hear about check-in, the estimate, extra work, work started, ready for collection, the invoice and receipts, and collection. The quality check, road test, rework, parts arriving and closing the job card stay inside the workshop.',
+      onText: 'On: customers are also told when the vehicle goes into the quality check (with its road test), passes it, goes back for more work, work resumes after parts arrive, or the job card is closed.',
     },
   ];
   return (

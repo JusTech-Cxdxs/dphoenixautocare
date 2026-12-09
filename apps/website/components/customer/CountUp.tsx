@@ -22,7 +22,8 @@ export function CountUp({ value, format = 'number', duration = 900 }: { value: n
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [value, duration]);
-  if (format === 'naira') return <>₦{Math.round(shown).toLocaleString('en-NG')}</>;
+  // Naira always with its kobo (two decimals), as on every document.
+  if (format === 'naira') return <>₦{shown.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</>;
   if (format === 'days') return <>{shown.toFixed(value < 10 ? 1 : 0)}</>;
   return <>{Math.round(shown).toLocaleString('en-NG')}</>;
 }

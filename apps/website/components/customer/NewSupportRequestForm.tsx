@@ -1,6 +1,7 @@
 'use client';
 
-import { useActionState, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
+import { NOT_SENT, TAKING_LONG, useSave, type NoAnswer } from '@/components/useSave';
 import { Icon } from './Icon';
 import { Spinner } from '@/components/Spinner';
 import { openSupportRequest } from '@/lib/customer-portal/support';
@@ -9,6 +10,7 @@ import { moduleOn } from '@/lib/edition';
 import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 const initial: ActionState = { ok: false };
+const notSent = (why: NoAnswer): ActionState => ({ ok: false, error: why === 'late' ? TAKING_LONG : NOT_SENT, at: Date.now() });
 const ABOUT: { value: string; title: string; text: string }[] = [
   { value: 'question', title: 'A question', text: 'Anything you would like to know.' },
   { value: 'vehicle', title: 'My vehicle or a job', text: 'Progress, a fault, collection.' },
@@ -22,12 +24,12 @@ const field = 'w-full rounded-[var(--ejo-radius-md)] border bg-[var(--ejo-bg)] p
 /** A new support request or complaint, written by the signed-in customer (Help & support). */
 export function NewSupportRequestForm() {
   const hydrated = useHydrated();
-  const [state, action, pending] = useActionState(openSupportRequest, initial);
+  const { state, onSubmit, pending, fallback } = useSave(openSupportRequest, initial, notSent);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => { if (state.ok && state.at) form.current?.reset(); }, [state.ok, state.at]);
   const err = state.fieldErrors ?? {};
   return (
-    <form ref={form} action={action} className="space-y-4" noValidate data-testid="new-support-request">
+    <form ref={form} action={fallback} onSubmit={onSubmit} className="space-y-4" noValidate data-testid="new-support-request">
       <fieldset>
         <legend className="text-sm font-medium text-[var(--ejo-text)]">What is it about?</legend>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -48,7 +50,7 @@ export function NewSupportRequestForm() {
       <div>
         <label htmlFor="req-body" className="block text-sm font-medium text-[var(--ejo-text)]">Tell us more</label>
         <textarea id="req-body" name="body" required rows={5} maxLength={2200} aria-invalid={Boolean(err.body) || undefined} className={`${field} mt-1 ${err.body ? 'border-[var(--ejo-error)]' : 'border-[var(--ejo-border)]'}`}
-          placeholder="Your Job Card or service number if you have it, what happened, and what you would like us to do." />
+          placeholder="Your job card or service number if you have it, what happened, and what you would like us to do." />
         {err.body ? <p className="mt-1 text-xs text-[var(--ejo-error)]">{err.body}</p> : null}
       </div>
       {state.error || state.message ? (

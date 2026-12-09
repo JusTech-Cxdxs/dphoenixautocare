@@ -13,22 +13,22 @@ export type CustomerJobCardClosedEmailOptions = {
 export function renderCustomerJobCardClosedEmail(o: CustomerJobCardClosedEmailOptions): string {
   const bodyHtml = html`
     ${greeting(o.customerName)}
-    ${para(`Job Card ${o.jobNumber} for your ${o.vehicleDescription} is now closed. The work and payment are fully settled, and the full record stays available in your customer portal.`)}
+    ${para(`Job card ${o.jobNumber} for your ${o.vehicleDescription} is now closed. The work and payment are fully settled, and the full record stays available in your client portal.`)}
     ${details([
-      ['Job Card', o.jobNumber],
+      ['Job card', o.jobNumber],
       ['Vehicle', o.vehicleDescription],
       ['Status', 'Closed'],
     ])}
     ${para(`Thank you for choosing ${o.companyName}.`)}`;
   return renderEmailLayout({
-    previewText: `Job Card ${o.jobNumber} is closed. Thank you for choosing ${o.companyName}.`,
+    previewText: `Job card ${o.jobNumber} is closed. Thank you for choosing ${o.companyName}.`,
     companyName: o.companyName,
     logoUrl: o.logoUrl,
     orgContext: [o.branchName],
     status: { label: 'Closed', tone: 'success' },
-    heading: 'Your Job Card is closed',
+    heading: 'Your job card is closed',
     bodyHtml,
-    ctaLabel: 'View in customer portal',
+    ctaLabel: 'Open your client portal',
     ctaUrl: o.dashboardUrl,
     audience: 'customer',
   });

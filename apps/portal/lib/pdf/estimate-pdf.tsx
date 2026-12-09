@@ -122,7 +122,7 @@ export function EstimatePdf(props: EstimatePdfProps) {
             ) : null}
           </View>
           <View style={styles.docTitleWrap}>
-            <Text style={styles.docTitle}>Service Estimate</Text>
+            <Text style={styles.docTitle}>{props.documentTitle ?? 'Estimate'}</Text>
             <Text style={styles.docRef}>{jobNumber}</Text>
           </View>
         </View>
@@ -130,22 +130,22 @@ export function EstimatePdf(props: EstimatePdfProps) {
         <View style={styles.ruleThick}>
           {organisation.legalName ? (
             <>
-              <Text style={styles.eyebrow}>LEGAL OPERATIONAL LEDGER / CORPORATE HQ</Text>
+              <Text style={styles.eyebrow}>HEAD OFFICE</Text>
               <Text style={styles.legalName}>{organisation.legalName}</Text>
             </>
           ) : null}
           {organisation.hqAddress ? <Text style={styles.smallMuted}>{organisation.hqAddress}</Text> : null}
           {registrationLine ? <Text style={styles.smallMuted}>{registrationLine}</Text> : null}
-          {organisation.hotlines.length > 0 ? <Text style={styles.smallMuted}>General Hotlines: {organisation.hotlines.join('  |  ')}</Text> : null}
+          {organisation.hotlines.length > 0 ? <Text style={styles.smallMuted}>Phone: {organisation.hotlines.join('  |  ')}</Text> : null}
           {organisation.website ? <Text style={styles.smallMuted}>Website: {organisation.website}</Text> : null}
           {organisation.email ? <Text style={styles.smallMuted}>Email: {organisation.email}</Text> : null}
         </View>
 
         <View style={styles.ruleThin}>
-          <Text style={styles.eyebrow}>EXECUTING FACILITY / BRANCH</Text>
+          <Text style={styles.eyebrow}>BRANCH</Text>
           <Text style={styles.legalName}>{branch.name}</Text>
           {branch.address ? <Text style={styles.smallMuted}>{branch.address}</Text> : null}
-          {branch.hotlines.length > 0 ? <Text style={styles.smallMuted}>Facility Hotlines: {branch.hotlines.join('  |  ')}</Text> : null}
+          {branch.hotlines.length > 0 ? <Text style={styles.smallMuted}>Phone: {branch.hotlines.join('  |  ')}</Text> : null}
           {branch.email ? <Text style={styles.smallMuted}>Email: {branch.email}</Text> : null}
         </View>
 
@@ -182,7 +182,7 @@ export function EstimatePdf(props: EstimatePdfProps) {
           <View style={styles.tHeadRow}>
             <Text style={[styles.th, styles.colSn]}>S/N</Text>
             <Text style={[styles.th, typed ? styles.colDescTyped : styles.colDesc]}>Description</Text>
-            {typed ? <Text style={[styles.th, styles.colType]}>Type</Text> : null}
+            {typed ? <Text style={[styles.th, styles.colType]}>Group</Text> : null}
             <Text style={[styles.th, styles.colQty]}>Quantity</Text>
             <Text style={[styles.th, styles.colPrice]}>Unit price</Text>
             <Text style={[styles.th, styles.colAmt]}>Line total</Text>
@@ -255,7 +255,12 @@ export function EstimatePdf(props: EstimatePdfProps) {
           </View>
         </View>
 
-        {minimumDepositAmount ? (
+        {props.approvalBox ? (
+          <View style={styles.depositBox}>
+            <Text style={styles.depositEyebrow}>{props.approvalBox.eyebrow}</Text>
+            <Text style={styles.depositNote}>{props.approvalBox.note}</Text>
+          </View>
+        ) : minimumDepositAmount ? (
           <View style={styles.depositBox}>
             <Text style={styles.depositEyebrow}>{depositPercent ? `DEPOSIT BEFORE WORK STARTS (${depositPercent}%)` : 'DEPOSIT BEFORE WORK STARTS'}</Text>
             <Text style={styles.depositAmount}>{minimumDepositAmount}</Text>
@@ -268,6 +273,7 @@ export function EstimatePdf(props: EstimatePdfProps) {
           </View>
         )}
 
+        {props.showPayment !== false ? (<>
         <Text style={styles.paymentTitle}>How to pay</Text>
         <View style={styles.paymentBox}>
           <Text style={styles.paymentOptionTitle}>Option 1 — Bank transfer</Text>
@@ -278,9 +284,10 @@ export function EstimatePdf(props: EstimatePdfProps) {
           <Text style={styles.paymentNote}>Please use this reference so we can match your payment to this record.</Text>
           <View style={styles.paymentDivider}>
             <Text style={styles.paymentOptionTitle}>Option 2 — Pay in person</Text>
-            <Text style={styles.paymentLine}>Pay the cashier at our {branch.name} office; they&apos;ll confirm your payment on our system.</Text>
+            <Text style={styles.paymentLine}>Pay at our {branch.name} office; we give you a receipt for every payment.</Text>
           </View>
         </View>
+        </>) : null}
 
         <View style={styles.footer}>
           <Text style={styles.footerText}>{organisation.legalName ?? organisation.name}{organisation.hqAddress ? ` · ${organisation.hqAddress}` : ''}</Text>

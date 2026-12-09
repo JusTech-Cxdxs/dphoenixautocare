@@ -307,7 +307,7 @@ test('the invoice: frozen lines, discounts, VAT with the TIN, paid and due, and 
   });
   assert.equal(p.lineItems[0]!.amount, '₦900.00');
   assert.equal(p.lineItems[0]!.discount, '−₦99.99');
-  assert.equal(p.lineItems[1]!.amount, 'Goodwill — not charged');
+  assert.equal(p.lineItems[1]!.amount, 'Goodwill (no charge)');
   assert.equal(p.subtotalAmount, '₦999.99');
   assert.equal(p.discountAmount, '−₦199.99');
   assert.deepEqual([p.vatLabel, p.vatAmount, p.vatNumber], ['VAT (7.5%)', '₦60.00', '12345678-0001']);

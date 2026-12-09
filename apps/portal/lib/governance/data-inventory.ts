@@ -136,10 +136,15 @@ export const DATA_INVENTORY: Record<string, DataEntry> = {
   // D'Phoenix WhatsApp: one row per automatic WhatsApp message (sent, failed, skipped); only the number's last four digits, never the text or a link.
   WhatsAppMessage: { tenancy: 'ORGANISATION', owner: 'organisationId', classification: ['PERSONAL', 'AUDIT'], lifecycle: 'CASCADE', retention: '90 days (the daily job removes older rows)', ai: 'NEVER' },
   EstimateLineItem: { tenancy: 'VIA_PARENT', owner: 'estimateId', classification: ['FINANCIAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
+  // Stage 4: extra work found after approval (a revision) and its new lines; every version is kept.
+  EstimateRevision: { tenancy: 'VIA_PARENT', owner: 'estimateId', classification: ['FINANCIAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
+  EstimateRevisionLine: { tenancy: 'VIA_PARENT', owner: 'revisionId', classification: ['FINANCIAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   Payment: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['FINANCIAL'], lifecycle: 'IMMUTABLE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   Refund: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['FINANCIAL'], lifecycle: 'IMMUTABLE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   // D'Phoenix phase 3: the customer's invoice, its figures frozen at issue.
   Invoice: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['FINANCIAL', 'PERSONAL'], lifecycle: 'IMMUTABLE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
+  // Stage 4: a correction to an issued invoice (the invoice itself never changes); only the MD approves.
+  CreditNote: { tenancy: 'VIA_PARENT', owner: 'invoiceId', classification: ['FINANCIAL'], lifecycle: 'IMMUTABLE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   CancellationRequest: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['INTERNAL'], lifecycle: 'STATE_MACHINE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   CloseRequest: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['INTERNAL'], lifecycle: 'STATE_MACHINE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
 

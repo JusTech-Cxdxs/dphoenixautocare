@@ -4,11 +4,14 @@ import { EstimatePdf } from '@/lib/pdf/estimate-pdf';
 import { ReceiptPdf } from '@/lib/pdf/receipt-pdf';
 import { jobEstimatePdfProps, letterhead, receiptPdfProps, serviceEstimatePdfProps } from '@/lib/pdf/document-props';
 import { estimateLineOrder } from '@/lib/estimate-sections';
-import { BILLING_SETTINGS_SELECT, ESTIMATE_TOTALS_SELECT, billingOf, depositFractionFor, jobCardTotals, vatSettingFor } from '@/lib/estimate-billing';
+import { BILLING_SETTINGS_SELECT, billingOf, depositFractionFor, jobCardTotals, vatSettingFor } from '@/lib/estimate-billing';
+import { invoiceFigures } from '@ejo/utils/billing';
+import { revisionRemovals } from '@/lib/workshop/revisions';
 import { INVOICE_DOCUMENT_SELECT, invoicePdfBuffer } from '@/lib/invoices';
 import { bankDetailsFor } from '@/lib/workshop-core';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { formatDateTime } from '@/lib/utils/format-date';
+import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT, receiptMoney } from '@/lib/receipt-money';
 import { documentPdfFileName, type DocumentKind } from '@/lib/document-links-core';
 
 /**
@@ -43,10 +46,15 @@ const ESTIMATE_PDF_SELECT = {
   },
   estimate: {
     select: {
-      status: true, discountAmount: true, vatRate: true,
+      status: true, discountAmount: true, vatRate: true, customerApprovedAt: true,
+      revisions: { select: { status: true, customerNotifiedAt: true, removals: true, _count: { select: { lines: true } } } },
       lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true, section: true, coveringWarranty: { select: { warrantyNumber: true } } } },
     },
   },
+  // What is still owed today (lib/receipt-money), so a paid-up job's PDF carries no "How to pay".
+  payments: { select: { amount: true } },
+  refunds: { select: { amount: true } },
+  invoice: { select: { total: true, creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } } } },
 } as const;
 
 /**
@@ -61,6 +69,15 @@ export async function estimatePdfFor(jobCardId: string, organisationId?: string)
   const org = jc.branch.businessUnit.organisation;
   if (organisationId && jc.branch.businessUnit.organisationId !== organisationId) return null;
   const billing = { discountAmount: jc.estimate.discountAmount, vat: vatSettingFor(jc.estimate, org), depositFraction: depositFractionFor(org, String(jc.customer.customerType)) };
+  const approvedRevisions = jc.estimate.revisions.filter((r) => r.status === 'APPROVED');
+  const waiting = jc.estimate.revisions.find((r) => r.status === 'MD_APPROVED' && Boolean(r.customerNotifiedAt));
+  // Owed today: the invoice (less credit notes) once issued, else the estimate; less what was paid.
+  const owed = invoiceFigures({
+    total: jc.invoice ? jc.invoice.total : jobCardTotals(jc.estimate, billing.vat).total,
+    creditNotes: jc.invoice?.creditNotes ?? [],
+    payments: jc.payments,
+    refunds: jc.refunds,
+  }).balance;
   const pdf = await renderToBuffer(
     EstimatePdf(jobEstimatePdfProps({
       letterhead: letterhead(org, jc.branch, portalBaseUrl()),
@@ -70,6 +87,17 @@ export async function estimatePdfFor(jobCardId: string, organisationId?: string)
       vehicle: jc.vehicle,
       lineItems: jc.estimate.lineItems,
       billing,
+      // Once approved it never asks again: "Revised estimate", or approve only the extra work waiting.
+      answer: {
+        approved: Boolean(jc.estimate.customerApprovedAt),
+        revised: approvedRevisions.length > 0,
+        extraWorkWaiting: Boolean(waiting),
+        // What the revisions did, so the wording never says "unchanged" when an approved line came off.
+        takenOff: approvedRevisions.flatMap((r) => revisionRemovals(r.removals).map((x) => x.description)),
+        extraWorkAdded: approvedRevisions.some((r) => r._count.lines > 0),
+        takenOffIfApproved: waiting ? revisionRemovals(waiting.removals).map((x) => x.description) : [],
+      },
+      owed,
     })),
   );
   return { pdf, fileName: documentPdfFileName('ESTIMATE', jc.jobNumber), number: jc.jobNumber };
@@ -84,8 +112,10 @@ export async function invoicePdfFor(invoiceId: string, organisationId?: string):
 
 /**
  * One payment's receipt PDF: what was paid and how, who received it, and
- * the balance after it — payments up to and including it, less refunds by
- * then, against the Job Card's total (the printed receipt's reading).
+ * the balance after it, as it stood then (lib/receipt-money): the Job
+ * Card's total then, less credit notes approved by then, less payments up
+ * to and including it and refunds by then. The same reading as the printed
+ * receipt, the emails and the client portal.
  */
 export async function receiptPdfFor(paymentId: string, organisationId?: string): Promise<DocumentPdf | null> {
   const p = await prisma.payment.findUnique({
@@ -97,7 +127,8 @@ export async function receiptPdfFor(paymentId: string, organisationId?: string):
         select: {
           jobNumber: true,
           branch: { select: { name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, legalName: true, hqAddress: true, poBox: true, rcNumber: true, hotlines: true, website: true, email: true, ...BILLING_SETTINGS_SELECT } } } } } },
-          estimate: { select: ESTIMATE_TOTALS_SELECT },
+          estimate: { select: ESTIMATE_RECEIPT_SELECT },
+          invoice: { select: INVOICE_RECEIPT_SELECT },
           customer: { select: { fullName: true, customerType: true, customerCompany: { select: { companyName: true } } } },
           vehicle: { select: { make: true, model: true, plateNumber: true } },
           payments: { select: { amount: true, recordedAt: true } },
@@ -109,11 +140,8 @@ export async function receiptPdfFor(paymentId: string, organisationId?: string):
   if (!p?.jobCard || !p.receiptNumber) return null;
   const jc = p.jobCard;
   if (organisationId && jc.branch.businessUnit.organisationId !== organisationId) return null;
-  const at = new Date(p.recordedAt).getTime();
-  const paidBy = jc.payments.filter((x) => new Date(x.recordedAt).getTime() <= at).reduce((s, x) => s + Number(x.amount), 0);
-  const refundedBy = jc.refunds.filter((r) => new Date(r.recordedAt).getTime() <= at).reduce((s, r) => s + Number(r.amount), 0);
-  const total = jobCardTotals(jc.estimate, billingOf(jc)).total;
-  const paidToDate = Math.round((paidBy - refundedBy) * 100) / 100;
+  // As it stood when this payment was recorded, credit notes approved by then included (lib/receipt-money).
+  const m = receiptMoney({ ...jc, vat: billingOf(jc) }, new Date(p.recordedAt));
   const customerName = jc.customer.customerType === 'ORGANIZATION' && jc.customer.customerCompany?.companyName ? jc.customer.customerCompany.companyName : jc.customer.fullName;
   const pdf = await renderToBuffer(
     ReceiptPdf(receiptPdfProps({
@@ -127,8 +155,10 @@ export async function receiptPdfFor(paymentId: string, organisationId?: string):
       method: String(p.method),
       reference: p.notes,
       receivedByName: p.recordedBy.fullName,
-      total,
-      paidToDate,
+      total: m.total,
+      totalLabel: m.totalLabel,
+      credits: m.credits,
+      paidToDate: m.paidToDate,
     })),
   );
   return { pdf, fileName: documentPdfFileName('RECEIPT', p.receiptNumber), number: p.receiptNumber };

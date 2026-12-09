@@ -1,8 +1,9 @@
 import { prisma } from '@ejo/database';
-import { BILLING_SETTINGS_SELECT, ESTIMATE_TOTALS_SELECT, balanceDue, billingOf, depositDueOn, jobCardTotals } from '@/lib/estimate-billing';
+import { BILLING_SETTINGS_SELECT, ESTIMATE_TOTALS_SELECT, billingOf, depositDueOn, jobCardTotals } from '@/lib/estimate-billing';
 import { customerLinks } from '@/lib/customer-links-core';
 import { websiteBaseUrl } from '@/lib/portal-url';
 import { whatsAppToCustomer, type WhatsAppSent } from './send';
+import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT, invoiceMoney, receiptMoney } from '@/lib/receipt-money';
 import { balanceSentence, depositSentence, jobRecord, nairaText, vehicleText, waDate } from './words';
 
 /**
@@ -14,7 +15,6 @@ import { balanceSentence, depositSentence, jobRecord, nairaText, vehicleText, wa
  * is now, so the figures match the PDF. Never throws.
  */
 
-const money = (rows: { amount: unknown }[]) => rows.reduce((s, r) => s + Number(r.amount ?? 0), 0);
 const FAILED: WhatsAppSent = { status: 'FAILED', message: 'The document could not be found.' };
 
 /** The invoice, its balance after payments less refunds, and the invoice PDF. */
@@ -25,14 +25,15 @@ export async function whatsAppInvoice(invoiceId: string, actorId: string | null)
       select: {
         id: true, invoiceNumber: true, customerId: true, jobCardId: true, total: true, dueDate: true, issuedById: true,
         jobCard: { select: { jobNumber: true, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } },
+        creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } },
       },
     });
     if (!inv) return FAILED;
-    const total = Number(inv.total);
-    const balance = balanceDue(total, Math.max(0, money(inv.jobCard.payments) - money(inv.jobCard.refunds)));
+    // The one invoice reading (lib/receipt-money): total − approved credit notes − paid, as on the PDF and in the client portal.
+    const m = invoiceMoney(inv);
     return await whatsAppToCustomer({
       customerId: inv.customerId, key: 'invoice', related: { type: 'Invoice', id: inv.id },
-      values: { invoiceNumber: inv.invoiceNumber, record: jobRecord(inv.jobCard.jobNumber), total: nairaText(total), balance: balanceSentence(balance, inv.dueDate), link: customerLinks(websiteBaseUrl()).invoice(inv.jobCardId) },
+      values: { invoiceNumber: inv.invoiceNumber, record: jobRecord(inv.jobCard.jobNumber), total: nairaText(m.total), balance: balanceSentence(m.balance, inv.dueDate), link: customerLinks(websiteBaseUrl()).invoice(inv.jobCardId) },
       document: { kind: 'INVOICE', recordId: inv.id, number: inv.invoiceNumber, createdById: actorId ?? inv.issuedById ?? null },
     });
   } catch {
@@ -51,7 +52,8 @@ export async function whatsAppPaymentReceipt(paymentId: string, actorId: string 
           select: {
             id: true, jobNumber: true, customerId: true,
             branch: { select: { businessUnit: { select: { organisation: { select: BILLING_SETTINGS_SELECT } } } } },
-            estimate: { select: ESTIMATE_TOTALS_SELECT },
+            estimate: { select: ESTIMATE_RECEIPT_SELECT },
+            invoice: { select: INVOICE_RECEIPT_SELECT },
             payments: { select: { amount: true, recordedAt: true } },
             refunds: { select: { amount: true, recordedAt: true } },
           },
@@ -60,12 +62,11 @@ export async function whatsAppPaymentReceipt(paymentId: string, actorId: string 
     });
     if (!p?.jobCard || !p.receiptNumber) return FAILED;
     const jc = p.jobCard;
-    const at = new Date(p.recordedAt).getTime();
-    const paidBy = money(jc.payments.filter((x) => new Date(x.recordedAt).getTime() <= at)) - money(jc.refunds.filter((r) => new Date(r.recordedAt).getTime() <= at));
-    const total = jobCardTotals(jc.estimate, billingOf(jc)).total;
+    // As the receipt reads: the balance as it stood when the payment was recorded (lib/receipt-money).
+    const m = receiptMoney({ ...jc, vat: billingOf(jc) }, new Date(p.recordedAt));
     return await whatsAppToCustomer({
       customerId: jc.customerId, key: 'payment_receipt', related: { type: 'JobCard', id: jc.id },
-      values: { amount: nairaText(Number(p.amount ?? 0)), paidOn: waDate(p.recordedAt), record: jobRecord(jc.jobNumber), receiptNumber: p.receiptNumber, balance: balanceSentence(balanceDue(total, paidBy)) },
+      values: { amount: nairaText(Number(p.amount ?? 0)), paidOn: waDate(p.recordedAt), record: jobRecord(jc.jobNumber), receiptNumber: p.receiptNumber, balance: balanceSentence(m.balance) },
       document: { kind: 'RECEIPT', recordId: p.id, number: p.receiptNumber, createdById: actorId ?? p.recordedById },
     });
   } catch {

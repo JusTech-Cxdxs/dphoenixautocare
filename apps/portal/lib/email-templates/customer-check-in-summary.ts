@@ -24,9 +24,9 @@ export type CustomerCheckInSummaryEmailOptions = {
 export function renderCustomerCheckInSummaryEmail(o: CustomerCheckInSummaryEmailOptions): string {
   const bodyHtml = html`
     ${greeting(o.customerName)}
-    ${para(`This is your copy of the check-in for your ${o.vehicleDescription} (${o.plateNumber}), Job Card ${o.jobNumber}. It records the vehicle as you left it with us.`)}
+    ${para(`This is your copy of the check-in for your ${o.vehicleDescription} (${o.plateNumber}), job card ${o.jobNumber}. It records the vehicle as you left it with us.`)}
     ${details([
-      ['Job Card', o.jobNumber],
+      ['Job card', o.jobNumber],
       ['Vehicle', `${o.vehicleDescription} (${o.plateNumber})`],
       ['Odometer', o.odometer ?? 'Not recorded'],
       ['Fuel level', o.fuel],
@@ -42,7 +42,7 @@ export function renderCustomerCheckInSummaryEmail(o: CustomerCheckInSummaryEmail
     ${o.observations ? html`${sectionTitle('Scratches, dents and other observations')}${para(o.observations)}` : ''}
     ${para('You can see this check-in and its photos at any time on your dashboard.', 'small')}`;
   return renderEmailLayout({
-    previewText: `Your check-in record for Job Card ${o.jobNumber}: fuel, warning lights, inventory and photos.`,
+    previewText: `Your check-in record for job card ${o.jobNumber}: fuel, warning lights, inventory and photos.`,
     companyName: o.companyName,
     logoUrl: o.logoUrl,
     orgContext: [o.branchName],

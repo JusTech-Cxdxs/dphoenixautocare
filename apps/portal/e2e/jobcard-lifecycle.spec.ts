@@ -146,7 +146,7 @@ test('approvals respect segregation of duties; the customer is notified by email
   await as(page, 'receptionist');
   await open(page, S.url);
   await notifyCustomer(page);
-  const mail = await latestMail(request, CUSTOMER.email, new RegExp(`Estimate ready for ${S.number}\\b.*\\(${S.plate}\\)`));
+  const mail = await latestMail(request, CUSTOMER.email, new RegExp(`Your estimate is ready: job card ${S.number}\\b.*\\(${S.plate}\\)`));
   expect(mail.html).toContain(S.number);
   // The customer sees one combined figure — never the internal line types.
   expect(mail.html).not.toContain('STORE_PART');
@@ -165,7 +165,7 @@ test('Finance records the 70% deposit — a double click records ONE payment —
   await page.reload();
   await expect(page.getByText('Deposit Met — Balance Pending').first()).toBeVisible();
   expect(await paymentsOn(S.id), 'payments recorded for one deposit').toBe(1);
-  await latestMail(request, CUSTOMER.email, new RegExp(`Payment received — Job Card ${S.number}`));
+  await latestMail(request, CUSTOMER.email, new RegExp(`Payment received: job card ${S.number}`));
   // Refresh after the submit does not record it again.
   await page.reload();
   expect(await paymentsOn(S.id)).toBe(1);
@@ -291,7 +291,7 @@ test('quality check → completed → ready; balance paid; close approved; vehic
   await expect(page.getByText('Paid in full — nothing further to record.')).toBeVisible();
   await expect(page.getByText('Payment Completed').first()).toBeVisible();
   expect(await paymentsOn(S.id)).toBe(2);
-  await latestMail(request, CUSTOMER.email, new RegExp(`Payment received — Job Card ${S.number}`));
+  await latestMail(request, CUSTOMER.email, new RegExp(`Payment received: job card ${S.number}`));
 
   await as(page, 'receptionist');
   await open(page, S.url);
@@ -365,5 +365,5 @@ test('the whole story is on the audit trail and in the Audit Logs', async ({ pag
   expect(await db().jobCard.count({ where: { id: S.id, status: 'CHECKED_OUT' } })).toBe(1);
   // Exactly one estimate email for this Job Card. The plate is in the subject too: a Job Card number
   // comes round again after the test database is rebuilt, while the mailbox may still hold older runs' mail.
-  expect(await countMail(page.request, CUSTOMER.email, new RegExp(`Estimate ready for ${S.number}\\b.*\\(${S.plate}\\)`))).toBe(1);
+  expect(await countMail(page.request, CUSTOMER.email, new RegExp(`Your estimate is ready: job card ${S.number}\\b.*\\(${S.plate}\\)`))).toBe(1);
 });

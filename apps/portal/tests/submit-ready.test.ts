@@ -44,8 +44,23 @@ test('every other submit button in a client component waits for hydration; serve
         }
         // A server page's raw submit button inside a server-action form (GET search forms work natively and are left as they are).
         if (!client) for (const m of s.matchAll(/<form action=\{[^}]+\}[^>]*>(?:(?!<\/form>)[\s\S])*?<button type="submit"/g)) missing.push(`${f}: ${m[0].slice(0, 80)}`);
+        // The same inside a SaveForm (a release, a refund, a customer's answer): SubmitButton there, which also waits for the save.
+        if (!client) for (const m of s.matchAll(/<SaveForm action=\{[^}]+\}[^>]*>(?:(?!<\/SaveForm>)[\s\S])*?<button type="submit"/g)) missing.push(`${f}: ${m[0].slice(0, 80)}`);
       }
     }
   }
   assert.deepEqual(missing, []);
+});
+
+test('a SaveForm (the release form among them) offers its save only once the page is ready', () => {
+  const release = readFileSync(join(PORTAL, 'app/(app)/workshop/job-cards/[id]/release/page.tsx'), 'utf8');
+  const forms = [...release.matchAll(/<SaveForm[\s\S]*?<\/SaveForm>/g)].map((m) => m[0]);
+  assert.ok(forms.length > 0);
+  for (const f of forms) {
+    assert.match(f, /<SubmitButton\b/);
+    assert.doesNotMatch(f, /<button type="submit"/);
+  }
+  const submit = readFileSync(join(PORTAL, 'components/SubmitButton.tsx'), 'utf8');
+  assert.match(submit, /const pending = saving \?\? status\.pending;/);
+  assert.match(submit, /disabled=\{pending \|\| !ready\}/);
 });

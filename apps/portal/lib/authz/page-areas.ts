@@ -5,7 +5,7 @@
  * (lib/demo/tour.ts, tests/demo-tour.test.ts) and its e2e proof — so a
  * tour can never promise a page the catalogue refuses, or the reverse.
  */
-import { STORE_COST_PERMISSIONS, type PermissionKey } from './catalogue';
+import { STORE_COST_PERMISSIONS, scopeFor, type PermissionKey, type Principal } from './catalogue';
 import { featureOn, moduleIsOn } from '../modules';
 
 /** Protected areas and the permission(s) any of which opens them (from each page's guard). */
@@ -85,6 +85,35 @@ export const BOTH: { url: string; needs: PermissionKey[] }[] = [
   { url: '/settings/enyo', needs: ['admin.settings.manage', 'enyo.manage'] },
   { url: '/crm/support', needs: ['crm.view', 'support.tickets.manage'] },
 ];
+/**
+ * Whether the guards on the way to an address let this person in, from the
+ * map above: the most specific section the address sits in (a paired guard
+ * needs both permissions). An address in no listed section counts as open.
+ * Used to offer a link only to someone it will not refuse.
+ */
+export function pageOpens(href: string, allowed: (k: PermissionKey) => boolean, principal?: Principal): boolean {
+  const path = (href.split(/[?#]/)[0] ?? '').replace(/(.)\/$/, '$1');
+  // Do not offer a shortcut into an edition module that is switched off.
+  const modulePath = path.split('/').filter(Boolean)[0];
+  const moduleKey = modulePath === 'inventory' ? 'inventory' : modulePath === 'warranty' ? 'warranty' : modulePath === 'plant' ? 'plant' : modulePath === 'security' ? 'security' : null;
+  if (moduleKey && !moduleIsOn(moduleKey)) return false;
+  // Edition features are not platform modules, but their shortcuts must be hidden too.
+  if ((path === '/workshop/external-procurement' || path.startsWith('/workshop/external-procurement/')) && !featureOn('externalProcurement')) return false;
+  if ((path === '/data-requests' || path.startsWith('/data-requests/')) && !featureOn('dataRequests')) return false;
+  if ((path === '/news' || path.startsWith('/news/')) && !featureOn('news')) return false;
+  if ((path === '/roadmap' || path.startsWith('/roadmap/')) && !featureOn('roadmap')) return false;
+  if ((path === '/support/speak-up' || path.startsWith('/support/speak-up/')) && !featureOn('speakUp')) return false;
+  if ((path === '/data-exchange/sap' || path.startsWith('/data-exchange/sap/')) && !featureOn('sap')) return false;
+  // Technicians have assigned-job access only; the vehicle history page intentionally refuses that scope.
+  if (principal && (path === '/workshop/vehicles' || path.startsWith('/workshop/vehicles/')) && scopeFor(principal, 'workshop.job_card.view') === 'ASSIGNED') return false;
+  const within = (url: string) => path === url || path.startsWith(`${url}/`);
+  const longest = <T extends { url: string }>(list: T[]) => list.filter((x) => within(x.url)).sort((a, b) => b.url.length - a.url.length)[0];
+  const pair = longest(BOTH);
+  if (pair) return pair.needs.every(allowed);
+  const area = longest(AREAS);
+  return !area || area.needs.some(allowed);
+}
+
 /** Everyone signed in may open these (the roadmap only in editions that have one, lib/modules.ts). */
 export const EVERYONE = ['/dashboard', '/approvals', '/profile', '/notifications', ...(moduleIsOn('security') ? ['/security/exit-passes'] : []), '/reminders', '/support/help', ...(featureOn('roadmap') ? ['/roadmap'] : [])];
 

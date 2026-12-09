@@ -29,15 +29,16 @@ import { loadQuantityTraces, sourcesForReleases } from '@/lib/inventory/quantity
 import { requireUser, requireEligibleManager, listEligibleFinanceOfficersForBranch, listEligibleManagersForBranch } from './workshop';
 import { writeAuditLog, getWorkshopOrgContext } from '@/lib/workshop-core';
 import { renderCustomerJobWorkUpdateEmail } from '@/lib/email-templates/customer-job-work-update';
+import { customerLinks } from '@/lib/customer-links-core';
+import { whatsAppToCustomer } from '@/lib/whatsapp/send';
+import { jobRecord, vehicleText } from '@/lib/whatsapp/words';
+import { customerStatusMessage } from '@/lib/workshop/customer-status-messages';
 import { requireStoreStaff, listEligibleStoreOfficersForBranch, listEligibleStoreManagersForBranch } from './store';
 import { sendEmail } from '@/lib/email';
 import { renderPartRequestApprovalNeededEmail, renderPartRequestStatusEmail, PART_REQUEST_STATUS } from '@/lib/email-templates/part-request-status';
 import { renderExternalProcurementApprovalNeededEmail, renderExternalProcurementStatusEmail, EXTERNAL_PROCUREMENT_STATUS } from '@/lib/email-templates/external-procurement-status';
 import { renderServiceEstimatePartRequestApprovalNeededEmail, renderServiceEstimatePartRequestStatusEmail } from '@/lib/email-templates/service-estimate-part-request-status';
 import { lagosYear } from '@/lib/utils/format-date';
-import { customerLinks } from '@/lib/customer-links-core';
-import { whatsAppToCustomer } from '@/lib/whatsapp/send';
-import { jobRecord, vehicleText } from '@/lib/whatsapp/words';
 
 /** Like getStoreOrgContext(), but by branch: these emails go to both
  * Workshop and Store staff, so the department name is passed in. */
@@ -339,6 +340,7 @@ async function syncJobCardSourcingStatus(jobCardId: string): Promise<void> {
       customer: { select: { fullName: true, email: true } },
       vehicle: { select: { make: true, model: true, plateNumber: true } },
       department: { select: { name: true } },
+      branch: { select: { businessUnit: { select: { organisation: { select: { customerHearsInternalSteps: true } } } } } },
     },
   });
   if (!jobCard) return;
@@ -370,16 +372,20 @@ async function syncJobCardSourcingStatus(jobCardId: string): Promise<void> {
       reason: to === 'AWAITING_PARTS' ? 'Parts requested and not yet received' : 'All requested parts received',
     },
   });
-  // Parts arrived: send the "work resumed" email a manual resume sends, not
-  // "work has started" again.
-  if (to === 'IN_PROGRESS') {
+  // Parts arrived: in this edition nothing goes to the customer (Stage 4:
+  // waiting for parts is an internal step; the customer heard "work started"
+  // once). Only when the organisation tells customers about internal steps
+  // (Organisation.customerHearsInternalSteps, off by default) do they get the
+  // "work resumed" message a manual resume sends, not "work has started" again.
+  const internalSteps = jobCard.branch?.businessUnit.organisation.customerHearsInternalSteps === true;
+  if (customerStatusMessage({ status: to, priorStatus: jobCard.status, rework: false, firstStart: false, reworkedBefore: false, internalSteps }) === 'work_resumed') {
     try {
       const orgContext = await getWorkshopOrgContext(jobCard.department?.name);
       const websiteUrl = websiteBaseUrl();
       await whatsAppToCustomer({ customerId: jobCard.customerId, key: 'job_work_update', related: { type: 'JobCard', id: jobCardId }, values: { vehicle: vehicleText(jobCard.vehicle), record: jobRecord(jobCard.jobNumber), update: 'the parts we were waiting for have arrived, and work has started again.', link: customerLinks(websiteUrl).jobCard(jobCardId) } });
       await sendEmail(
         jobCard.customer.email,
-        `Work has resumed — Job Card ${jobCard.jobNumber}`,
+        `Work on your vehicle has resumed: job card ${jobCard.jobNumber}`,
         renderCustomerJobWorkUpdateEmail({
           kind: 'RESUMED',
           customerName: jobCard.customer.fullName,

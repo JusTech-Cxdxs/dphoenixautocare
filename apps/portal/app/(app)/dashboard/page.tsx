@@ -27,9 +27,10 @@ import { WaitingOnOthers } from '@/components/WaitingOnOthers';
 import { Suspense } from 'react';
 import { EmptyState, Icon, PageHeader, SectionCard, StatTile, type IconName, type Tone } from '@/components/ui';
 import { ACTION_ICON, CATEGORY_ICON, CATEGORY_TILE } from '@/components/ui/notify-icons';
-import { APPROVAL_PERMISSIONS, type PermissionKey } from '@/lib/authz/catalogue';
+import { APPROVAL_PERMISSIONS, decide, type PermissionKey } from '@/lib/authz/catalogue';
 import { isOffPermission, permissionShown } from '@/lib/edition';
 import { featureOn, moduleIsOn } from '@/lib/modules';
+import { pageOpens } from '@/lib/authz/page-areas';
 import { separateVehicleServiceOn, OPEN_SERVICE_JOB_CARD } from '@/lib/service-entry';
 
 // Room for the demo's day to be added after the page is sent (ensureDemoPulse,
@@ -127,7 +128,7 @@ export default async function DashboardPage() {
   ]);
   const approvals = notifications.filter(isApproval);
   // Unique destinations, role-specific first, at most ten.
-  const allowedQuick = QUICK.filter((q, i) => quickAllowed[i] && inView(q.href) && QUICK.findIndex((x) => x.href === q.href) === i && (doesSupport || q.href !== '/crm/support/new'));
+  const allowedQuick = QUICK.filter((q, i) => quickAllowed[i] && inView(q.href) && pageOpens(q.href, (key) => decide(principal, key).allowed, principal) && QUICK.findIndex((x) => x.href === q.href) === i && (doesSupport || q.href !== '/crm/support/new'));
   const forEveryone = (q: (typeof QUICK)[number]) => q.href === '/support/help' || q.href === '/support/features';
   const quick = [...allowedQuick.filter((q) => !forEveryone(q)).slice(0, 8), ...allowedQuick.filter(forEveryone)];
   // Demo people are named after their role ("Managing Director", "Front Desk"),
@@ -174,7 +175,7 @@ export default async function DashboardPage() {
 
       {seesWorkshop && inView('/workshop') ? (
         <div className="ejo-stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-5">
-          {stats.map((s) => <StatTile key={s.label} icon={s.icon} label={s.label} value={s.value} href={s.href} />)}
+          {stats.filter((s) => pageOpens(s.href, (key) => decide(principal, key).allowed, principal)).map((s) => <StatTile key={s.label} icon={s.icon} label={s.label} value={s.value} href={s.href} />)}
         </div>
       ) : null}
 
@@ -195,7 +196,7 @@ export default async function DashboardPage() {
         <div className="mb-6">
           <h2 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ejo-text-muted)]"><Icon name="user" size={13} />My numbers this month</h2>
           <div className="ejo-stagger grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4" aria-label="My numbers">
-            {myNumbers.map((t) => (
+            {myNumbers.filter((t) => !t.href || pageOpens(t.href, (key) => decide(principal, key).allowed, principal)).map((t) => (
               <StatTile key={t.label} icon={t.icon as IconName} label={t.label} value={t.value} hint={t.hint} href={t.href} decimals={t.decimals} suffix={t.suffix} tone={t.tone ?? 'brand'} emphasis={t.tone === 'warning'} />
             ))}
           </div>
@@ -281,11 +282,11 @@ export default async function DashboardPage() {
         </SectionCard>
       </div>
 
-      {glance.some((t) => inView(t.href)) ? (
+      {glance.some((t) => inView(t.href) && pageOpens(t.href, (key) => decide(principal, key).allowed, principal)) ? (
         <div className="mb-6">
           <h2 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ejo-text-muted)]"><Icon name="globe" size={13} />{overviews.leadership ? 'The whole business at a glance' : seesWorkshop ? 'Your branch at a glance' : 'Your areas at a glance'}</h2>
           <div className="ejo-stagger grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-            {glance.filter((t) => inView(t.href)).map((t) => (
+            {glance.filter((t) => inView(t.href) && pageOpens(t.href, (key) => decide(principal, key).allowed, principal)).map((t) => (
               <StatTile key={t.label} icon={GLANCE_ICON[t.href] ?? 'grid'} label={t.label} value={t.value} hint={t.hint} href={t.href} tone={GLANCE_TONE[t.tone] ?? 'brand'} emphasis={t.tone === 'warning' || t.tone === 'error'} />
             ))}
           </div>

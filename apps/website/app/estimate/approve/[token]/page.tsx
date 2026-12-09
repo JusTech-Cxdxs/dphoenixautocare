@@ -4,6 +4,8 @@ import { EstimateAnswerForm } from '@/components/EstimateAnswerForm';
 import { LINK_PROBLEM, viewApprovalLink } from '@/lib/estimate-approval-core';
 import { naira } from '@/lib/customer-portal/format';
 import { groupBySection, hasSections } from '@ejo/utils/estimate-sections';
+import { REVISION_PROBLEM, viewRevisionLink } from '@/lib/estimate-revision-core';
+import { RevisionToApprove } from '@/components/RevisionToApprove';
 
 export const dynamic = 'force-dynamic';
 // The link is the customer's key: never indexed, never passed on to another site.
@@ -19,6 +21,33 @@ export const metadata: Metadata = { title: 'Your estimate', robots: { index: fal
  */
 export default async function EstimateApprovalPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
+  // Stage 4: a link for extra work found shows only the new items.
+  const rv = await viewRevisionLink(token);
+  if (rv) {
+    if (rv.state !== 'open' || !rv.view) {
+      return (
+        <main className="mx-auto max-w-2xl px-4 pb-16 pt-28 sm:px-6 lg:px-10 sm:pt-32">
+          <div className="rounded-3xl border border-slate-200 bg-white p-8 text-center" data-testid="estimate-link-problem">
+            <h1 className="text-xl font-bold text-slate-900">{rv.state === 'used' ? 'This link has been used' : rv.state === 'expired' ? 'This link has expired' : rv.state === 'revoked' ? 'This link has been replaced' : 'This cannot be answered here'}</h1>
+            {rv.state === 'used' && rv.answered ? <p className="mt-2 text-sm font-medium text-slate-800">You {rv.answered.answer} the extra work on {rv.answered.at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Lagos' })}.</p> : null}
+            <p className="mt-2 text-sm text-slate-600">{REVISION_PROBLEM[rv.state === 'open' ? 'not-waiting' : rv.state]}</p>
+          </div>
+        </main>
+      );
+    }
+    const v = rv.view;
+    return (
+      <main className="mx-auto max-w-2xl px-4 pb-16 pt-28 sm:px-6 lg:px-10 sm:pt-32">
+        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--ejo-primary-dark)]">{v.organisationName}</p>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">Extra work found: job card {v.jobNumber}</h1>
+          <p className="mb-4 mt-1 text-sm text-slate-600">{v.vehicle}{v.plate ? ` · ${v.plate}` : ''}</p>
+          <RevisionToApprove view={v} token={token} />
+          <p className="mt-8 text-xs text-slate-500">This link is only for you and works once. Questions? Call us and quote job card {v.jobNumber}.</p>
+        </div>
+      </main>
+    );
+  }
   const view = await viewApprovalLink(token);
   if (view.state !== 'open' && view.state !== 'answered') {
     return (
@@ -42,7 +71,7 @@ export default async function EstimateApprovalPage({ params }: { params: Promise
     <main className="mx-auto max-w-2xl px-4 pb-16 pt-28 sm:px-6 lg:px-10 sm:pt-32">
       <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
         <p className="text-xs font-semibold uppercase tracking-wider text-[var(--ejo-primary-dark)]">{view.organisationName} · {view.branchName}</p>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">Your estimate — Job Card {view.jobNumber}</h1>
+        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">Your estimate: job card {view.jobNumber}</h1>
         <p className="mt-1 text-sm text-slate-600">{view.vehicle}{view.plate ? ` · ${view.plate}` : ''}</p>
 
         <table className="mt-6 w-full text-sm">
@@ -92,12 +121,12 @@ export default async function EstimateApprovalPage({ params }: { params: Promise
             <p className="rounded-xl bg-[var(--ejo-primary)]/10 px-4 py-3 text-sm font-medium text-[var(--ejo-primary-dark)]">{LINK_PROBLEM.answered}{f.depositDue > 0 ? ` Work starts as soon as the deposit of ${naira(f.depositDue)} is received.` : ''}</p>
           ) : (
             <>
-              <p className="mb-4 text-sm text-slate-600">{f.depositDue > 0 ? `Approve the estimate and pay the deposit of ${naira(f.depositDue)} so we can start. The bank details are in our email.` : 'Approve the estimate and we can start the work.'}</p>
-              <EstimateAnswerForm token={token} />
+              <p className="mb-4 text-sm text-slate-600">{f.depositDue > 0 ? `Approve the estimate and pay the deposit of ${naira(f.depositDue)} so we can start.` : view.mayPay ? 'Approve the estimate and we can start the work. You can also approve and pay now.' : 'Approve the estimate and we can start the work.'}</p>
+              <EstimateAnswerForm token={token} mayPay={view.mayPay} />
             </>
           )}
         </div>
-        <p className="mt-8 text-xs text-slate-500">This link is only for you and works once. Questions? Call the {view.branchName} branch and quote Job Card {view.jobNumber}.</p>
+        <p className="mt-8 text-xs text-slate-500">This link is only for you and works once. Questions? Call the {view.branchName} branch and quote job card {view.jobNumber}.</p>
       </div>
     </main>
   );

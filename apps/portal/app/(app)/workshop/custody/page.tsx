@@ -20,6 +20,7 @@ import { EmptyState, PageHeader } from '@/components/ui';
 import { CustomerLink } from '@/components/CustomerLink';
 import { RefineTextButton } from '@/components/enyo/RefineTextButton';
 import { ServiceJobCardBadge } from '@/components/ServiceJobCardBadge';
+import { SaveForm } from '@/components/SaveForm';
 
 const STATUS_LABEL: Record<string, string> = {
   CHECKED_IN: 'Checked In',
@@ -371,7 +372,7 @@ export default async function WorkshopCustodyPage({
                       <WhatsAppSendButton prepare={{ document: { kind: 'ESTIMATE', id: entry.id } }} label="Estimate on WhatsApp" testId="custody-estimate-whatsapp" sendNow={whatsAppConfigured()} />
                     ) : null}
                     {canNotify && entry.reminder?.dueNow ? (
-                      <form action={sendApprovalReminderFormAction}>
+                      <SaveForm action={sendApprovalReminderFormAction}>
                         <FormPendingOverlay />
                         <input type="hidden" name="jobCardId" value={entry.id} />
                         <SubmitButton
@@ -379,7 +380,7 @@ export default async function WorkshopCustodyPage({
                           pendingLabel="Sending…"
                           className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-warning)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90"
                         />
-                      </form>
+                      </SaveForm>
                     ) : null}
                     <details className="group">
                       <summary className="cursor-pointer list-none rounded-[var(--ejo-radius-md)] border border-[var(--ejo-error)] px-3 py-1.5 text-xs font-medium text-[var(--ejo-error)] hover:bg-[var(--ejo-error)]/10">

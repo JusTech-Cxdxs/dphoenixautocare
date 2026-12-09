@@ -1329,7 +1329,7 @@ export async function updateVehicleServiceStatus(
       await whatsAppToCustomer({ customerId: await customerOfService(serviceId), key: 'job_completed', related: { type: 'VehicleService', id: serviceId }, values: { vehicle: vehicleText(service.vehicle), record: serviceRecord(service.serviceNumber), link: dashboardUrl } });
       await sendEmail(
         service.customer.email,
-        `Your vehicle service is complete — ${service.serviceNumber}`,
+        `Your vehicle service is complete: ${service.serviceNumber}`,
         renderCustomerServiceCompletedEmail({
           customerName: service.customer.fullName,
           serviceNumber: service.serviceNumber,
@@ -1346,7 +1346,7 @@ export async function updateVehicleServiceStatus(
       await whatsAppToCustomer({ customerId: await customerOfService(serviceId), key: 'ready_for_collection', related: { type: 'VehicleService', id: serviceId }, values: { vehicle: vehicleText(service.vehicle), branch: orgContext.branchName || 'the branch', record: serviceRecord(service.serviceNumber), collectBy: longDate(addWorkingDays(now, READY_FOR_COLLECTION_GRACE_WORKING_DAYS)) } });
       await sendEmail(
         service.customer.email,
-        `Your vehicle is ready for collection — ${service.serviceNumber}`,
+        `Your vehicle is ready for collection: ${service.serviceNumber}`,
         renderCustomerServiceReadyForCollectionEmail({
           customerName: service.customer.fullName,
           serviceNumber: service.serviceNumber,
@@ -1363,7 +1363,7 @@ export async function updateVehicleServiceStatus(
       await whatsAppToCustomer({ customerId: await customerOfService(serviceId), key: 'vehicle_collected', related: { type: 'VehicleService', id: serviceId }, values: { vehicle: vehicleText(service.vehicle), record: serviceRecord(service.serviceNumber), collectedBy: collectedByName, nextService: 'we will remind you when it is due.' } });
       await sendEmail(
         service.customer.email,
-        `Your vehicle has been collected — ${service.serviceNumber}`,
+        `Your vehicle has been collected: ${service.serviceNumber}`,
         renderCustomerServiceCheckedOutEmail({
           customerName: service.customer.fullName,
           serviceNumber: service.serviceNumber,
@@ -1458,7 +1458,7 @@ export async function sendVehicleServiceCollectionReminder(serviceId: string): P
   await whatsAppToCustomer({ customerId: await customerOfService(serviceId), key: 'ready_for_collection', related: { type: 'VehicleService', id: serviceId }, values: { vehicle: vehicleText(service.vehicle), branch: orgContext.branchName || 'the branch', record: serviceRecord(service.serviceNumber), collectBy: waLongDate(dueDate) } });
   await sendEmail(
     service.customer.email,
-    `Reminder: your vehicle is ready for collection — ${service.serviceNumber}`,
+    `Reminder: your vehicle is ready for collection: ${service.serviceNumber}`,
     renderCustomerServiceReadyForCollectionEmail({
       customerName: service.customer.fullName,
       serviceNumber: service.serviceNumber,
@@ -1845,7 +1845,7 @@ export async function sendVehicleServiceCancelledCollectionNotice(serviceId: str
   await whatsAppToCustomer({ customerId: await customerOfService(serviceId), key: 'cancelled_vehicle_waiting', related: { type: 'VehicleService', id: serviceId }, values: { vehicle: vehicleText(service.vehicle), branch: orgContext.branchName || 'the branch', record: serviceRecord(service.serviceNumber) } });
   await sendEmail(
     service.customer.email,
-    `Please collect your vehicle — ${service.serviceNumber}`,
+    `Please collect your vehicle: ${service.serviceNumber}`,
     renderCustomerServiceCollectionOverdueEmail({
       customerName: service.customer.fullName,
       serviceNumber: service.serviceNumber,

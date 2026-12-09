@@ -253,8 +253,8 @@ test('the signed check-in goes on the free one-tap WhatsApp too: the record and 
   const { checkInRecordMessage } = await import('../lib/whatsapp-messages');
   const text = checkInRecordMessage({ customerName: 'Ada Okafor', vehicle: { make: 'Toyota', model: 'Camry', plateNumber: 'EKY 482 KJ' }, jobNumber: 'JC-2026-000123', portalUrl: 'https://my.example.com/customer-portal/dashboard/services/jc/abc', workshop: { name: 'D\'Phoenix Autocare', phone: '0803 000 0000' } });
   assert.match(text, /^Hello Ada,/);
-  assert.match(text, /Toyota Camry \(EKY 482 KJ\) under Job Card JC-2026-000123 is signed/);
-  assert.match(text, /Your copy is in your customer portal: https:\/\/my\.example\.com\//);
+  assert.match(text, /Toyota Camry \(EKY 482 KJ\) under job card JC-2026-000123 is signed/);
+  assert.match(text, /Your copy is in your client portal: https:\/\/my\.example\.com\//);
   const page = readFileSync(join(__dirname, '..', '..', 'app/(app)/workshop/job-cards/[id]/check-in/page.tsx'), 'utf8');
   assert.match(page, /const recordWhatsApp = done\s*\? customerWhatsAppUrl\(checkIn\.customer, checkInRecordMessage/);
   assert.match(page, /testId="check-in-whatsapp"/);

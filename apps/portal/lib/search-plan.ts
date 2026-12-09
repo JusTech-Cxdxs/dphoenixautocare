@@ -18,6 +18,8 @@ export const REFERENCE_TYPES = [
   // Invoices and payment receipts open on their Job Card too (each has its print page there).
   { prefix: 'INV', model: 'Invoice', group: 'Invoices', path: (parentUrl: string) => parentUrl },
   { prefix: 'RCT', model: 'Payment', group: 'Receipts', path: (parentUrl: string) => parentUrl },
+  // Stage 4: a credit note corrects an issued invoice; it opens on the invoice's Job Card.
+  { prefix: 'CN', model: 'CreditNote', group: 'Credit notes', path: (parentUrl: string) => parentUrl },
   { prefix: 'WR', model: 'Warranty', group: 'Warranties', path: (id: string) => `/warranty/${id}` },
   { prefix: 'WC', model: 'WarrantyClaim', group: 'Warranty claims', path: (id: string) => `/warranty/claims/${id}` },
   { prefix: 'VIS', model: 'Visit', group: 'Visitors', path: (id: string) => `/security/visitors/${id}` },

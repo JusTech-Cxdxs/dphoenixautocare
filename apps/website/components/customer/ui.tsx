@@ -29,10 +29,10 @@ export function PageHero({ eyebrow, title, subtitle, icon, children }: { eyebrow
   );
 }
 
-export function Card({ children, className = '', delay, as = 'section' }: { children: ReactNode; className?: string; delay?: number; as?: 'section' | 'div' | 'article' }) {
+export function Card({ children, className = '', delay, as = 'section', id }: { children: ReactNode; className?: string; delay?: number; as?: 'section' | 'div' | 'article'; id?: string }) {
   const Tag = as;
   return (
-    <Tag className={`ejo-rise rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] ${className}`} style={delay ? { animationDelay: `${delay}ms` } : undefined}>
+    <Tag id={id} className={`ejo-rise rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] ${className}`} style={delay ? { animationDelay: `${delay}ms` } : undefined}>
       {children}
     </Tag>
   );

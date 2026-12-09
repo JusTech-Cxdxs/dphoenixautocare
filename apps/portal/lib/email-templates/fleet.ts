@@ -10,7 +10,7 @@ export function renderFleetReminderEmail(o: Common & { lines: string[]; overdue:
     ${greeting(o.contactName)}
     ${para(`${what} due for service in the ${o.fleetName} fleet:`)}
     ${list(o.lines)}
-    ${callout(`To book ${n === 1 ? 'it' : 'them'} in, reply to this email${o.workshopPhone ? ` or call ${o.workshopPhone}` : ''}. Tell us the days that suit you and we will keep the bays free.`, o.overdue > 0 ? 'warning' : 'info')}
+    ${callout(`To book ${n === 1 ? 'it' : 'them'} in, ${o.workshopPhone ? `call ${o.workshopPhone}` : 'call us'} and tell us the days that suit you. We will keep the bays free.`, o.overdue > 0 ? 'warning' : 'info')}
     ${para('Service is due by date or by mileage, whichever comes first. If a vehicle has covered more distance than we have on record, it may be due sooner.', 'small')}`;
   return {
     subject: `${n === 1 ? '1 vehicle' : `${n} vehicles`} due for service: ${o.fleetName}`,
@@ -34,7 +34,7 @@ export function renderFleetReportEmail(o: Common & { periodLabel: string; figure
     ${greeting(o.contactName)}
     ${para(`Please find attached the fleet report for ${o.fleetName}, for ${o.periodLabel}: a PDF to read and an Excel file with the same figures.`)}
     ${list(o.figures)}
-    ${para(`If anything does not match your records, reply to this email${o.workshopPhone ? ` or call ${o.workshopPhone}` : ''}.`)}`;
+    ${para(`If anything does not match your records, ${o.workshopPhone ? `call us on ${o.workshopPhone}` : 'please call us'}.`)}`;
   return {
     subject: `Fleet report: ${o.fleetName} (${o.periodLabel})`,
     html: renderEmailLayout({

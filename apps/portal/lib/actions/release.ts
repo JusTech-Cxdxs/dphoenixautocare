@@ -7,6 +7,7 @@ import { allows, refuse, refuseDuringAssist, seeJobCard, NOT_AVAILABLE } from '@
 import { workshopContactFor, writeAuditLog } from '@/lib/workshop-core';
 import { closeJobAlone, requireUser, updateJobCardStatus } from './workshop';
 import { creditStanding } from '@/lib/credit';
+import { creditedOnJobCard } from '@/lib/invoices';
 import { BILLING_SETTINGS_SELECT, ESTIMATE_TOTALS_SELECT, billingOf, jobCardTotals, balanceDue, paidInFull } from '@/lib/estimate-billing';
 import { computeServiceCycle } from '@/lib/vehicle-service-cycle';
 import { readQcAnswers, readQcFinal, releaseBlockers } from '@/lib/workshop/qc-checklist';
@@ -92,7 +93,8 @@ export async function getReleaseView(jobCardId: string): Promise<ReleaseView | n
   const qcPassed = Boolean(q?.passedAt) && notOk === 0;
   const checkIn = j.inventoryItems.filter((i) => i.phase === 'CHECK_IN');
   const back = j.inventoryItems.filter((i) => i.phase === 'RETURN');
-  const total = jobCardTotals(j.estimate, billingOf(j)).total;
+  // Stage 4: approved credit notes lower what is owed.
+  const total = Math.max(0, Math.round((jobCardTotals(j.estimate, billingOf(j)).total - (await creditedOnJobCard(j.id))) * 100) / 100);
   const paid = Math.max(0, j.payments.reduce((s, p) => s + Number(p.amount), 0) - j.refunds.reduce((s, r) => s + Number(r.amount), 0));
   const balance = balanceDue(total, paid);
   const full = paidInFull(paid, total);

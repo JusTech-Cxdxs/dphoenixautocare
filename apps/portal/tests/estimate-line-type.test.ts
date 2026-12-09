@@ -81,12 +81,14 @@ test('the screen: one Type dropdown per line, reached by Tab, Enter moves to the
   assert.match(c, /data-testid=\{`estimate-subtotal-\$\{g\.group\}`\}/);
 });
 
-test('the PDF: a Type column and the subtotals by kind above the discount and VAT', () => {
+test('the PDF: a Group column and the subtotals by customer group above the discount and VAT', () => {
   const props = src('lib/pdf/document-props.ts');
-  assert.match(props, /typeLabel: lineTypeWord\(li\.type\)/);
-  assert.match(props, /subtotalsByType: subtotalRows\(subtotalsByType\(p\.lineItems\.filter\(\(li\) => isCustomerLine\(li\)\)\)\)/);
+  // Stage 4: the customer sees Parts & Services, Labour and Sundry only.
+  assert.match(props, /typeLabel: customerGroupLabel\(li\.type\)/);
+  assert.match(props, /subtotalsByType: customerSubtotalRows\(/);
+  assert.doesNotMatch(props, /lineTypeWord\(/);
   const pdf = src('lib/pdf/estimate-pdf.tsx');
-  assert.match(pdf, />Type<\/Text>/);
+  assert.match(pdf, />Group<\/Text>/);
   const byType = pdf.indexOf('subtotalsByType?.length ? subtotalsByType.map');
   assert.ok(byType > 0, 'the subtotals by kind are drawn');
   assert.ok(byType < pdf.indexOf('{discountAmount ? ('), 'above the discount');

@@ -5,8 +5,8 @@ import { allows, authorize, refuseDuringAssist, seeJobCard } from '@/lib/authz/s
 import { writeAuditLog, workshopContactFor } from '@/lib/workshop-core';
 import { issueDocumentLink } from '@/lib/document-links';
 import { isDocumentKind, type DocumentKind } from '@/lib/document-links-core';
-import { customerWhatsAppUrl, invoiceMessage, receiptMessage } from '@/lib/whatsapp-messages';
-import { BILLING_SETTINGS_SELECT, ESTIMATE_TOTALS_SELECT, balanceDue, billingOf, jobCardTotals } from '@/lib/estimate-billing';
+import { customerWhatsAppUrl } from '@/lib/whatsapp-messages';
+import { INVOICE_WHATSAPP_SELECT, RECEIPT_WHATSAPP_SELECT, invoiceWhatsAppText, receiptWhatsAppText } from '@/lib/whatsapp/document-texts';
 import { customerLinks } from '@/lib/customer-links-core';
 import { websiteBaseUrl } from '@/lib/portal-url';
 import { whatsAppShareUrlFor } from '@ejo/utils/whatsapp';
@@ -56,33 +56,15 @@ async function requireBiller(branchId: string, where: string): Promise<{ id: str
   return user;
 }
 
-const money = (rows: { amount: unknown }[]) => rows.reduce((s, r) => s + Number(r.amount ?? 0), 0);
-
 async function invoiceWhatsApp(invoiceId: string): Promise<string> {
-  const inv = await prisma.invoice.findUnique({
-    where: { id: invoiceId },
-    select: {
-      id: true, invoiceNumber: true, organisationId: true, branchId: true, jobCardId: true, total: true, dueDate: true,
-      customer: { select: { fullName: true, phone: true, altPhone: true, customerType: true } },
-      jobCard: { select: { jobNumber: true, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } },
-    },
-  });
+  const inv = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: INVOICE_WHATSAPP_SELECT });
   if (!inv) throw new WhatsAppError('Invoice not found.');
   await seeJobCard(inv.jobCardId, 'makeWhatsAppMessage');
   const user = await requireBiller(inv.branchId, 'makeWhatsAppMessage');
   if (!whatsAppShareUrlFor([inv.customer.phone, inv.customer.altPhone], 'x')) throw new WhatsAppError(NO_PHONE);
   const pdf = await issueDocumentLink({ organisationId: inv.organisationId, kind: 'INVOICE', recordId: inv.id, createdById: user.id });
-  // What the invoice email says: the total, and the balance after payments less refunds.
-  const total = Number(inv.total);
-  const balance = balanceDue(total, Math.max(0, money(inv.jobCard.payments) - money(inv.jobCard.refunds)));
-  const url = customerWhatsAppUrl(inv.customer, invoiceMessage({
-    customerName: inv.customer.fullName,
-    organisation: String(inv.customer.customerType) === 'ORGANIZATION',
-    invoiceNumber: inv.invoiceNumber,
-    jobNumber: inv.jobCard.jobNumber,
-    total,
-    balance,
-    dueOn: inv.dueDate,
+  // What every copy of the invoice says: the total, less approved credit notes, less what was paid (lib/receipt-money).
+  const url = customerWhatsAppUrl(inv.customer, invoiceWhatsAppText(inv, {
     portalUrl: customerLinks(websiteBaseUrl()).invoice(inv.jobCardId),
     pdfUrl: pdf.url,
     workshop: await workshopContactFor(inv.branchId),
@@ -93,22 +75,7 @@ async function invoiceWhatsApp(invoiceId: string): Promise<string> {
 }
 
 async function receiptWhatsApp(paymentId: string): Promise<string> {
-  const p = await prisma.payment.findUnique({
-    where: { id: paymentId },
-    select: {
-      receiptNumber: true, amount: true, recordedAt: true, jobCardId: true,
-      jobCard: {
-        select: {
-          id: true, jobNumber: true, branchId: true,
-          branch: { select: { businessUnit: { select: { organisationId: true, organisation: { select: BILLING_SETTINGS_SELECT } } } } },
-          estimate: { select: ESTIMATE_TOTALS_SELECT },
-          customer: { select: { fullName: true, phone: true, altPhone: true, customerType: true } },
-          payments: { select: { amount: true, recordedAt: true } },
-          refunds: { select: { amount: true, recordedAt: true } },
-        },
-      },
-    },
-  });
+  const p = await prisma.payment.findUnique({ where: { id: paymentId }, select: RECEIPT_WHATSAPP_SELECT });
   if (!p?.jobCard || !p.receiptNumber) throw new WhatsAppError('This payment has no receipt.');
   const jc = p.jobCard;
   await seeJobCard(jc.id, 'makeWhatsAppMessage');
@@ -116,18 +83,8 @@ async function receiptWhatsApp(paymentId: string): Promise<string> {
   if (!whatsAppShareUrlFor([jc.customer.phone, jc.customer.altPhone], 'x')) throw new WhatsAppError(NO_PHONE);
   const organisationId = jc.branch.businessUnit.organisationId;
   const pdf = await issueDocumentLink({ organisationId, kind: 'RECEIPT', recordId: paymentId, createdById: user.id });
-  // The balance after this payment, as its receipt reads (payments up to it, less refunds by then).
-  const at = new Date(p.recordedAt).getTime();
-  const paidBy = money(jc.payments.filter((x) => new Date(x.recordedAt).getTime() <= at)) - money(jc.refunds.filter((r) => new Date(r.recordedAt).getTime() <= at));
-  const total = jobCardTotals(jc.estimate, billingOf(jc)).total;
-  const url = customerWhatsAppUrl(jc.customer, receiptMessage({
-    customerName: jc.customer.fullName,
-    organisation: String(jc.customer.customerType) === 'ORGANIZATION',
-    receiptNumber: p.receiptNumber,
-    amount: Number(p.amount ?? 0),
-    jobNumber: jc.jobNumber,
-    paidAt: new Date(p.recordedAt),
-    balance: balanceDue(total, paidBy),
+  // The balance as the receipt reads it: as it stood when the payment was recorded (lib/receipt-money).
+  const url = customerWhatsAppUrl(jc.customer, receiptWhatsAppText({ ...p, receiptNumber: p.receiptNumber, jobCard: jc }, {
     pdfUrl: pdf.url,
     workshop: await workshopContactFor(jc.branchId),
   }));

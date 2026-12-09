@@ -14,7 +14,9 @@ export type CustomerJobWorkUpdateEmailOptions = {
 
 /**
  * A work update that says what happened. The rework wording never exposes an
- * internal technician note and never promises a date.
+ * internal technician note and never promises a date. Stage 4: NOT sent in
+ * this edition (parts arriving and rework are internal steps); only when the
+ * organisation switches on Organisation.customerHearsInternalSteps.
  */
 export function renderCustomerJobWorkUpdateEmail(o: CustomerJobWorkUpdateEmailOptions): string {
   const resumed = o.kind === 'RESUMED';
@@ -24,7 +26,7 @@ export function renderCustomerJobWorkUpdateEmail(o: CustomerJobWorkUpdateEmailOp
       ? para(`The parts we were waiting for have arrived, and work on your ${o.vehicleDescription} has started again.`)
       : para(`During our final checks on your ${o.vehicleDescription}, we found something we want to put right before we hand the vehicle back. It has gone back into the workshop for that work.`)}
     ${details([
-      ['Job Card', o.jobNumber],
+      ['Job card', o.jobNumber],
       ['Vehicle', o.vehicleDescription],
       ['Status', resumed ? 'Work in progress' : 'Additional work before hand-over'],
     ])}

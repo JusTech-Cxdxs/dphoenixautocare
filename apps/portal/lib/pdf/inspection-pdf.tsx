@@ -106,22 +106,22 @@ export function InspectionPdf(props: InspectionPdfProps) {
         <View style={styles.ruleThick}>
           {organisation.legalName ? (
             <>
-              <Text style={styles.eyebrow}>LEGAL OPERATIONAL LEDGER / CORPORATE HQ</Text>
+              <Text style={styles.eyebrow}>HEAD OFFICE</Text>
               <Text style={styles.legalName}>{organisation.legalName}</Text>
             </>
           ) : null}
           {organisation.hqAddress ? <Text style={styles.smallMuted}>{organisation.hqAddress}</Text> : null}
           {registrationLine ? <Text style={styles.smallMuted}>{registrationLine}</Text> : null}
-          {organisation.hotlines.length > 0 ? <Text style={styles.smallMuted}>General Hotlines: {organisation.hotlines.join('  |  ')}</Text> : null}
+          {organisation.hotlines.length > 0 ? <Text style={styles.smallMuted}>Phone: {organisation.hotlines.join('  |  ')}</Text> : null}
           {organisation.website ? <Text style={styles.smallMuted}>Website: {organisation.website}</Text> : null}
           {organisation.email ? <Text style={styles.smallMuted}>Email: {organisation.email}</Text> : null}
         </View>
 
         <View style={styles.ruleThin}>
-          <Text style={styles.eyebrow}>EXECUTING FACILITY / BRANCH</Text>
+          <Text style={styles.eyebrow}>BRANCH</Text>
           <Text style={styles.legalName}>{branch.name}</Text>
           {branch.address ? <Text style={styles.smallMuted}>{branch.address}</Text> : null}
-          {branch.hotlines.length > 0 ? <Text style={styles.smallMuted}>Facility Hotlines: {branch.hotlines.join('  |  ')}</Text> : null}
+          {branch.hotlines.length > 0 ? <Text style={styles.smallMuted}>Phone: {branch.hotlines.join('  |  ')}</Text> : null}
           {branch.email ? <Text style={styles.smallMuted}>Email: {branch.email}</Text> : null}
         </View>
 

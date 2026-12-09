@@ -8,7 +8,7 @@ import { moduleOn } from '@/lib/edition';
 import { DPHOENIX } from '@/lib/content/dphoenix';
 
 const HIGHLIGHTS: { title: string; text: string; icon: IconName }[] = [
-  { title: 'Follow every step', text: 'Job Cards and services, from check-in to collection, as it happens.', icon: 'route' },
+  { title: 'Follow every step', text: 'Job cards and services, from check-in to collection, as it happens.', icon: 'route' },
   { title: 'Estimates & payments', text: 'Approve estimates, see what is due, keep every receipt.', icon: 'wallet' },
   // Only while the warranty module is on (lib/edition.ts); filtered out below otherwise.
   { title: 'Warranties', text: 'What is covered, for how long, and how to claim.', icon: 'shield' },
@@ -17,7 +17,7 @@ const HIGHLIGHTS: { title: string; text: string; icon: IconName }[] = [
   { title: 'Talk to a person', text: 'Open a request or complaint; our customer care replies by WhatsApp, email or phone.', icon: 'chat' },
 ].filter((h) => moduleOn('warranty') || h.title !== 'Warranties');
 
-const STEPS = ['Checked in', 'Estimate approved', 'Work in progress', 'Quality check', 'Ready to collect'];
+const STEPS = ['Checked in', 'Estimate approved', 'Work in progress', 'Ready to collect', 'Collected'];
 
 /**
  * The frame of every customer sign-in page (sign in, forgot password, set a
@@ -37,7 +37,7 @@ export function CustomerAuthShell({ title, subtitle, children, footer }: { title
         <div className="ejo-orb-slow pointer-events-none absolute -bottom-32 -left-20 h-80 w-80 rounded-full bg-[var(--ejo-accent)]/15 blur-3xl" aria-hidden="true" />
         <div className="ejo-rise relative flex items-center justify-between gap-4">
           <Wordmark name={siteConfig.companyShortName} size="lg" tone="onDark" />
-          <span className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] font-medium text-white/70">Customer portal</span>
+          <span className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] font-medium text-white/70">CLIENT PORTAL</span>
         </div>
 
         <div className="ejo-rise relative max-w-md" style={{ animationDelay: '80ms' }}>
@@ -89,7 +89,7 @@ export function CustomerAuthShell({ title, subtitle, children, footer }: { title
           <Wordmark name={siteConfig.companyShortName} tone="onDark" />
           <ThemeSwitch tone="onDark" />
         </div>
-        <p className="relative mt-5 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--ejo-accent)]">Customer portal</p>
+        <p className="relative mt-5 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--ejo-accent)]">CLIENT PORTAL</p>
         <p className="relative mt-1 text-lg font-semibold leading-snug">Your vehicle, every step of the way.</p>
       </section>
 

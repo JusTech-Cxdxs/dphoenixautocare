@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { CUSTOMER, SOLO_DESK, SOLO_OWNER, ORGANISATION_SLUG } from './people';
-import { as, open, waitOutcome } from './helpers';
+import { as, open, waitOutcome, expectNoUrlError } from './helpers';
 import { db, freshVehicle } from './db';
 import { WEB } from './customer';
 import { expectStatus, jcForm, recordPayment } from './workflows';
@@ -99,10 +99,12 @@ test('Front Desk examines the vehicle: graded findings, one to the estimate, one
   const line = await db().estimateLineItem.findFirst({ where: { estimate: { jobCardId: J.id }, description: 'Front brake pads worn: 2 mm left' } });
   expect(line, 'the finding is an estimate line').toBeTruthy();
 
-  await finding('Wiper blades streaking').getByRole('button', { name: 'Customer declined' }).click();
+  await finding('Wiper blades streaking').getByRole('button', { name: 'Customer declined' }).dblclick();
   await waitOutcome(page, /status=finding-declined/);
   const declined = await db().jobCardFinding.findFirstOrThrow({ where: { jobCardId: J.id, title: 'Wiper blades streaking' } });
   expect(declined.decision).toBe('DECLINED');
+  expect(await db().auditLog.count({ where: { entityType: 'JobCard', entityId: J.id, action: 'job_card.finding_declined', metadata: { path: ['findingId'], equals: declined.id } } })).toBe(1);
+  expectNoUrlError(page);
   await fitsPhone(page, `${J.url}/examination`);
 });
 
@@ -221,7 +223,7 @@ test('the MD releases with the next service; who and when are kept; the Authorit
   if (cust.customer.phone || cust.customer.altPhone) {
     const text = decodeURIComponent(((await ask.getAttribute('href')) ?? '').split('?text=')[1] ?? '');
     expect(text).toContain(`/feedback/${rel.feedbackToken}`);
-    expect(text).toContain(`How did we do on Job Card ${J.number}?`);
+    expect(text).toContain(`How did we do on job card ${J.number}?`);
   } else {
     await expect(ask).toHaveCount(0);
   }

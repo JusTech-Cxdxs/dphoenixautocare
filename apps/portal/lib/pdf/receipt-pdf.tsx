@@ -90,7 +90,7 @@ export function ReceiptPdf(props: ReceiptPdfProps) {
           {organisation.legalName ? <Text style={styles.legalName}>{organisation.legalName}</Text> : null}
           {organisation.hqAddress ? <Text style={styles.smallMuted}>{organisation.hqAddress}</Text> : null}
           {registrationLine ? <Text style={styles.smallMuted}>{registrationLine}</Text> : null}
-          {organisation.hotlines.length > 0 ? <Text style={styles.smallMuted}>General Hotlines: {organisation.hotlines.join('  |  ')}</Text> : null}
+          {organisation.hotlines.length > 0 ? <Text style={styles.smallMuted}>Phone: {organisation.hotlines.join('  |  ')}</Text> : null}
           {organisation.email ? <Text style={styles.smallMuted}>Email: {organisation.email}</Text> : null}
         </View>
 
@@ -98,7 +98,7 @@ export function ReceiptPdf(props: ReceiptPdfProps) {
           <Text style={styles.eyebrow}>BRANCH</Text>
           <Text style={styles.legalName}>{branch.name}</Text>
           {branch.address ? <Text style={styles.smallMuted}>{branch.address}</Text> : null}
-          {branch.hotlines.length > 0 ? <Text style={styles.smallMuted}>Hotlines: {branch.hotlines.join('  |  ')}</Text> : null}
+          {branch.hotlines.length > 0 ? <Text style={styles.smallMuted}>Phone: {branch.hotlines.join('  |  ')}</Text> : null}
           {branch.email ? <Text style={styles.smallMuted}>Email: {branch.email}</Text> : null}
         </View>
 
@@ -146,9 +146,15 @@ export function ReceiptPdf(props: ReceiptPdfProps) {
 
         <View style={styles.totalsBox}>
           <View style={styles.row}>
-            <Text style={styles.rowLabel}>Total for this Job Card</Text>
+            <Text style={styles.rowLabel}>{props.totalLabel ?? 'Total for this Job Card'}</Text>
             <Text style={styles.rowValue}>{props.totalAmount}</Text>
           </View>
+          {(props.credits ?? []).map((c) => (
+            <View key={c.label} style={styles.row}>
+              <Text style={styles.rowLabel}>{c.label}</Text>
+              <Text style={styles.rowValue}>{c.amount}</Text>
+            </View>
+          ))}
           <View style={styles.row}>
             <Text style={styles.rowLabel}>Paid up to and including this receipt</Text>
             <Text style={styles.rowValue}>{props.paidToDate}</Text>

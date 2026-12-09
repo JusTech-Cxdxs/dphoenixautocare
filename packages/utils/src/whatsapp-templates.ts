@@ -60,42 +60,42 @@ export const WHATSAPP_TEMPLATES = [
   {
     key: 'job_checked_in', name: 'dpa_job_checked_in', category: 'UTILITY', audience: 'customer', header: null,
     when: 'The vehicle is checked in: a new Job Card (also a service that continues as a Job Card).',
-    body: 'Hello {{1}}, thank you for bringing your {{2}} to {{3}}. We have checked it in under {{4}}, and the inspection will start shortly. We will send you the estimate when it is ready.\n\nFollow each step in your customer portal: {{5}}\n\nThank you.',
+    body: 'Hello {{1}}, thank you for bringing your {{2}} to {{3}}. We have checked it in under {{4}}, and the inspection will start shortly. We will send you the estimate when it is ready.\n\nFollow each step in your client portal: {{5}}\n\nThank you.',
     params: [SAMPLE.name, SAMPLE.vehicle, SAMPLE.workshop, SAMPLE.record, SAMPLE.jobLink],
     footer: CUSTOMER_FOOTER,
   },
   {
     key: 'check_in_record', name: 'dpa_check_in_record', category: 'UTILITY', audience: 'customer', header: null,
     when: 'The customer signs the check-in Job Order: their copy (fuel, warning lights, items noted, photos) is in the portal.',
-    body: 'Hello {{1}}, the check-in for your {{2}} under {{3}} is signed. The fuel level, warning lights, the items we noted and the photos are in your customer portal: {{4}}\n\nThank you.',
+    body: 'Hello {{1}}, the check-in for your {{2}} under {{3}} is signed. The fuel level, warning lights, the items we noted and the photos are in your client portal: {{4}}\n\nThank you.',
     params: [SAMPLE.name, SAMPLE.vehicle, SAMPLE.record, SAMPLE.jobLink],
     footer: CUSTOMER_FOOTER,
   },
   {
     key: 'job_work_started', name: 'dpa_job_work_started', category: 'UTILITY', audience: 'customer', header: null,
     when: 'Work starts on the vehicle (the Job Card moves to In progress).',
-    body: 'Hello {{1}}, our technicians have started work on your {{2}} under {{3}}. There is nothing you need to do for now.\n\nFollow each step in your customer portal: {{4}}\n\nThank you.',
+    body: 'Hello {{1}}, work on your {{2}} under {{3}} has started. There is nothing you need to do for now. We will tell you when it is ready for collection.\n\nFollow each step in your client portal: {{4}}\n\nThank you.',
     params: [SAMPLE.name, SAMPLE.vehicle, SAMPLE.record, SAMPLE.jobLink],
     footer: CUSTOMER_FOOTER,
   },
   {
     key: 'job_work_update', name: 'dpa_job_work_update', category: 'UTILITY', audience: 'customer', header: null,
-    when: 'Work resumes after waiting for parts, or the vehicle goes back for more work after its final checks.',
-    body: 'Hello {{1}}, here is an update on your {{2}} under {{3}}.\n\nWhat is happening: {{4}}\n\nThere is nothing you need to do. Follow each step in your customer portal: {{5}}\n\nThank you for your patience.',
+    when: 'Work resumes after waiting for parts, or the vehicle goes back for more work after its final checks. Not sent in this edition: only when "Tell customers about internal steps" is switched on (Organisation, How the workshop runs).',
+    body: 'Hello {{1}}, here is an update on your {{2}} under {{3}}.\n\nWhat is happening: {{4}}\n\nThere is nothing you need to do. Follow each step in your client portal: {{5}}\n\nThank you for your patience.',
     params: [SAMPLE.name, SAMPLE.vehicle, SAMPLE.record, { key: 'update', example: 'the parts we were waiting for have arrived, and work has started again.' }, SAMPLE.jobLink],
     footer: CUSTOMER_FOOTER,
   },
   {
     key: 'job_quality_check', name: 'dpa_job_quality_check', category: 'UTILITY', audience: 'customer', header: null,
-    when: 'The work is done and the vehicle is in final quality checks.',
-    body: 'Hello {{1}}, the work on your {{2}} under {{3}} is finished. Our quality team is now carrying out final checks, including a road test.\n\nFollow each step in your customer portal: {{4}}\n\nWe will let you know when it is ready.',
+    when: 'The work is done and the vehicle is in final quality checks. Not sent in this edition: only when "Tell customers about internal steps" is switched on (Organisation, How the workshop runs).',
+    body: 'Hello {{1}}, the work on your {{2}} under {{3}} is finished. Our quality team is now carrying out final checks, including a road test.\n\nFollow each step in your client portal: {{4}}\n\nWe will let you know when it is ready.',
     params: [SAMPLE.name, SAMPLE.vehicle, SAMPLE.record, SAMPLE.jobLink],
     footer: CUSTOMER_FOOTER,
   },
   {
     key: 'job_completed', name: 'dpa_job_completed', category: 'UTILITY', audience: 'customer', header: null,
-    when: 'The vehicle passes its final quality inspection (Completed), or a Vehicle Service is completed.',
-    body: 'Hello {{1}}, the work on your {{2}} under {{3}} is complete and has passed our final checks. We are preparing it for collection and will send you the collection details shortly.\n\nSee it in your customer portal: {{4}}\n\nThank you.',
+    when: 'A Vehicle Service is completed. A Job Card sends its invoice instead; it sends this only when "Tell customers about internal steps" is switched on (Organisation, How the workshop runs), which is off in this edition.',
+    body: 'Hello {{1}}, the work on your {{2}} under {{3}} is complete. We will send you the collection details shortly.\n\nSee it in your client portal: {{4}}\n\nThank you.',
     params: [SAMPLE.name, SAMPLE.vehicle, SAMPLE.record, SAMPLE.jobLink],
     footer: CUSTOMER_FOOTER,
   },
@@ -137,7 +137,7 @@ export const WHATSAPP_TEMPLATES = [
   {
     key: 'job_closed', name: 'dpa_job_closed', category: 'UTILITY', audience: 'customer', header: null,
     when: 'A Job Card (or Vehicle Service) is closed: the work and payment are settled.',
-    body: 'Hello {{1}}, the job on your {{2}} under {{3}} is now closed. The work and payment are settled, and the full record stays in your customer portal: {{4}}\n\nThank you for choosing {{5}}. We hope to see you again.',
+    body: 'Hello {{1}}, the job on your {{2}} under {{3}} is now closed. The work and payment are settled, and the full record stays in your client portal: {{4}}\n\nThank you for choosing {{5}}. We hope to see you again.',
     params: [SAMPLE.name, SAMPLE.vehicle, SAMPLE.record, SAMPLE.portal, SAMPLE.workshop],
     footer: CUSTOMER_FOOTER,
   },
@@ -146,7 +146,7 @@ export const WHATSAPP_TEMPLATES = [
   {
     key: 'estimate_ready', name: 'dpa_estimate_ready', category: 'UTILITY', audience: 'customer', header: 'DOCUMENT',
     when: 'The Manager-approved estimate is sent to the customer (with the estimate PDF), from the Job Card or a Vehicle Service; also "Send now on WhatsApp" for the estimate.',
-    body: 'Hello {{1}}, the estimate for your {{2}} under {{3}} is ready, with a total of {{4}}.\n\nTo start the work: {{5}}\n\nThe estimate is attached. Approve or decline it here: {{6}}\n\nYou can also answer in your customer portal or call the branch. Thank you.',
+    body: 'Hello {{1}}, the estimate for your {{2}} under {{3}} is ready, with a total of {{4}}.\n\nTo start the work: {{5}}\n\nThe estimate is attached. Approve or decline it here: {{6}}\n\nYou can also answer in your client portal or call the branch. Thank you.',
     params: [SAMPLE.name, SAMPLE.vehicle, SAMPLE.record, { key: 'total', example: '₦116,000.00' }, { key: 'deposit', example: 'a deposit of ₦81,200.00 is needed once you approve.' }, { key: 'link', example: 'https://www.example.com/approve/AbCdEf123' }],
     footer: CUSTOMER_FOOTER,
   },
@@ -155,6 +155,13 @@ export const WHATSAPP_TEMPLATES = [
     when: 'Staff send the customer a secure link to approve or decline the estimate.',
     body: 'Hello {{1}}, here is a secure link to approve the estimate for your {{2}} under {{3}}, or to tell us you do not want the work: {{4}}\n\nEstimate total: {{5}}. The link works once and stops working on {{6}}. Any earlier link no longer works.\n\nThank you.',
     params: [SAMPLE.name, SAMPLE.vehicle, SAMPLE.record, { key: 'link', example: 'https://www.example.com/approve/AbCdEf123' }, { key: 'total', example: '₦116,000.00' }, { key: 'expiresOn', example: '28 November 2026' }],
+    footer: CUSTOMER_FOOTER,
+  },
+  {
+    key: 'estimate_revision', name: 'dpa_estimate_revision', category: 'UTILITY', audience: 'customer', header: null,
+    when: 'Extra work is found after the customer approved the estimate, and the MD has approved it (a revision).',
+    body: 'Hello {{1}}, while working on your {{2}} under {{3}} we found something else that needs attention: {{4}}\n\nThe extra work comes to {{5}}. You only approve the new items; the work you approved before is not affected. Approve or decline it here: {{6}}\n\nThe link works once and stops working on {{7}}.\n\nThank you.',
+    params: [SAMPLE.name, SAMPLE.vehicle, SAMPLE.record, { key: 'reason', example: 'front brake discs worn below the limit.' }, { key: 'added', example: '₦45,000.00' }, { key: 'link', example: 'https://www.example.com/approve/AbCdEf123' }, { key: 'expiresOn', example: '28 November 2026' }],
     footer: CUSTOMER_FOOTER,
   },
   {
@@ -167,7 +174,7 @@ export const WHATSAPP_TEMPLATES = [
   {
     key: 'invoice', name: 'dpa_invoice', category: 'UTILITY', audience: 'customer', header: 'DOCUMENT',
     when: 'An invoice is issued and emailed (on completion, or "Email invoice"); also "Send now on WhatsApp" for the invoice.',
-    body: 'Hello {{1}}, your invoice {{2}} for {{3}} comes to {{4}}.\n\nBalance: {{5}}\n\nThe invoice is attached. See it in your customer portal: {{6}}\n\nThank you for choosing {{7}}. We appreciate your business.',
+    body: 'Hello {{1}}, your invoice {{2}} for {{3}} comes to {{4}}.\n\nBalance: {{5}}\n\nThe invoice is attached. See it in your client portal: {{6}}\n\nThank you for choosing {{7}}. We appreciate your business.',
     params: [SAMPLE.name, { key: 'invoiceNumber', example: 'INV-2026-000012' }, SAMPLE.record, { key: 'total', example: '₦403,125.00' }, { key: 'balance', example: '₦403,125.00 to pay by 20 December 2026.' }, { key: 'link', example: 'https://www.example.com/customer-portal/dashboard/services/jc/abc123/invoice' }, SAMPLE.workshop],
     footer: CUSTOMER_FOOTER,
   },
@@ -197,35 +204,35 @@ export const WHATSAPP_TEMPLATES = [
   {
     key: 'service_reminder', name: 'dpa_service_reminder', category: 'UTILITY', audience: 'customer', header: null,
     when: 'A vehicle is due or past due for its service (Service Tracker reminders, by hand or automatic).',
-    body: 'Hello {{1}}, your {{2}} is {{3}}.\n\nCall us, or see it in your customer portal, to book a convenient day: {{4}}\n\nThank you for choosing {{5}}. We look forward to seeing you.',
+    body: 'Hello {{1}}, your {{2}} is {{3}}.\n\nCall us, or see it in your client portal, to book a convenient day: {{4}}\n\nThank you for choosing {{5}}. We look forward to seeing you.',
     params: [SAMPLE.name, SAMPLE.vehicle, { key: 'due', example: 'due for its service at 85,250 km or 4 December 2026, whichever comes first' }, SAMPLE.portal, SAMPLE.workshop],
     footer: CUSTOMER_FOOTER,
   },
   {
     key: 'welcome', name: 'dpa_welcome', category: 'UTILITY', audience: 'customer', header: null,
-    when: 'A new customer is registered and their customer portal account is opened (the welcome email). The set-password link itself stays in the email.',
-    body: 'Hello {{1}}, welcome to {{2}}. Your customer portal account is ready, so you can follow your vehicles, Job Cards, estimates and payments online.\n\nWe have emailed {{3}} a link to set your password. Then sign in at {{4}}\n\nThank you for choosing us.',
+    when: 'A new customer is registered and their client portal account is opened (the welcome email). The set-password link itself stays in the email.',
+    body: 'Hello {{1}}, welcome to {{2}}. Your client portal account is ready, so you can follow your vehicles, Job Cards, estimates and payments online.\n\nWe have emailed {{3}} a link to set your password. Then sign in at {{4}}\n\nThank you for choosing us.',
     params: [SAMPLE.name, SAMPLE.workshop, { key: 'email', example: 'tolani@example.com' }, { key: 'link', example: 'https://www.example.com/customer-portal/sign-in' }],
     footer: CUSTOMER_FOOTER,
   },
   {
     key: 'support_received', name: 'dpa_support_received', category: 'UTILITY', audience: 'customer', header: null,
-    when: 'A customer’s support request is received (by email, the customer portal or Enyo’s hand-over).',
-    body: 'Hello {{1}}, thank you for contacting {{2}}. We have your request {{3}} about {{4}}, and our team will reply by email and in your customer portal: {{5}}\n\nIf your vehicle is unsafe to drive or you are stranded, please call us now.',
+    when: 'A customer’s support request is received (by email, the client portal or Enyo’s hand-over).',
+    body: 'Hello {{1}}, thank you for contacting {{2}}. We have your request {{3}} about {{4}}, and our team will reply by email and in your client portal: {{5}}\n\nIf your vehicle is unsafe to drive or you are stranded, please call us now.',
     params: [SAMPLE.name, SAMPLE.workshop, { key: 'ticketNumber', example: 'SUP-2026-000031' }, { key: 'subject', example: 'noise from the front wheel' }, { key: 'link', example: 'https://www.example.com/customer-portal/dashboard/support' }],
     footer: CUSTOMER_FOOTER,
   },
   {
     key: 'support_reply', name: 'dpa_support_reply', category: 'UTILITY', audience: 'customer', header: null,
     when: 'Our team (or Enyo, when allowed) replies on a customer’s support request.',
-    body: 'Hello {{1}}, we have replied to your request {{2}} about {{3}}.\n\nOur reply: {{4}}\n\nThe full reply is in your email. You can answer in your customer portal: {{5}}\n\nThank you.',
+    body: 'Hello {{1}}, we have replied to your request {{2}} about {{3}}.\n\nOur reply: {{4}}\n\nThe full reply is in your email. You can answer in your client portal: {{5}}\n\nThank you.',
     params: [SAMPLE.name, { key: 'ticketNumber', example: 'SUP-2026-000031' }, { key: 'subject', example: 'noise from the front wheel' }, { key: 'reply', example: 'We have booked your vehicle in for Monday at 10am. Please bring the spare key.' }, { key: 'link', example: 'https://www.example.com/customer-portal/dashboard/support' }],
     footer: CUSTOMER_FOOTER,
   },
   {
     key: 'customer_announcement', name: 'dpa_customer_announcement', category: 'MARKETING', audience: 'customer', header: null,
     when: 'A broadcast to customers (Notifications → Broadcasts), to customers who chose announcements.',
-    body: 'Hello {{1}}, here is a message from {{2}}, titled “{{3}}”.\n\nIn short: {{4}}\n\nRead it in your customer portal: {{5}}\n\nYou can switch WhatsApp messages off in your customer portal profile.',
+    body: 'Hello {{1}}, here is a message from {{2}}, titled “{{3}}”.\n\nIn short: {{4}}\n\nRead it in your client portal: {{5}}\n\nYou can switch WhatsApp messages off in your client portal profile.',
     params: [SAMPLE.name, SAMPLE.workshop, { key: 'title', example: 'Closed on Monday for the public holiday' }, { key: 'message', example: 'All branches are closed on Monday. Vehicles due for collection that day can be collected on Tuesday.' }, SAMPLE.portal],
     footer: CUSTOMER_FOOTER,
   },
@@ -346,6 +353,7 @@ export const EMAIL_COVERAGE: Record<string, EmailCoverage> = {
   'portal:customer-job-card-closed': { whatsapp: ['job_closed'] },
   'portal:customer-estimate-approved': { whatsapp: ['estimate_ready'] },
   'portal:customer-estimate-approval-link': { whatsapp: ['estimate_approval_link'] },
+  'portal:customer-estimate-revision': { whatsapp: ['estimate_revision'] },
   'portal:customer-approval-reminder': { whatsapp: ['estimate_reminder'] },
   'portal:customer-invoice': { whatsapp: ['invoice'] },
   'portal:customer-payment-received': { whatsapp: ['payment_receipt'] },
@@ -370,6 +378,7 @@ export const EMAIL_COVERAGE: Record<string, EmailCoverage> = {
   'portal:customer-warranty-expiry': { emailOnly: OFF_WARRANTY, off: 'warranty' },
   'website:support': { whatsapp: ['support_received', 'staff_update'], note: 'The customer’s acknowledgement, and the colleague handling the request when the customer replies. A new request goes to the organisation’s shared inbox, which has no phone.' },
   'website:estimate-answer': { whatsapp: ['staff_update'] },
+  'website:customer-job-in-progress': { whatsapp: ['job_work_started'] },
   'website:customer-password-reset': { emailOnly: PASSWORD_ONLY_BY_EMAIL },
 
   // Staff — waiting for them
@@ -453,7 +462,7 @@ export function renderTemplatesDoc(): string {
   out.push('');
   out.push('<!-- Made from packages/utils/src/whatsapp-templates.ts by `npm run whatsapp:templates-doc`. Do not edit by hand: change the catalogue and run it again. -->');
   out.push('');
-  out.push('Every automatic WhatsApp message the portal and the customer portal send. WhatsApp only lets a business start a conversation with a **template Meta has approved**, so each one below must be created in **WhatsApp Manager → Message templates → Create template**, exactly as written: the name, the category, the language, the header, the body (copy it as it is, line breaks included), the footer and a sample for each `{{n}}`. Until a template is approved, its messages are refused by Meta and recorded as failed in **Settings → WhatsApp**; the email still goes.');
+  out.push('Every automatic WhatsApp message the portal and the client portal send. WhatsApp only lets a business start a conversation with a **template Meta has approved**, so each one below must be created in **WhatsApp Manager → Message templates → Create template**, exactly as written: the name, the category, the language, the header, the body (copy it as it is, line breaks included), the footer and a sample for each `{{n}}`. Until a template is approved, its messages are refused by Meta and recorded as failed in **Settings → WhatsApp**; the email still goes.');
   out.push('');
   out.push('- **Language:** English (`en`), unless `WHATSAPP_TEMPLATE_LANGUAGE` says otherwise — create every template in that same language.');
   out.push('- **Header “Document”:** choose *Media → Document* and upload any sample PDF. When the message is sent, the real PDF (the estimate, invoice or receipt) goes in its place, named after its number (for example `INV-2026-000012.pdf`).');

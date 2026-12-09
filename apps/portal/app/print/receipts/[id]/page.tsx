@@ -2,7 +2,8 @@ import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { getReceipt } from '@/lib/actions/invoices';
 import { getOrganisation } from '@/lib/actions/organisation';
-import { balanceDue, billingOf, jobCardTotals } from '@/lib/estimate-billing';
+import { billingOf } from '@/lib/estimate-billing';
+import { receiptMoney } from '@/lib/receipt-money';
 import { DocumentHeader, SignatureBlock, DocumentFooter } from '@/components/print/DocumentHeader';
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { formatDateTime } from '@/lib/utils/format-date';
@@ -24,18 +25,17 @@ function Field({ label, value }: { label: string; value: string }) {
 /**
  * The customer's receipt for one Job Card payment (RCT-number), on the
  * letterhead: what was paid, how, who received it, and what is still due
- * after it (payments up to and including this one, less refunds by then).
+ * after it, as it stood then (lib/receipt-money): the total, credit notes
+ * approved by then, payments up to and including this one, refunds by then.
  */
 export default async function PrintReceiptPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const [payment, organisation] = await orNotFound(Promise.all([getReceipt(id), getOrganisation()]));
   if (!payment?.jobCard || !organisation) notFound();
   const jc = payment.jobCard;
-  const at = new Date(payment.recordedAt).getTime();
-  const paidBy = jc.payments.filter((p) => new Date(p.recordedAt).getTime() <= at).reduce((s, p) => s + Number(p.amount), 0);
-  const refundedBy = jc.refunds.filter((r) => new Date(r.recordedAt).getTime() <= at).reduce((s, r) => s + Number(r.amount), 0);
-  const total = jobCardTotals(jc.estimate, billingOf(jc)).total;
-  const balanceAfter = balanceDue(total, paidBy - refundedBy);
+  // As it stood when this payment was recorded (lib/receipt-money), like the PDF, the emails and the client portal.
+  const m = receiptMoney({ ...jc, vat: billingOf(jc) }, new Date(payment.recordedAt));
+  const balanceAfter = m.balance;
   const customerName = jc.customer.customerType === 'ORGANIZATION' && jc.customer.customerCompany?.companyName ? jc.customer.customerCompany.companyName : jc.customer.fullName;
   const vehicle = [jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ') || 'Vehicle';
 
@@ -70,12 +70,18 @@ export default async function PrintReceiptPage({ params }: { params: Promise<{ i
       <table role="presentation" style={{ width: '100%', borderCollapse: 'collapse', marginTop: '16px', fontSize: '12px' }}>
         <tbody>
           <tr>
-            <td style={{ padding: '4px 0', color: '#475569', width: '60%' }}>Total for this Job Card</td>
-            <td style={{ padding: '4px 0', textAlign: 'right', fontWeight: 700 }}>{naira(total)}</td>
+            <td style={{ padding: '4px 0', color: '#475569', width: '60%' }}>{m.totalLabel}</td>
+            <td style={{ padding: '4px 0', textAlign: 'right', fontWeight: 700 }}>{naira(m.total)}</td>
           </tr>
+          {m.credits.map((c) => (
+            <tr key={c.number}>
+              <td style={{ padding: '4px 0', color: '#475569' }}>Credit note {c.number}</td>
+              <td style={{ padding: '4px 0', textAlign: 'right', fontWeight: 700 }}>−{naira(c.amount)}</td>
+            </tr>
+          ))}
           <tr>
             <td style={{ padding: '4px 0', color: '#475569' }}>Paid up to and including this receipt</td>
-            <td style={{ padding: '4px 0', textAlign: 'right', fontWeight: 700 }}>{naira(Math.round((paidBy - refundedBy) * 100) / 100)}</td>
+            <td style={{ padding: '4px 0', textAlign: 'right', fontWeight: 700 }}>{naira(m.paidToDate)}</td>
           </tr>
           <tr style={{ borderTop: '1.5px solid #0F172A' }}>
             <td style={{ padding: '6px 0', fontWeight: 700 }}>Balance after this payment</td>

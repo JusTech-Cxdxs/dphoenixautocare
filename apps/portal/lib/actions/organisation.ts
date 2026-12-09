@@ -82,6 +82,10 @@ export type UpdateBillingSettingsInput = {
   depositRequired?: boolean;
   /** Whole percent, 1–100; used only while depositRequired is on. */
   depositPercent?: number;
+  /** Stage 4: print a workmanship warranty line on the invoice. Off by default. */
+  invoiceWarrantyOn?: boolean;
+  /** Its wording; blank = the standard line (DEFAULT_WARRANTY_TEXT). */
+  invoiceWarrantyText?: string;
 };
 
 /** Billing & tax: VAT on or off, its rate, the TIN printed on invoices,
@@ -107,16 +111,18 @@ export async function updateBillingSettings(organisationId: string, input: Updat
   if (input.vatEnabled && !vatNumber) {
     throw new OrganisationActionError('Enter the Tax ID (TIN) to print on invoices before switching VAT on.');
   }
-  const before = await prisma.organisation.findUnique({ where: { id: organisationId }, select: { vatEnabled: true, vatRate: true, vatNumber: true, discountApprovalPercent: true, depositRequired: true, depositPercent: true } });
+  const before = await prisma.organisation.findUnique({ where: { id: organisationId }, select: { vatEnabled: true, vatRate: true, vatNumber: true, discountApprovalPercent: true, depositRequired: true, depositPercent: true, invoiceWarrantyOn: true, invoiceWarrantyText: true } });
   if (!before) throw new OrganisationActionError('Organisation not found.');
   const depositRequired = input.depositRequired ?? before.depositRequired;
   const depositPercent = input.depositPercent ?? before.depositPercent;
   if (!Number.isInteger(depositPercent) || depositPercent < 1 || depositPercent > 100) {
     throw new OrganisationActionError('Enter the deposit as a whole percentage between 1 and 100.');
   }
+  const invoiceWarrantyOn = input.invoiceWarrantyOn ?? before.invoiceWarrantyOn;
+  const invoiceWarrantyText = input.invoiceWarrantyText === undefined ? before.invoiceWarrantyText : input.invoiceWarrantyText.replace(/\s+/g, ' ').trim().slice(0, 400) || null;
   await prisma.organisation.update({
     where: { id: organisationId },
-    data: { vatEnabled: input.vatEnabled, vatRate, vatNumber, discountApprovalPercent: threshold, depositRequired, depositPercent },
+    data: { vatEnabled: input.vatEnabled, vatRate, vatNumber, discountApprovalPercent: threshold, depositRequired, depositPercent, invoiceWarrantyOn, invoiceWarrantyText },
   });
   await writeAuditLog({
     userId: user.id,
@@ -124,13 +130,13 @@ export async function updateBillingSettings(organisationId: string, input: Updat
     entityType: 'Organisation',
     entityId: organisationId,
     metadata: {
-      from: { vatEnabled: before.vatEnabled, vatRate: Number(before.vatRate), vatNumber: before.vatNumber, discountApprovalPercent: before.discountApprovalPercent, depositRequired: before.depositRequired, depositPercent: before.depositPercent },
-      to: { vatEnabled: input.vatEnabled, vatRate, vatNumber, discountApprovalPercent: threshold, depositRequired, depositPercent },
+      from: { vatEnabled: before.vatEnabled, vatRate: Number(before.vatRate), vatNumber: before.vatNumber, discountApprovalPercent: before.discountApprovalPercent, depositRequired: before.depositRequired, depositPercent: before.depositPercent, invoiceWarrantyOn: before.invoiceWarrantyOn, invoiceWarrantyText: before.invoiceWarrantyText },
+      to: { vatEnabled: input.vatEnabled, vatRate, vatNumber, discountApprovalPercent: threshold, depositRequired, depositPercent, invoiceWarrantyOn, invoiceWarrantyText },
     },
   });
 }
 
-export type WorkshopRulesInput = { estimateNeedsMdApproval: boolean; frontDeskSeesMoney: boolean; frontDeskActsAsSupervisor?: boolean; qcBy?: string };
+export type WorkshopRulesInput = { estimateNeedsMdApproval: boolean; frontDeskSeesMoney: boolean; frontDeskActsAsSupervisor?: boolean; qcBy?: string; /** Stage 4: tell customers about internal steps (QC, road test, rework, parts). Off in this edition. */ customerHearsInternalSteps?: boolean };
 
 /**
  * How the workshop runs, for a two-person business: whether an estimate
@@ -144,10 +150,10 @@ export async function updateWorkshopRules(organisationId: string, input: Worksho
   const principal = await getPrincipal();
   if (!(await inMyOrganisation(organisationId))) throw new OrganisationActionError('Organisation not found.');
   if (!principal.isSuperAdmin && !principal.roleSlugs.includes('owner')) throw new OrganisationActionError('Only the Owner / MD can change these settings.');
-  const before = await prisma.organisation.findUnique({ where: { id: organisationId }, select: { estimateNeedsMdApproval: true, frontDeskSeesMoney: true, frontDeskActsAsSupervisor: true, qcBy: true } });
+  const before = await prisma.organisation.findUnique({ where: { id: organisationId }, select: { estimateNeedsMdApproval: true, frontDeskSeesMoney: true, frontDeskActsAsSupervisor: true, qcBy: true, customerHearsInternalSteps: true } });
   if (!before) throw new OrganisationActionError('Organisation not found.');
-  const to = { estimateNeedsMdApproval: input.estimateNeedsMdApproval === true, frontDeskSeesMoney: input.frontDeskSeesMoney === true, frontDeskActsAsSupervisor: input.frontDeskActsAsSupervisor ?? before.frontDeskActsAsSupervisor, qcBy: input.qcBy === 'FRONT_DESK' || input.qcBy === 'MD' ? input.qcBy : before.qcBy };
-  if (before.estimateNeedsMdApproval === to.estimateNeedsMdApproval && before.frontDeskSeesMoney === to.frontDeskSeesMoney && before.frontDeskActsAsSupervisor === to.frontDeskActsAsSupervisor && before.qcBy === to.qcBy) return;
+  const to = { estimateNeedsMdApproval: input.estimateNeedsMdApproval === true, frontDeskSeesMoney: input.frontDeskSeesMoney === true, frontDeskActsAsSupervisor: input.frontDeskActsAsSupervisor ?? before.frontDeskActsAsSupervisor, qcBy: input.qcBy === 'FRONT_DESK' || input.qcBy === 'MD' ? input.qcBy : before.qcBy, customerHearsInternalSteps: input.customerHearsInternalSteps ?? before.customerHearsInternalSteps };
+  if (before.estimateNeedsMdApproval === to.estimateNeedsMdApproval && before.frontDeskSeesMoney === to.frontDeskSeesMoney && before.frontDeskActsAsSupervisor === to.frontDeskActsAsSupervisor && before.qcBy === to.qcBy && before.customerHearsInternalSteps === to.customerHearsInternalSteps) return;
   await prisma.organisation.update({ where: { id: organisationId }, data: to });
   await writeAuditLog({ userId: user.id, action: 'organisation.workshop_rules_updated', entityType: 'Organisation', entityId: organisationId, metadata: { from: before, to } });
 }

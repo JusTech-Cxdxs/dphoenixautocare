@@ -15,7 +15,10 @@ import { APPROVED_VIA_LABEL } from '@/lib/customer-approval';
 import { ApprovalLinkPanel } from '@/components/ApprovalLinkPanel';
 import { recordCustomerApprovalByPhoneFormAction } from '@/lib/actions/customer-approval-form-handlers';
 import { canIssueInvoices, getJobCardInvoice } from '@/lib/actions/invoices';
+import { creditedOnJobCard } from '@/lib/invoices';
 import { emailInvoiceFormAction, issueInvoiceFormAction } from '@/lib/actions/invoices-form-handlers';
+import { listCreditNotes } from '@/lib/actions/credit-notes';
+import { CreditNotesPanel } from '@/components/CreditNotesPanel';
 import { getJobCardBilling } from '@/lib/actions/estimate-billing';
 import { JobCardBillingPanel } from '@/components/JobCardBillingPanel';
 import { humanizeAction } from '@/lib/humanize-action';
@@ -71,14 +74,16 @@ import { getExamination } from '@/lib/actions/examination';
 import { listRepairs } from '@/lib/actions/repairs';
 import { getQualityCheck } from '@/lib/actions/quality-check';
 import { JobWorkCards } from '@/components/JobWorkCards';
+import { revisionName, revisionStatusLabel } from '@/lib/workshop/revisions';
 import { WhatsAppLink } from '@/components/WhatsAppLink';
 import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
 import { SendEstimatePanel } from '@/components/SendEstimatePanel';
 import { whatsAppConfigured } from '@/lib/whatsapp/send';
-import { JOB_CARD_NOTICES, customerCanWhatsApp, customerWhatsAppUrl, jobCardNoticeMessage, readyForCollectionMessage, refundMessage, type JobCardNotice } from '@/lib/whatsapp-messages';
+import { jobCardNoticesFor, customerCanWhatsApp, customerWhatsAppUrl, jobCardNoticeMessage, readyForCollectionMessage, refundMessage, type JobCardNotice } from '@/lib/whatsapp-messages';
 import { workshopContactFor } from '@/lib/workshop-core';
 import { websiteBaseUrl } from '@/lib/portal-url';
 import { customerLinks } from '@/lib/customer-links-core';
+import { SaveForm } from '@/components/SaveForm';
 
 // Switched per edition (the D'Phoenix Autocare edition has no Store, Warranty
 // or outside-purchase approvals): their parts of this page are hidden, the
@@ -233,6 +238,8 @@ function formatAuditDetail(entry: { action: string; metadata: unknown }): string
     case 'estimate.discount_set':
     case 'estimate.line_discount_set':
       return [typeof meta.description === 'string' ? `"${meta.description}"` : null, typeof meta.to === 'number' ? formatNaira(meta.to) : null, typeof meta.reason === 'string' ? `Reason: ${meta.reason}` : null].filter(Boolean).join(' — ') || null;
+    case 'estimate.customer_notified':
+      return typeof meta.total === 'number' ? `total ${formatNaira(meta.total)}` : null;
     case 'estimate.discount_approved':
       return typeof meta.amount === 'number' ? `${formatNaira(meta.amount)}${typeof meta.percentOfSubtotal === 'number' ? ` (${meta.percentOfSubtotal}%)` : ''}` : null;
     case 'invoice.issued':
@@ -457,11 +464,11 @@ export default async function JobCardDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ status?: string; error?: string; editLineId?: string; editStatus?: string; technician?: string }>;
+  searchParams: Promise<{ status?: string; error?: string; paymentError?: string; editLineId?: string; editStatus?: string; technician?: string }>;
 }) {
   await guardAnyPage(['workshop.view'], '/workshop');
   const { id } = await params;
-  const { status, error, editLineId, editStatus, technician: technicianParam } = await searchParams;
+  const { status, error, paymentError, editLineId, editStatus, technician: technicianParam } = await searchParams;
   // Round 1: everything that needs only the id, in parallel (each database
   // round trip crosses regions). An id the viewer can't see is a 404.
   if (!(await jobCardVisible(id, 'page'))) notFound();
@@ -484,6 +491,7 @@ export default async function JobCardDetailPage({
     getRecycleBinOffer('JobCard', id),
   ]);
   const invoice = await getJobCardInvoice(id).catch(() => null);
+  const creditNotes = invoice ? await listCreditNotes(invoice.id).catch(() => null) : null;
   if (!jobCard) notFound();
   // The one-person workshop: a person who runs jobs alone has every step of
   // this job on their screen, as the platform's Master Administrator does.
@@ -587,6 +595,9 @@ export default async function JobCardDetailPage({
   // The deposit before work starts: the one rule (none when switched off, never for an organisation).
   const deposit = depositDueOn(estimateTotal, jobCard.branch.businessUnit.organisation, jobCard.customer.customerType);
   const minimumDeposit = deposit.amount;
+  // Stage 4: approved credit notes lower what is owed (the invoice itself never changes),
+  // as in the payment check, the release and the close.
+  const owedTotal = Math.max(0, Math.round((estimateTotal - (await creditedOnJobCard(id))) * 100) / 100);
   const depositPct = Math.round(deposit.fraction * 100);
   // The same figures on the lines as shown (a draft Store Part line follows its part's price).
   const liveTotals = jobCardTotals(estimate ? { discountAmount: estimate.discountAmount, vatRate: estimate.vatRate, lineItems: estimateLineItems.map((li: (typeof estimateLineItems)[number]) => ({ amount: getLiveLineAmount(li), billTo: li.billTo, discountAmount: li.discountAmount })) } : null, billingSettings);
@@ -604,7 +615,7 @@ export default async function JobCardDetailPage({
         : 'REFUND_DUE'
       : paymentsTotal <= 0
       ? 'AWAITING_PAYMENT'
-      : estimateTotal > 0 && paidInFull(paymentsTotal, estimateTotal)
+      : estimateTotal > 0 && paidInFull(paymentsTotal, owedTotal)
         ? 'PAID_IN_FULL'
         : estimateTotal > 0 && minimumDeposit > 0 && paidInFull(paymentsTotal, minimumDeposit)
           ? 'DEPOSIT_MET'
@@ -617,8 +628,8 @@ export default async function JobCardDetailPage({
   // Check-out is only offered once payments cover the total (the same rule
   // the server enforces). A Job Card with nothing owed counts as paid.
   // CLOSED is never offered here; it goes through the close request flow.
-  const isPaidInFull = paidInFull(paymentsTotal, estimateTotal);
-  const outstanding = Math.max(0, Math.round((estimateTotal - paymentsTotal) * 100) / 100);
+  const isPaidInFull = paidInFull(paymentsTotal, owedTotal);
+  const outstanding = Math.max(0, Math.round((owedTotal - paymentsTotal) * 100) / 100);
   // An organisation on credit leaves with a balance once invoiced, within its
   // credit limit; a Job Card a Manager has closed has had that decision.
   const credit = !isPaidInFull && !isCancelled && jobCard.customer.customerType === 'ORGANIZATION' ? await creditStanding(id, outstanding) : null;
@@ -635,16 +646,17 @@ export default async function JobCardDetailPage({
   // (lib/actions/whatsapp makeWhatsAppMessage). No usable phone, no button.
   const canWhatsApp = customerCanWhatsApp(jobCard.customer);
   // The status notice the customer was emailed for where the Job Card is now (checked in … closed), as WhatsApp.
-  const noticeKind = (JOB_CARD_NOTICES as readonly string[]).includes(jobCard.status) ? (jobCard.status as JobCardNotice) : null;
+  // The internal steps (quality check, passed) only when the organisation tells customers about them (off in this edition).
+  const noticeKind = (jobCardNoticesFor(jobCard.branch.businessUnit.organisation.customerHearsInternalSteps === true) as readonly string[]).includes(jobCard.status) ? (jobCard.status as JobCardNotice) : null;
   const noticeWhatsApp = noticeKind
     ? customerWhatsAppUrl(jobCard.customer, jobCardNoticeMessage({ notice: noticeKind, customerName: jobCard.customer.fullName, organisation: asOrganisation, vehicle: waVehicle, jobNumber: jobCard.jobNumber, collectedByName: jobCard.collectedByName ?? null, portalUrl: customerLinks(websiteBaseUrl()).jobCard(jobCard.id), workshop: workshopContact }))
     : null;
-  const NOTICE_LABEL: Record<JobCardNotice, string> = { CHECKED_IN: 'Checked in', IN_PROGRESS: 'Work started', QUALITY_CHECK: 'Quality check', COMPLETED: 'Completed', CHECKED_OUT: 'Collected', CANCELLED: 'Cancelled', CLOSED: 'Closed' };
+  const NOTICE_LABEL: Record<JobCardNotice, string> = { CHECKED_IN: 'Checked in', IN_PROGRESS: 'Work started', QUALITY_CHECK: 'Final checks', COMPLETED: 'Checks passed', CHECKED_OUT: 'Collected', CANCELLED: 'Cancelled', CLOSED: 'Closed' };
   // A refund, as its receipt email (there is no refund PDF): Finance, who records refunds.
   const refundWhatsApp = (r: { referenceNumber: string; amount: unknown; method: string; recordedAt: Date }) => {
     const refundedBy = refunds.filter((x: (typeof refunds)[number]) => new Date(x.recordedAt).getTime() <= new Date(r.recordedAt).getTime()).reduce((sum: number, x: (typeof refunds)[number]) => sum + Number(x.amount ?? 0), 0);
     const owedBack = jobCard.status === 'CANCELLED' || approvedCancellation ? paymentsTotal : Math.max(0, paymentsTotal - estimateTotal);
-    return customerWhatsAppUrl(jobCard.customer, refundMessage({ customerName: jobCard.customer.fullName, organisation: asOrganisation, referenceNumber: r.referenceNumber, recordLabel: 'Job Card', recordNumber: jobCard.jobNumber, amount: Number(r.amount ?? 0), method: r.method, refundedAt: new Date(r.recordedAt), remaining: Math.max(0, Math.round((owedBack - refundedBy) * 100) / 100), workshop: workshopContact }));
+    return customerWhatsAppUrl(jobCard.customer, refundMessage({ customerName: jobCard.customer.fullName, organisation: asOrganisation, referenceNumber: r.referenceNumber, recordLabel: 'job card', recordNumber: jobCard.jobNumber, amount: Number(r.amount ?? 0), method: r.method, refundedAt: new Date(r.recordedAt), remaining: Math.max(0, Math.round((owedBack - refundedBy) * 100) / 100), workshop: workshopContact }));
   };
   // The customer's own answer to the estimate (approved by link, portal, phone or at the counter; or declined).
   const awaitingAnswer = jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' && estimate?.status === 'MANAGER_APPROVED' && Boolean(estimate.customerNotifiedAt) && !estimate.customerApprovedAt;
@@ -715,6 +727,11 @@ export default async function JobCardDetailPage({
       {status === 'invoice-issued' ? (
         <div className="mb-6 max-w-xl">
           <FormFeedbackBanner kind="success" message="Invoice issued — the customer has been emailed a copy if they have an email address." />
+        </div>
+      ) : null}
+      {status === 'credit-note-asked' || status === 'credit-note-approved' || status === 'credit-note-declined' ? (
+        <div className="mb-6 max-w-xl">
+          <FormFeedbackBanner kind="success" message={status === 'credit-note-asked' ? 'The credit note is with the MD for approval. They have been told.' : status === 'credit-note-approved' ? 'Credit note approved. What the customer owes on the invoice is lower by that amount.' : 'Credit note declined. The invoice is unchanged.'} />
         </div>
       ) : null}
       {status === 'invoice-emailed' ? (
@@ -1047,9 +1064,31 @@ export default async function JobCardDetailPage({
                       align="right"
                     />
                   ) : null}
+                  {estimate.status === 'MANAGER_APPROVED' && estimate.customerApprovedAt && jobCard.customer.customerType === 'ORGANIZATION' && !invoice ? (
+                    // Stage 4: the fleet customer's proforma invoice (not a tax invoice), from the estimate the customer approved.
+                    <a href={`/print/job-cards/${jobCard.id}/estimate?variant=proforma`} target="_blank" rel="noopener" data-testid="proforma-print"
+                      className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-xs font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]">
+                      Proforma invoice
+                    </a>
+                  ) : null}
                 </div>
               ) : null}
             </div>
+
+            {estimate && estimate.status === 'MANAGER_APPROVED' && estimate.customerApprovedAt ? (() => {
+              // Stage 4: extra work found after the customer approved: a revision (approved lines never change).
+              const openRev = estimate.revisions.find((r: { status: string }) => ['DRAFT', 'SUBMITTED', 'MD_APPROVED'].includes(r.status));
+              return (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2" data-testid="estimate-revisions-bar">
+                  <p className="text-sm text-[var(--ejo-text)]">
+                    {openRev ? <>{revisionName(openRev.number)}: {revisionStatusLabel(openRev.status).toLowerCase()} ({openRev.reason})</> : estimate.revisions.length ? <>{estimate.revisions.length} revision{estimate.revisions.length === 1 ? '' : 's'} so far.</> : <>Extra work found? Add it as a revision: the approved lines stay as they are.</>}
+                  </p>
+                  <LoadingLink href={`/workshop/job-cards/${jobCard.id}/revisions`} className="inline-flex min-h-10 items-center rounded-full border border-[var(--ejo-border)] px-3 text-sm font-semibold text-[var(--ejo-text)]" data-testid="estimate-revisions-open">
+                    {openRev ? 'Open the revision' : estimate.revisions.length ? 'Versions and extra work' : 'Extra work found'}
+                  </LoadingLink>
+                </div>
+              );
+            })() : null}
 
             {useEstimateEditor ? (
               // Writing the estimate: the whole of it on one screen, saved in one step.
@@ -1448,7 +1487,7 @@ export default async function JobCardDetailPage({
                 {estimate.customerApprovedAt ? (
                   <p className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-success)]/40 bg-[var(--ejo-success)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]">
                     <span className="font-medium">Approved by the customer</span> — {APPROVED_VIA_LABEL[estimate.customerApprovedVia ?? ''] ?? 'recorded'}
-                    {estimate.customerApprovedVia === 'PHONE' && estimate.customerApprovedByStaff ? ` (taken by ${estimate.customerApprovedByStaff.fullName})` : ''} on {formatDateTime(estimate.customerApprovedAt)}.
+                    {(estimate.customerApprovedVia === 'PHONE' || estimate.customerApprovedVia === 'WHATSAPP') && estimate.customerApprovedByStaff ? ` (taken by ${estimate.customerApprovedByStaff.fullName})` : ''} on {formatDateTime(estimate.customerApprovedAt)}.
                     {estimate.customerApprovalNote ? ` ${estimate.customerApprovalNote}` : ''}
                     {jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' && minimumDeposit > 0 ? ` The work starts once the deposit (${formatNaira(minimumDeposit)}) is recorded.` : ''}
                   </p>
@@ -1470,16 +1509,21 @@ export default async function JobCardDetailPage({
                       </div>
                     ) : null}
                     <details className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2">
-                      <summary className="cursor-pointer text-xs font-medium text-[var(--ejo-text)]">Customer approved by phone</summary>
-                      <form action={recordCustomerApprovalByPhoneFormAction} className="mt-2 space-y-2">
+                      <summary className="cursor-pointer text-xs font-medium text-[var(--ejo-text)]">Customer approved by phone or WhatsApp</summary>
+                      <SaveForm action={recordCustomerApprovalByPhoneFormAction} className="mt-2 space-y-2">
                         <FormPendingOverlay />
                         <input type="hidden" name="jobCardId" value={jobCard.id} />
-                        <label htmlFor="jc-spoke-with" className="block text-xs font-medium text-[var(--ejo-text-muted)]">Who did you speak with?</label>
+                        <fieldset className="flex flex-wrap gap-3 text-xs text-[var(--ejo-text)]">
+                          <legend className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">How did they approve?</legend>
+                          <label className="inline-flex min-h-10 items-center gap-1.5"><input type="radio" name="via" value="PHONE" defaultChecked /> By phone</label>
+                          <label className="inline-flex min-h-10 items-center gap-1.5"><input type="radio" name="via" value="WHATSAPP" /> On WhatsApp</label>
+                        </fieldset>
+                        <label htmlFor="jc-spoke-with" className="block text-xs font-medium text-[var(--ejo-text-muted)]">Who approved? (name)</label>
                         <input id="jc-spoke-with" name="spokeWith" required minLength={2} maxLength={120} defaultValue={jobCard.customer.fullName} className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-2 py-2 text-xs text-[var(--ejo-text)]" />
                         <input name="note" maxLength={500} placeholder="Note (optional), e.g. the time of the call" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-2 py-2 text-xs text-[var(--ejo-text)]" />
                         <p className="text-[11px] text-[var(--ejo-text-muted)]">Recorded with your name. {minimumDeposit > 0 ? `The work starts once the deposit (${formatNaira(minimumDeposit)}) is paid.` : 'No deposit applies, so the Job Card moves to In Progress at once.'}</p>
-                        <SubmitButton label="Record approval by phone" pendingLabel="Recording…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90" />
-                      </form>
+                        <SubmitButton label="Record the approval" pendingLabel="Recording…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90" />
+                      </SaveForm>
                     </details>
                   </>
                 ) : null}
@@ -1494,7 +1538,7 @@ export default async function JobCardDetailPage({
           {WARRANTY_ON ? <WarrantyList warranties={warranties} title="Warranties issued" /> : null}
 
           {invoice || (invoiceable && mayInvoice) ? (
-            <div className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6" data-testid="invoice-panel">
+            <div id="invoice" className="scroll-mt-20 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6" data-testid="invoice-panel">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Invoice</h2>
                 {invoice ? <span className="font-mono text-sm font-semibold text-[var(--ejo-text)]" data-testid="invoice-number">{invoice.invoiceNumber}</span> : null}
@@ -1509,23 +1553,29 @@ export default async function JobCardDetailPage({
                       Print invoice
                     </a>
                     {mayInvoice && jobCard.customer.email ? (
-                      <form action={emailInvoiceFormAction}>
+                      <SaveForm action={emailInvoiceFormAction}>
                         <FormPendingOverlay />
                         <input type="hidden" name="jobCardId" value={jobCard.id} />
                         <input type="hidden" name="invoiceId" value={invoice.id} />
                         <SubmitButton label="Email invoice" pendingLabel="Sending…" className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-xs font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]" />
-                      </form>
+                      </SaveForm>
                     ) : null}
                     {mayInvoice && canWhatsApp ? <WhatsAppSendButton prepare={{ document: { kind: 'INVOICE', id: invoice.id } }} testId="invoice-whatsapp" sendNow={whatsAppConfigured()} /> : null}
                   </div>
+                  {creditNotes ? (
+                    <CreditNotesPanel
+                      jobCardId={jobCard.id} invoiceId={invoice.id} rows={creditNotes.rows} mayAsk={creditNotes.mayAsk} mayApprove={creditNotes.mayApprove} credited={creditNotes.credited}
+                      left={Math.max(0, Math.round((Number(invoice.total) - creditNotes.rows.filter((r) => r.status !== 'DECLINED').reduce((t, r) => t + r.amount, 0)) * 100) / 100)}
+                    />
+                  ) : null}
                 </>
               ) : (
-                <form action={issueInvoiceFormAction} className="mt-2">
+                <SaveForm action={issueInvoiceFormAction} className="mt-2">
                   <FormPendingOverlay />
                   <input type="hidden" name="jobCardId" value={jobCard.id} />
                   <p className="mb-2 text-xs text-[var(--ejo-text-muted)]">The work is finished but no invoice has been issued yet. Issuing one fixes its figures as they are now and emails the customer a copy.</p>
                   <SubmitButton label="Issue invoice" pendingLabel="Issuing…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white hover:opacity-90" />
-                </form>
+                </SaveForm>
               )}
             </div>
           ) : null}
@@ -1604,7 +1654,8 @@ export default async function JobCardDetailPage({
                         : 'No deposit applies. A payment here counts as the customer’s approval, and the Job Card moves to In Progress.'}
                     {' '}Pick a suggested amount or choose &quot;Other&quot; to enter a different one.
                   </p>
-                  <form key={payments.length} action={recordPaymentFormAction} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {paymentError ? <div id="payment-error" className="mt-3 scroll-mt-24"><FormFeedbackBanner kind="error" message={paymentError} /></div> : null}
+                  <SaveForm key={payments.length} action={recordPaymentFormAction} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <IdempotencyKey />
                     <input type="hidden" name="jobCardId" value={jobCard.id} />
                     <FormPendingOverlay />
@@ -1637,7 +1688,7 @@ export default async function JobCardDetailPage({
                       pendingLabel="Recording…"
                       className="col-span-full min-h-11 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-2 text-xs font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]"
                     />
-                  </form>
+                  </SaveForm>
                 </>
               ) : null}
             </div>
@@ -1924,7 +1975,7 @@ export default async function JobCardDetailPage({
                 {nextSteps
                   .filter((to) => !runsAlone && to !== 'CHECKED_OUT' && !isReworkTransition(jobCard.status, to))
                   .map((to) => (
-                    <form key={to} action={updateJobCardStatusFormAction}>
+                    <SaveForm key={to} action={updateJobCardStatusFormAction}>
                       <FormPendingOverlay />
                       <input type="hidden" name="jobCardId" value={jobCard.id} />
                       <input type="hidden" name="status" value={to} />
@@ -1933,7 +1984,7 @@ export default async function JobCardDetailPage({
                         pendingLabel="Saving…"
                         className="w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white hover:opacity-90"
                       />
-                    </form>
+                    </SaveForm>
                   ))}
 
                 {/* Releasing a finished job is the MD's, on the release page (QC, payment, who and when). Only a cancelled job is handed back here. */}
@@ -1954,7 +2005,7 @@ export default async function JobCardDetailPage({
                         : `Payment must be completed in full before check-out — ${formatNaira(outstanding)} outstanding.`}
                     </p>
                   ) : (
-                    <form action={updateJobCardStatusFormAction} className="space-y-2">
+                    <SaveForm action={updateJobCardStatusFormAction} className="space-y-2">
                       <FormPendingOverlay />
                       <input type="hidden" name="jobCardId" value={jobCard.id} />
                       <input type="hidden" name="status" value="CHECKED_OUT" />
@@ -1975,7 +2026,7 @@ export default async function JobCardDetailPage({
                         pendingLabel="Checking out…"
                         className="w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-4 py-2 text-sm font-medium text-white hover:opacity-90"
                       />
-                    </form>
+                    </SaveForm>
                   )
                 ) : null}
 
@@ -1984,7 +2035,7 @@ export default async function JobCardDetailPage({
                     <summary className="cursor-pointer text-xs font-medium text-[var(--ejo-text)]">
                       {jobCard.status === 'QUALITY_CHECK' ? 'Failed quality check? Send back for rework' : 'Failed road test? Send back for rework'}
                     </summary>
-                    <form action={updateJobCardStatusFormAction} className="mt-2 space-y-2">
+                    <SaveForm action={updateJobCardStatusFormAction} className="mt-2 space-y-2">
                       <FormPendingOverlay />
                       <input type="hidden" name="jobCardId" value={jobCard.id} />
                       <input type="hidden" name="status" value="IN_PROGRESS" />
@@ -2005,7 +2056,7 @@ export default async function JobCardDetailPage({
                         pendingLabel="Sending back…"
                         className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)] px-4 py-2 text-sm font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-warning)]/10"
                       />
-                    </form>
+                    </SaveForm>
                   </details>
                 ) : null}
 

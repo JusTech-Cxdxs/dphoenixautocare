@@ -18,9 +18,9 @@ export type CustomerCollectionOverdueEmailOptions = {
 export function renderCustomerCollectionOverdueEmail(o: CustomerCollectionOverdueEmailOptions): string {
   const bodyHtml = html`
     ${greeting(o.customerName)}
-    ${para(`Job Card ${o.jobNumber} for your ${o.vehicleDescription} was cancelled ${o.daysSinceCancellationLabel} ago, and the vehicle is still with us at ${o.branchName || 'the branch'}. Please arrange to collect it as soon as you can.`)}
+    ${para(`Job card ${o.jobNumber} for your ${o.vehicleDescription} was cancelled ${o.daysSinceCancellationLabel} ago, and the vehicle is still with us at ${o.branchName || 'the branch'}. Please arrange to collect it as soon as you can.`)}
     ${details([
-      ['Job Card', o.jobNumber],
+      ['Job card', o.jobNumber],
       ['Vehicle', o.vehicleDescription],
       ['Cancelled', `${o.daysSinceCancellationLabel} ago`],
       ['Reminder', `${ordinal(Math.max(1, o.reminderNumber))} reminder`],
@@ -34,7 +34,7 @@ export function renderCustomerCollectionOverdueEmail(o: CustomerCollectionOverdu
     status: { label: 'Collection needed', tone: 'warning' },
     heading: 'Please collect your vehicle',
     bodyHtml,
-    ctaLabel: 'View in customer portal',
+    ctaLabel: 'Open your client portal',
     ctaUrl: o.dashboardUrl,
     audience: 'customer',
   });

@@ -94,7 +94,7 @@ export default async function VehiclePage({ params }: { params: Promise<{ id: st
         <SectionTitle icon="wrench" title="Service history" />
         {history.length ? (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">{history.map((i, idx) => <ServiceCard key={i.id} item={i} delay={Math.min(idx, 8) * 40} />)}</div>
-        ) : <EmptyState icon="wrench" title="No visits yet" text="This vehicle’s Job Cards and services will appear here." />}
+        ) : <EmptyState icon="wrench" title="No visits yet" text="This vehicle’s job cards and services will appear here." />}
       </section>
     </div>
   );

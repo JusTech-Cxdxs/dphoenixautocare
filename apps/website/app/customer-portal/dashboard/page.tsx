@@ -129,7 +129,7 @@ export default async function CustomerOverviewPage() {
 
   const tiles: { label: string; value: number; format: 'naira' | 'number' | 'days'; suffix?: string; icon: IconName; hint: string }[] = [
     { label: `Spent in ${year}`, value: Math.max(0, spentThisYear), format: 'naira', icon: 'wallet', hint: 'Payments less refunds' },
-    { label: `Visits in ${year}`, value: visitsThisYear, format: 'number', icon: 'wrench', hint: 'Job Cards and services' },
+    { label: `Visits in ${year}`, value: visitsThisYear, format: 'number', icon: 'wrench', hint: 'Job cards and services' },
     { label: 'Vehicles', value: vehicles.length, format: 'number', icon: 'car', hint: inCustody ? `${inCustody} with us now` : 'None with us right now' },
     { label: 'Average turnaround', value: avgTurnaround ?? 0, format: 'days', suffix: avgTurnaround === null ? undefined : ' days', icon: 'clock', hint: avgTurnaround === null ? 'Shown after your first visit' : 'Check-in to ready' },
   ];

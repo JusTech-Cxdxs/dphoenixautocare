@@ -28,7 +28,7 @@ export function renderCustomerServiceCancelledEmail(o: CustomerServiceCancelledE
     status: { label: 'Cancelled', tone: 'neutral' },
     heading: 'Your vehicle service has been cancelled',
     bodyHtml,
-    ctaLabel: 'View in customer portal',
+    ctaLabel: 'Open your client portal',
     ctaUrl: o.dashboardUrl,
     audience: 'customer',
   });

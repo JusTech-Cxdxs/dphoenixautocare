@@ -29,6 +29,13 @@ test('the deposit on the customer’s page: none by default, the organisation’
   assert.equal(organisation.minDeposit, 0);
 });
 
+test('an approved credit note lowers the balance on the customer’s page', () => {
+  const m = moneyFor({ notified: true, lines, payments: [{ amount: 60000 }], refunds: [], credited: 2500 });
+  assert.equal(m.estimateTotal, 100000);
+  assert.equal(m.balance, 37500);
+  assert.equal(moneyFor({ notified: true, lines, payments: [{ amount: 97500 }], refunds: [], credited: 2500 }).balance, 0);
+});
+
 test('the customer’s words: approve the estimate (link, portal or phone); no hard-coded deposit', () => {
   assert.match(JOB_CARD_STATUS.AWAITING_CUSTOMER_APPROVAL!.explain, /Approve it/);
   assert.doesNotMatch(JOB_CARD_STATUS.AWAITING_CUSTOMER_APPROVAL!.explain, /deposit approves/i);
@@ -36,9 +43,16 @@ test('the customer’s words: approve the estimate (link, portal or phone); no h
     assert.doesNotMatch(read(f), /MINIMUM_DEPOSIT_FRACTION|minimum deposit of|Paying the minimum deposit/, f);
   }
   const detail = read('components/customer/ServiceDetail.tsx');
-  assert.match(detail, /<EstimateAnswerForm jobCardId=\{item\.id\}/, 'the signed-in customer answers on their own Job Card page');
+  assert.match(detail, /<EstimateAnswerForm\s+jobCardId=\{item\.id\}/, 'the signed-in customer answers on their own Job Card page');
 });
 
 test('the approval link is never kept in the visit counts', () => {
   assert.equal(cleanPath(`/estimate/approve/${'Ab9_-'.repeat(8)}xyz`), '/estimate/approve/:id');
+});
+
+test('an approval that starts the work at once keeps its thanks on the visit page', () => {
+  const detail = read('components/customer/ServiceDetail.tsx');
+  assert.match(detail, /JUST_APPROVED_MS = 30 \* 60 \* 1000/);
+  assert.match(detail, /data-testid="estimate-just-approved">Thank you — you approved the estimate/);
+  assert.match(detail, /We have started the work\./);
 });

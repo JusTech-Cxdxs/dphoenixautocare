@@ -20,6 +20,7 @@ export const APPROVED_VIA_LABEL: Record<string, string> = {
   LINK: 'by link',
   PORTAL: 'in the portal',
   PHONE: 'by phone',
+  WHATSAPP: 'on WhatsApp',
   DEPOSIT: 'by paying at the counter',
   IMPORT: 'before EJO',
 };

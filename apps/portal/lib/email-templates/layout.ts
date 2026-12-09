@@ -295,6 +295,8 @@ export type EmailLayoutOptions = {
   footerNote?: string;
   /** Who the email is for; sets the default "why you received this" line. */
   audience?: 'staff' | 'customer';
+  /** False for the support centre's emails, whose replies are read; every other email says not to reply. */
+  noReply?: boolean;
   /** Replaces the default "why you received this" line. */
   reason?: string;
   /** The branch's public contact details, shown in the footer. */
@@ -445,6 +447,9 @@ const STYLE_MOTION = `
 const T_SKIP = '<!--t:skip-->';
 const T_END = '<!--/t:skip-->';
 
+/** Stage 4: every email ends with this line (the sending address is not read). */
+export const NO_REPLY_LINE = 'This is an automated message. Please do not reply to this email.';
+
 export function renderEmailLayout(opts: EmailLayoutOptions): string {
   const name = displayName(opts.companyName);
   const context = (opts.orgContext ?? [])
@@ -552,7 +557,9 @@ ${raw('<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96
           <tr>
             <td class="ejo-px" align="center" style="padding: 24px 40px 0 40px; font-family: ${raw(EMAIL_FONT)}; font-size: 12px; line-height: 1.6; color: ${raw(C.muted)};">
               <p class="ejo-body" style="margin: 0 0 2px 0; font-size: 13px; font-weight: 700; color: ${raw(C.body)};">${name}${context[0] ? html`<span class="ejo-muted" style="font-weight: 400; color: ${raw(C.muted)};"> &middot; ${context[0]}</span>` : ''}</p>${raw(contactLine || CONTACT_MARKER)}
-              <p class="ejo-muted" style="margin: 10px 0 0 0; color: ${raw(C.muted)};">${reason}</p>${brandsLine(dealerBrands())}
+              <p class="ejo-muted" style="margin: 10px 0 0 0; color: ${raw(C.muted)};">${reason}</p>
+${opts.noReply === false ? '' : html`
+              <p class="ejo-muted" data-footer="no-reply" style="margin: 6px 0 0 0; color: ${raw(C.muted)};">${NO_REPLY_LINE}</p>`}${brandsLine(dealerBrands())}
               <p class="ejo-muted" style="margin: 14px 0 0 0; font-size: 11px; letter-spacing: 0.04em; color: ${raw(C.faint)};">${PLATFORM.poweredBy}</p>
             </td>
           </tr>

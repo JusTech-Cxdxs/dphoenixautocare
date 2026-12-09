@@ -53,5 +53,6 @@ if (process.env.NODE_ENV !== 'production') {
   globalForPrisma.prisma = prisma;
 }
 
+export { answerEstimateRevision, revisionRemovals, RevisionAnswerRefused, type RevisionAnswerVia, type RevisionRemoval } from './estimate-revision';
 export { setAuditActor, getAuditActor, currentAuditActor, setAuditActorResolver, redactForJournal } from './audit-journal';
 export * from '@prisma/client';

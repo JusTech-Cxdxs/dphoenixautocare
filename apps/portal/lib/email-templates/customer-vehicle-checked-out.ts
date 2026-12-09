@@ -21,7 +21,7 @@ export function renderCustomerVehicleCheckedOutEmail(o: CustomerVehicleCheckedOu
     ${greeting(o.customerName)}
     ${para(`This confirms that your ${o.vehicleDescription} has been collected from ${o.branchName || 'the branch'}.`)}
     ${details([
-      ['Job Card', o.jobNumber],
+      ['Job card', o.jobNumber],
       ['Vehicle', o.vehicleDescription],
       ['Collected by', o.collectedByName],
     ])}
@@ -36,7 +36,7 @@ export function renderCustomerVehicleCheckedOutEmail(o: CustomerVehicleCheckedOu
     status: { label: 'Collected', tone: 'success' },
     heading: 'Your vehicle has been collected',
     bodyHtml,
-    ctaLabel: 'View in customer portal',
+    ctaLabel: 'Open your client portal',
     ctaUrl: o.dashboardUrl,
     audience: 'customer',
   });

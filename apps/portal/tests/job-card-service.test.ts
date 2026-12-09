@@ -275,7 +275,7 @@ test('the customer sees a service Job Card as "Service", with its next service',
   const next = data.slice(data.indexOf('export function nextServiceFor'));
   assert.doesNotMatch(next.slice(0, 600), /kind === 'vs'/, 'both kinds count');
   assert.match(next, /when\(i\) > when\(best\)/, 'the latest anchor wins');
-  assert.match(readRepo('apps/website/lib/customer-portal/format.ts'), /i\.kind === 'vs' \? 'Vehicle service' : i\.isServiceJobCard \? 'Service' : 'Job Card'/);
+  assert.match(readRepo('apps/website/lib/customer-portal/format.ts'), /i\.kind === 'vs' \? 'Vehicle service' : i\.isServiceJobCard \? 'Service' : 'Job card'/);
   assert.match(readRepo('apps/website/components/customer/ServiceCard.tsx'), /\{itemKindLabel\(item\)\}/);
 });
 

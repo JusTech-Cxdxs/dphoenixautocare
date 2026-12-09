@@ -292,7 +292,7 @@ export async function recordServicePayment(
     await whatsAppToCustomer({ customerId: service.customerId, key: 'payment_received', related: { type: 'VehicleService', id: vehicleServiceId }, values: { amount: formatNaira(roundedAmount), paidOn: waDate(new Date()), record: serviceRecord(service.serviceNumber), balance: balanceSentence(balance) } });
     await sendEmail(
       service.customer.email,
-      `Payment received — Vehicle Service ${service.serviceNumber}`,
+      `Payment received: vehicle service ${service.serviceNumber}`,
       renderCustomerServicePaymentReceivedEmail({
         customerName: service.customer.fullName,
         serviceNumber: service.serviceNumber,

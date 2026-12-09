@@ -212,14 +212,29 @@ const logDenied = cache(async (userId: string, key: PermissionKey, where: string
   await writeAuditLog({ userId, action: 'access.denied', entityType: 'Access', entityId: where.slice(0, 120), metadata: { permission: key, reason } }).catch(() => undefined);
 });
 
-/** Pages / layouts: refuse on the SERVER (pasted links included). */
-export async function guardPage(key: PermissionKey, where: string): Promise<void> {
+/** Where a refused person is sent: the access-denied page, naming what was needed. */
+const deniedAddress = (key: PermissionKey) => `/access-denied?area=${encodeURIComponent(PERMISSIONS[key].label)}`;
+
+/**
+ * The check behind guardPage, without the redirect: null when allowed,
+ * otherwise the access-denied address (the refusal is recorded). Layouts use
+ * it through lib/authz/layout-guard, which shows the refusal in place of the
+ * section and moves to that address in the browser: a redirect thrown by a
+ * layout while the page streams in breaks the router in the browser (React
+ * error #310, "rendered more hooks"); a page's redirect does not.
+ */
+export async function pageRefusal(key: PermissionKey, where: string): Promise<string | null> {
   const p = await getPrincipal();
   const d = decide(p, key);
-  if (!d.allowed) {
-    await logDenied(p.userId, key, where, d.reason);
-    redirect(`/access-denied?area=${encodeURIComponent(PERMISSIONS[key].label)}`);
-  }
+  if (d.allowed) return null;
+  await logDenied(p.userId, key, where, d.reason);
+  return deniedAddress(key);
+}
+
+/** Pages: refuse on the SERVER (pasted links included). Layouts use layoutGuard (lib/authz/layout-guard). */
+export async function guardPage(key: PermissionKey, where: string): Promise<void> {
+  const to = await pageRefusal(key, where);
+  if (to) redirect(to);
 }
 
 /**
@@ -235,13 +250,19 @@ export async function guardOrganisationWide(key: PermissionKey, where: string): 
   redirect(`/access-denied?area=${encodeURIComponent('Headquarters (the whole organisation)')}`);
 }
 
+/** pageRefusal for pages open to people with ANY of several permissions. */
+export async function anyPageRefusal(keys: PermissionKey[], where: string): Promise<string | null> {
+  const p = await getPrincipal();
+  if (keys.some((k) => decide(p, k).allowed)) return null;
+  await logDenied(p.userId, keys[0]!, where, 'No role grants any of the permissions this page needs');
+  return deniedAddress(keys[0]!);
+}
+
 /** Pages open to people with ANY of several permissions (e.g. Deliveries:
  * the gate or the Store). Refuses on the server like guardPage. */
 export async function guardAnyPage(keys: PermissionKey[], where: string): Promise<void> {
-  const p = await getPrincipal();
-  if (keys.some((k) => decide(p, k).allowed)) return;
-  await logDenied(p.userId, keys[0]!, where, 'No role grants any of the permissions this page needs');
-  redirect(`/access-denied?area=${encodeURIComponent(PERMISSIONS[keys[0]!].label)}`);
+  const to = await anyPageRefusal(keys, where);
+  if (to) redirect(to);
 }
 
 /**

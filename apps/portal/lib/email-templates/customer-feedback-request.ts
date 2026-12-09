@@ -17,7 +17,7 @@ export function renderCustomerFeedbackRequestEmail(o: CustomerFeedbackRequestEma
     ${greeting(o.customerName)}
     ${para(`Thank you for bringing your ${o.vehicleDescription} (${o.plateNumber}) to us. How did we do? It takes less than a minute: choose 1 to 5 stars and add a comment if you like.`)}
     ${details([
-      ['Job Card', o.jobNumber],
+      ['Job card', o.jobNumber],
       ['Vehicle', `${o.vehicleDescription} (${o.plateNumber})`],
     ])}
     ${para('Your answer goes straight to the workshop’s management.', 'small')}`;
@@ -26,7 +26,7 @@ export function renderCustomerFeedbackRequestEmail(o: CustomerFeedbackRequestEma
     companyName: o.companyName,
     logoUrl: o.logoUrl,
     orgContext: [o.branchName],
-    status: { label: 'Released', tone: 'success' },
+    status: { label: 'Collected', tone: 'success' },
     heading: 'How did we do?',
     bodyHtml,
     ctaLabel: 'Rate your visit',

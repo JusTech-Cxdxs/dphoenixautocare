@@ -1,7 +1,9 @@
 'use client';
 
+import { useContext } from 'react';
 import { createPortal } from 'react-dom';
 import { useFormStatus } from 'react-dom';
+import { SavingContext } from './useSave';
 import { EjoMarkSpinner } from './EjoMarkSpinner';
 import { contentArea } from './content-area';
 
@@ -12,7 +14,10 @@ import { contentArea } from './content-area';
  * header stay; on the sign-in pages it covers the screen.
  */
 export function FormPendingOverlay() {
-  const { pending } = useFormStatus();
+  // Inside a SaveForm: until the server answers (or its new page shows), not until every redraw ends.
+  const saving = useContext(SavingContext);
+  const status = useFormStatus();
+  const pending = saving ?? status.pending;
   if (!pending || typeof document === 'undefined') return null;
 
   const area = contentArea();

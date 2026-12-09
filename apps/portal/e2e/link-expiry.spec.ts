@@ -66,7 +66,7 @@ test('customer: an expired "forgot password" link is refused, with a way forward
   await page.getByLabel('Email').fill(OTHER_PORTAL_CUSTOMER.email);
   await page.getByRole('button', { name: 'Send reset link' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Check your email' })).toBeVisible();
-  const link = linkIn(await mailAfter(request, OTHER_PORTAL_CUSTOMER.email, /Reset your customer portal password/, since), /\/customer-portal\/reset-password\?token=/);
+  const link = linkIn(await mailAfter(request, OTHER_PORTAL_CUSTOMER.email, /Reset your client portal password/, since), /\/customer-portal\/reset-password\?token=/);
   const token = new URL(link).searchParams.get('token');
   expect(token).toBeTruthy();
 

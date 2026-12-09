@@ -18,7 +18,7 @@ import { isDemoOrganisation } from './demo-organisations';
  */
 
 type Related = { type: string; id: string };
-type CustomerKey = 'support_received';
+type CustomerKey = 'support_received' | 'job_work_started';
 type StaffKey = 'staff_update';
 
 async function record(o: { organisationId: string; key: string; number: string | null; status: 'SENT' | 'FAILED' | 'SKIPPED'; error?: string | null; providerMessageId?: string | null; related: Related }): Promise<void> {

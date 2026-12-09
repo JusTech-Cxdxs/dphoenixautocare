@@ -1,18 +1,21 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useState } from 'react';
+import { TAKING_LONG, useSave, type NoAnswer } from '@/components/useSave';
 import { sendReleaseFeedback, type FeedbackState } from '@/lib/release-feedback';
 import { useHydrated } from '@/lib/hooks/use-hydrated';
+
+const notSent = (why: NoAnswer): FeedbackState => ({ ok: false, message: why === 'late' ? TAKING_LONG : 'We couldn’t send your feedback just now. Please check your connection and try again.' });
 
 const LABELS = ['', 'Very poor', 'Poor', 'Okay', 'Good', 'Excellent'];
 
 /** 1 to 5 stars and an optional comment. Nothing is saved until Send is pressed. */
 export function ReleaseFeedbackForm({ token, rated, comment }: { token: string; rated: number | null; comment: string | null }) {
   const hydrated = useHydrated();
-  const [state, action, pending] = useActionState<FeedbackState, FormData>(sendReleaseFeedback, null);
+  const { state, onSubmit, pending, fallback } = useSave<FeedbackState>(sendReleaseFeedback, null, notSent);
   const [score, setScore] = useState<number>(rated ?? 0);
   return (
-    <form action={action} className="space-y-5" data-testid="feedback-form">
+    <form action={fallback} onSubmit={onSubmit} className="space-y-5" data-testid="feedback-form">
       {state ? <p role={state.ok ? 'status' : 'alert'} data-testid="feedback-result" className={`rounded-xl px-4 py-3 text-sm font-medium ${state.ok ? 'bg-[var(--ejo-primary)]/10 text-[var(--ejo-primary-dark)]' : 'bg-red-50 text-red-700'}`}>{state.message}</p> : null}
       <input type="hidden" name="token" value={token} />
       <input type="hidden" name="rating" value={score || ''} />

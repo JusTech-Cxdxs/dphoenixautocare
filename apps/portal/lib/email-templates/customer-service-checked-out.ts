@@ -31,7 +31,7 @@ export function renderCustomerServiceCheckedOutEmail(o: CustomerServiceCheckedOu
     status: { label: 'Collected', tone: 'success' },
     heading: 'Your vehicle has been collected',
     bodyHtml,
-    ctaLabel: 'View in customer portal',
+    ctaLabel: 'Open your client portal',
     ctaUrl: o.dashboardUrl,
     audience: 'customer',
   });

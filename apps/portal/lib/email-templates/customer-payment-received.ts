@@ -7,7 +7,13 @@ export type CustomerPaymentReceivedEmailOptions = {
   receiptNumber?: string;
   amountReceived: string;
   totalPaidSoFar: string;
+  /** The job's total when the payment was recorded (lib/receipt-money). */
   totalEstimate: string;
+  /** "Invoice total" once the invoice is issued; "Estimate total" before (the default). */
+  totalLabel?: string;
+  /** Stage 4: each credit note approved by then, as its own line ("Credit note CN-2026-000001", "−₦2,500.00"). */
+  credits?: { label: string; amount: string }[];
+  /** What is still to pay; left out when it is paid in full (the email then reads ₦0.00). */
   balanceRemaining?: string;
   dashboardUrl: string;
   logoUrl: string;
@@ -19,18 +25,19 @@ export type CustomerPaymentReceivedEmailOptions = {
 export function renderCustomerPaymentReceivedEmail(o: CustomerPaymentReceivedEmailOptions): string {
   const bodyHtml = html`
     ${greeting(o.customerName)}
-    ${para(`Thank you. We have received your payment towards Job Card ${o.jobNumber}.`)}
-    ${highlight('Amount received', o.amountReceived, o.balanceRemaining ? `Balance still due: ${o.balanceRemaining}` : 'This Job Card is now paid in full.', 'success')}
+    ${para(`Thank you. We have received your payment towards job card ${o.jobNumber}.`)}
+    ${highlight('Amount received', o.amountReceived, o.balanceRemaining ? `Balance still due: ${o.balanceRemaining}` : 'This job card is now paid in full.', 'success')}
     ${details([
       ['Receipt number', o.receiptNumber ?? null],
-      ['Job Card', o.jobNumber],
-      ['Estimate total', o.totalEstimate],
+      ['Job card', o.jobNumber],
+      [o.totalLabel ?? 'Estimate total', o.totalEstimate],
+      ...(o.credits ?? []).map((c): [string, string] => [c.label, c.amount]),
       ['Paid so far', o.totalPaidSoFar],
-      ['Balance due', o.balanceRemaining ?? 'None (paid in full)'],
+      ['Balance due', o.balanceRemaining ?? '₦0.00'],
     ])}
-    ${para(`${o.receiptNumber ? `Keep this email as your receipt (${o.receiptNumber}).` : 'Keep this email as your confirmation.'} Your full payment history is in your customer portal.`, 'small')}`;
+    ${para(`${o.receiptNumber ? `Keep this email as your receipt (${o.receiptNumber}).` : 'Keep this email as your confirmation.'} Your full payment history is in your client portal.`, 'small')}`;
   return renderEmailLayout({
-    previewText: `Payment of ${o.amountReceived} received for Job Card ${o.jobNumber}.`,
+    previewText: `Payment of ${o.amountReceived} received for job card ${o.jobNumber}.`,
     companyName: o.companyName,
     logoUrl: o.logoUrl,
     orgContext: [o.branchName],

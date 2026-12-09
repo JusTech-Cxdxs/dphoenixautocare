@@ -51,7 +51,8 @@ test.describe('Invoices and receipts', () => {
     await expect(page.getByTestId('invoice-number')).toHaveText(S.invoiceNumber);
     await expect(page.getByRole('link', { name: 'Print invoice' })).toBeVisible();
     expectNoUrlError(page);
-    await latestMail(request, CUSTOMER.email, new RegExp(`Invoice ${S.invoiceNumber}`));
+    // Stage 4 subject: "Your invoice INV-…: job card N" ("(paid)" when nothing is owed).
+    await latestMail(request, CUSTOMER.email, new RegExp(`^Your invoice ${S.invoiceNumber}(?: \\(paid\\))?: job card ${S.number}$`));
   });
 
   test('the invoice prints on the letterhead, in ₦, with the balance due', async ({ page }) => {
@@ -82,6 +83,8 @@ test.describe('Invoices and receipts', () => {
     expect(new Set(receipts.map((r) => r.receiptNumber)).size).toBe(2);
     expect(await db().invoice.count({ where: { jobCardId: S.id } })).toBe(1);
     await page.goto(`/print/invoices/${S.invoiceId}`);
-    await expect(page.getByText('Paid in full').first()).toBeVisible();
+    // Stage 4 (item 24): a fully paid invoice is stamped PAID, with ₦0.00 due.
+    await expect(page.getByText('PAID', { exact: true }).first()).toBeVisible();
+    await expect(page.locator('tr', { has: page.getByText('Balance due', { exact: true }) })).toContainText('₦0.00');
   });
 });

@@ -1,15 +1,18 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useState } from 'react';
+import { TAKING_LONG, useSave, type NoAnswer } from '@/components/useSave';
 import { respondToRequest, type ResponseState } from '@/lib/support-response';
 import { useHydrated } from '@/lib/hooks/use-hydrated';
+
+const notSent = (why: NoAnswer): ResponseState => ({ ok: false, message: why === 'late' ? TAKING_LONG : 'We couldn’t send that just now. Please check your connection and try again.' });
 
 const btn = 'inline-flex min-h-12 items-center justify-center rounded-xl px-5 text-sm font-semibold transition';
 
 /** The buttons on a customer's request page. Nothing happens until a button is pressed. */
 export function SupportResponse({ token, resolved, closed, preset, rated }: { token: string; resolved: boolean; closed: boolean; preset: { a?: string; rate?: number }; rated: number | null }) {
   const hydrated = useHydrated();
-  const [state, action, pending] = useActionState<ResponseState, FormData>(respondToRequest, null);
+  const { state, onSubmit, pending, fallback } = useSave<ResponseState>(respondToRequest, null, notSent);
   const [score, setScore] = useState<number>(preset.rate ?? rated ?? 0);
   const labels = ['', 'Very poor', 'Poor', 'Okay', 'Good', 'Excellent'];
   return (
@@ -17,17 +20,17 @@ export function SupportResponse({ token, resolved, closed, preset, rated }: { to
       {state ? <p role={state.ok ? 'status' : 'alert'} className={`rounded-xl px-4 py-3 text-sm font-medium ${state.ok ? 'bg-[var(--ejo-primary)]/10 text-[var(--ejo-primary-dark)]' : 'bg-red-50 text-red-700'}`}>{state.message}</p> : null}
       {!resolved && !closed ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          <form action={action}>
+          <form action={fallback} onSubmit={onSubmit}>
             <input type="hidden" name="token" value={token} /><input type="hidden" name="what" value="solved" />
             <button type="submit" disabled={pending || !hydrated} className={`${btn} w-full bg-[var(--ejo-primary)] text-white hover:brightness-110 ${preset.a === 'solved' ? 'ring-4 ring-[var(--ejo-primary)]/25' : ''}`}>Yes, this is solved</button>
           </form>
-          <form action={action}>
+          <form action={fallback} onSubmit={onSubmit}>
             <input type="hidden" name="token" value={token} /><input type="hidden" name="what" value="person" />
             <button type="submit" disabled={pending || !hydrated} className={`${btn} w-full border border-slate-300 bg-white text-slate-900 hover:border-slate-400 ${preset.a === 'person' ? 'ring-4 ring-slate-300' : ''}`}>I still need a person</button>
           </form>
         </div>
       ) : (
-        <form action={action} className="space-y-4">
+        <form action={fallback} onSubmit={onSubmit} className="space-y-4">
           <input type="hidden" name="token" value={token} /><input type="hidden" name="what" value="rate" /><input type="hidden" name="score" value={score || ''} />
           <fieldset>
             <legend className="mb-2 text-sm font-semibold text-slate-900">How did we do?</legend>
@@ -47,7 +50,7 @@ export function SupportResponse({ token, resolved, closed, preset, rated }: { to
         </form>
       )}
       {resolved && !closed ? (
-        <form action={action} className="text-sm text-slate-600">
+        <form action={fallback} onSubmit={onSubmit} className="text-sm text-slate-600">
           <input type="hidden" name="token" value={token} /><input type="hidden" name="what" value="person" />
           Not sorted after all? <button type="submit" disabled={pending || !hydrated} className="font-semibold text-[var(--ejo-primary-dark)] underline">Ask a person to look again</button>
         </form>

@@ -1,9 +1,12 @@
 'use client';
 
-import { useActionState } from 'react';
+import { SavingContext, noAnswerWords, useSave, type NoAnswer } from '@/components/useSave';
 import { sendEstimateAction, type SendEstimateState } from '@/lib/actions/workshop-form-handlers';
 import { SubmitButton } from './SubmitButton';
 import { SharePdfActions } from './SharePdfActions';
+
+/** The request did not reach the server: nothing was saved or sent. */
+const notSent = (why: NoAnswer): SendEstimateState => ({ ok: false, message: noAnswerWords(why) });
 
 /**
  * "Send estimate" on the Job Card: one step. The press emails the estimate
@@ -21,23 +24,25 @@ import { SharePdfActions } from './SharePdfActions';
  *   hasEmail    the customer has an email address on file
  */
 export function SendEstimatePanel({ jobCardId, notifiedOn, maySend, hasEmail, intro }: { jobCardId: string; notifiedOn: string | null; maySend: boolean; hasEmail: boolean; intro: string }) {
-  const [state, action] = useActionState<SendEstimateState, FormData>(sendEstimateAction, null);
+  const { state, pending, onSubmit, fallback } = useSave<SendEstimateState>(sendEstimateAction, null, notSent);
   const sent = state?.ok ? state : null;
   if (!notifiedOn && !maySend && !sent) return null;
   return (
     <div className="mt-4 space-y-2 border-t border-[var(--ejo-border)] pt-4" data-testid="send-estimate-panel">
       {!notifiedOn && !sent ? (
-        <form action={action}>
-          <input type="hidden" name="jobCardId" value={jobCardId} />
-          <p className="mb-2 text-xs text-[var(--ejo-text-muted)]">
-            {intro} {hasEmail ? 'It is emailed with the PDF attached, and you can send it on WhatsApp in the same step.' : 'There is no email address on file, so nothing is emailed: you can send it on WhatsApp in the same step.'}
-          </p>
-          <SubmitButton
-            label="Send estimate"
-            pendingLabel="Sending…"
-            className="min-h-10 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-4 py-2 text-sm font-medium text-white hover:opacity-90"
-          />
-        </form>
+        <SavingContext.Provider value={pending}>
+          <form action={fallback} onSubmit={onSubmit}>
+            <input type="hidden" name="jobCardId" value={jobCardId} />
+            <p className="mb-2 text-xs text-[var(--ejo-text-muted)]">
+              {intro} {hasEmail ? 'It is emailed with the PDF attached, and you can send it on WhatsApp in the same step.' : 'There is no email address on file, so nothing is emailed: you can send it on WhatsApp in the same step.'}
+            </p>
+            <SubmitButton
+              label="Send estimate"
+              pendingLabel="Sending…"
+              className="min-h-10 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-4 py-2 text-sm font-medium text-white hover:opacity-90"
+            />
+          </form>
+        </SavingContext.Provider>
       ) : null}
       {state && !state.ok ? <p role="alert" className="text-xs text-[var(--ejo-error)]">{state.message}</p> : null}
       {sent ? (

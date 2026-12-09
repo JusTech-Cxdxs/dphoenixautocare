@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { allows, guardAnyPage } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { listImportJobs } from '@/lib/actions/data-exchange';
 import { EDITION_ENTITY_KEYS, ENTITIES, type EntityKey } from '@/lib/data-exchange/fields';
 import { featureOn } from '@/lib/modules';
@@ -64,7 +65,10 @@ const ZOHO_STEPS: { entity: EntityKey; title: string; how: string; action: strin
  * a second person and can be undone.
  */
 export default async function DataExchangePage({ searchParams }: { searchParams: Promise<{ before?: string }> }) {
-  await guardAnyPage(['dataexchange.import.run', 'dataexchange.import.approve'], '/data-exchange');
+  // Refused in place (lib/authz/layout-guard), not by a redirect: thrown while the page streams in under the
+  // loading screen, a redirect breaks the router in the browser (React error #310).
+  const refused = await layoutGuardAny(['dataexchange.import.run', 'dataexchange.import.approve'], '/data-exchange');
+  if (refused) return refused;
   const canExport = await allows('dataexchange.export.run');
   const canDocuments = await allows('dataexchange.export.sensitive');
   const canApprove = await allows('dataexchange.import.approve');

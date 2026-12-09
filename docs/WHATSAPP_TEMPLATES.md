@@ -2,7 +2,7 @@
 
 <!-- Made from packages/utils/src/whatsapp-templates.ts by `npm run whatsapp:templates-doc`. Do not edit by hand: change the catalogue and run it again. -->
 
-Every automatic WhatsApp message the portal and the customer portal send. WhatsApp only lets a business start a conversation with a **template Meta has approved**, so each one below must be created in **WhatsApp Manager → Message templates → Create template**, exactly as written: the name, the category, the language, the header, the body (copy it as it is, line breaks included), the footer and a sample for each `{{n}}`. Until a template is approved, its messages are refused by Meta and recorded as failed in **Settings → WhatsApp**; the email still goes.
+Every automatic WhatsApp message the portal and the client portal send. WhatsApp only lets a business start a conversation with a **template Meta has approved**, so each one below must be created in **WhatsApp Manager → Message templates → Create template**, exactly as written: the name, the category, the language, the header, the body (copy it as it is, line breaks included), the footer and a sample for each `{{n}}`. Until a template is approved, its messages are refused by Meta and recorded as failed in **Settings → WhatsApp**; the email still goes.
 
 - **Language:** English (`en`), unless `WHATSAPP_TEMPLATE_LANGUAGE` says otherwise — create every template in that same language.
 - **Header “Document”:** choose *Media → Document* and upload any sample PDF. When the message is sent, the real PDF (the estimate, invoice or receipt) goes in its place, named after its number (for example `INV-2026-000012.pdf`).
@@ -10,16 +10,16 @@ Every automatic WhatsApp message the portal and the customer portal send. WhatsA
 - **Category:** UTILITY for messages about the customer’s own vehicle, job, money or request; MARKETING for announcements (Meta’s rule). Meta may change a category when it reviews a template; that is fine.
 - **Replies:** the portal does not read WhatsApp replies; the footer asks people to call. If the business number is also on the WhatsApp Business app (coexistence), replies arrive there.
 
-## The 29 templates
+## The 30 templates
 
 | Name in Meta | Category | Header | For | When it is sent |
 | --- | --- | --- | --- | --- |
 | `dpa_job_checked_in` | UTILITY | None | Customers | The vehicle is checked in: a new Job Card (also a service that continues as a Job Card). |
 | `dpa_check_in_record` | UTILITY | None | Customers | The customer signs the check-in Job Order: their copy (fuel, warning lights, items noted, photos) is in the portal. |
 | `dpa_job_work_started` | UTILITY | None | Customers | Work starts on the vehicle (the Job Card moves to In progress). |
-| `dpa_job_work_update` | UTILITY | None | Customers | Work resumes after waiting for parts, or the vehicle goes back for more work after its final checks. |
-| `dpa_job_quality_check` | UTILITY | None | Customers | The work is done and the vehicle is in final quality checks. |
-| `dpa_job_completed` | UTILITY | None | Customers | The vehicle passes its final quality inspection (Completed), or a Vehicle Service is completed. |
+| `dpa_job_work_update` | UTILITY | None | Customers | Work resumes after waiting for parts, or the vehicle goes back for more work after its final checks. Not sent in this edition: only when "Tell customers about internal steps" is switched on (Organisation, How the workshop runs). |
+| `dpa_job_quality_check` | UTILITY | None | Customers | The work is done and the vehicle is in final quality checks. Not sent in this edition: only when "Tell customers about internal steps" is switched on (Organisation, How the workshop runs). |
+| `dpa_job_completed` | UTILITY | None | Customers | A Vehicle Service is completed. A Job Card sends its invoice instead; it sends this only when "Tell customers about internal steps" is switched on (Organisation, How the workshop runs), which is off in this edition. |
 | `dpa_ready_for_collection` | UTILITY | None | Customers | The vehicle is ready for collection; also the collection reminder from Vehicles in custody. |
 | `dpa_cancelled_vehicle_waiting` | UTILITY | None | Customers | A cancelled Job Card (or Vehicle Service) whose vehicle is still at the branch: the collection notice. |
 | `dpa_vehicle_collected` | UTILITY | None | Customers | The vehicle is checked out (collected). |
@@ -28,14 +28,15 @@ Every automatic WhatsApp message the portal and the customer portal send. WhatsA
 | `dpa_job_closed` | UTILITY | None | Customers | A Job Card (or Vehicle Service) is closed: the work and payment are settled. |
 | `dpa_estimate_ready` | UTILITY | Document (PDF) | Customers | The Manager-approved estimate is sent to the customer (with the estimate PDF), from the Job Card or a Vehicle Service; also "Send now on WhatsApp" for the estimate. |
 | `dpa_estimate_approval_link` | UTILITY | None | Customers | Staff send the customer a secure link to approve or decline the estimate. |
+| `dpa_estimate_revision` | UTILITY | None | Customers | Extra work is found after the customer approved the estimate, and the MD has approved it (a revision). |
 | `dpa_estimate_reminder` | UTILITY | None | Customers | The estimate is still waiting for the customer’s answer (the approval reminder, by hand or by the daily check). |
 | `dpa_invoice` | UTILITY | Document (PDF) | Customers | An invoice is issued and emailed (on completion, or "Email invoice"); also "Send now on WhatsApp" for the invoice. |
 | `dpa_payment_receipt` | UTILITY | Document (PDF) | Customers | A payment is recorded on a Job Card (with the receipt PDF); also "Send now on WhatsApp" for a receipt. |
 | `dpa_payment_received` | UTILITY | None | Customers | A payment is recorded on a (separate) Vehicle Service, whose email carries no PDF. |
 | `dpa_refund` | UTILITY | None | Customers | A refund is recorded (the refund receipt email; there is no refund PDF). |
 | `dpa_service_reminder` | UTILITY | None | Customers | A vehicle is due or past due for its service (Service Tracker reminders, by hand or automatic). |
-| `dpa_welcome` | UTILITY | None | Customers | A new customer is registered and their customer portal account is opened (the welcome email). The set-password link itself stays in the email. |
-| `dpa_support_received` | UTILITY | None | Customers | A customer’s support request is received (by email, the customer portal or Enyo’s hand-over). |
+| `dpa_welcome` | UTILITY | None | Customers | A new customer is registered and their client portal account is opened (the welcome email). The set-password link itself stays in the email. |
+| `dpa_support_received` | UTILITY | None | Customers | A customer’s support request is received (by email, the client portal or Enyo’s hand-over). |
 | `dpa_support_reply` | UTILITY | None | Customers | Our team (or Enyo, when allowed) replies on a customer’s support request. |
 | `dpa_customer_announcement` | MARKETING | None | Customers | A broadcast to customers (Notifications → Broadcasts), to customers who chose announcements. |
 | `dpa_staff_approval` | UTILITY | None | Staff | Something waits for the colleague’s approval or check: an estimate to validate or approve, a cancellation or close request. |
@@ -56,7 +57,7 @@ Every automatic WhatsApp message the portal and the customer portal send. WhatsA
 ```text
 Hello {{1}}, thank you for bringing your {{2}} to {{3}}. We have checked it in under {{4}}, and the inspection will start shortly. We will send you the estimate when it is ready.
 
-Follow each step in your customer portal: {{5}}
+Follow each step in your client portal: {{5}}
 
 Thank you.
 ```
@@ -81,7 +82,7 @@ Thank you.
 **Body**
 
 ```text
-Hello {{1}}, the check-in for your {{2}} under {{3}} is signed. The fuel level, warning lights, the items we noted and the photos are in your customer portal: {{4}}
+Hello {{1}}, the check-in for your {{2}} under {{3}} is signed. The fuel level, warning lights, the items we noted and the photos are in your client portal: {{4}}
 
 Thank you.
 ```
@@ -105,9 +106,9 @@ Thank you.
 **Body**
 
 ```text
-Hello {{1}}, our technicians have started work on your {{2}} under {{3}}. There is nothing you need to do for now.
+Hello {{1}}, work on your {{2}} under {{3}} has started. There is nothing you need to do for now. We will tell you when it is ready for collection.
 
-Follow each step in your customer portal: {{4}}
+Follow each step in your client portal: {{4}}
 
 Thank you.
 ```
@@ -126,7 +127,7 @@ Thank you.
 - **Category:** UTILITY
 - **Language:** English (`en`)
 - **Header:** None
-- **Sent:** Work resumes after waiting for parts, or the vehicle goes back for more work after its final checks.
+- **Sent:** Work resumes after waiting for parts, or the vehicle goes back for more work after its final checks. Not sent in this edition: only when "Tell customers about internal steps" is switched on (Organisation, How the workshop runs).
 
 **Body**
 
@@ -135,7 +136,7 @@ Hello {{1}}, here is an update on your {{2}} under {{3}}.
 
 What is happening: {{4}}
 
-There is nothing you need to do. Follow each step in your customer portal: {{5}}
+There is nothing you need to do. Follow each step in your client portal: {{5}}
 
 Thank you for your patience.
 ```
@@ -155,14 +156,14 @@ Thank you for your patience.
 - **Category:** UTILITY
 - **Language:** English (`en`)
 - **Header:** None
-- **Sent:** The work is done and the vehicle is in final quality checks.
+- **Sent:** The work is done and the vehicle is in final quality checks. Not sent in this edition: only when "Tell customers about internal steps" is switched on (Organisation, How the workshop runs).
 
 **Body**
 
 ```text
 Hello {{1}}, the work on your {{2}} under {{3}} is finished. Our quality team is now carrying out final checks, including a road test.
 
-Follow each step in your customer portal: {{4}}
+Follow each step in your client portal: {{4}}
 
 We will let you know when it is ready.
 ```
@@ -181,14 +182,14 @@ We will let you know when it is ready.
 - **Category:** UTILITY
 - **Language:** English (`en`)
 - **Header:** None
-- **Sent:** The vehicle passes its final quality inspection (Completed), or a Vehicle Service is completed.
+- **Sent:** A Vehicle Service is completed. A Job Card sends its invoice instead; it sends this only when "Tell customers about internal steps" is switched on (Organisation, How the workshop runs), which is off in this edition.
 
 **Body**
 
 ```text
-Hello {{1}}, the work on your {{2}} under {{3}} is complete and has passed our final checks. We are preparing it for collection and will send you the collection details shortly.
+Hello {{1}}, the work on your {{2}} under {{3}} is complete. We will send you the collection details shortly.
 
-See it in your customer portal: {{4}}
+See it in your client portal: {{4}}
 
 Thank you.
 ```
@@ -343,7 +344,7 @@ Thank you.
 **Body**
 
 ```text
-Hello {{1}}, the job on your {{2}} under {{3}} is now closed. The work and payment are settled, and the full record stays in your customer portal: {{4}}
+Hello {{1}}, the job on your {{2}} under {{3}} is now closed. The work and payment are settled, and the full record stays in your client portal: {{4}}
 
 Thank you for choosing {{5}}. We hope to see you again.
 ```
@@ -374,7 +375,7 @@ To start the work: {{5}}
 
 The estimate is attached. Approve or decline it here: {{6}}
 
-You can also answer in your customer portal or call the branch. Thank you.
+You can also answer in your client portal or call the branch. Thank you.
 ```
 
 **Footer:** Automatic message. Please call the workshop to reach us.
@@ -415,6 +416,37 @@ Thank you.
 | `{{4}}` | link | https://www.example.com/approve/AbCdEf123 |
 | `{{5}}` | total | ₦116,000.00 |
 | `{{6}}` | expiresOn | 28 November 2026 |
+
+### `dpa_estimate_revision`
+
+- **Category:** UTILITY
+- **Language:** English (`en`)
+- **Header:** None
+- **Sent:** Extra work is found after the customer approved the estimate, and the MD has approved it (a revision).
+
+**Body**
+
+```text
+Hello {{1}}, while working on your {{2}} under {{3}} we found something else that needs attention: {{4}}
+
+The extra work comes to {{5}}. You only approve the new items; the work you approved before is not affected. Approve or decline it here: {{6}}
+
+The link works once and stops working on {{7}}.
+
+Thank you.
+```
+
+**Footer:** Automatic message. Please call the workshop to reach us.
+
+| Variable | What it is | Sample |
+| --- | --- | --- |
+| `{{1}}` | Greeting name (a person’s first name, or the organisation’s name) | Tolani |
+| `{{2}}` | vehicle | Toyota Camry (EKY 482 KJ) |
+| `{{3}}` | record | Job Card JC-2026-000123 |
+| `{{4}}` | reason | front brake discs worn below the limit. |
+| `{{5}}` | added | ₦45,000.00 |
+| `{{6}}` | link | https://www.example.com/approve/AbCdEf123 |
+| `{{7}}` | expiresOn | 28 November 2026 |
 
 ### `dpa_estimate_reminder`
 
@@ -458,7 +490,7 @@ Hello {{1}}, your invoice {{2}} for {{3}} comes to {{4}}.
 
 Balance: {{5}}
 
-The invoice is attached. See it in your customer portal: {{6}}
+The invoice is attached. See it in your client portal: {{6}}
 
 Thank you for choosing {{7}}. We appreciate your business.
 ```
@@ -571,7 +603,7 @@ Please keep this message as your receipt. Thank you.
 ```text
 Hello {{1}}, your {{2}} is {{3}}.
 
-Call us, or see it in your customer portal, to book a convenient day: {{4}}
+Call us, or see it in your client portal, to book a convenient day: {{4}}
 
 Thank you for choosing {{5}}. We look forward to seeing you.
 ```
@@ -591,12 +623,12 @@ Thank you for choosing {{5}}. We look forward to seeing you.
 - **Category:** UTILITY
 - **Language:** English (`en`)
 - **Header:** None
-- **Sent:** A new customer is registered and their customer portal account is opened (the welcome email). The set-password link itself stays in the email.
+- **Sent:** A new customer is registered and their client portal account is opened (the welcome email). The set-password link itself stays in the email.
 
 **Body**
 
 ```text
-Hello {{1}}, welcome to {{2}}. Your customer portal account is ready, so you can follow your vehicles, Job Cards, estimates and payments online.
+Hello {{1}}, welcome to {{2}}. Your client portal account is ready, so you can follow your vehicles, Job Cards, estimates and payments online.
 
 We have emailed {{3}} a link to set your password. Then sign in at {{4}}
 
@@ -617,12 +649,12 @@ Thank you for choosing us.
 - **Category:** UTILITY
 - **Language:** English (`en`)
 - **Header:** None
-- **Sent:** A customer’s support request is received (by email, the customer portal or Enyo’s hand-over).
+- **Sent:** A customer’s support request is received (by email, the client portal or Enyo’s hand-over).
 
 **Body**
 
 ```text
-Hello {{1}}, thank you for contacting {{2}}. We have your request {{3}} about {{4}}, and our team will reply by email and in your customer portal: {{5}}
+Hello {{1}}, thank you for contacting {{2}}. We have your request {{3}} about {{4}}, and our team will reply by email and in your client portal: {{5}}
 
 If your vehicle is unsafe to drive or you are stranded, please call us now.
 ```
@@ -651,7 +683,7 @@ Hello {{1}}, we have replied to your request {{2}} about {{3}}.
 
 Our reply: {{4}}
 
-The full reply is in your email. You can answer in your customer portal: {{5}}
+The full reply is in your email. You can answer in your client portal: {{5}}
 
 Thank you.
 ```
@@ -680,9 +712,9 @@ Hello {{1}}, here is a message from {{2}}, titled “{{3}}”.
 
 In short: {{4}}
 
-Read it in your customer portal: {{5}}
+Read it in your client portal: {{5}}
 
-You can switch WhatsApp messages off in your customer portal profile.
+You can switch WhatsApp messages off in your client portal profile.
 ```
 
 **Footer:** Automatic message. Please call the workshop to reach us.

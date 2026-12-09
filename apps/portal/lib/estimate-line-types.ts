@@ -44,3 +44,29 @@ export function subtotalRows(s: TypeSubtotals): { group: TypeGroup; label: strin
     .filter((g) => g !== 'sundry' || s.sundry !== 0)
     .map((g) => ({ group: g, label: GROUP_LABEL[g], amount: s[g] }));
 }
+
+/**
+ * Stage 4: what the CUSTOMER sees, everywhere (estimate, invoice, PDF,
+ * portal, email): three groups only — Parts & Services, Labour, Sundry.
+ * Never External, Internal, Store or Outside job. Workshop and outside jobs
+ * are services. Staff screens keep the full breakdown above.
+ */
+export type CustomerGroup = 'services' | 'labour' | 'sundry';
+export const CUSTOMER_GROUP_LABEL: Record<CustomerGroup, string> = { services: 'Parts & Services', labour: 'Labour', sundry: 'Sundry' };
+export const customerGroupOf = (type: unknown): CustomerGroup => {
+  const t = lineTypeOf(type);
+  return t === 'LABOUR' ? 'labour' : t === 'SUNDRY' ? 'sundry' : 'services';
+};
+export const customerGroupLabel = (type: unknown): string => CUSTOMER_GROUP_LABEL[customerGroupOf(type)];
+
+/** The customer's three subtotals (before discounts and VAT); Labour and Sundry only when there are any. */
+export function customerSubtotalRows(lines: readonly { type: unknown; amount: unknown }[]): { group: CustomerGroup; label: string; amount: number }[] {
+  const kobo: Record<CustomerGroup, number> = { services: 0, labour: 0, sundry: 0 };
+  for (const l of lines) {
+    const a = Number(l.amount ?? 0);
+    if (Number.isFinite(a)) kobo[customerGroupOf(l.type)] += Math.round(a * 100);
+  }
+  return (['services', 'labour', 'sundry'] as const)
+    .filter((g) => g === 'services' || kobo[g] !== 0)
+    .map((g) => ({ group: g, label: CUSTOMER_GROUP_LABEL[g], amount: kobo[g] / 100 }));
+}

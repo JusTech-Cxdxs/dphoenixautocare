@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { portalConfig } from '@/lib/site-config';
 import { THEME_BOOT_SCRIPT } from '@/lib/theme';
+import { CrashNet } from '@/components/CrashNet';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -48,7 +49,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        {/* Under the error screens: covers Next.js's built-in "Application error" page if the router itself fails. */}
+        <CrashNet />
+      </body>
     </html>
   );
 }

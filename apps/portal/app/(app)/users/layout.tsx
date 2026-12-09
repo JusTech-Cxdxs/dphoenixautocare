@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
 
 /** Server-side guard for everything under /users — pasted links included. */
 export default async function Guard({ children }: { children: ReactNode }) {
-  await guardPage('admin.users.manage', '/users');
+  const refused = await layoutGuard('admin.users.manage', '/users');
+  if (refused) return refused;
   return children;
 }

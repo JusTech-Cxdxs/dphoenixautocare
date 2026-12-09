@@ -8,7 +8,7 @@ import {
   JOB_CARD_STEPS, SERVICE_STEPS, warrantyState, type Phase, type StatusInfo, type WarrantyState,
 } from './status';
 import {
-  addWorkingDays, daysBetween, moneyFor, num, vehicleLabel,
+  addWorkingDays, daysBetween, moneyFor, naira, num, round2, vehicleLabel,
   APPROVAL_DEADLINE_WORKING_DAYS, READY_FOR_COLLECTION_GRACE_WORKING_DAYS, type Money,
 } from './format';
 
@@ -31,7 +31,7 @@ const refundSelect = { id: true, amount: true, method: true, recordedAt: true, r
 /** receipt: the RCT-number (Job Card payments from phase 3 on; null on older ones and on services). */
 export type PaymentRow = { id: string; amount: number; method: string; recordedAt: Date; receipt: string | null };
 /** The Job Card's invoice, once issued. */
-export type InvoiceRow = { id: string; number: string; issuedAt: Date; total: number };
+export type InvoiceRow = { id: string; number: string; issuedAt: Date; total: number; /** Stage 4: approved credit notes, each with its number. */ credits: { number: string; amount: number }[] };
 export type RefundRow = { id: string; amount: number; method: string; recordedAt: Date; reference: string };
 
 export type ServiceItem = {
@@ -57,6 +57,8 @@ export type ServiceItem = {
   escalatedAt: Date | null;
   lastUpdate: Date;
   estimateNotifiedAt: Date | null;
+  /** The total (and any deposit) the estimate had when it was sent; null when it was not recorded (the amount is then left out). */
+  estimateSent: SentEstimate | null;
   money: Money;
   payments: PaymentRow[];
   refunds: RefundRow[];
@@ -95,7 +97,7 @@ export const jobCardItemSelect = {
   branch: { select: { name: true, businessUnit: { select: { organisation: { select: { primaryServiceIntervalKm: true, primaryServiceIntervalDays: true, vatEnabled: true, vatRate: true, depositRequired: true, depositPercent: true } } } } } },
   customer: { select: { customerType: true } },
   estimate: { select: { customerNotifiedAt: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerApprovedVia: true, customerDeclinedAt: true, customerDeclineNote: true, lineItems: { where: { billTo: 'CUSTOMER' as const }, select: { amount: true, discountAmount: true } } } },
-  invoice: { select: { id: true, invoiceNumber: true, issuedAt: true, total: true } },
+  invoice: { select: { id: true, invoiceNumber: true, issuedAt: true, total: true, creditNotes: { where: { status: 'APPROVED' as const }, orderBy: { decidedAt: 'asc' as const }, select: { amount: true, creditNoteNumber: true } } } },
   payments: { select: paySelect, orderBy: { recordedAt: 'asc' as const } },
   refunds: { select: refundSelect, orderBy: { recordedAt: 'asc' as const } },
   cancellationRequests: { where: { status: 'APPROVED' as const }, select: { decidedAt: true }, orderBy: { decidedAt: 'desc' as const }, take: 1 },
@@ -134,11 +136,38 @@ export function serviceJobCardDue(jc: Pick<JobCardRow, 'isService' | 'status' | 
   return { date: cycle.nextServiceDueDate, odometer: cycle.nextServiceDueOdometer, from: jc.checkedOutAt };
 }
 
-export function jobCardItem(jc: JobCardRow, now = new Date()): ServiceItem {
+/** What the estimate said when it was sent to the customer: kept with "estimate.customer_notified" by the staff portal. */
+export type SentEstimate = { total: number; deposit: number };
+
+/**
+ * The total and deposit each Job Card's estimate was sent with (the staff
+ * portal keeps them on the "estimate.customer_notified" history entry).
+ * Callers pass only the signed-in customer's own Job Card ids. A Job Card
+ * sent before the figure was kept is missing: its timeline leaves the
+ * amount out rather than show today's total after extra work.
+ */
+export async function estimateSentFigures(jobCardIds: string[]): Promise<Map<string, SentEstimate>> {
+  const out = new Map<string, SentEstimate>();
+  if (!jobCardIds.length) return out;
+  const rows = await prisma.auditLog.findMany({
+    where: { entityType: 'JobCard', entityId: { in: jobCardIds }, action: 'estimate.customer_notified' },
+    orderBy: { createdAt: 'asc' },
+    select: { entityId: true, metadata: true },
+  });
+  for (const r of rows) {
+    const m = (r.metadata ?? {}) as { total?: unknown; deposit?: unknown };
+    // The first sending is what the customer was sent; there is only one per estimate.
+    if (r.entityId && typeof m.total === 'number' && !out.has(r.entityId)) out.set(r.entityId, { total: m.total, deposit: typeof m.deposit === 'number' ? m.deposit : 0 });
+  }
+  return out;
+}
+
+export function jobCardItem(jc: JobCardRow, now = new Date(), sent: SentEstimate | null = null): ServiceItem {
   const status = String(jc.status);
   const due = serviceJobCardDue(jc);
   const notifiedAt = jc.estimate?.customerNotifiedAt ?? null;
-  const money = moneyFor({ notified: Boolean(notifiedAt), lines: jc.estimate?.lineItems ?? [], discountAmount: jc.estimate?.discountAmount, vat: vatSettingFor(jc.estimate, jc.branch?.businessUnit.organisation), depositFraction: depositFractionFor(jc.branch?.businessUnit.organisation, String(jc.customer.customerType)), payments: jc.payments, refunds: jc.refunds });
+  // Once the work has started the deposit question is over: extra work approved later never asks for a fresh deposit on the new total.
+  const money = moneyFor({ notified: Boolean(notifiedAt), lines: jc.estimate?.lineItems ?? [], discountAmount: jc.estimate?.discountAmount, vat: vatSettingFor(jc.estimate, jc.branch?.businessUnit.organisation), depositFraction: jc.workStartedAt ? 0 : depositFractionFor(jc.branch?.businessUnit.organisation, String(jc.customer.customerType)), payments: jc.payments, refunds: jc.refunds, credited: round2((jc.invoice?.creditNotes ?? []).reduce((s, c) => s + num(c.amount), 0)) });
   const cancelledAt = status === 'CANCELLED' ? (jc.cancellationRequests[0]?.decidedAt ?? jc.updatedAt) : null;
   const approvedAt = jc.estimate?.customerApprovedAt ?? null;
   const awaitingApproval = status === 'AWAITING_CUSTOMER_APPROVAL' && Boolean(notifiedAt);
@@ -154,6 +183,7 @@ export function jobCardItem(jc: JobCardRow, now = new Date()): ServiceItem {
     readyAt, closedAt: jc.closedAt, collectedAt: jc.checkedOutAt, cancelledAt, escalatedAt: null,
     lastUpdate: latest(jc.createdAt, jc.workStartedAt, jc.completedAt, readyAt, jc.closedAt, jc.checkedOutAt, cancelledAt, notifiedAt, ...jc.payments.map((p) => p.recordedAt), ...jc.refunds.map((r) => r.recordedAt)),
     estimateNotifiedAt: notifiedAt,
+    estimateSent: notifiedAt ? sent : null,
     money,
     payments: jc.payments.map(toPay),
     refunds: jc.refunds.map(toRefund),
@@ -170,7 +200,7 @@ export function jobCardItem(jc: JobCardRow, now = new Date()): ServiceItem {
     nextServiceFrom: due?.from ?? null,
     isServiceJobCard: jc.isService,
     answer: jc.estimate && (jc.estimate.customerApprovedAt || jc.estimate.customerDeclinedAt) ? { approvedAt: jc.estimate.customerApprovedAt, via: jc.estimate.customerApprovedVia, declinedAt: jc.estimate.customerDeclinedAt, declineNote: jc.estimate.customerDeclineNote } : null,
-    invoice: jc.invoice ? { id: jc.invoice.id, number: jc.invoice.invoiceNumber, issuedAt: jc.invoice.issuedAt, total: num(jc.invoice.total) } : null,
+    invoice: jc.invoice ? { id: jc.invoice.id, number: jc.invoice.invoiceNumber, issuedAt: jc.invoice.issuedAt, total: num(jc.invoice.total), credits: jc.invoice.creditNotes.map((c) => ({ number: c.creditNoteNumber ?? 'Credit note', amount: num(c.amount) })) } : null,
   };
 }
 
@@ -192,6 +222,8 @@ export function serviceItem(vs: ServiceRow, now = new Date()): ServiceItem {
     readyAt, closedAt: vs.closedAt, collectedAt: vs.collectedAt, cancelledAt: vs.cancelledAt, escalatedAt: vs.escalatedAt,
     lastUpdate: latest(vs.createdAt, vs.checkedInAt, vs.workStartedAt, vs.completedAt, readyAt, vs.closedAt, vs.collectedAt, vs.cancelledAt, vs.escalatedAt, notifiedAt, ...vs.payments.map((p) => p.recordedAt), ...vs.refunds.map((r) => r.recordedAt)),
     estimateNotifiedAt: notifiedAt,
+    // A Vehicle Service's estimate never changes once sent.
+    estimateSent: money.estimateTotal !== null ? { total: money.estimateTotal, deposit: money.minDeposit ?? 0 } : null,
     money,
     payments: vs.payments.map(toPay),
     refunds: vs.refunds.map(toRefund),
@@ -218,7 +250,8 @@ export const loadServices = cache(async (customerId: string, take = 100): Promis
     prisma.jobCard.findMany({ where: { customerId }, orderBy: { createdAt: 'desc' }, take, select: jobCardItemSelect }),
     prisma.vehicleService.findMany({ where: { customerId }, orderBy: { createdAt: 'desc' }, take, select: serviceItemSelect }),
   ]);
-  const items = [...jobCards.map((jc) => jobCardItem(jc, now)), ...services.map((vs) => serviceItem(vs, now))];
+  const sent = await estimateSentFigures(jobCards.filter((jc) => jc.estimate?.customerNotifiedAt).map((jc) => jc.id));
+  const items = [...jobCards.map((jc) => jobCardItem(jc, now, sent.get(jc.id) ?? null)), ...services.map((vs) => serviceItem(vs, now))];
   items.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   return items;
 });
@@ -227,6 +260,23 @@ export const loadServices = cache(async (customerId: string, take = 100): Promis
 export function outstanding(i: ServiceItem): number {
   if (i.phase === 'cancelled' || i.status === 'ESCALATED') return 0;
   return i.money.balance ?? 0;
+}
+
+/**
+ * What a visit with something to pay is waiting for, in words: the
+ * customer's approval (and the deposit with it), the deposit alone once they
+ * have approved, or the rest of the bill, with any credit note as its own
+ * figure so the numbers add up.
+ */
+export function balanceLine(i: ServiceItem): string {
+  const deposit = i.money.depositDue ?? 0;
+  if (i.awaitingApproval) {
+    if (i.answer?.approvedAt) return deposit > 0 ? `You approved the estimate. Waiting for your deposit of ${naira(deposit)}` : 'You approved the estimate. Work starts soon';
+    return deposit > 0 ? `Waiting for your approval and the deposit of ${naira(deposit)}` : 'Waiting for your approval';
+  }
+  const total = i.invoice ? i.invoice.total : (i.money.estimateTotal ?? 0);
+  if (i.money.credited > 0) return `${i.invoice ? 'Invoice total' : 'Estimate'} ${naira(total)} · Credit note −${naira(i.money.credited)} · Paid ${naira(i.money.netPaid)}`;
+  return `Paid ${naira(i.money.netPaid)} of ${naira(total)}`;
 }
 
 // ------------------------------------------------------------------ Vehicles

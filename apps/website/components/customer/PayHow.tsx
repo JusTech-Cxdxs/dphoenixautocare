@@ -4,7 +4,7 @@ import { Icon } from './Icon';
 export type BankDetails = { bankName: string | null; accountName: string | null; accountNumber: string | null };
 
 /** A usable account has a bank, a name and a number with digits. */
-function usable(b: BankDetails | null | undefined): b is { bankName: string; accountName: string; accountNumber: string } {
+export function bankUsable(b: BankDetails | null | undefined): b is { bankName: string; accountName: string; accountNumber: string } {
   return Boolean(b?.bankName && b.accountName && b.accountNumber && /\d{6,}/.test(b.accountNumber));
 }
 
@@ -14,7 +14,7 @@ function usable(b: BankDetails | null | undefined): b is { bankName: string; acc
  * pay-in-person option.
  */
 export function PayHow({ branchBank, reference, compact = false }: { branchBank?: BankDetails | null; reference?: string; compact?: boolean }) {
-  const bank = usable(branchBank) ? branchBank : null;
+  const bank = bankUsable(branchBank) ? branchBank : null;
   const rows: { label: string; value: string; copy?: boolean }[] = bank
     ? [
         { label: 'Bank', value: bank.bankName },
@@ -46,7 +46,7 @@ export function PayHow({ branchBank, reference, compact = false }: { branchBank?
       <ul className="mt-3 space-y-1.5 text-xs leading-relaxed text-[var(--ejo-text-muted)]">
         <li className="flex gap-2"><span className="mt-0.5 text-[var(--ejo-primary)]"><Icon name="check" size={13} strokeWidth={2.4} /></span>Use the reference so we can match your transfer quickly.</li>
         <li className="flex gap-2"><span className="mt-0.5 text-[var(--ejo-primary)]"><Icon name="check" size={13} strokeWidth={2.4} /></span>Or pay in person at our office — the cashier confirms it on the spot.</li>
-        <li className="flex gap-2"><span className="mt-0.5 text-[var(--ejo-primary)]"><Icon name="check" size={13} strokeWidth={2.4} /></span>After a transfer, reply to our estimate email with your proof of payment. It shows here once our team records it.</li>
+        <li className="flex gap-2"><span className="mt-0.5 text-[var(--ejo-primary)]"><Icon name="check" size={13} strokeWidth={2.4} /></span>After a transfer, keep your proof of payment. The payment shows here once our team records it, and we send you a receipt.</li>
       </ul>
     </div>
   );

@@ -89,7 +89,8 @@ test('no deposit wording when none applies: the estimate PDF has no deposit box'
     billing: { depositFraction: depositFractionFor({ depositRequired: true, depositPercent: 70 }, 'ORGANIZATION') },
   });
   assert.equal(p.minimumDepositAmount, null);
-  assert.match(read('lib/pdf/estimate-pdf.tsx'), /\{minimumDepositAmount \? \(/);
+  // Once approved, the approval box takes its place (never asks for the deposit again).
+  assert.match(read('lib/pdf/estimate-pdf.tsx'), /\) : minimumDepositAmount \? \(/);
   assert.match(read('lib/email-templates/customer-estimate-approved.ts'), /\$\{deposit \? highlight\(depositCaption/);
 });
 
@@ -131,13 +132,13 @@ test('approval by phone: the front desk, the supervisor or a Manager; who they s
   assert.match(phone, /requireAnswerTaker\(jc, 'recordCustomerApprovalByPhone'\)/);
   assert.match(phone, /if \(who\.length < 2\) throw/, 'who they spoke with is required');
   assert.match(phone, /lockExisting\(tx, 'jobCard', \[jobCardId\]/);
-  assert.match(phone, /customerApprovedVia: 'PHONE', customerApprovedByStaffId: user\.id/);
-  assert.match(phone, /return startWorkIfReady\(tx, jobCardId\);/);
+  assert.match(phone, /customerApprovedVia: via, customerApprovedByStaffId: user\.id/);
+  assert.match(phone, /const started = await startWorkIfReady\(tx, jobCardId\);/);
   assert.match(phone, /action: 'estimate\.customer_approved'/);
   const taker = body(a, 'requireAnswerTaker');
   for (const k of ["allows('workshop.customer.notify'", "allows('workshop.estimate.final_approve'", 'user.id === jc.supervisorId']) assert.ok(taker.includes(k), k);
   const page = read('app/(app)/workshop/job-cards/[id]/page.tsx');
-  assert.ok(page.includes('Customer approved by phone'));
+  assert.ok(page.includes('Customer approved by phone or WhatsApp'));
   assert.ok(page.includes('Approved by the customer'));
   assert.match(page, /taken by \$\{estimate\.customerApprovedByStaff\.fullName\}/);
   assert.ok(page.includes('data-testid="customer-declined"'));
@@ -284,8 +285,8 @@ test('the deposit switch lives in Billing & tax, saved by the same audited actio
   const org = read('lib/actions/organisation.ts');
   const save = body(org, 'updateBillingSettings');
   assert.match(save, /depositPercent < 1 \|\| depositPercent > 100/);
-  assert.match(save, /data: \{ vatEnabled: input\.vatEnabled, vatRate, vatNumber, discountApprovalPercent: threshold, depositRequired, depositPercent \}/);
-  assert.match(save, /to: \{[^}]*depositRequired, depositPercent \}/);
+  assert.match(save, /data: \{ vatEnabled: input\.vatEnabled, vatRate, vatNumber, discountApprovalPercent: threshold, depositRequired, depositPercent, invoiceWarrantyOn, invoiceWarrantyText \}/);
+  assert.match(save, /to: \{[^}]*depositRequired, depositPercent, invoiceWarrantyOn, invoiceWarrantyText \}/);
   const page = read('app/(app)/organisation/page.tsx');
   assert.ok(page.includes('Require a deposit before work starts (individual customers only)'));
   assert.ok(page.includes('Deposit (%)'));

@@ -1,8 +1,10 @@
+import { Fragment } from 'react';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { getInvoice } from '@/lib/actions/invoices';
-import { billToName, invoiceDate, invoiceLines, paidTowards } from '@/lib/invoices';
-import { BILL_TO_LABEL, isCustomerLine, type BillTo } from '@/lib/estimate-billing';
+import { billToName, creditedOn, invoiceBalance, invoiceDate, invoiceLines, paidTowards } from '@/lib/invoices';
+import { customerSubtotalRows } from '@/lib/estimate-line-types';
+import { CUSTOMER_COVER_LABEL, isCustomerLine, type BillTo } from '@/lib/estimate-billing';
 import { vatLabel } from '@/lib/pdf/document-props';
 import { bankDetailsFor } from '@/lib/workshop-core';
 import { DocumentHeader, DocumentFooter } from '@/components/print/DocumentHeader';
@@ -44,7 +46,10 @@ export default async function PrintInvoicePage({ params }: { params: Promise<{ i
   const vehicle = inv.jobCard.vehicle;
   const total = Number(inv.total);
   const paid = paidTowards(inv);
-  const balance = Math.max(0, r2(total - paid));
+  const balance = invoiceBalance(inv);
+  const credited = creditedOn(inv);
+  // Frozen at issue: the setting changing later does not change an issued invoice.
+  const warranty = inv.warrantyText;
   const vatRate = Number(inv.vatRate);
   const discounts = r2(Number(inv.lineDiscounts) + Number(inv.discountAmount));
   const bank = await bankDetailsFor(inv.branch.id);
@@ -66,7 +71,7 @@ export default async function PrintInvoicePage({ params }: { params: Promise<{ i
         logoUrl={`${portalBaseUrl()}/images/logo/logo.png`}
         documentTitle="Invoice"
         referenceNumber={inv.invoiceNumber}
-        statusLabel={balance > 0 ? `Balance due ${naira(balance)}` : 'Paid in full'}
+        statusLabel={balance > 0 ? `Balance due ${naira(balance)}` : 'PAID'}
         accentColor={GOLD}
       />
 
@@ -97,7 +102,7 @@ export default async function PrintInvoicePage({ params }: { params: Promise<{ i
               <td style={cellRight}>{l.quantity}{l.unitOfMeasure ? ` ${pluralizeWord(l.quantity, l.unitOfMeasure)}` : ''}</td>
               <td style={cellRight}>{isCustomerLine(l) && l.unitPrice !== null ? naira(l.unitPrice) : '—'}</td>
               <td style={cellRight}>{isCustomerLine(l) && l.lineDiscount > 0 ? `−${naira(l.lineDiscount)}` : '—'}</td>
-              <td style={cellRight}>{isCustomerLine(l) ? naira(r2(l.amount - l.lineDiscount)) : `${BILL_TO_LABEL[l.billTo as BillTo] ?? l.billTo} — not charged`}</td>
+              <td style={cellRight}>{isCustomerLine(l) ? naira(r2(l.amount - l.lineDiscount)) : `${CUSTOMER_COVER_LABEL[l.billTo as BillTo] || 'Covered by us'} (no charge)`}</td>
             </tr>
           ))}
         </tbody>
@@ -105,26 +110,33 @@ export default async function PrintInvoicePage({ params }: { params: Promise<{ i
 
       <table role="presentation" style={{ width: '100%', borderCollapse: 'collapse', marginTop: '12px' }}>
         <tbody>
+          {/* The customer's three groups: Parts & Services, Labour, Sundry. */}
+          {customerSubtotalRows(lines.filter((l) => isCustomerLine(l)).map((l) => ({ type: l.type, amount: r2(l.amount - l.lineDiscount) }))).map((g) => <Fragment key={g.label}>{row(g.label, naira(g.amount))}</Fragment>)}
           {row('Subtotal', naira(r2(Number(inv.subtotal) + Number(inv.lineDiscounts))))}
           {discounts > 0 ? row(Number(inv.discountAmount) > 0 && inv.discountReason ? `Discount — ${inv.discountReason}` : 'Discount', `−${naira(discounts)}`) : null}
           {vatRate > 0 ? row(`${vatLabel(vatRate)}${inv.vatNumber ? ` · TIN ${inv.vatNumber}` : ''}`, naira(Number(inv.vatAmount))) : null}
           {row('Total', naira(total), true)}
+          {inv.creditNotes.map((cn) => <Fragment key={cn.creditNoteNumber ?? cn.reason}>{row(`Credit note ${cn.creditNoteNumber ?? ''}`, `−${naira(Number(cn.amount))}`)}</Fragment>)}
           {row('Amount paid', naira(paid))}
           {row('Balance due', naira(balance), true)}
         </tbody>
       </table>
+      {balance <= 0 ? <div data-testid="invoice-paid" style={{ marginTop: '10px', textAlign: 'right', fontSize: '26px', fontWeight: 800, letterSpacing: '6px', color: '#15803D' }}>PAID</div> : null}
+      {credited > 0 ? <div style={{ marginTop: '4px', textAlign: 'right', fontSize: '11px', color: '#64748B' }}>Credit notes correct this invoice; the invoice itself is unchanged.</div> : null}
 
       {balance > 0 ? (
         <div style={{ marginTop: '16px', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '12px 16px', fontSize: '12px' }}>
           <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>HOW TO PAY</div>
           {inv.dueDate ? <div style={{ fontWeight: 700, marginBottom: '4px' }}>Payment due by {invoiceDate(inv.dueDate)}</div> : null}
           <div>Bank: {bank.bankName}</div>
-          <div>Account Name: {bank.accountName}</div>
-          <div>Account Number: {bank.accountNumber}</div>
-          <div>Payment Reference: {[inv.invoiceNumber, inv.jobCard.jobNumber, vehicle.plateNumber].filter(Boolean).join(' ')}</div>
-          <div style={{ marginTop: '6px', color: '#64748B', fontSize: '11px' }}>Or pay the cashier at our {inv.branch.name} office.</div>
+          <div>Account name: {bank.accountName}</div>
+          <div>Account number: {bank.accountNumber}</div>
+          <div>Payment reference: {[inv.invoiceNumber, inv.jobCard.jobNumber, vehicle.plateNumber].filter(Boolean).join(' ')}</div>
+          <div style={{ marginTop: '6px', color: '#64748B', fontSize: '11px' }}>Or pay at our {inv.branch.name} office.</div>
         </div>
       ) : null}
+
+      {warranty ? <div data-testid="invoice-warranty" style={{ marginTop: '14px', fontSize: '11px', color: '#475569' }}>{warranty}</div> : null}
 
       <div style={{ marginTop: '28px', textAlign: 'center' }}>
         <div style={{ fontSize: '14px', fontWeight: 700, color: '#0A1628' }}>Thank you for choosing {inv.organisation.name}.</div>

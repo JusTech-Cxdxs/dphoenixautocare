@@ -1,6 +1,7 @@
 'use client';
 
-import { startTransition, useActionState, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { NOT_SENT, TAKING_LONG, useSave, type NoAnswer } from '@/components/useSave';
 import { Icon } from './Icon';
 import { PasswordField, StrengthMeter } from './PasswordField';
 import { Spinner } from '@/components/Spinner';
@@ -11,6 +12,9 @@ import { playChime, setSoundEnabled, soundEnabled } from '@/lib/customer-portal/
 import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 const initial: ActionState = { ok: false };
+const notSent = (why: NoAnswer): ActionState => ({ ok: false, error: why === 'late' ? TAKING_LONG : NOT_SENT, at: Date.now() });
+/** One save at a time, its outcome shown as soon as the server answers (components/useSave). */
+const useProfileSave = (fn: (prev: ActionState, fd: FormData) => Promise<ActionState>) => useSave(fn, initial, notSent);
 
 const input = 'w-full rounded-[var(--ejo-radius-md)] border bg-[var(--ejo-bg)] min-h-11 px-3.5 py-2.5 text-base text-[var(--ejo-text)] outline-none sm:text-sm transition-colors placeholder:text-[var(--ejo-text-muted)]/70 focus:border-[var(--ejo-primary)] focus:ring-2 focus:ring-[var(--ejo-primary)]/20';
 const primaryBtn = 'inline-flex items-center justify-center gap-2 rounded-[var(--ejo-radius-md)] min-h-11 bg-[var(--ejo-primary)] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60';
@@ -43,11 +47,11 @@ const cls = (bad?: string) => `${input} ${bad ? 'border-[var(--ejo-error)]' : 'b
 
 export function ContactForm({ phone, altPhone, address }: { phone: string; altPhone: string; address: string }) {
   const hydrated = useHydrated();
-  const [state, action, pending] = useActionState(updateContactDetails, initial);
+  const { state, onSubmit, pending, fallback } = useProfileSave(updateContactDetails);
   const [addr, setAddr] = useState(address);
   const fe = state.fieldErrors ?? {};
   return (
-    <form action={action} className="space-y-4" noValidate>
+    <form action={fallback} onSubmit={onSubmit} className="space-y-4" noValidate>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field id="phone" label="Phone number" error={fe.phone}>
           <input id="phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" required maxLength={20} defaultValue={phone} aria-invalid={Boolean(fe.phone) || undefined} aria-describedby={fe.phone ? 'phone-error' : undefined} className={cls(fe.phone)} placeholder="e.g. 0803 123 4567" />
@@ -56,7 +60,7 @@ export function ContactForm({ phone, altPhone, address }: { phone: string; altPh
           <input id="altPhone" name="altPhone" type="tel" inputMode="tel" autoComplete="tel" maxLength={20} defaultValue={altPhone} aria-invalid={Boolean(fe.altPhone) || undefined} aria-describedby={fe.altPhone ? 'altPhone-error' : undefined} className={cls(fe.altPhone)} placeholder="Another number we can reach you on" />
         </Field>
       </div>
-      <Field id="address" label="Main address" error={fe.address} hint={<span className="flex justify-between gap-2"><span>Short — it’s printed on your Job Cards.</span><span className={addr.length > 80 ? 'text-[var(--ejo-error)]' : ''}>{addr.length}/80</span></span>}>
+      <Field id="address" label="Main address" error={fe.address} hint={<span className="flex justify-between gap-2"><span>Short — it’s printed on your job cards.</span><span className={addr.length > 80 ? 'text-[var(--ejo-error)]' : ''}>{addr.length}/80</span></span>}>
         <input id="address" name="address" required maxLength={120} value={addr} onChange={(e) => setAddr(e.target.value)} autoComplete="street-address" aria-invalid={Boolean(fe.address) || undefined} aria-describedby={fe.address ? 'address-error' : undefined} className={cls(fe.address)} placeholder="e.g. 12 Adeola Odeku St, Victoria Island" />
       </Field>
       <Banner key={state.at ?? state.error} state={state} />
@@ -86,14 +90,14 @@ function AddressRow({ a }: { a: AddressView }) {
   const hydrated = useHydrated();
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [state, action, pending] = useActionState(updateAddress, initial);
-  const [rmState, rmAction, removing] = useActionState(removeAddress, initial);
+  const { state, onSubmit, pending, fallback } = useProfileSave(updateAddress);
+  const { state: rmState, onSubmit: rmSubmit, pending: removing, fallback: rmFallback } = useProfileSave(removeAddress);
   useEffect(() => { if (state.ok && state.at) setEditing(false); }, [state]);
   const text = [a.line1, a.line2, a.city, a.state, a.country].filter(Boolean).join(', ');
   if (editing) {
     return (
       <li className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-primary)]/40 bg-[var(--ejo-bg)] p-4">
-        <form action={action} className="space-y-3" noValidate>
+        <form action={fallback} onSubmit={onSubmit} className="space-y-3" noValidate>
           <input type="hidden" name="id" value={a.id} />
           <AddressFields a={a} fe={state.fieldErrors ?? {}} idPrefix={`edit-${a.id}`} />
           <Banner key={state.at ?? state.error} state={state} />
@@ -117,7 +121,7 @@ function AddressRow({ a }: { a: AddressView }) {
       </div>
       <div className="flex shrink-0 justify-end gap-2">
         {confirming ? (
-          <form action={rmAction} className="flex gap-2">
+          <form action={rmFallback} onSubmit={rmSubmit} className="flex gap-2">
             <input type="hidden" name="id" value={a.id} />
             <button type="submit" disabled={removing || !hydrated} className="inline-flex h-10 items-center rounded-full bg-[var(--ejo-error)] px-4 text-sm font-semibold text-white sm:h-9 sm:text-xs">{removing ? 'Removing…' : 'Yes, remove'}</button>
             <button type="button" onClick={() => setConfirming(false)} className="inline-flex h-10 items-center rounded-full border border-[var(--ejo-border)] px-4 text-sm font-medium text-[var(--ejo-text)] sm:h-9 sm:text-xs">Keep</button>
@@ -137,7 +141,7 @@ function AddressRow({ a }: { a: AddressView }) {
 export function AddressManager({ addresses, max }: { addresses: AddressView[]; max: number }) {
   const hydrated = useHydrated();
   const [adding, setAdding] = useState(false);
-  const [state, action, pending] = useActionState(addAddress, initial);
+  const { state, onSubmit, pending, fallback } = useProfileSave(addAddress);
   const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => { if (state.ok && state.at) { setAdding(false); formRef.current?.reset(); } }, [state]);
   return (
@@ -145,7 +149,7 @@ export function AddressManager({ addresses, max }: { addresses: AddressView[]; m
       {addresses.length ? <ul className="space-y-3">{addresses.map((a) => <AddressRow key={a.id} a={a} />)}</ul> : <p className="text-sm text-[var(--ejo-text-muted)]">No extra addresses yet — add an office or a second home if it helps us reach you.</p>}
       {state.ok && state.message && !adding ? <Banner key={state.at} state={state} /> : null}
       {adding ? (
-        <form ref={formRef} action={action} className="space-y-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-primary)]/40 bg-[var(--ejo-bg)] p-4" noValidate>
+        <form ref={formRef} action={fallback} onSubmit={onSubmit} className="space-y-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-primary)]/40 bg-[var(--ejo-bg)] p-4" noValidate>
           <AddressFields fe={state.fieldErrors ?? {}} idPrefix="new" />
           {!state.ok ? <Banner key={state.at ?? state.error} state={state} /> : null}
           <div className="flex flex-wrap gap-2">
@@ -192,12 +196,12 @@ export function PreferencesForm({ notifyByEmail, whatsappOptIn = false }: { noti
   const [email, setEmail] = useState(notifyByEmail);
   const [whatsApp, setWhatsApp] = useState(whatsappOptIn);
   const [sound, setSound] = useState(true);
-  const [state, action, pending] = useActionState(updateEmailPreference, initial);
-  const [waState, waAction, waPending] = useActionState(updateWhatsAppPreference, initial);
+  const { state, run, pending } = useProfileSave(updateEmailPreference);
+  const { state: waState, run: waRun, pending: waPending } = useProfileSave(updateWhatsAppPreference);
   useEffect(() => { setSound(soundEnabled()); }, []);
   return (
     <div className="space-y-5">
-      <form action={action}>
+      <form onSubmit={(e) => e.preventDefault()}>
         <input type="hidden" name="notifyByEmail" value={email ? 'on' : 'off'} />
         <Toggle
           id="pref-email"
@@ -209,13 +213,13 @@ export function PreferencesForm({ notifyByEmail, whatsappOptIn = false }: { noti
             // re-render and post the old hidden value, so the change would not be saved.
             const fd = new FormData();
             fd.set('notifyByEmail', v ? 'on' : 'off');
-            startTransition(() => action(fd));
+            void run(fd);
           }}
           label="Email me announcements too"
           description="News, offers and notices from your branch by email, as well as here. Emails about your own vehicle (estimates, receipts, ready for collection) always come."
         />
       </form>
-      <form action={waAction}>
+      <form onSubmit={(e) => e.preventDefault()}>
         <Toggle
           id="pref-whatsapp"
           checked={whatsApp}
@@ -224,7 +228,7 @@ export function PreferencesForm({ notifyByEmail, whatsappOptIn = false }: { noti
             setWhatsApp(v);
             const fd = new FormData();
             fd.set('whatsappOptIn', v ? 'on' : 'off');
-            startTransition(() => waAction(fd));
+            void waRun(fd);
           }}
           label="Send me updates on WhatsApp"
           description="Your estimates, invoices, receipts and vehicle updates on WhatsApp too, at your phone number on file. Switch it off any time."
@@ -248,14 +252,14 @@ export function PreferencesForm({ notifyByEmail, whatsappOptIn = false }: { noti
 
 export function ChangePasswordForm() {
   const hydrated = useHydrated();
-  const [state, action, pending] = useActionState(changePassword, initial);
+  const { state, onSubmit, pending, fallback } = useProfileSave(changePassword);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
   const fe = state.fieldErrors ?? {};
   useEffect(() => { if (state.ok && state.at) { setCurrent(''); setNext(''); setConfirm(''); } }, [state]);
   return (
-    <form action={action} className="space-y-4" noValidate>
+    <form action={fallback} onSubmit={onSubmit} className="space-y-4" noValidate>
       <input type="text" name="username" autoComplete="username" className="hidden" aria-hidden="true" tabIndex={-1} readOnly />
       <div>
         <PasswordField id="currentPassword" label="Current password" value={current} onChange={setCurrent} autoComplete="current-password" invalid={Boolean(fe.currentPassword)} describedBy={fe.currentPassword ? 'currentPassword-error' : undefined} />

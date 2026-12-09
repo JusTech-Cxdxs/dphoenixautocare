@@ -42,7 +42,7 @@ test('the Administrator invites them from the import: the welcome with a one-tim
   expect(a!._count.accounts).toBe(1);
   expect([b!.portalInvitedAt, c!.portalInvitedAt]).toEqual([null, null]);
 
-  const welcome = await latestMail(request, mail(1), /set up your customer portal account/);
+  const welcome = await latestMail(request, mail(1), /set up your client portal account/);
   expect(welcome.html).toContain('Set my password');
   expect(welcome.html).toMatch(/customer-portal\/reset-password/);
   expect(welcome.html).not.toContain(who('administrator').name);

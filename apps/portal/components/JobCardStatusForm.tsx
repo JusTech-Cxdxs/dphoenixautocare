@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { updateJobCardStatusFormAction } from '@/lib/actions/workshop-form-handlers';
 import { SubmitButton } from '@/components/SubmitButton';
+import { SaveForm } from '@/components/SaveForm';
 import { FormPendingOverlay } from '@/components/FormPendingOverlay';
 import { LoadingLink } from '@/components/LoadingLink';
 import { isReworkTransition as isReworkMove } from '@/lib/job-card-status-rules';
@@ -30,7 +31,7 @@ export function JobCardStatusForm({
   const isReworkTransition = isReworkMove(currentStatus, selected ?? '');
 
   return (
-    <form action={updateJobCardStatusFormAction} className="mt-4 space-y-3">
+    <SaveForm action={updateJobCardStatusFormAction} className="mt-4 space-y-3">
       <FormPendingOverlay />
       <input type="hidden" name="jobCardId" value={jobCardId} />
       <select aria-label="New status"
@@ -95,6 +96,6 @@ export function JobCardStatusForm({
           Cancel
         </LoadingLink>
       </div>
-    </form>
+    </SaveForm>
   );
 }

@@ -8,7 +8,7 @@ import { PortalShell } from '@/components/customer/PortalShell';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: { default: 'Customer portal', template: '%s · Customer portal' },
+  title: { default: 'Client portal', template: '%s · Client portal' },
   robots: { index: false, follow: false },
 };
 

@@ -73,13 +73,13 @@ test.describe('a signed-in customer', () => {
     test.skip(!S.number, 'needs the Job Card from the previous step');
     await customerSignedIn(page, OTHER_PORTAL_CUSTOMER);
     const answer = await ask(page, `[[tool:job_status {"number":"${S.number}"}]]`);
-    await expect(answer).toContainText('No Job Card or service with that number was found');
+    await expect(answer).toContainText(/No job card or service with that number was found/i);
     await expect(answer).not.toContainText(S.plate);
     await expect(answer).not.toContainText('Checked in');
     await expect(answer).not.toContainText(`Enyo check ${S.tag}`);
     // The same words as for a number that exists nowhere.
     const nowhere = await ask(page, '[[tool:job_status {"number":"JC-2099-999999"}]]');
-    await expect(nowhere).toContainText('No Job Card or service with that number was found');
+    await expect(nowhere).toContainText(/No job card or service with that number was found/i);
   });
 
   test('asks for a person: a SUP ticket opens, the customer gets a confirmation email', async ({ page, request }) => {

@@ -34,7 +34,7 @@ export function renderCustomerServiceCollectionOverdueEmail(o: CustomerServiceCo
     status: { label: 'Collection needed', tone: 'warning' },
     heading: 'Please collect your vehicle',
     bodyHtml,
-    ctaLabel: 'View in customer portal',
+    ctaLabel: 'Open your client portal',
     ctaUrl: o.dashboardUrl,
     audience: 'customer',
   });

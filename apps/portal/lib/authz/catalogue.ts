@@ -65,6 +65,7 @@ export const PERMISSIONS = {
   'workshop.close.approve': { module: 'Workshop', label: 'Approve closing and cancelling jobs (Manager)' },
   'workshop.qc.perform': { module: 'Workshop', label: 'Do the quality check (QC) before release: who does it is a setting (Organisation, How the workshop runs)' },
   'workshop.vehicle.release': { module: 'Workshop', label: 'Release the vehicle to the customer (the MD; another role only if switched on here)' },
+  'workshop.estimate.revision_approve': { module: 'Workshop', label: 'Approve a revised estimate (extra work found) before it goes to the customer (the MD; another role only if switched on here)' },
   'workshop.customer.notify': { module: 'Workshop', label: 'Notify customers of approved estimates and send reminders (front desk)' },
   'workshop.technician.assign': { module: 'Workshop', label: 'Assign technicians — on jobs they supervise' },
   'workshop.inspection.perform': { module: 'Workshop', label: 'Carry out vehicle inspections — on jobs assigned to them' },
@@ -73,6 +74,7 @@ export const PERMISSIONS = {
   'workshop.close.request': { module: 'Workshop', label: 'Request closing or cancellation — of jobs they opened (front desk) or supervise' },
   'store.prs.approve_hod': { module: 'Workshop', label: 'Parts requests — first approval, before the Store (Manager)' },
   'workshop.payment.record': { module: 'Finance', label: 'Record payments' },
+  'finance.credit_note.approve': { module: 'Finance', label: 'Approve a credit note that corrects an issued invoice (the MD; another role only if switched on here)' },
   // Customers (CRM)
   'crm.view': { module: 'Customers', label: 'See customers, their 360 pages, spend and history' },
   'crm.manage': { module: 'Customers', label: 'Edit customers, their contacts, addresses, notes, tags and portal access' },
@@ -192,8 +194,9 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
   'workshop-manager': {
     ...VIEW_WORKSHOP, 'store.view': B, 'warranty.view': B, 'vehicles.label.print': B,
     'workshop.estimate.final_approve': B, 'workshop.close.approve': B, 'store.prs.approve_hod': B, 'procurement.epr.approve': B,
-    // The Manager does the quality check where the role is used. Releasing the vehicle stays the MD's
-    // (D'Phoenix): an organisation can add 'Release the vehicle' to this role on the Roles page.
+    // The Manager does the quality check where the role is used. Releasing the vehicle, approving a
+    // revised estimate and approving a credit note stay the MD's (D'Phoenix): an organisation can add
+    // them to this role on the Roles page.
     'workshop.qc.perform': B,
     'warranty.manage': B, 'warranty.claim.approve': B, 'security.pass.approve': B,
     'analytics.business.view': B, 'analytics.inventory.view': B, 'analytics.warranty.view': B, 'schedule.view': 'OWN',
@@ -399,6 +402,8 @@ export const MD_ONLY_KEYS: readonly PermissionKey[] = [
   'admin.users.manage', 'admin.roles.manage', 'admin.recycle_bin.manage',
   // Releasing the vehicle is the MD's alone (Stage 3): Front Desk never sees it.
   'workshop.vehicle.release',
+  // Stage 4: a revised estimate and a credit note are the MD's to approve.
+  'workshop.estimate.revision_approve', 'finance.credit_note.approve',
   'dataexchange.import.run', 'dataexchange.import.approve', 'dataexchange.export.run', 'dataexchange.export.sensitive',
 ];
 
@@ -564,7 +569,7 @@ export const ROLE_DESCRIPTIONS: Record<string, string> = {
 /** Permissions that DECIDE something (approve, authorise, release, pay) —
  * listed separately on the Roles page and used for the Approvals menu. */
 export const APPROVAL_PERMISSIONS: PermissionKey[] = [
-  'workshop.job.supervise', 'workshop.estimate.approve', 'workshop.estimate.final_approve', 'workshop.close.approve', 'workshop.vehicle.release', 'store.prs.approve_hod',
+  'workshop.job.supervise', 'workshop.estimate.approve', 'workshop.estimate.final_approve', 'workshop.close.approve', 'workshop.vehicle.release', 'workshop.estimate.revision_approve', 'finance.credit_note.approve', 'store.prs.approve_hod',
   'store.prs.release', 'procurement.epr.review', 'procurement.epr.approve', 'procurement.epr.disburse', 'warranty.claim.approve', 'security.pass.approve',
   'plant.pdi.approve', 'plant.kit.release', 'plant.quality.gate',
 ];

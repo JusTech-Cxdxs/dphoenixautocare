@@ -67,6 +67,12 @@ export type EstimatePdfProps = {
   /** Label above the reference number. Defaults to "JOB CARD"; Vehicle
    * Service passes "VEHICLE SERVICE". */
   referenceLabel?: string;
+  /** "Estimate" (the default) or "Revised estimate" once approved extra work joined it. */
+  documentTitle?: string;
+  /** Stage 4: once the customer has approved, this box replaces "Work begins once you approve this estimate". */
+  approvalBox?: { eyebrow: string; note: string } | null;
+  /** Stage 4: false when nothing is owed on the job: "How to pay" is left out. Default shown. */
+  showPayment?: boolean;
 };
 
 export type InspectionPdfItem = {
@@ -148,6 +154,20 @@ export type InvoicePdfProps = {
   paymentRemarkSuggestion: string;
   /** "Thank you for choosing <the organisation>." */
   closing: string;
+  /** Stage 4: "Invoice" or "Proforma invoice". */
+  title?: string;
+  /** Stage 4: a notice printed under the title ("Proforma: not a tax invoice"). */
+  notice?: string | null;
+  /** Stage 4: fully paid: a PAID stamp, balance ₦0, and no bank account or payment instructions. */
+  paid?: boolean;
+  /** Stage 4: the bank details and how to pay show only when a balance is due. */
+  showPayment?: boolean;
+  /** Stage 4: approved credit notes against the invoice ("Credit note CN-2026-000001", "−₦5,000.00"). */
+  credits?: { label: string; amount: string }[];
+  /** Stage 4: the customer's three groups (Parts & Services, Labour, Sundry) above the total. */
+  groupRows?: { label: string; amount: string }[];
+  /** Stage 4: the optional workmanship warranty line (a setting, off by default). */
+  warrantyText?: string | null;
 };
 
 export type ReceiptPdfProps = {
@@ -167,7 +187,11 @@ export type ReceiptPdfProps = {
   methodLabel: string;
   reference: string | null;
   receivedByName: string;
+  /** "Invoice total", "Estimate total" or "Total for this Job Card". */
+  totalLabel?: string;
   totalAmount: string;
+  /** Stage 4: each credit note approved by then ("Credit note CN-2026-000001", "−₦2,500.00"). */
+  credits?: { label: string; amount: string }[];
   paidToDate: string;
   balanceAfter: string;
   /** "Paid in full" or "Part payment". */

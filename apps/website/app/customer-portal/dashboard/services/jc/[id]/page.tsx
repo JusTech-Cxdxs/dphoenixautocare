@@ -1,12 +1,16 @@
 import { notFound } from 'next/navigation';
 import { prisma } from '@ejo/database';
 import { requireCustomer } from '@/lib/customer-portal/session';
-import { customerEstimateLines, jobCardEstimateSelect, jobCardItem, jobCardItemSelect } from '@/lib/customer-portal/data';
+import { customerEstimateLines, estimateSentFigures, jobCardEstimateSelect, jobCardItem, jobCardItemSelect } from '@/lib/customer-portal/data';
 import { ServiceDetail } from '@/components/customer/ServiceDetail';
 import { CheckInRecord } from '@/components/customer/CheckInRecord';
-import { customerCheckIn } from '@/lib/customer-portal/check-in';
+import { customerCheckIn, customerWorkPhotos } from '@/lib/customer-portal/check-in';
+import { WorkPhotos } from '@/components/customer/WorkPhotos';
+import { waitingRevisionFor } from '@/lib/estimate-revision-core';
+import { RevisionToApprove } from '@/components/RevisionToApprove';
+import { VisitDocuments } from '@/components/customer/VisitDocuments';
 
-export const metadata = { title: 'Job Card' };
+export const metadata = { title: 'Job card' };
 
 const branchSelect = { name: true, address: true, hotlines: true, email: true, bankName: true, bankAccountName: true, bankAccountNumber: true } as const;
 
@@ -34,19 +38,37 @@ export default async function JobCardPage({ params }: { params: Promise<{ id: st
     },
   });
   if (!jc) notFound();
-  const item = jobCardItem(jc);
-  const checkIn = await customerCheckIn(jc.id, me.id);
+  const [checkIn, revision, work, sent] = await Promise.all([customerCheckIn(jc.id, me.id), waitingRevisionFor(jc.id, me.id), customerWorkPhotos(jc.id, me.id), estimateSentFigures([jc.id])]);
+  const item = jobCardItem(jc, new Date(), sent.get(jc.id) ?? null);
   return (
     <div className="space-y-6">
+    {revision ? (
+      // Stage 4: extra work found, waiting for the customer: only the new items.
+      <section className="rounded-2xl border-2 border-[var(--ejo-primary)]/40 bg-[var(--ejo-surface,#fff)] p-5 sm:p-6" data-testid="portal-revision">
+        <h2 className="mb-3 text-lg font-bold text-[var(--ejo-text)]">Extra work found: your approval is needed</h2>
+        <RevisionToApprove view={revision} revisionId={revision.revisionId} />
+      </section>
+    ) : null}
     <ServiceDetail
       item={item}
       complaints={jc.complaints.length ? jc.complaints.map((c) => c.description) : jc.complaint ? [jc.complaint] : []}
       lines={customerEstimateLines(jc.estimate)}
       branch={jc.branch ? { name: jc.branch.name, address: jc.branch.address, hotlines: jc.branch.hotlines, email: jc.branch.email, bank: { bankName: jc.branch.bankName, accountName: jc.branch.bankAccountName, accountNumber: jc.branch.bankAccountNumber } } : null}
       mileage={jc.mileageAtCheckIn}
+      mayPay={me.customerType !== 'ORGANIZATION'}
       warranties={jc.warranties.map((w) => ({ id: w.id, number: w.warrantyNumber, subject: w.subjectDescription, endsAt: w.endsAt, status: String(w.status) }))}
     />
+    <VisitDocuments
+      jobCardId={jc.id}
+      checkIn={Boolean(checkIn)}
+      photos={checkIn?.photos.length ?? 0}
+      workPhotos={Boolean(work)}
+      estimate={item.money.estimateTotal !== null}
+      invoice={item.invoice ? item.invoice.number : null}
+      receipts={jc.payments.filter((p) => p.receiptNumber).map((p) => ({ id: p.id, number: p.receiptNumber ?? '' }))}
+    />
     {checkIn ? <CheckInRecord jobCardId={jc.id} record={checkIn} /> : null}
+    {work ? <WorkPhotos jobCardId={jc.id} work={work} /> : null}
     </div>
   );
 }

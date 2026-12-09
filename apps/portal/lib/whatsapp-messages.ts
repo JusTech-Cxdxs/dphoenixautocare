@@ -68,7 +68,7 @@ export function readyForCollectionMessage(o: {
 }): string {
   return [
     greeting(o.customerName, Boolean(o.organisation)),
-    `Your ${vehicleText(o.vehicle)} is ready for collection (Job Card ${o.jobNumber}).`,
+    `Your ${vehicleText(o.vehicle)} is ready for collection (job card ${o.jobNumber}).`,
     o.balance > 0 ? (o.onCredit ? `The invoice of ${nairaText(o.balance)} goes on your account, by your payment terms.` : `The balance to pay on collection is ${nairaText(o.balance)}.`) : 'Everything is paid.',
     o.workshop.address ? `Collect it from ${o.workshop.address}.` : null,
     signOff(o.workshop),
@@ -82,13 +82,16 @@ export function invoiceMessage(o: {
   customerName: string; organisation?: boolean; invoiceNumber: string; jobNumber: string; total: number; balance: number; dueOn: Date | null; portalUrl: string | null; workshop: WorkshopContact;
   /** The invoice's PDF (a document link), as the email attaches it. */
   pdfUrl?: string | null;
+  /** Stage 4: approved credit notes against the invoice, added up (the balance already takes them off). */
+  credited?: number;
 }): string {
   return [
     greeting(o.customerName, Boolean(o.organisation)),
-    `Your invoice ${o.invoiceNumber} for Job Card ${o.jobNumber} is ${nairaText(o.total)}.`,
+    `Your invoice ${o.invoiceNumber} for job card ${o.jobNumber} is ${nairaText(o.total)}.`,
+    o.credited && o.credited > 0 ? `Credit notes: −${nairaText(o.credited)}.` : null,
     o.balance > 0 ? `Balance to pay: ${nairaText(o.balance)}${o.dueOn ? `, by ${dayText(o.dueOn)}` : ''}.` : 'It is paid in full. Thank you.',
     pdfLine('invoice', o.pdfUrl),
-    o.portalUrl ? `See it, and print it, in your customer portal: ${o.portalUrl}` : null,
+    o.portalUrl ? `See it, and print it, in your client portal: ${o.portalUrl}` : null,
     signOff(o.workshop),
   ].filter(Boolean).join('\n');
 }
@@ -100,8 +103,8 @@ export function receiptMessage(o: {
 }): string {
   return [
     greeting(o.customerName, Boolean(o.organisation)),
-    `We have received ${nairaText(o.amount)} on ${dayText(o.paidAt)} for Job Card ${o.jobNumber}. Your receipt number is ${o.receiptNumber}.`,
-    o.balance > 0 ? `Balance still to pay: ${nairaText(o.balance)}.` : 'Nothing more is owed on this Job Card. Thank you.',
+    `We have received ${nairaText(o.amount)} on ${dayText(o.paidAt)} for job card ${o.jobNumber}. Your receipt number is ${o.receiptNumber}.`,
+    o.balance > 0 ? `Balance still to pay: ${nairaText(o.balance)}.` : 'Nothing more is owed on this job card. Thank you.',
     pdfLine('receipt', o.pdfUrl),
     signOff(o.workshop),
   ].filter(Boolean).join('\n');
@@ -118,18 +121,18 @@ export function estimateMessage(o: {
 }): string {
   return [
     greeting(o.customerName, Boolean(o.organisation)),
-    `The estimate for your ${vehicleText(o.vehicle)} is ready: Job Card ${o.jobNumber}, total ${nairaText(o.total)}${o.deposit > 0 ? `, deposit to start the work ${nairaText(o.deposit)}` : ''}.`,
+    `The estimate for your ${vehicleText(o.vehicle)} is ready: job card ${o.jobNumber}, total ${nairaText(o.total)}${o.deposit > 0 ? `, deposit to start the work ${nairaText(o.deposit)}` : ''}.`,
     pdfLine('estimate', o.pdfUrl),
     o.approvalUrl ? `Approve or decline it here: ${o.approvalUrl}` : null,
     o.approvalUrl ? `The approval link works once${o.approvalExpiresOn ? `, until ${dayText(o.approvalExpiresOn)}` : ''}. It replaces any approval link we sent you before.` : null,
-    o.portalUrl ? `You can also answer in your customer portal: ${o.portalUrl}` : null,
+    o.portalUrl ? `You can also answer in your client portal: ${o.portalUrl}` : null,
     signOff(o.workshop),
   ].filter(Boolean).join('\n');
 }
 
 /**
  * The welcome (just registered) or the set-password link sent again, as the
- * email has it: the customer portal's address, the one-time link and how
+ * email has it: the client portal's address, the one-time link and how
  * long it works. Only the newest link works, so the message says it
  * replaces any earlier one.
  */
@@ -139,8 +142,8 @@ export function welcomeMessage(o: {
   return [
     greeting(o.customerName, Boolean(o.organisation)),
     o.kind === 'welcome'
-      ? `Welcome to ${o.workshop.name}. Your customer portal account is ready: follow your vehicles, Job Cards, estimates and payments online.`
-      : `Here is a new link to set your password for the ${o.workshop.name} customer portal.`,
+      ? `Welcome to ${o.workshop.name}. Your client portal account is ready: follow your vehicles, job cards, estimates and payments online.`
+      : `Here is a new link to set your password for the ${o.workshop.name} client portal.`,
     `Set your password here (the link works once, for ${o.hours} hours): ${o.setPasswordUrl}`,
     'This link replaces any earlier one we sent you, by email or WhatsApp; only the newest link works.',
     `Then sign in at ${o.signInUrl} with your email address ${o.email}.`,
@@ -161,29 +164,36 @@ export function refundMessage(o: {
 }
 
 /** The Job Card notices the status emails send, in their words. */
+// Stage 4: the notices for the internal steps (quality check with its road
+// test, passing it) are offered only when the organisation tells customers
+// about internal steps (Organisation.customerHearsInternalSteps, off in this edition).
 export type JobCardNotice = 'CHECKED_IN' | 'IN_PROGRESS' | 'QUALITY_CHECK' | 'COMPLETED' | 'CHECKED_OUT' | 'CANCELLED' | 'CLOSED';
-export const JOB_CARD_NOTICES: readonly JobCardNotice[] = ['CHECKED_IN', 'IN_PROGRESS', 'QUALITY_CHECK', 'COMPLETED', 'CHECKED_OUT', 'CANCELLED', 'CLOSED'];
+export const JOB_CARD_NOTICES: readonly JobCardNotice[] = ['CHECKED_IN', 'IN_PROGRESS', 'CHECKED_OUT', 'CANCELLED', 'CLOSED'];
+export const INTERNAL_JOB_CARD_NOTICES: readonly JobCardNotice[] = ['QUALITY_CHECK', 'COMPLETED'];
+/** The notices the Job Card page offers, by the organisation's setting. */
+export const jobCardNoticesFor = (internalSteps: boolean): readonly JobCardNotice[] => (internalSteps ? [...JOB_CARD_NOTICES, ...INTERNAL_JOB_CARD_NOTICES] : JOB_CARD_NOTICES);
 
-/** A Job Card's status notice, as its email: checked in, work started, quality check, completed, collected, cancelled, closed. */
+/** A Job Card's status notice, as its email: checked in, work started, collected, cancelled, closed. */
 export function jobCardNoticeMessage(o: {
   notice: JobCardNotice; customerName: string; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
   jobNumber: string; collectedByName?: string | null; portalUrl: string | null; workshop: WorkshopContact;
 }): string {
   const v = vehicleText(o.vehicle);
   const BODY: Record<JobCardNotice, string[]> = {
-    CHECKED_IN: [`Thank you for bringing your ${v} to ${o.workshop.name}. We have checked it in under Job Card ${o.jobNumber}, and the inspection will start shortly.`, 'We will let you know when the estimate is ready.'],
-    IN_PROGRESS: [`Our technicians have started work on your ${v} (Job Card ${o.jobNumber}).`, 'There is nothing you need to do for now.'],
-    QUALITY_CHECK: [`The work on your ${v} is finished (Job Card ${o.jobNumber}). Our quality team is now carrying out final checks, including a road test.`],
-    COMPLETED: [`Your ${v} has passed our final quality inspection (Job Card ${o.jobNumber}). We are preparing it for collection and will send you the collection details shortly.`],
-    CHECKED_OUT: [`This confirms that your ${v} has been collected (Job Card ${o.jobNumber})${o.collectedByName ? `, by ${o.collectedByName}` : ''}.`, 'If you did not collect it yourself or authorise this person, contact us straight away.'],
-    CANCELLED: [`As requested, Job Card ${o.jobNumber} for your ${v} has been cancelled. No further work will be carried out under it.`, 'If your vehicle is still with us, please arrange to collect it. If you paid anything towards this job, we will contact you about it.'],
-    CLOSED: [`Job Card ${o.jobNumber} for your ${v} is now closed. The work and payment are settled.`],
+    CHECKED_IN: [`Thank you for bringing your ${v} to ${o.workshop.name}. We have checked it in under job card ${o.jobNumber}. Our team will look at it shortly.`, 'We will let you know when the estimate is ready.'],
+    IN_PROGRESS: [`Work on your ${v} has started (job card ${o.jobNumber}).`, 'There is nothing you need to do for now. We will tell you when it is ready for collection.'],
+    // Only with Organisation.customerHearsInternalSteps on (off in this edition).
+    QUALITY_CHECK: [`The work on your ${v} is finished (job card ${o.jobNumber}). Our quality team is now carrying out final checks, including a road test.`],
+    COMPLETED: [`Your ${v} has passed our final quality inspection (job card ${o.jobNumber}). We are preparing it for collection and will send you the collection details shortly.`],
+    CHECKED_OUT: [`This confirms that your ${v} has been collected (job card ${o.jobNumber})${o.collectedByName ? `, by ${o.collectedByName}` : ''}.`, 'If you did not collect it yourself or authorise this person, contact us straight away.'],
+    CANCELLED: [`As you asked, job card ${o.jobNumber} for your ${v} has been cancelled. No more work will be done under it.`, 'If your vehicle is still with us, please arrange to collect it. If you paid anything towards this job, we will contact you about it.'],
+    CLOSED: [`Job card ${o.jobNumber} for your ${v} is now closed. The work and payment are settled.`],
   };
   const body = BODY[o.notice];
   return [
     greeting(o.customerName, Boolean(o.organisation)),
     ...body,
-    o.portalUrl ? `${o.notice === 'CHECKED_OUT' || o.notice === 'CANCELLED' || o.notice === 'CLOSED' ? 'See it' : 'Follow each step'} in your customer portal: ${o.portalUrl}` : null,
+    o.portalUrl ? `${o.notice === 'CHECKED_OUT' || o.notice === 'CANCELLED' || o.notice === 'CLOSED' ? 'See it' : 'Follow each step'} in your client portal: ${o.portalUrl}` : null,
     o.notice === 'CHECKED_OUT' || o.notice === 'CLOSED' ? `Thank you for choosing ${o.workshop.name}.` : null,
     signOff(o.workshop),
   ].filter(Boolean).join('\n');
@@ -196,8 +206,26 @@ export function feedbackRequestMessage(o: {
 }): string {
   return [
     greeting(o.customerName, Boolean(o.organisation)),
-    `Thank you for bringing your ${vehicleText(o.vehicle)} to ${o.workshop.name}. How did we do on Job Card ${o.jobNumber}?`,
+    `Thank you for bringing your ${vehicleText(o.vehicle)} to ${o.workshop.name}. How did we do on job card ${o.jobNumber}?`,
     `Please rate your visit from 1 to 5 stars; it takes less than a minute: ${o.feedbackUrl}`,
+    signOff(o.workshop),
+  ].join('\n');
+}
+
+/** Extra work found (a revised estimate), as its email: what was found, what it adds, and the link to approve only the new items. */
+export function revisionMessage(o: {
+  customerName: string; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+  jobNumber: string; reason: string; added: number; removed: number; approvalUrl: string; workshop: WorkshopContact;
+  /** The approved lines coming off, named. */
+  removals?: { description: string }[];
+}): string {
+  const named = (o.removals ?? []).map((r) => r.description.trim()).filter(Boolean);
+  const takenOff = o.removed > 0 ? (named.length ? ` We are also taking ${named.join(', ')} off the estimate (${nairaText(o.removed)}).` : ` We are also taking ${nairaText(o.removed)} off the estimate.`) : '';
+  return [
+    greeting(o.customerName, Boolean(o.organisation)),
+    `While working on your ${vehicleText(o.vehicle)} for job card ${o.jobNumber}, we found something else that needs attention: ${o.reason.trim().replace(/[.!\s]+$/, '')}.`,
+    `The extra work comes to ${nairaText(o.added)}.${takenOff} ${o.removed > 0 ? 'You are approving the new items and what comes off; the rest of the work you approved before is not affected.' : 'You are only approving the new items; the work you approved before is not affected.'}`,
+    `Please approve or decline it here: ${o.approvalUrl}`,
     signOff(o.workshop),
   ].join('\n');
 }
@@ -209,8 +237,8 @@ export function checkInRecordMessage(o: {
 }): string {
   return [
     greeting(o.customerName, Boolean(o.organisation)),
-    `The check-in for your ${vehicleText(o.vehicle)} under Job Card ${o.jobNumber} is signed. The fuel level, warning lights, the items we noted and the photos are recorded.`,
-    o.portalUrl ? `Your copy is in your customer portal: ${o.portalUrl}` : null,
+    `The check-in for your ${vehicleText(o.vehicle)} under job card ${o.jobNumber} is signed. The fuel level, warning lights, the items we noted and the photos are recorded.`,
+    o.portalUrl ? `Your copy is in your client portal: ${o.portalUrl}` : null,
     signOff(o.workshop),
   ].filter(Boolean).join('\n');
 }
@@ -238,8 +266,8 @@ export function custodyReminderMessage(o: {
   return [
     greeting(o.customerName, Boolean(o.organisation)),
     o.kind === 'READY'
-      ? `A reminder that your ${v} is ready for collection (Job Card ${o.jobNumber}).${o.collectBy ? ` Please collect it by ${dayText(o.collectBy)}; storage charges may apply after that date.` : ''}`
-      : `Job Card ${o.jobNumber} for your ${v} was cancelled, and the vehicle is still with us. Please arrange to collect it as soon as you can.`,
+      ? `A reminder that your ${v} is ready for collection (job card ${o.jobNumber}).${o.collectBy ? ` Please collect it by ${dayText(o.collectBy)}; storage charges may apply after that date.` : ''}`
+      : `Job card ${o.jobNumber} for your ${v} was cancelled, and the vehicle is still with us. Please arrange to collect it as soon as you can.`,
     o.kind === 'READY' ? 'Please make sure any balance is paid before collection, and bring a form of identification.' : 'If you need a different arrangement, reply to this message or call us.',
     signOff(o.workshop),
   ].join('\n');

@@ -9,6 +9,7 @@ import { SubmitButton } from '@/components/SubmitButton';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { BackLink, PageTitle } from '@/components/ui';
 import { nextServiceText, RELEASE_STATEMENT } from '@/lib/workshop/examination';
+import { SaveForm } from '@/components/SaveForm';
 
 const input = 'min-h-11 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
 const card = 'rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-4 sm:p-5';
@@ -80,7 +81,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
             // eslint-disable-next-line @next/next/no-img-element
             <img src={v.released.customerSignature} alt={`Signature of ${v.released.customerSignedName ?? 'the customer'}`} className="mt-3 h-20 w-auto rounded border border-[var(--ejo-border)] bg-white" />
           ) : (
-            <form action={signReleaseFormAction} className="mt-4 space-y-3" data-testid="release-sign-later">
+            <SaveForm action={signReleaseFormAction} className="mt-4 space-y-3" data-testid="release-sign-later">
               <input type="hidden" name="jobCardId" value={id} />
               <p className="text-sm text-[var(--ejo-text-muted)]">The customer has not signed on the screen. They can sign here (or on the printed sheet).</p>
               <div>
@@ -89,7 +90,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
               </div>
               <SignaturePad name="customerSignature" label="Customer signature" required />
               <SubmitButton label="Save the signature" pendingLabel="Saving…" className="min-h-11 rounded-full border border-[var(--ejo-border)] px-4 text-sm font-semibold" />
-            </form>
+            </SaveForm>
           )}
         </section>
       ) : v.blockers.length ? (
@@ -103,7 +104,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
       ) : null}
 
       {!v.released && v.mayRelease ? (
-        <form action={releaseVehicleFormAction} className={`${card} space-y-4`} data-testid="release-form">
+        <SaveForm action={releaseVehicleFormAction} className={`${card} space-y-4`} data-testid="release-form">
           <input type="hidden" name="jobCardId" value={id} />
           <div>
             <label htmlFor="release-collected-by" className={lbl}>Name of the person collecting the vehicle</label>
@@ -135,7 +136,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="overCreditLimit" className="h-5 w-5" /> Let it go over the credit limit</label>
           ) : null}
           <SubmitButton label="Release the vehicle" pendingLabel="Releasing…" className="min-h-12 w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-5 text-sm font-semibold text-white sm:w-auto" />
-        </form>
+        </SaveForm>
       ) : null}
     </div>
   );

@@ -16,7 +16,7 @@ export async function recordCustomerApprovalByPhoneFormAction(formData: FormData
   const jobCardId = str(formData, 'jobCardId');
   let started = false;
   try {
-    started = (await recordCustomerApprovalByPhone(jobCardId, str(formData, 'spokeWith'), str(formData, 'note') || undefined)).workStarted;
+    started = (await recordCustomerApprovalByPhone(jobCardId, str(formData, 'spokeWith'), str(formData, 'note') || undefined, str(formData, 'via') === 'WHATSAPP' ? 'WHATSAPP' : 'PHONE')).workStarted;
   } catch (err) {
     const message = friendlyError(err, 'Could not record the customer’s approval.', 'customer-approval-form-handlers');
     redirect(`/workshop/job-cards/${jobCardId}?error=${encodeURIComponent(message)}`);
