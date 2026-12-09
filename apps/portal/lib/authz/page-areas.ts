@@ -83,6 +83,8 @@ export const AREAS: { url: string; needs: PermissionKey[] }[] = [
 ];
 /** Pages whose guard is a pair (a layout's permission AND the page's own): both are needed. */
 export const BOTH: { url: string; needs: PermissionKey[] }[] = [
+  { url: '/workshop/service-tracker', needs: ['workshop.job_card.view'] },
+  { url: '/workshop/vehicle-service-custody', needs: ['workshop.job_card.view'] },
   { url: '/settings/support', needs: ['admin.settings.manage', 'support.manage'] },
   { url: '/settings/enyo', needs: ['admin.settings.manage', 'enyo.manage'] },
   { url: '/crm/support', needs: ['crm.view', 'support.tickets.manage'] },
@@ -110,10 +112,10 @@ export function pageOpens(href: string, allowed: (k: PermissionKey) => boolean, 
   if (principal && (path === '/workshop/vehicles' || path.startsWith('/workshop/vehicles/')) && scopeFor(principal, 'workshop.job_card.view') === 'ASSIGNED') return false;
   const within = (url: string) => path === url || path.startsWith(`${url}/`);
   const longest = <T extends { url: string }>(list: T[]) => list.filter((x) => within(x.url)).sort((a, b) => b.url.length - a.url.length)[0];
-  const pair = longest(BOTH);
-  if (pair) return pair.needs.every(allowed);
   const area = longest(AREAS);
-  return !area || area.needs.some(allowed);
+  if (area && !area.needs.some(allowed)) return false;
+  const pair = longest(BOTH);
+  return !pair || pair.needs.every(allowed);
 }
 
 /** Everyone signed in may open these (the roadmap only in editions that have one, lib/modules.ts). */
