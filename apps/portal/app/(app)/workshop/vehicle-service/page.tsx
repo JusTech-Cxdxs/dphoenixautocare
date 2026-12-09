@@ -272,7 +272,6 @@ export default async function VehicleServicePage({
           )}
         </ResponsiveTable>
 
-        {separateVehicleServiceOn() ? (
         {separateVehicleServiceOn() && canCreateVisit ? (
         <div id="open-vehicle-service" data-panel=""{...(error ? { "data-open": "" } : {})} className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
           <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Open a Vehicle Service</h2>
