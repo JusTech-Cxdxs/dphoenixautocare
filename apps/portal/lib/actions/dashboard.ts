@@ -7,7 +7,7 @@ import { logFailure } from '@/lib/log';
 import { countOpenIntegrityAlerts } from './integrity';
 import { prisma } from '@ejo/database';
 import { jobCardActive, serviceInside } from '@/lib/custody';
-import { allows, getPrincipal, myOrganisationId, orgWhere, jobReach, reachWhere } from '@/lib/authz/server';
+import { allows, authorize, getPrincipal, myOrganisationId, orgWhere, jobReach, reachWhere } from '@/lib/authz/server';
 import { STORE_COST_PERMISSIONS } from '@/lib/authz/catalogue';
 import { reaches } from '@/lib/notification-rules';
 import { getWarrantyDashboardItems } from './warranty';
@@ -342,6 +342,7 @@ export type DashboardTrendPoint = { label: string; jobCardsOpened: number; servi
  * shown separately, so a refund day never shows as negative revenue. */
 export async function getDashboardTrend(): Promise<DashboardTrendPoint[]> {
   await requireUser();
+  await authorize('workshop.job_card.view', undefined, 'getDashboardTrend');
   const { dayKind, lagosYmd } = await import('@/lib/nigeria-calendar');
   const days: string[] = [];
   const d = new Date(`${lagosYmd(new Date())}T12:00:00+01:00`);
@@ -405,19 +406,21 @@ export async function getPlatformGlance(): Promise<GlanceTile[]> {
   const dayEnd = new Date(dayStart.getTime() + 86400000);
   const n = (p: Promise<number>) => p.catch(() => 0);
   // Each tile counts what its list would show this person (same reach rules).
-  const [work, store, gate, me] = await Promise.all([
+  const [work, store, gate, me, canViewJobs, canSeeCustomerRecords] = await Promise.all([
     jobReach(),
     reachWhere('store.view'),
     reachWhere('security.view'),
     requireUser().then((u) => prisma.user.findUnique({ where: { id: u.id }, select: { id: true, organisationId: true, branchId: true, departmentId: true, roles: { select: { role: { select: { slug: true } } } } } })),
+    allows('workshop.job_card.view'),
+    Promise.all([allows('crm.view'), allows('crm.manage'), allows('workshop.customer.manage')]).then((xs) => xs.some(Boolean)),
   ]);
   const claimReach = typeof work.branchId === 'string' ? { OR: [{ jobCard: work }, { vehicleService: work }] } : { customer: await orgWhere() };
   // Areas switched off in this edition (lib/modules.ts): their counts are not run and their tiles not shown.
   const storeOn = moduleIsOn('inventory'), eprOn = featureOn('externalProcurement'), warrantyOn = moduleIsOn('warranty');
   const off = Promise.resolve(0);
   const [jcActive, svActive, prsOpen, eprOpen, claimsOpen, visitors, incidents, apptsToday, broadcasts, grnsToday] = await Promise.all([
-    n(prisma.jobCard.count({ where: { ...work, ...jobCardActive() } })),
-    n(prisma.vehicleService.count({ where: { ...work, ...serviceInside() } })),
+    canViewJobs ? n(prisma.jobCard.count({ where: { ...work, ...jobCardActive() } })) : off,
+    canViewJobs ? n(prisma.vehicleService.count({ where: { ...work, ...serviceInside() } })) : off,
     storeOn ? n(prisma.partRequestSlip.count({ where: { ...store, status: { in: ['PENDING_HOD_APPROVAL', 'PENDING_STORE_APPROVAL', 'APPROVED'] } } })) : off,
     eprOn ? n(prisma.externalProcurementRequest.count({ where: { ...store, status: { in: ['PENDING_FINANCE_REVIEW', 'PENDING_MANAGER_APPROVAL', 'APPROVED'] } } })) : off,
     warrantyOn ? n(prisma.warrantyClaim.count({ where: { ...claimReach, status: { in: ['DRAFT', 'PENDING_HOD', 'PENDING_MANAGER', 'APPROVED_TO_SUBMIT', 'SUBMITTED'] } } })) : off,
@@ -435,7 +438,7 @@ export async function getPlatformGlance(): Promise<GlanceTile[]> {
   // Each tile only for the people whose work it is (same rule as its page).
   const [cw, cs, cwa, csec, csch, ccost] = await Promise.all([allows('workshop.view'), allows('store.view'), allows('warranty.view'), allows('security.view'), allows('schedule.view'), Promise.all(STORE_COST_PERMISSIONS.map((k) => allows(k))).then((xs) => xs.some(Boolean))]);
   // No separate Vehicle Service in this edition: its custody tile shows only while old ones are still in the workshop.
-  const NEED: Record<string, boolean> = { '/workshop/custody': cw, '/workshop/vehicle-service-custody': cw && (separateVehicleServiceOn() || svActive > 0), '/workshop/parts-requests': cs && storeOn, '/workshop/external-procurement': cs && eprOn, '/inventory/goods-receipts': ccost && storeOn, '/warranty/claims': cwa && warrantyOn, '/security/on-premises': csec, '/security/incidents?tab=open': csec, '/schedule/appointments?show=today': csch, '/notifications?tab=broadcasts': true };
+  const NEED: Record<string, boolean> = { '/workshop/custody': cw && canViewJobs, '/workshop/vehicle-service-custody': cw && canSeeCustomerRecords && (separateVehicleServiceOn() || svActive > 0), '/workshop/parts-requests': cs && storeOn, '/workshop/external-procurement': cs && eprOn, '/inventory/goods-receipts': ccost && storeOn, '/warranty/claims': cwa && warrantyOn, '/security/on-premises': csec, '/security/incidents?tab=open': csec, '/schedule/appointments?show=today': csch, '/notifications?tab=broadcasts': true };
   const tiles: GlanceTile[] = [
     { label: 'Job Cards in progress', value: jcActive, hint: 'Open, not yet checked out', href: '/workshop/job-cards?state=active', tone: 'primary' },
     { label: 'Vehicle Services in custody', value: svActive, hint: 'Still in the workshop (cancelled ones awaiting hand-back included)', href: '/workshop/vehicle-service-custody', tone: 'info' },

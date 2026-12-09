@@ -7,7 +7,7 @@ import { logFailure } from '@/lib/log';
 import { claimed, lockExisting } from '@/lib/integrity';
 import { retryOnNumberClash } from '@/lib/integrity-core';
 import { withdrawOpenSourcing } from '@/lib/sourcing-lifecycle';
-import { authorize, canSeeRecord, jobReach, reachWhere, serviceVisible, authorizeOnService, authorizeOnJobCard, refuse, branchWithinReach, orgWhere, seeService, seeVehicle, refuseDuringAssist, inMyOrganisation } from '@/lib/authz/server';
+import { allows, authorize, canSeeRecord, jobReach, reachWhere, serviceVisible, authorizeOnService, authorizeOnJobCard, refuse, branchWithinReach, orgWhere, seeService, seeVehicle, refuseDuringAssist, inMyOrganisation } from '@/lib/authz/server';
 
 import { notifyGateOfRelease } from '@/lib/security-notify';
 import { billingOf, jobCardTotals, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT } from '@/lib/estimate-billing';
@@ -562,6 +562,7 @@ export type VehicleServiceHealth = {
  */
 export async function getVehicleServiceHealth(vehicleId: string): Promise<VehicleServiceHealth | null> {
   await requireUser();
+  await seeVehicle(vehicleId, 'getVehicleServiceHealth');
   // Shared calculation, so custody, the Service Tracker and reminders agree.
   const [t] = await loadServiceTracking({ vehicleId });
   if (!t) return null;
@@ -884,6 +885,10 @@ export type VehicleServiceCustodyEntry = {
  * listVehiclesDueForService()).
  */
 export async function getVehicleServiceCustodySummary(branchId: string, search?: string) {
+  await requireUser();
+  if (!(await allows('crm.view')) && !(await allows('crm.manage')) && !(await allows('workshop.customer.manage'))) {
+    await authorize('crm.view', undefined, 'getVehicleServiceCustodySummary', 'Vehicle Service custody is not part of your role.');
+  }
   branchId = await branchWithinReach('workshop.job_card.view', branchId);
   const [checkedIn, inService, completed, dueForService, cancelledAwaitingHandBack] = await Promise.all([
     listVehicleServicesByStatuses(branchId, ['CHECKED_IN'], search),
@@ -1480,6 +1485,9 @@ export async function sendVehicleServiceCollectionReminder(serviceId: string): P
  */
 export async function getServiceTracker(branchId: string) {
   await requireUser();
+  if (!(await allows('crm.view')) && !(await allows('crm.manage')) && !(await allows('workshop.customer.manage'))) {
+    await authorize('crm.view', undefined, 'getServiceTracker', 'The Service Tracker is not part of your role.');
+  }
   branchId = await branchWithinReach('workshop.job_card.view', branchId);
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
   const [vehicles, remindersLast30Days, isMasterAdmin, managers] = await Promise.all([
