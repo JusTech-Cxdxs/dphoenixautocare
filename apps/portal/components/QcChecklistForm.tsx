@@ -18,6 +18,8 @@ export type QcFormValues = {
   answers: Record<string, { answer: QcAnswer; note: string | null; was: QcAnswer | null }>;
   final: Record<string, string>;
   roadTestKm: string;
+  roadTestPerformed: boolean | null;
+  roadTestNotPerformedReason: string;
   mileageOut: string;
   mileageAtCheckIn: number | null;
   newDamage: boolean | null;
@@ -57,6 +59,8 @@ export function QcChecklistForm({ jobCardId, values, staff, photosOn, photoCount
   const [answers, setAnswers] = useState(values.answers);
   const [final, setFinal] = useState(values.final);
   const [roadTestKm, setRoadTestKm] = useState(values.roadTestKm);
+  const [roadTestPerformed, setRoadTestPerformed] = useState<boolean | null>(values.roadTestPerformed);
+  const [roadTestNotPerformedReason, setRoadTestNotPerformedReason] = useState(values.roadTestNotPerformedReason);
   const [mileageOut, setMileageOut] = useState(values.mileageOut);
   const [newDamage, setNewDamage] = useState<boolean | null>(values.newDamage);
   const [newDamageNote, setNewDamageNote] = useState(values.newDamageNote);
@@ -78,7 +82,7 @@ export function QcChecklistForm({ jobCardId, values, staff, photosOn, photoCount
   const payload = JSON.stringify({
     checkedById: by,
     answers: Object.entries(answers).map(([code, a]) => ({ code, answer: a.answer, note: a.note })),
-    final, roadTestKm, mileageOut, newDamage, newDamageNote,
+    final, roadTestKm: roadTestPerformed ? roadTestKm : '', roadTestPerformed, roadTestNotPerformedReason, mileageOut, newDamage, newDamageNote,
     inventory: Object.fromEntries(Object.entries(inventory).map(([code, v]) => [code, { state: v.state, note: v.note }])),
   });
 
@@ -130,9 +134,17 @@ export function QcChecklistForm({ jobCardId, values, staff, photosOn, photoCount
               })}
             </ul>
             {s.key === '5' ? (
-              <div className="mt-3 max-w-xs">
-                <label htmlFor="qc-road-test" className={label}>Road-test distance (km)</label>
-                <input id="qc-road-test" inputMode="numeric" value={roadTestKm} onChange={(e) => setRoadTestKm(e.target.value.replace(/[^0-9]/g, ''))} className={input} />
+              <div className="mt-3 space-y-3" data-testid="qc-road-test-status">
+                <p className={label}>Was a road test performed?</p>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Was a road test performed?">
+                  <button type="button" aria-pressed={roadTestPerformed === true} onClick={() => { setRoadTestPerformed(true); setRoadTestNotPerformedReason(''); }} className={chip(roadTestPerformed === true, 'ok')}>Yes, performed</button>
+                  <button type="button" aria-pressed={roadTestPerformed === false} onClick={() => { setRoadTestPerformed(false); setRoadTestKm(''); }} className={chip(roadTestPerformed === false, 'warn')}>Not performed</button>
+                </div>
+                {roadTestPerformed === true ? (
+                  <div className="max-w-xs"><label htmlFor="qc-road-test" className={label}>Actual road-test distance (km)</label><input id="qc-road-test" inputMode="numeric" value={roadTestKm} onChange={(e) => setRoadTestKm(e.target.value.replace(/[^0-9]/g, ''))} className={input} /></div>
+                ) : roadTestPerformed === false ? (
+                  <div><label htmlFor="qc-road-test-reason" className={label}>Reason road test was not performed (required)</label><textarea id="qc-road-test-reason" value={roadTestNotPerformedReason} onChange={(e) => setRoadTestNotPerformedReason(e.target.value)} maxLength={500} rows={3} className={input} placeholder="Explain why it was not possible or not authorised." /></div>
+                ) : <p className="text-xs text-[var(--ejo-text-muted)]">Select one option. The system will not assume a road test took place.</p>}
               </div>
             ) : null}
           </section>
