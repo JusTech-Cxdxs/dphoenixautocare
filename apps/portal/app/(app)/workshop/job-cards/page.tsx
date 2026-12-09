@@ -49,7 +49,7 @@ export default async function WorkshopJobCardsPage({
 }: {
   searchParams: Promise<{ q?: string; type?: string; state?: string; status?: string; error?: string; outcome?: string; binned?: string; prefill?: string; customerId?: string; vehicleId?: string; complaint?: string | string[]; mileage?: string; service?: string; vehicle?: string }>;
 }) {
-  await guardAnyPage(['workshop.view'], '/workshop');
+  await guardAnyPage(['workshop.job_card.view'], '/workshop/job-cards');
   const sp = await searchParams;
   const { q, type, error, outcome: rawOutcome, binned } = sp;
   const canCreateJobCard = await allows('workshop.job_card.create');
