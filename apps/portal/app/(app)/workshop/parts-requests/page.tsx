@@ -33,7 +33,7 @@ export default async function PartsRequestsPage({
 }: {
   searchParams: Promise<{ q?: string; type?: string }>;
 }) {
-  await guardAnyPage(['workshop.view'], '/workshop');
+  await guardAnyPage(['store.view'], '/workshop/parts-requests');
   const { q, type } = await searchParams;
   const branchId = await getStoreBranchId();
   const allSlips = await listPartRequestSlips(branchId, q);
