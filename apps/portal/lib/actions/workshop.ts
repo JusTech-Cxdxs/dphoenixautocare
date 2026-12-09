@@ -2212,18 +2212,28 @@ export async function listTechnicianCandidates() {
 // ---------------------------------------------------------------------------
 
 export async function getWorkshopDashboardCounts() {
-  await authorize('workshop.job_card.view', undefined, 'getWorkshopDashboardCounts');
-  const reach = await jobReach();
-  const [activeJobCards, inWorkshop, servicesInWorkshop] = await Promise.all([
-    prisma.jobCard.count({ where: { ...reach, ...jobCardActive() } }),
-    prisma.jobCard.count({ where: { ...reach, ...jobCardInside() } }),
-    prisma.vehicleService.count({ where: { ...reach, ...serviceInside() } }),
+  const [canViewJobs, canSeeCustomerRecords] = await Promise.all([
+    allows('workshop.job_card.view'),
+    Promise.all([allows('crm.view'), allows('crm.manage'), allows('workshop.customer.manage')]).then((xs) => xs.some(Boolean)),
   ]);
+  if (!canViewJobs && !canSeeCustomerRecords) {
+    await authorize('workshop.job_card.view', undefined, 'getWorkshopDashboardCounts');
+  }
 
-  // Customer and fleet totals are a separate permission, not implied by job access.
-  const canSeeCustomerRecords = (await allows('crm.view')) || (await allows('crm.manage')) || (await allows('workshop.customer.manage'));
+  const jobStats = canViewJobs
+    ? await (async () => {
+        const reach = await jobReach();
+        const [activeJobCards, inWorkshop, servicesInWorkshop] = await Promise.all([
+          prisma.jobCard.count({ where: { ...reach, ...jobCardActive() } }),
+          prisma.jobCard.count({ where: { ...reach, ...jobCardInside() } }),
+          prisma.vehicleService.count({ where: { ...reach, ...serviceInside() } }),
+        ]);
+        return { activeJobCards, inWorkshop, servicesInWorkshop };
+      })()
+    : { activeJobCards: null, inWorkshop: null, servicesInWorkshop: null };
+
   if (!canSeeCustomerRecords) {
-    return { activeJobCards, totalCustomers: null, totalVehicles: null, inWorkshop, servicesInWorkshop };
+    return { ...jobStats, totalCustomers: null, totalVehicles: null };
   }
   const customerFence = await orgWhere();
   const mine = (await onMyJobsOnly()) ?? {};
@@ -2231,7 +2241,7 @@ export async function getWorkshopDashboardCounts() {
     prisma.customer.count({ where: { ...customerFence, ...mine } }),
     prisma.customerVehicle.count({ where: { customer: { ...customerFence, ...mine } } }),
   ]);
-  return { activeJobCards, totalCustomers, totalVehicles, inWorkshop, servicesInWorkshop };
+  return { ...jobStats, totalCustomers, totalVehicles };
 }
 
 // ---------------------------------------------------------------------------
