@@ -24,7 +24,7 @@ export const AREAS: { url: string; needs: PermissionKey[] }[] = [
   { url: '/analytics', needs: ['analytics.business.view'] },
   { url: '/workshop', needs: ['workshop.view'] },
   { url: '/workshop/job-cards', needs: ['workshop.job_card.view'] },
-  { url: '/workshop/vehicle-service', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage'] },
+  { url: '/workshop/vehicle-service', needs: ['workshop.job_card.view'] },
   { url: '/workshop/customers', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage'] },
   { url: '/workshop/custody', needs: ['workshop.job_card.view'] },
   { url: '/workshop/refunds', needs: ['workshop.refund.record'] },
