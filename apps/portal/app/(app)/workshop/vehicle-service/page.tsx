@@ -50,7 +50,7 @@ export default async function VehicleServicePage({
 }: {
   searchParams: Promise<{ q?: string; type?: string; error?: string; status?: string; editInterval?: string; outcome?: string; binned?: string }>;
 }) {
-  await guardAnyPage(['crm.view', 'crm.manage', 'workshop.customer.manage'], '/workshop/vehicle-service');
+  await guardAnyPage(['workshop.job_card.view'], '/workshop/vehicle-service');
   const canCreateVisit = await allows('workshop.job_card.create');
   const canSeeCustomerRecords = (await allows('crm.view')) || (await allows('crm.manage')) || (await allows('workshop.customer.manage'));
   const { q, type, error, status, editInterval, outcome: rawOutcome, binned } = await searchParams;
