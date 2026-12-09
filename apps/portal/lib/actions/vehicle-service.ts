@@ -562,6 +562,7 @@ export type VehicleServiceHealth = {
  */
 export async function getVehicleServiceHealth(vehicleId: string): Promise<VehicleServiceHealth | null> {
   await requireUser();
+  await seeVehicle(vehicleId, 'getVehicleServiceHealth');
   // Shared calculation, so custody, the Service Tracker and reminders agree.
   const [t] = await loadServiceTracking({ vehicleId });
   if (!t) return null;
