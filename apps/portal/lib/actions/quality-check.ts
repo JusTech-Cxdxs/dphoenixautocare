@@ -125,7 +125,7 @@ export type QcView = {
   jobCardId: string; jobNumber: string; status: string;
   qcBy: QcBy; mayDo: boolean;
   answers: StoredQcAnswers; final: Record<string, string>;
-  roadTestKm: number | null; mileageOut: number | null; mileageAtCheckIn: number | null;
+  roadTestKm: number | null; roadTestPerformed: boolean | null; roadTestNotPerformedReason: string | null; mileageOut: number | null; mileageAtCheckIn: number | null;
   newDamage: boolean | null; newDamageNote: string | null;
   checkedById: string | null; checkedByName: string | null; submittedAt: Date | null; passedAt: Date | null; rechecks: number;
   inventory: QcInventoryRow[];
@@ -166,7 +166,11 @@ export async function getQualityCheck(jobCardId: string): Promise<QcView | null>
     checkedById: q?.checkedById ?? null, checkedByName: q?.checkedByName ?? null, submittedAt: q?.submittedAt ?? null, passedAt: q?.passedAt ?? null, rechecks: q?.rechecks ?? 0,
     inventory,
     inventoryDifferences: inventoryDifferences(Object.fromEntries(checkIn.map((i) => [i.code, i.state])), Object.fromEntries([...back.values()].map((i) => [i.code, i.state]))).map((c) => inventoryItem(c)?.label ?? c),
-    result: qcResult(asItems, final, q?.mileageOut ?? null, q?.roadTestKm ?? null),
+    roadTestPerformed: typeof (q?.finalAnswers as Record<string, unknown> | null)?.roadTestPerformed === 'boolean' ? Boolean((q?.finalAnswers as Record<string, unknown>).roadTestPerformed) : q?.roadTestKm != null ? true : null,
+    roadTestNotPerformedReason: typeof (q?.finalAnswers as Record<string, unknown> | null)?.roadTestNotPerformedReason === 'string' ? String((q?.finalAnswers as Record<string, unknown>).roadTestNotPerformedReason) : null,
+    result: qcResult(asItems, final, q?.mileageOut ?? null, q?.roadTestKm ?? null,
+      typeof (q?.finalAnswers as Record<string, unknown> | null)?.roadTestPerformed === 'boolean' ? Boolean((q?.finalAnswers as Record<string, unknown>).roadTestPerformed) : q?.roadTestKm != null ? true : null,
+      typeof (q?.finalAnswers as Record<string, unknown> | null)?.roadTestNotPerformedReason === 'string' ? String((q?.finalAnswers as Record<string, unknown>).roadTestNotPerformedReason) : null),
     open: QC_OPEN.includes(j.status),
   };
 }
@@ -176,6 +180,8 @@ export type QcPayload = {
   answers: QcItemAnswer[];
   final: Record<string, string>;
   roadTestKm: number | null;
+  roadTestPerformed: boolean | null;
+  roadTestNotPerformedReason: string | null;
   mileageOut: number | null;
   newDamage: boolean | null;
   newDamageNote?: string | null;
@@ -202,6 +208,8 @@ function readPayload(raw: unknown): QcPayload {
     answers,
     final: readQcFinal(p.final),
     roadTestKm: num(p.roadTestKm) as number | null,
+    roadTestPerformed: p.roadTestPerformed === true ? true : p.roadTestPerformed === false ? false : null,
+    roadTestNotPerformedReason: typeof p.roadTestNotPerformedReason === 'string' ? p.roadTestNotPerformedReason.trim().slice(0, 500) || null : null,
     mileageOut: num(p.mileageOut) as number | null,
     newDamage: p.newDamage === true ? true : p.newDamage === false ? false : null,
     newDamageNote: typeof p.newDamageNote === 'string' ? p.newDamageNote.trim().slice(0, 500) || null : null,
@@ -223,6 +231,10 @@ export async function saveQualityCheck(jobCardId: string, raw: unknown): Promise
   const by = p.checkedById ? await prisma.user.findFirst({ where: { id: p.checkedById, organisationId: job.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null }, select: { id: true, fullName: true } }) : null;
   if (!by) throw new QcError('Choose who did the QC from the staff list.');
   if (Number.isNaN(p.roadTestKm) || (p.roadTestKm != null && (p.roadTestKm < 0 || p.roadTestKm > 500))) throw new QcError('Road-test distance: a number of km between 0 and 500.');
+  if (p.roadTestPerformed === null) throw new QcError('Choose whether the road test was performed.');
+  if (p.roadTestPerformed && p.roadTestKm == null) throw new QcError('Enter the actual road-test distance in km.');
+  if (!p.roadTestPerformed && !p.roadTestNotPerformedReason) throw new QcError('Give a reason why the road test was not performed.');
+  if (!p.roadTestPerformed && p.roadTestKm != null) throw new QcError('Do not enter a road-test distance when no road test was performed.');
   if (Number.isNaN(p.mileageOut) || (p.mileageOut != null && (p.mileageOut < 0 || p.mileageOut > 3_000_000))) throw new QcError('Mileage out: the odometer reading in km.');
   if (p.mileageOut != null && job.mileageAtCheckIn != null && p.mileageOut < job.mileageAtCheckIn) throw new QcError(`Mileage out cannot be less than the mileage at check-in (${job.mileageAtCheckIn.toLocaleString('en-NG')} km).`);
   const noNote = notOkWithoutNote(p.answers);
@@ -237,7 +249,8 @@ export async function saveQualityCheck(jobCardId: string, raw: unknown): Promise
   const now = new Date();
   const { answers, rechecked } = mergeQcAnswers(readQcAnswers(existing?.answers), p.answers, user.id, now);
   const asItems: QcItemAnswer[] = Object.entries(answers).map(([code, a]) => ({ code, answer: a.answer, note: a.note }));
-  const r = qcResult(asItems, p.final, p.mileageOut, p.roadTestKm);
+  const finalAnswers = { ...p.final, roadTestPerformed: p.roadTestPerformed, roadTestNotPerformedReason: p.roadTestPerformed ? null : p.roadTestNotPerformedReason };
+  const r = qcResult(asItems, p.final, p.mileageOut, p.roadTestKm, p.roadTestPerformed, p.roadTestNotPerformedReason);
   const inventoryMissing = checkInItems.filter((i) => !p.inventory[i.code]).map((i) => inventoryItem(i.code)?.label ?? i.code);
   const missing = [...r.missing, ...(inventoryMissing.length ? [`Inventory returned (${inventoryMissing.length} item${inventoryMissing.length === 1 ? '' : 's'})`] : []), ...(p.newDamage === null ? ['New damage (Yes or No)'] : [])];
   const passed = r.passed && missing.length === 0;
@@ -246,12 +259,12 @@ export async function saveQualityCheck(jobCardId: string, raw: unknown): Promise
     await tx.jobCardQualityCheck.upsert({
       where: { jobCardId: job.id },
       update: {
-        answers: answers as unknown as Prisma.InputJsonValue, finalAnswers: p.final, roadTestKm: p.roadTestKm, mileageOut: p.mileageOut,
+        answers: answers as unknown as Prisma.InputJsonValue, finalAnswers: finalAnswers as unknown as Prisma.InputJsonValue, roadTestKm: p.roadTestKm, mileageOut: p.mileageOut,
         newDamage: p.newDamage, newDamageNote: p.newDamage ? p.newDamageNote : null, checkedById: by.id, checkedByName: by.fullName,
         submittedAt: now, passedAt: passed ? existing?.passedAt ?? now : null, rechecks: (existing?.rechecks ?? 0) + rechecked,
       },
       create: {
-        jobCardId: job.id, answers: answers as unknown as Prisma.InputJsonValue, finalAnswers: p.final, roadTestKm: p.roadTestKm, mileageOut: p.mileageOut,
+        jobCardId: job.id, answers: answers as unknown as Prisma.InputJsonValue, finalAnswers: finalAnswers as unknown as Prisma.InputJsonValue, roadTestKm: p.roadTestKm, mileageOut: p.mileageOut,
         newDamage: p.newDamage, newDamageNote: p.newDamage ? p.newDamageNote : null, checkedById: by.id, checkedByName: by.fullName,
         submittedAt: now, passedAt: passed ? now : null, rechecks: rechecked,
       },
@@ -266,7 +279,7 @@ export async function saveQualityCheck(jobCardId: string, raw: unknown): Promise
   });
   await writeAuditLog({
     userId: user.id, action: passed ? 'job_card.qc_passed' : 'job_card.qc_saved', entityType: 'JobCard', entityId: job.id,
-    metadata: { by: by.fullName, notOk: r.notOk, rechecked, missing: missing.length, newDamage: p.newDamage, roadTestKm: p.roadTestKm, mileageOut: p.mileageOut },
+    metadata: { by: by.fullName, notOk: r.notOk, rechecked, missing: missing.length, newDamage: p.newDamage, roadTestKm: p.roadTestKm, roadTestPerformed: p.roadTestPerformed, roadTestNotPerformedReason: p.roadTestNotPerformedReason, mileageOut: p.mileageOut },
   });
   // Not OK: the technician fixes it; the QC person rechecks it here.
   if (r.notOk.length) {
