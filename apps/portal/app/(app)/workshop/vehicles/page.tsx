@@ -27,7 +27,7 @@ export default async function WorkshopVehiclesPage({
 }: {
   searchParams: Promise<{ q?: string; type?: string; status?: string; error?: string; binned?: string } & Partial<Record<(typeof SOURCE_PARAMS)[number], string>>>;
 }) {
-  await guardAnyPage(['crm.view', 'workshop.customer.manage'], '/workshop/vehicles');
+  await guardAnyPage(['crm.view', 'crm.manage', 'workshop.customer.manage'], '/workshop/vehicles');
   const canRegisterVehicle = await allows('workshop.customer.manage');
   const sp = await searchParams;
   const { q, type, status, error, binned } = sp;
