@@ -27,7 +27,7 @@ export default async function WorkshopCustomersPage({
 }: {
   searchParams: Promise<{ q?: string; status?: string; error?: string; customer?: string }>;
 }) {
-  await guardAnyPage(['crm.view', 'workshop.customer.manage'], '/workshop/customers');
+  await guardAnyPage(['crm.view', 'crm.manage', 'workshop.customer.manage'], '/workshop/customers');
   const { q, status, error, customer: createdId } = await searchParams;
   const justCreated = Boolean(createdId) && (status === 'customer_created_emailed' || status === 'customer_created_no_email');
   const canManageCustomers = (await allows('workshop.customer.manage')) || (await allows('crm.manage'));
