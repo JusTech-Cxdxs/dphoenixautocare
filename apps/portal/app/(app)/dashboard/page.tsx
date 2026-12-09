@@ -144,11 +144,15 @@ export default async function DashboardPage() {
 
   const canCrm = await allows('crm.view');
   const stats: { label: string; value: number; href: string; icon: IconName }[] = [
-    ...(seesJobCards ? [
-      { label: 'Active Job Cards', value: counts.activeJobCards, href: '/workshop/job-cards?state=active', icon: 'clipboard' as IconName },
-      { label: 'Job Cards in custody', value: counts.inWorkshop, href: '/workshop/custody', icon: 'garage' as IconName },
-    ] : []),
-    ...(seesJobCards && seesCustomerRecords && (separateVehicleServiceOn() || counts.servicesInWorkshop > 0) ? [{ label: 'Vehicle Services in custody', value: counts.servicesInWorkshop, href: '/workshop/vehicle-service-custody', icon: 'droplet' as IconName }] : []),
+    ...(seesJobCards && typeof counts.activeJobCards === 'number'
+      ? [{ label: 'Active Job Cards', value: counts.activeJobCards, href: '/workshop/job-cards?state=active', icon: 'clipboard' as IconName }]
+      : []),
+    ...(seesJobCards && typeof counts.inWorkshop === 'number'
+      ? [{ label: 'Job Cards in custody', value: counts.inWorkshop, href: '/workshop/custody', icon: 'garage' as IconName }]
+      : []),
+    ...(seesJobCards && seesCustomerRecords && typeof counts.servicesInWorkshop === 'number' && (separateVehicleServiceOn() || counts.servicesInWorkshop > 0)
+      ? [{ label: 'Vehicle Services in custody', value: counts.servicesInWorkshop, href: '/workshop/vehicle-service-custody', icon: 'droplet' as IconName }]
+      : []),
     ...(seesCustomerRecords && typeof counts.totalCustomers === 'number' ? [{ label: 'Total Customers', value: counts.totalCustomers, href: canCrm ? '/crm' : '/workshop/customers', icon: 'users' as IconName }] : []),
     ...(seesCustomerRecords && typeof counts.totalVehicles === 'number' ? [{ label: 'Vehicles registered', value: counts.totalVehicles, href: '/workshop/vehicles', icon: 'car' as IconName }] : []),
   ];
