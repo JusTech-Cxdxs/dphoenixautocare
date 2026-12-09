@@ -47,13 +47,17 @@ test('the QC checklist has the five sections and items of the paper form, word f
   ]);
 });
 
-test('QC passes only with every item answered, nothing Not OK, both final questions Yes, mileage out and road test', () => {
+test('QC passes only with every item answered, nothing Not OK, both final questions Yes, mileage out and road test disposition', () => {
   assert.equal(qcResult(allOk(), finalYes, 84500, 6).passed, true);
   const missing = qcResult(allOk().slice(1), finalYes, 84500, 6);
   assert.equal(missing.passed, false);
   assert.ok(missing.missing.includes('Engine oil level'));
   assert.ok(qcResult(allOk(), finalYes, null, 6).missing.includes('Mileage out'));
   assert.ok(qcResult(allOk(), finalYes, 84500, null).missing.includes('Road-test distance'));
+  assert.equal(qcResult(allOk(), finalYes, 84500, null, false, 'Road test not authorised').passed, true);
+  assert.ok(qcResult(allOk(), finalYes, 84500, null, false, null).missing.includes('Reason road test was not performed'));
+  assert.ok(qcResult(allOk(), finalYes, 84500, null, null, null).missing.includes('Road test (performed or not performed)'));
+  assert.ok(qcResult(allOk(), finalYes, 84500, null, true, null).missing.includes('Road-test distance'));
   const notOk = qcResult(allOk().map((a) => (a.code === 'q2-tyres' ? { ...a, answer: 'NOT_OK' as const } : a)), finalYes, 84500, 6);
   assert.equal(notOk.passed, false);
   assert.deepEqual(notOk.notOk, ['Tyre pressure (all 4 plus spare) and condition']);
