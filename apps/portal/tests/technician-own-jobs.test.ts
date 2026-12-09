@@ -94,3 +94,72 @@ test('a technician finds only the vehicles and customers on their jobs (lists, v
   assert.match(search, /find\(canWorkshop && \{ customer: mineOrg, \.\.\.\(onMine \?\? \{\}\) \}, \{ text: \['make', 'model'\]/);
   assert.match(search, /find\(canCustomers && mineOrg && \{ \.\.\.mineOrg, \.\.\.\(onMine && !allowed\('crm\.view'\) \? onMine : \{\}\) \}/);
 });
+
+
+test('customer and fleet records require explicit customer permissions, even through direct server actions', () => {
+  const w = read('lib/actions/workshop.ts');
+  assert.match(w, /async function authorizeCustomerLookup[\s\S]{0,350}allows\('crm\.view'\)[\s\S]{0,220}allows\('crm\.manage'\)[\s\S]{0,220}allows\('workshop\.customer\.manage'\)/);
+  for (const name of ['listCustomers', 'searchCustomers', 'listRecentCustomers', 'listVehiclesForCustomer', 'listAllVehicles', 'getVehicle', 'getVehicleColourSuggestions']) {
+    const start = w.indexOf(`export async function ${name}(`);
+    assert.notEqual(start, -1, name);
+    const end = w.indexOf('\nexport ', start + 10);
+    const body = w.slice(start, end === -1 ? undefined : end);
+    assert.ok(body.includes('authorizeCustomerLookup('), `${name} must enforce customer-record permission server-side`);
+  }
+
+  const server = read('lib/authz/server.ts');
+  const mine = server.slice(server.indexOf('export async function onMyJobsOnly'), server.indexOf('export type JobReach'));
+  assert.match(mine, /jobCards: \{ some: reach \}/);
+  assert.match(mine, /vehicleServices: \{ some: reach \}/);
+  assert.match(server, /export async function seeVehicle[\s\S]{0,1100}outside assigned jobs/);
+
+  const counts = w.slice(w.indexOf('export async function getWorkshopDashboardCounts'), w.indexOf('\n// ---------------------------------------------------------------------------', w.indexOf('export async function getWorkshopDashboardCounts')));
+  assert.match(counts, /allows\('workshop\.job_card\.view'\)/);
+  assert.match(counts, /allows\('crm\.view'\)/);
+  assert.match(counts, /totalCustomers: null, totalVehicles: null/);
+});
+
+test('dashboard metrics and Workshop navigation are permission-specific', () => {
+  const dashboard = read('app/(app)/dashboard/page.tsx');
+  assert.match(dashboard, /allows\('workshop\.job_card\.view'\)/);
+  assert.match(dashboard, /allows\('crm\.view'\)/);
+  assert.match(dashboard, /seesJobCards \? getDashboardTrend\(\)/);
+  assert.match(dashboard, /typeof counts\.totalCustomers === 'number'/);
+  assert.match(dashboard, /typeof counts\.totalVehicles === 'number'/);
+
+  const workshop = read('app/(app)/workshop/page.tsx');
+  assert.match(workshop, /needs: \['workshop\.job_card\.view'\]/);
+  assert.match(workshop, /alsoNeeds\?: PermissionKey\[\]/);
+  assert.match(workshop, /\(s\.alsoNeeds \?\? \[\]\)/);
+  assert.match(workshop, /allows\(key\)/);
+
+  const areas = read('lib/authz/page-areas.ts');
+  assert.match(areas, /url: '\/workshop\/customers', needs: \['crm\.view', 'crm\.manage', 'workshop\.customer\.manage'\]/);
+  assert.match(areas, /url: '\/workshop\/service-tracker', needs: \['crm\.view', 'crm\.manage', 'workshop\.customer\.manage'\]/);
+  assert.match(areas, /url: '\/workshop\/vehicle-service-custody', needs: \['crm\.view', 'crm\.manage', 'workshop\.customer\.manage'\]/);
+  assert.match(areas, /const area = longest\(AREAS\);[\s\S]{0,200}const pair = longest\(BOTH\)/);
+});
+
+test('workshop create panels and sensitive pages are not exposed without their action permissions', () => {
+  const jobCards = read('app/(app)/workshop/job-cards/page.tsx');
+  assert.match(jobCards, /const canCreateJobCard = await allows\('workshop\.job_card\.create'\)/);
+  assert.match(jobCards, /\{canCreateJobCard \? \(/);
+
+  const customers = read('app/(app)/workshop/customers/page.tsx');
+  assert.match(customers, /const canManageCustomers = .*allows\('workshop\.customer\.manage'\)/);
+  assert.match(customers, /\{canManageCustomers \? \(/);
+
+  const vehicles = read('app/(app)/workshop/vehicles/page.tsx');
+  assert.match(vehicles, /const canRegisterVehicle = await allows\('workshop\.customer\.manage'\)/);
+  assert.match(vehicles, /\{canRegisterVehicle \? \(/);
+
+  const reminders = read('lib/actions/vehicle-service-reminders.ts');
+  assert.match(reminders, /sendManualServiceReminder\(vehicleId: string\)[\s\S]{0,250}authorize\('workshop\.customer\.notify'/);
+
+  const refunds = read('lib/actions/refunds.ts');
+  assert.match(refunds, /listAllRefunds\(search\?: string\)[\s\S]{0,150}authorize\('workshop\.refund\.record'/);
+
+  const service = read('lib/actions/vehicle-service.ts');
+  assert.match(service, /getServiceTracker\(branchId: string\)[\s\S]{0,350}allows\('crm\.view'\)/);
+  assert.match(service, /getVehicleServiceCustodySummary\(branchId: string, search\?: string\)[\s\S]{0,350}allows\('crm\.view'\)/);
+});
