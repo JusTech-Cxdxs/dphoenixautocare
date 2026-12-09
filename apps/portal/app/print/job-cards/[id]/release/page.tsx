@@ -73,7 +73,7 @@ export default async function PrintReleasePage({ params }: { params: Promise<{ i
       <table role="presentation" style={{ width: '100%', borderCollapse: 'collapse' }}>
         <tbody>
           <tr><td style={{ ...cell, width: '30%', color: '#475569' }}>Quality check</td><td style={{ ...cell, fontWeight: 700 }}>{v.qc.passed ? 'Passed' : v.qc.notOk ? `${v.qc.notOk} Not OK` : 'Not passed'}{v.qc.by ? ` · by ${v.qc.by}` : ''}{v.qc.at ? ` · ${formatDateTime(new Date(v.qc.at))}` : ''}</td></tr>
-          <tr><td style={{ ...cell, color: '#475569' }}>Road test</td><td style={cell}>{v.roadTestKm != null ? `${v.roadTestKm} km` : '—'}</td></tr>
+          <tr><td style={{ ...cell, color: '#475569' }}>Road test</td><td style={cell}>{v.roadTestPerformed === true ? `Performed · ${v.roadTestKm ?? 'Distance not recorded'} km` : v.roadTestPerformed === false ? `Not performed · ${v.roadTestNotPerformedReason ?? 'No reason recorded'}` : 'Not recorded'}</td></tr>
           <tr><td style={{ ...cell, color: '#475569' }}>Work matches the job card</td><td style={cell}>{yn('f-work-matches')}</td></tr>
           <tr><td style={{ ...cell, color: '#475569' }}>Customer complaint resolved</td><td style={cell}>{yn('f-complaint-resolved')}</td></tr>
           <tr><td style={{ ...cell, color: '#475569' }}>Old parts returned</td><td style={cell}>{yn('f-old-parts-returned')}</td></tr>

@@ -79,13 +79,15 @@ export type QcItemAnswer = { code: string; answer: QcAnswer; note?: string | nul
  * check passes only when nothing is Not OK, both final questions are Yes,
  * and the mileage out and road-test distance are recorded.
  */
-export function qcResult(answers: readonly QcItemAnswer[], final: Record<string, string | undefined>, mileageOut: number | null, roadTestKm: number | null):
+export function qcResult(answers: readonly QcItemAnswer[], final: Record<string, string | undefined>, mileageOut: number | null, roadTestKm: number | null, roadTestPerformed: boolean | null = true, roadTestNotPerformedReason: string | null = null):
   { complete: boolean; passed: boolean; notOk: string[]; missing: string[] } {
   const by = new Map(answers.map((a) => [a.code, a]));
   const missing = QC_ITEMS.filter((i) => !by.has(i.code)).map((i) => i.label);
   for (const f of QC_FINAL) if (!final[f.code]) missing.push(f.label);
   if (mileageOut == null) missing.push('Mileage out');
-  if (roadTestKm == null) missing.push('Road-test distance');
+  if (roadTestPerformed === null) missing.push('Road test (performed or not performed)');
+  else if (roadTestPerformed && roadTestKm == null) missing.push('Road-test distance');
+  else if (!roadTestPerformed && !(roadTestNotPerformedReason ?? '').trim()) missing.push('Reason road test was not performed');
   const notOk = QC_ITEMS.filter((i) => by.get(i.code)?.answer === 'NOT_OK').map((i) => i.label);
   const finalNo = QC_FINAL.filter((f) => final[f.code] === 'NO').map((f) => f.label);
   const complete = missing.length === 0;
@@ -117,6 +119,9 @@ export function readQcFinal(raw: unknown): Record<string, string> {
     const v = (raw as Record<string, unknown>)[f.code];
     if (typeof v === 'string' && (f.answers as readonly string[]).includes(v)) out[f.code] = v;
   }
+  const data = raw as Record<string, unknown>;
+  if (typeof data.roadTestPerformed === 'boolean') out.roadTestPerformed = data.roadTestPerformed ? 'YES' : 'NO';
+  if (typeof data.roadTestNotPerformedReason === 'string') out.roadTestNotPerformedReason = data.roadTestNotPerformedReason.slice(0, 500);
   return out;
 }
 

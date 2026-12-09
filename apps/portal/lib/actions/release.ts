@@ -46,7 +46,7 @@ export type ReleaseView = {
   customer: { fullName: string; phone: string | null };
   vehicle: { description: string; plateNumber: string | null; chassisNumber: string | null };
   technician: string | null; examinedBy: string | null;
-  mileageIn: number | null; mileageOut: number | null; roadTestKm: number | null;
+  mileageIn: number | null; mileageOut: number | null; roadTestKm: number | null; roadTestPerformed: boolean | null; roadTestNotPerformedReason: string | null;
   complaints: string[];
   work: { description: string; oldPart: string | null; disposition: string }[];
   qc: { passed: boolean; by: string | null; at: Date | null; notOk: number; rechecks: number; final: Record<string, string> };
@@ -112,6 +112,8 @@ export async function getReleaseView(jobCardId: string): Promise<ReleaseView | n
     vehicle: { description: [j.vehicle.make, j.vehicle.model].filter(Boolean).join(' ') || 'Vehicle', plateNumber: j.vehicle.plateNumber, chassisNumber: j.vehicle.chassisNumber },
     technician: j.assignedTechnician?.fullName ?? j.technicianName ?? null, examinedBy: j.inspectedByName,
     mileageIn: j.mileageAtCheckIn, mileageOut, roadTestKm: q?.roadTestKm ?? null,
+    roadTestPerformed: typeof (q?.finalAnswers as Record<string, unknown> | null)?.roadTestPerformed === 'boolean' ? Boolean((q?.finalAnswers as Record<string, unknown>).roadTestPerformed) : q?.roadTestKm != null ? true : null,
+    roadTestNotPerformedReason: typeof (q?.finalAnswers as Record<string, unknown> | null)?.roadTestNotPerformedReason === 'string' ? String((q?.finalAnswers as Record<string, unknown>).roadTestNotPerformedReason) : null,
     complaints: j.complaints.length ? j.complaints.map((c) => c.description) : j.complaint ? [j.complaint] : [],
     work: j.repairs.map((r) => ({ description: r.description, oldPart: r.oldPart, disposition: r.oldPart ? dispositionLabel(r.oldPartDisposition) : '' })),
     qc: { passed: qcPassed, by: q?.checkedByName ?? null, at: q?.passedAt ?? q?.submittedAt ?? null, notOk, rechecks: q?.rechecks ?? 0, final: readQcFinal(q?.finalAnswers) },
