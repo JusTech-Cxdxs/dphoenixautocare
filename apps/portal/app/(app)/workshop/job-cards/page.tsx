@@ -52,20 +52,19 @@ export default async function WorkshopJobCardsPage({
   await guardAnyPage(['workshop.view'], '/workshop');
   const sp = await searchParams;
   const { q, type, error, outcome: rawOutcome, binned } = sp;
-  // A form prepared by Enyo: validated, checked against this person's
-  // organisation and rights, and only ever filled in — never submitted.
-  const enyoPrefill = await checkJobCardPrefill(parseJobCardPrefill(sp));
-  // "Open a service Job Card" from a vehicle (?service=1&vehicle=<id>): Service
-  // is chosen, and the vehicle and its owner filled in (checked the same way).
+  const canCreateJobCard = await allows('workshop.job_card.create');
+  // A form prepared by Enyo is only resolved for people who may open a Job Card.
+  const enyoPrefill = canCreateJobCard ? await checkJobCardPrefill(parseJobCardPrefill(sp)) : null;
+  // "Open a service Job Card" from a vehicle (?service=1&vehicle=<id>).
   const forService = sp.service === '1';
-  const prefill = enyoPrefill ?? (forService ? await checkServiceVehiclePrefill(sp.vehicle) : null);
+  const prefill = canCreateJobCard ? enyoPrefill ?? (forService ? await checkServiceVehiclePrefill(sp.vehicle) : null) : null;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
   const canOpenVehicle = !(await jobsAssignedOnly());
   // Front Desk (acting supervisor, while that setting is on) or the MD opens the Job Card and supervises it: no supervisor to choose.
-  const runsAlone = await actsForAnyRole(await getWorkshopBranchId().catch(() => null));
-  // The technician is chosen from the staff records at check-in (or later on the job card).
-  const technicianStaff = await listStaffForNewJobCard().catch(() => []);
+  const runsAlone = canCreateJobCard ? await actsForAnyRole(await getWorkshopBranchId().catch(() => null)) : false;
+  // Staff choices are only loaded for people allowed to open a Job Card.
+  const technicianStaff = canCreateJobCard ? await listStaffForNewJobCard().catch(() => []) : [];
   const outcomeFilter = parseOutcomeFilter(rawOutcome);
   const vehicleType = type === 'PASSENGER' || type === 'COMMERCIAL' ? type : undefined;
   // A figure's list (the dashboard's workshop boxes): exactly the Job Cards it counts.
@@ -117,8 +116,8 @@ export default async function WorkshopJobCardsPage({
         </button>
       </form>
 
-      <FormJumpLink target="open-job-card" startOpen={Boolean(error || prefill)}>Open a new Job Card</FormJumpLink>
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+      {canCreateJobCard ? <FormJumpLink target="open-job-card" startOpen={Boolean(error || prefill)}>Open a new Job Card</FormJumpLink> : null}
+      <div className={canCreateJobCard ? "grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]" : "grid gap-6"}>
         <ResponsiveTable className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]">
           {shown.length === 0 ? (
             <div className="p-8 text-center text-sm text-[var(--ejo-text-muted)]">
@@ -184,6 +183,7 @@ export default async function WorkshopJobCardsPage({
           )}
         </ResponsiveTable>
 
+        {canCreateJobCard ? (
         <div id="open-job-card" data-panel=""{...(error || prefill ? { "data-open": "" } : {})} className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
           <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Open Job Card</h2>
           {enyoPrefill ? (
@@ -229,6 +229,7 @@ export default async function WorkshopJobCardsPage({
             />
           </form>
         </div>
+        ) : null}
       </div>
     </div>
   );
