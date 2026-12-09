@@ -371,6 +371,7 @@ export async function recordRefund(input: RecordRefundInput): Promise<{ id: stri
  * searchable by RF-number, Job Card / Service number or customer. */
 export async function listAllRefunds(search?: string) {
   await requireUser();
+  await authorize('workshop.refund.record', undefined, 'listAllRefunds');
   const q = search?.trim();
   // The register shows only refunds on Job Cards / Vehicle Services within reach.
   const reach = await jobOrServiceReach();
