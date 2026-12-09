@@ -60,8 +60,9 @@ test('Finance records partial refunds once and the balance reaches zero', async 
 
   let rows = await prisma.refund.findMany({ where: { jobCardId: job.id }, orderBy: { recordedAt: 'asc' } });
   expect(rows).toHaveLength(1);
-  expect(Number(rows[0].amount)).toBe(10000);
-  expect(rows[0].referenceNumber).toMatch(/^RF-\d{4}-\d{6}$/);
+  const firstRefund = rows[0]!;
+  expect(Number(firstRefund.amount)).toBe(10000);
+  expect(firstRefund.referenceNumber).toMatch(/^RF-\d{4}-\d{6}$/);
   await expect(page.locator('#refunds')).toContainText('₦15,000.00');
 
   // A second, separate part-refund settles the exact remaining balance.
