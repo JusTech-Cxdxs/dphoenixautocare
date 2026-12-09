@@ -119,9 +119,9 @@ export default async function DashboardPage() {
   const view = await getBranchView().catch(() => ({}));
   const inView = (href: string) => hrefInView(principal, href, view);
   const overviews = await overviewsFor();
-  const emptyWorkshopCounts = { activeJobCards: 0, totalCustomers: null, totalVehicles: null, inWorkshop: 0, servicesInWorkshop: 0 };
+  const emptyWorkshopCounts = { activeJobCards: null, totalCustomers: null, totalVehicles: null, inWorkshop: null, servicesInWorkshop: null };
   const [counts, trend, notifications, myBroadcasts, broadcaster, glance, person, myNumbers, myJobs, waiting] = await Promise.all([
-    seesJobCards ? getWorkshopDashboardCounts().catch(() => emptyWorkshopCounts) : Promise.resolve(emptyWorkshopCounts),
+    seesJobCards || seesCustomerRecords ? getWorkshopDashboardCounts().catch(() => emptyWorkshopCounts) : Promise.resolve(emptyWorkshopCounts),
     seesJobCards ? getDashboardTrend().catch(() => []) : Promise.resolve([]),
     getDashboardNotifications(),
     getMyBroadcasts(),
