@@ -35,6 +35,7 @@ export default async function ServiceTrackerPage({
 }: {
   searchParams: Promise<{ filter?: string; q?: string; type?: string; status?: string; error?: string; sent?: string; evaluated?: string; failed?: string; editInterval?: string }>;
 }) {
+  await guardAnyPage(['workshop.job_card.view'], '/workshop/service-tracker');
   await guardAnyPage(['crm.view', 'crm.manage', 'workshop.customer.manage'], '/workshop/service-tracker');
   const { filter: rawFilter, q, type: rawType, status, error, sent, evaluated, failed, editInterval } = await searchParams;
   // Customer names link to their Customers (CRM) page for those who may open it.
