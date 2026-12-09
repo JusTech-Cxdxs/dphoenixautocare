@@ -357,24 +357,30 @@ export async function listEligibleSupervisorsForJobCard(jobCardId: string): Prom
 
 export async function listCustomers(search?: string) {
   await requireUser();
-  // A technician lists only the customers on the jobs assigned to them.
-  const mine = (await onMyJobsOnly()) ?? {};
+  // A technician lists only customers and related counts for their assigned work.
+  const mine = await onMyJobsOnly();
+  const assignedJobs = mine ? await jobReach({ lens: false }) : null;
   return prisma.customer.findMany({
     where: search
       ? {
           ...(await orgWhere()),
-          ...mine,
+          ...(mine ?? {}),
           OR: [
             { fullName: { contains: search, mode: 'insensitive' } },
             { email: { contains: search, mode: 'insensitive' } },
             { phone: { contains: search, mode: 'insensitive' } },
           ],
         }
-      : { ...(await orgWhere()), ...mine },
+      : { ...(await orgWhere()), ...(mine ?? {}) },
     orderBy: { createdAt: 'desc' },
     take: 100,
     include: {
-      _count: { select: { vehicles: true, jobCards: true } },
+      _count: {
+        select: {
+          vehicles: mine ? { where: mine } : true,
+          jobCards: assignedJobs ? { where: assignedJobs } : true,
+        },
+      },
       createdBy: { select: { fullName: true } },
     },
   });
@@ -398,9 +404,11 @@ export async function searchCustomers(query: string): Promise<CustomerSearchResu
   await requireUser();
   const q = query.trim();
   if (!q) return [];
+  const mine = (await onMyJobsOnly()) ?? {};
   return prisma.customer.findMany({
     where: {
       ...(await orgWhere()),
+      ...mine,
       OR: [
         { fullName: { contains: q, mode: 'insensitive' } },
         { email: { contains: q, mode: 'insensitive' } },
@@ -416,8 +424,9 @@ export async function searchCustomers(query: string): Promise<CustomerSearchResu
 /** Default picker suggestions before anything is typed: most recently registered customers. */
 export async function listRecentCustomers(): Promise<CustomerSearchResult[]> {
   await requireUser();
+  const mine = (await onMyJobsOnly()) ?? {};
   return prisma.customer.findMany({
-    where: await orgWhere(),
+    where: { ...(await orgWhere()), ...mine },
     orderBy: { createdAt: 'desc' },
     take: 8,
     select: { id: true, fullName: true, email: true, phone: true },
@@ -522,8 +531,9 @@ export type VehicleSearchResult = {
 export async function listVehiclesForCustomer(customerId: string): Promise<VehicleSearchResult[]> {
   await requireUser();
   if (!customerId) return [];
+  const mine = (await onMyJobsOnly()) ?? {};
   return prisma.customerVehicle.findMany({
-    where: { customerId, customer: await orgWhere() },
+    where: { customerId, customer: await orgWhere(), ...mine },
     orderBy: { createdAt: 'desc' },
     take: 50,
     select: { id: true, plateNumber: true, chassisNumber: true, make: true, model: true, year: true, vehicleType: true },
@@ -569,9 +579,10 @@ export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER'
 
 export async function getVehicle(id: string) {
   await requireUser();
-  // Another organisation's vehicle behaves as "not found".
+  // Another organisation's or another technician's vehicle behaves as "not found".
+  const mine = (await onMyJobsOnly()) ?? {};
   return prisma.customerVehicle.findFirst({
-    where: { id, customer: await orgWhere() },
+    where: { id, customer: await orgWhere(), ...mine },
     include: {
       customer: { select: { fullName: true, organisationId: true } },
       createdBy: { select: { fullName: true } },
@@ -582,9 +593,10 @@ export async function getVehicle(id: string) {
 /** Colour suggestions for the vehicle forms: the colours already recorded in this organisation (most used first), then the common ones. */
 export async function getVehicleColourSuggestions(): Promise<string[]> {
   await authorize('workshop.view', undefined, 'getVehicleColourSuggestions');
+  const mine = (await onMyJobsOnly()) ?? {};
   const rows = await prisma.customerVehicle.groupBy({
     by: ['colour'],
-    where: { colour: { not: null }, customer: await orgWhere() },
+    where: { colour: { not: null }, customer: await orgWhere(), ...mine },
     _count: { _all: true },
     orderBy: { _count: { colour: 'desc' } },
     take: 30,
