@@ -35,6 +35,8 @@ export default async function QcPage({ params }: { params: Promise<{ id: string 
     answers: Object.fromEntries(Object.entries(qc.answers).map(([code, a]) => [code, { answer: a.answer, note: a.note ?? null, was: a.was ?? null }])),
     final: qc.final,
     roadTestKm: qc.roadTestKm != null ? String(qc.roadTestKm) : '',
+    roadTestPerformed: qc.roadTestPerformed,
+    roadTestNotPerformedReason: qc.roadTestNotPerformedReason ?? '',
     mileageOut: qc.mileageOut != null ? String(qc.mileageOut) : '',
     mileageAtCheckIn: qc.mileageAtCheckIn,
     newDamage: qc.newDamage,
@@ -75,7 +77,7 @@ export default async function QcPage({ params }: { params: Promise<{ id: string 
             <h2 className="text-base font-semibold text-[var(--ejo-text)]">Final approval</h2>
             <ul className="mt-2 text-sm">
               {QC_FINAL.map((f) => <li key={f.code} className="flex justify-between py-1"><span>{f.label}</span><span className="font-semibold">{qc.final[f.code] === 'YES' ? 'Yes' : qc.final[f.code] === 'NO' ? 'No' : qc.final[f.code] === 'NA' ? 'N/A' : 'Not answered'}</span></li>)}
-              <li className="flex justify-between py-1"><span>Road-test distance</span><span className="font-semibold">{qc.roadTestKm != null ? `${qc.roadTestKm} km` : 'Not recorded'}</span></li>
+              <li className="flex justify-between py-1"><span>Road test</span><span className="font-semibold">{qc.roadTestPerformed === true ? `Performed · ${qc.roadTestKm ?? 'Distance not recorded'} km` : qc.roadTestPerformed === false ? `Not performed · ${qc.roadTestNotPerformedReason ?? 'No reason recorded'}` : 'Not answered'}</span></li>
               <li className="flex justify-between py-1"><span>Mileage out</span><span className="font-semibold">{qc.mileageOut != null ? `${qc.mileageOut.toLocaleString('en-NG')} km` : 'Not recorded'}</span></li>
             </ul>
           </section>
