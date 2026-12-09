@@ -28,7 +28,7 @@ export default async function ExternalProcurementPage({
 }: {
   searchParams: Promise<{ q?: string }>;
 }) {
-  await guardAnyPage(['workshop.view'], '/workshop');
+  await guardAnyPage(['procurement.epr.review', 'procurement.epr.approve', 'procurement.epr.disburse'], '/workshop/external-procurement');
   const { q } = await searchParams;
   const branchId = await getStoreBranchId();
   const requests = await listExternalProcurementRequests(branchId, q);
