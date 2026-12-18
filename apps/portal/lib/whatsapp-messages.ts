@@ -43,6 +43,15 @@ export function vehicleText(v: { make?: string | null; model?: string | null; pl
   return v.plateNumber ? `${name} (${v.plateNumber})` : name;
 }
 
+/**
+ * The job card named at the end of a clause about a vehicle: " (job card JC-1)",
+ * or ", job card JC-1" when the vehicle text already ends in a bracketed plate,
+ * so a message never reads "(EKY 123 AB) (job card JC-1)".
+ */
+export function jobCardAside(vehicleLabel: string, jobNumber: string): string {
+  return vehicleLabel.includes('(') ? `, job card ${jobNumber}` : ` (job card ${jobNumber})`;
+}
+
 /** The workshop's sign-off: its name and the first number to call. */
 export type WorkshopContact = { name: string; phone: string | null };
 const signOff = (w: WorkshopContact) => (w.phone ? `${w.name}\nCall or WhatsApp us: ${w.phone}` : w.name);
@@ -68,7 +77,7 @@ export function readyForCollectionMessage(o: {
 }): string {
   return [
     greeting(o.customerName, Boolean(o.organisation)),
-    `Your ${vehicleText(o.vehicle)} is ready for collection (job card ${o.jobNumber}).`,
+    `Your ${vehicleText(o.vehicle)} is ready for collection${jobCardAside(vehicleText(o.vehicle), o.jobNumber)}.`,
     o.balance > 0 ? (o.onCredit ? `The invoice of ${nairaText(o.balance)} goes on your account, by your payment terms.` : `The balance to pay on collection is ${nairaText(o.balance)}.`) : 'Everything is paid.',
     o.workshop.address ? `Collect it from ${o.workshop.address}.` : null,
     signOff(o.workshop),
@@ -181,11 +190,11 @@ export function jobCardNoticeMessage(o: {
   const v = vehicleText(o.vehicle);
   const BODY: Record<JobCardNotice, string[]> = {
     CHECKED_IN: [`Thank you for bringing your ${v} to ${o.workshop.name}. We have checked it in under job card ${o.jobNumber}. Our team will look at it shortly.`, 'We will let you know when the estimate is ready.'],
-    IN_PROGRESS: [`Work on your ${v} has started (job card ${o.jobNumber}).`, 'There is nothing you need to do for now. We will tell you when it is ready for collection.'],
+    IN_PROGRESS: [`Work on your ${v} has started${jobCardAside(v, o.jobNumber)}.`, 'There is nothing you need to do for now. We will tell you when it is ready for collection.'],
     // Only with Organisation.customerHearsInternalSteps on (off in this edition).
-    QUALITY_CHECK: [`The work on your ${v} is finished (job card ${o.jobNumber}). Our quality team is now carrying out final checks, including a road test.`],
-    COMPLETED: [`Your ${v} has passed our final quality inspection (job card ${o.jobNumber}). We are preparing it for collection and will send you the collection details shortly.`],
-    CHECKED_OUT: [`This confirms that your ${v} has been collected (job card ${o.jobNumber})${o.collectedByName ? `, by ${o.collectedByName}` : ''}.`, 'If you did not collect it yourself or authorise this person, contact us straight away.'],
+    QUALITY_CHECK: [`The work on your ${v} is finished${jobCardAside(v, o.jobNumber)}. Our quality team is now carrying out final checks, including a road test.`],
+    COMPLETED: [`Your ${v} has passed our final quality inspection${jobCardAside(v, o.jobNumber)}. We are preparing it for collection and will send you the collection details shortly.`],
+    CHECKED_OUT: [`This confirms that your ${v} has been collected${jobCardAside(v, o.jobNumber)}${o.collectedByName ? `, by ${o.collectedByName}` : ''}.`, 'If you did not collect it yourself or authorise this person, contact us straight away.'],
     CANCELLED: [`As you asked, job card ${o.jobNumber} for your ${v} has been cancelled. No more work will be done under it.`, 'If your vehicle is still with us, please arrange to collect it. If you paid anything towards this job, we will contact you about it.'],
     CLOSED: [`Job card ${o.jobNumber} for your ${v} is now closed. The work and payment are settled.`],
   };
@@ -266,7 +275,7 @@ export function custodyReminderMessage(o: {
   return [
     greeting(o.customerName, Boolean(o.organisation)),
     o.kind === 'READY'
-      ? `A reminder that your ${v} is ready for collection (job card ${o.jobNumber}).${o.collectBy ? ` Please collect it by ${dayText(o.collectBy)}; storage charges may apply after that date.` : ''}`
+      ? `A reminder that your ${v} is ready for collection${jobCardAside(v, o.jobNumber)}.${o.collectBy ? ` Please collect it by ${dayText(o.collectBy)}; storage charges may apply after that date.` : ''}`
       : `Job card ${o.jobNumber} for your ${v} was cancelled, and the vehicle is still with us. Please arrange to collect it as soon as you can.`,
     o.kind === 'READY' ? 'Please make sure any balance is paid before collection, and bring a form of identification.' : 'If you need a different arrangement, reply to this message or call us.',
     signOff(o.workshop),

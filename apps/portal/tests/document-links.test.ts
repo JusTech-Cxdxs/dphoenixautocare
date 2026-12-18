@@ -277,7 +277,7 @@ test('the refund, the last Job Card notices and the custody reminders say what t
   assert.match(supportReplyMessage({ customerName: 'Tolu Example', ticketNumber: 'SUP-000012', subject: 'Brake noise', reply: '  Your car is ready.  ', workshop }), /^Hello Tolu,\nAbout your request SUP-000012 \(Brake noise\):\nYour car is ready\.\n/);
   assert.doesNotMatch(r, /PDF|\/d\//, 'there is no refund PDF, so no document link');
   const v = { make: 'Toyota', model: 'Camry', plateNumber: 'EKY 482 KJ' };
-  assert.match(jobCardNoticeMessage({ notice: 'CHECKED_OUT', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', collectedByName: 'C D', portalUrl: null, workshop }), /has been collected \(job card JC-1\), by C D\./);
+  assert.match(jobCardNoticeMessage({ notice: 'CHECKED_OUT', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', collectedByName: 'C D', portalUrl: null, workshop }), /has been collected, job card JC-1, by C D\./);
   assert.match(jobCardNoticeMessage({ notice: 'CANCELLED', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', portalUrl: null, workshop }), /job card JC-1 for your Toyota Camry \(EKY 482 KJ\) has been cancelled/);
   assert.match(jobCardNoticeMessage({ notice: 'CLOSED', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', portalUrl: 'https://x', workshop }), /is now closed[\s\S]*client portal: https:\/\/x/);
   assert.match(jobCardNoticeMessage({ notice: 'CHECKED_IN', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', portalUrl: null, workshop }), /checked it in under job card JC-1/);
@@ -285,7 +285,7 @@ test('the refund, the last Job Card notices and the custody reminders say what t
   // Stage 4: no customer notice for the internal steps.
   for (const k of ['QUALITY_CHECK', 'COMPLETED']) assert.ok(!(JOB_CARD_NOTICES as readonly string[]).includes(k), k);
   for (const n of JOB_CARD_NOTICES) assert.doesNotMatch(jobCardNoticeMessage({ notice: n, customerName: 'A B', vehicle: v, jobNumber: 'JC-1', portalUrl: null, workshop }), /quality|road test|technician|parts/i, n);
-  assert.match(custodyReminderMessage({ kind: 'READY', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', collectBy: new Date('2026-11-25T10:00:00Z'), workshop }), /A reminder that your Toyota Camry \(EKY 482 KJ\) is ready for collection \(job card JC-1\)\. Please collect it by 25 November 2026/);
+  assert.match(custodyReminderMessage({ kind: 'READY', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', collectBy: new Date('2026-11-25T10:00:00Z'), workshop }), /A reminder that your Toyota Camry \(EKY 482 KJ\) is ready for collection, job card JC-1\. Please collect it by 25 November 2026/);
   assert.match(custodyReminderMessage({ kind: 'CANCELLED', customerName: 'A B', vehicle: v, jobNumber: 'JC-1', collectBy: null, workshop }), /was cancelled, and the vehicle is still with us/);
 });
 
