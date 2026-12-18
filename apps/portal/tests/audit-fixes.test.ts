@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { JOB_CARD_NOTICES, INTERNAL_JOB_CARD_NOTICES, custodyReminderMessage, jobCardAside, jobCardNoticeMessage, readyForCollectionMessage } from '../lib/whatsapp-messages';
 import { QC_FINAL, QC_ITEMS, ROAD_TEST_REASON_MIN, qcResult, type QcItemAnswer } from '../lib/workshop/qc-checklist';
 
 const root = join(__dirname, '..', '..');
@@ -86,4 +87,39 @@ test('a refused payment: the address carries a flag, the words come from the per
   assert.match(page, /const paymentError = await readPaymentError\(id, paymentErrorFlag\);/);
   assert.match(page, /\{paymentError && !paymentErrorBesideForm \? \(\s*<div className="mt-4" data-testid="payment-error-top">/);
   assert.match(page, /const paymentErrorBesideForm = paymentsSectionShown && !\(estimateTotal > 0 && isPaidInFull\) && paymentFormMayShow;/);
+});
+
+test('no message puts a bracketed plate next to a bracketed job card', () => {
+  assert.equal(jobCardAside('Toyota Hilux (EKY 123 AB)', 'JC-1'), ', job card JC-1');
+  assert.equal(jobCardAside('Toyota Hilux', 'JC-1'), ' (job card JC-1)');
+  const vehicle = { make: 'Toyota', model: 'Hilux', plateNumber: 'EKY 123 AB' };
+  const workshop = { name: 'D\u2019Phoenix Autocare', phone: '0800 000 0000' };
+  const texts = [
+    ...[...JOB_CARD_NOTICES, ...INTERNAL_JOB_CARD_NOTICES].map((notice) => jobCardNoticeMessage({ notice, customerName: 'Ada Example', vehicle, jobNumber: 'JC-1', collectedByName: 'Bayo', portalUrl: null, workshop })),
+    readyForCollectionMessage({ customerName: 'Ada Example', vehicle, jobNumber: 'JC-1', balance: 0, workshop }),
+    custodyReminderMessage({ kind: 'READY', customerName: 'Ada Example', vehicle, jobNumber: 'JC-1', collectBy: null, workshop }),
+    custodyReminderMessage({ kind: 'CANCELLED', customerName: 'Ada Example', vehicle, jobNumber: 'JC-1', collectBy: null, workshop }),
+  ];
+  for (const t of texts) {
+    assert.doesNotMatch(t, /\)\s*\(/, t);
+  }
+  assert.match(texts.join('\n'), /\(EKY 123 AB\) is ready for collection, job card JC-1/);
+  // With no plate the usual bracket stays.
+  assert.match(readyForCollectionMessage({ customerName: 'Ada Example', vehicle: { make: 'Toyota', model: 'Hilux' }, jobNumber: 'JC-1', balance: 0, workshop }), /ready for collection \(job card JC-1\)\./);
+  // The emails name the vehicle without its plate, so they have nothing to double.
+  assert.doesNotMatch(read('lib/invoices.ts'), /vehicleDescription: .*plateNumber/);
+});
+
+test('the MD is not told a credit note "is with the MD" after raising it themselves', () => {
+  const page = read('app/(app)/workshop/job-cards/[id]/page.tsx');
+  assert.match(page, /status === 'credit-note-asked' \? \(creditNotes\?\.mayApprove \? 'The credit note is raised\. Approve it below/);
+});
+
+test('the MD\'s send-back reason goes when the revision is sent again, and shows only on a revision that is back with Front Desk; it stays in the history', () => {
+  const src = read('lib/actions/estimate-revisions.ts');
+  const submit = src.slice(src.indexOf('export async function submitEstimateRevision('), src.indexOf('export async function approveEstimateRevision('));
+  assert.match(submit, /status: 'MD_APPROVED', submittedAt: now, submittedById: user\.id, mdApprovedAt: now, mdApprovedById: user\.id, mdReturnReason: null/);
+  assert.match(submit, /status: 'SUBMITTED', submittedAt: now, submittedById: user\.id, mdReturnReason: null/);
+  assert.match(src, /action: 'estimate\.revision_sent_back'[^;]*metadata: \{ revision: rev\.number, reason \}/, 'the reason stays in the audit history');
+  assert.match(read('app/(app)/workshop/job-cards/[id]/revisions/page.tsx'), /rev\.mdReturnReason && rev\.status === 'DRAFT'/);
 });
