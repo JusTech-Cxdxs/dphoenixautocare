@@ -73,7 +73,7 @@ export default async function ExaminationPage({ params, searchParams }: { params
   const photosOn = photoData.canAdd && photoData.storageReady;
   const photoCount = (slot: string) => photoData.photos.filter((p) => p.slot === slot).length;
   const openForEstimate = ex.findings.filter(mayGoToEstimate);
-  const message = sp.status ? (sp.lineLeft ? 'Saved: the customer declined it. Its line is on an estimate that is already approved: take it off the estimate too.' : MESSAGES[sp.status] ?? 'Saved.') : null;
+  const message = sp.status ? (sp.lineLeft ? (sp.lineLeft === 'failed' ? 'Saved: the customer declined it, but its line could not be taken off the estimate. Delete that line from the estimate yourself.' : 'Saved: the customer declined it. Its line is on an estimate that is already approved: take it off the estimate too.') : MESSAGES[sp.status] ?? 'Saved.') : null;
   // Whoever examined it; on a new examination, the person at the desk (changed by a name search).
   const me = staff.find((s) => s.id === ex.inspectedById)?.id ?? staff.find((s) => s.id === principal.userId)?.id ?? '';
 

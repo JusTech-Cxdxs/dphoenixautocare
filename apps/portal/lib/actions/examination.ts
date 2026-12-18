@@ -212,7 +212,8 @@ export async function sendAllFindingsToEstimate(jobCardId: string): Promise<{ ad
  * vehicle's next visit. Its estimate line, if the estimate is still being
  * written, is taken off.
  */
-export async function declineFinding(findingId: string): Promise<{ lineLeft: boolean }> {
+/** `lineLeft`: the declined item's line is still on the estimate; `lineLeftWhy` says why ("approved": the estimate is already approved; "failed": it is still a draft but the line could not be taken off). */
+export async function declineFinding(findingId: string): Promise<{ lineLeft: boolean; lineLeftWhy?: 'approved' | 'failed' }> {
   await refuseDuringAssist('examination.declineFinding');
   const f = await prisma.jobCardFinding.findUnique({ where: { id: findingId }, select: { id: true, jobCardId: true, title: true, decision: true, estimateLineId: true } });
   if (!f) throw new ExaminationError(NOT_AVAILABLE);
@@ -229,6 +230,7 @@ export async function declineFinding(findingId: string): Promise<{ lineLeft: boo
   });
   if (claimed.count !== 1) return { lineLeft: false };
   let lineLeft = false;
+  let lineLeftWhy: 'approved' | 'failed' | undefined;
   if (f.estimateLineId) {
     const line = await prisma.estimateLineItem.findUnique({ where: { id: f.estimateLineId }, select: { id: true, estimate: { select: { status: true } } } });
     if (line && line.estimate.status === 'DRAFT') {
@@ -237,12 +239,13 @@ export async function declineFinding(findingId: string): Promise<{ lineLeft: boo
         await prisma.jobCardFinding.updateMany({ where: { id: f.id, decision: 'DECLINED', estimateLineId: f.estimateLineId }, data: { estimateLineId: null } });
       } catch {
         lineLeft = true;
+        lineLeftWhy = 'failed';
       }
-    } else if (line) lineLeft = true;
+    } else if (line) { lineLeft = true; lineLeftWhy = 'approved'; }
   }
   await writeAuditLog({ userId: user.id, action: 'job_card.finding_declined', entityType: 'JobCard', entityId: job.id, metadata: { findingId: f.id, title: f.title } });
   done(job.id);
-  return { lineLeft };
+  return { lineLeft, lineLeftWhy };
 }
 
 /** Undo "declined" (the customer changed their mind). */

@@ -279,6 +279,10 @@ test('the invoice is issued once; a part-payment gets a receipt; a credit note n
   expect(cn.status).toBe('APPROVED');
   expect(cn.creditNoteNumber).toMatch(/^CN-\d{4}-\d{6}$/);
   await expect(page.getByTestId('credit-notes-total')).toContainText('₦2,500.00');
+  // The MD's own form never says "Send to the MD": it raises the credit note, which is then approved on its row.
+  await page.getByTestId('credit-note-ask-open').click();
+  await expect(page.getByTestId('credit-note-ask').getByRole('button', { name: 'Raise credit note' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send to the MD', exact: true })).toHaveCount(0);
   // The invoice itself never changes.
   expect((await db().invoice.findUniqueOrThrow({ where: { id: inv.id }, select: { total: true } })).total.toString()).toBe(inv.total.toString());
 

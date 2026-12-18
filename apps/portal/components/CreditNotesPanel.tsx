@@ -22,7 +22,7 @@ export function CreditNotesPanel({ jobCardId, invoiceId, rows, mayAsk, mayApprov
   return (
     <div className="mt-4 border-t border-[var(--ejo-border)] pt-4" data-testid="credit-notes">
       <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--ejo-text-muted)]">Corrections (credit notes)</h3>
-      <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">An issued invoice is never changed. To correct it, ask for a credit note; only the MD can approve it.</p>
+      <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">{mayApprove ? 'An issued invoice is never changed. To correct it, raise a credit note, then approve it here.' : 'An issued invoice is never changed. To correct it, ask for a credit note; only the MD can approve it.'}</p>
       {rows.length > 0 ? (
         <ul className="mt-3 space-y-2">
           {rows.map((r) => (
@@ -63,7 +63,7 @@ export function CreditNotesPanel({ jobCardId, invoiceId, rows, mayAsk, mayApprov
       {credited > 0 ? <p className="mt-2 text-sm text-[var(--ejo-text)]" data-testid="credit-notes-total">Credited so far: {naira(credited)}</p> : null}
       {mayAsk && left > 0 ? (
         <details className="mt-3">
-          <summary className="cursor-pointer text-sm font-medium text-[var(--ejo-primary)]" data-testid="credit-note-ask-open">Ask for a credit note</summary>
+          <summary className="cursor-pointer text-sm font-medium text-[var(--ejo-primary)]" data-testid="credit-note-ask-open">{mayApprove ? 'Raise a credit note' : 'Ask for a credit note'}</summary>
           <SaveForm action={requestCreditNoteFormAction} className="mt-2 grid gap-2 sm:grid-cols-[10rem_1fr_auto] sm:items-end" data-testid="credit-note-ask">
             <FormPendingOverlay />
             <input type="hidden" name="jobCardId" value={jobCardId} />
@@ -74,7 +74,8 @@ export function CreditNotesPanel({ jobCardId, invoiceId, rows, mayAsk, mayApprov
             <label className="text-xs text-[var(--ejo-text-muted)]">What is wrong on the invoice?
               <input name="reason" required minLength={3} maxLength={300} className={`${input} mt-1`} />
             </label>
-            <SubmitButton label="Send to the MD" pendingLabel="Sending…" className={small} />
+            {/* The MD's request waits to be approved on its row (it is not approved at once), so the MD's button says "Raise"; everyone else sends it to the MD. */}
+            <SubmitButton label={mayApprove ? 'Raise credit note' : 'Send to the MD'} pendingLabel={mayApprove ? 'Raising…' : 'Sending…'} className={small} />
           </SaveForm>
         </details>
       ) : null}
