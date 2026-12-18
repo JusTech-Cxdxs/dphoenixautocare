@@ -228,7 +228,8 @@ test('What I can do here: a technician is never offered a link to a page that re
 test('a refused payment returns directly to its visible error beside the payment form, with unique anchors', () => {
   const page = read('app/(app)/workshop/job-cards/[id]/page.tsx');
   const handler = read('lib/actions/workshop-form-handlers.ts');
-  assert.match(handler, /paymentError=\$\{encodeURIComponent\(message\)\}#payment-error/);
+  assert.match(handler, /flashPaymentError\(jobCardId, message\);\s+redirect\(`\/workshop\/job-cards\/\$\{encodeURIComponent\(jobCardId\)\}\?paymentError=1#payment-error`\)/, 'the address carries a flag, never the words');
+  assert.doesNotMatch(handler, /paymentError=\$\{encodeURIComponent\(message\)\}/);
   assert.match(page, /id="payments"/);
   assert.match(page, /id="payment-error"[\s\S]{0,180}FormFeedbackBanner kind="error" message=\{paymentError\}/);
   assert.equal((page.match(/id="payments"/g) ?? []).length, 1, 'one payments section anchor');

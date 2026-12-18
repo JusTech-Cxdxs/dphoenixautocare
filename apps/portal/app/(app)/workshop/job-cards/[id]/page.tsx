@@ -1,4 +1,5 @@
 import { actorLabel } from '@/lib/assist/rules';
+import { readPaymentError } from '@/lib/payment-flash';
 import { lineQuantity } from '@ejo/utils/billing';
 import { canRequestRoadTestOn } from '@/lib/actions/security';
 import { jobCardVisible, guardAnyPage, can, allows, getPrincipal } from '@/lib/authz/server';
@@ -468,7 +469,9 @@ export default async function JobCardDetailPage({
 }) {
   await guardAnyPage(['workshop.view'], '/workshop');
   const { id } = await params;
-  const { status, error, paymentError, editLineId, editStatus, technician: technicianParam } = await searchParams;
+  const { status, error, paymentError: paymentErrorFlag, editLineId, editStatus, technician: technicianParam } = await searchParams;
+  // Why a payment was refused: the address only says "yes"; the words come from this browser's own short-lived cookie.
+  const paymentError = await readPaymentError(id, paymentErrorFlag);
   // Round 1: everything that needs only the id, in parallel (each database
   // round trip crosses regions). An id the viewer can't see is a 404.
   if (!(await jobCardVisible(id, 'page'))) notFound();
@@ -683,6 +686,10 @@ export default async function JobCardDetailPage({
       }).filter((s) => s !== 'CHECKED_OUT');
 
   const canRoadTest = await canRequestRoadTestOn('JOB_CARD', jobCard.id);
+  // Where a refused payment's message goes: beside the payment form when it is on the page, else at the top (never lost).
+  const paymentsSectionShown = payments.length > 0 || jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' || (credit?.onCredit && Boolean(invoice)) || (estimateTotal > 0 && estimate?.status === 'MANAGER_APPROVED' && ['IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status));
+  const paymentFormMayShow = (['AWAITING_CUSTOMER_APPROVAL', 'IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status) || (['CLOSED', 'CHECKED_OUT'].includes(jobCard.status) && Boolean(invoice))) && isEligibleFinance;
+  const paymentErrorBesideForm = paymentsSectionShown && !(estimateTotal > 0 && isPaidInFull) && paymentFormMayShow;
   return (
     <div className="p-8">
       <LoadingLink href="/workshop/job-cards" className="text-sm text-[var(--ejo-text-muted)] hover:text-[var(--ejo-text)]">
@@ -692,6 +699,12 @@ export default async function JobCardDetailPage({
       {error ? (
         <div className="mt-4">
           <FormFeedbackBanner kind="error" message={error} />
+        </div>
+      ) : null}
+
+      {paymentError && !paymentErrorBesideForm ? (
+        <div className="mt-4" data-testid="payment-error-top">
+          <FormFeedbackBanner kind="error" message={paymentError} />
         </div>
       ) : null}
 
@@ -1589,12 +1602,12 @@ export default async function JobCardDetailPage({
               canRecord={isEligibleFinance}
               defaultPaidTo={jobCard.customer.fullName}
               defaultReason={approvedCancellation?.reason ?? pendingCancellationRequest?.reason ?? ((billing?.overpaid ?? 0) > 0 ? 'Overpayment — lines now covered by warranty, goodwill or internally' : null)}
-              customerOwes={jobCard.status === 'CANCELLED' || approvedCancellation ? 0 : estimateTotal}
+              customerOwes={jobCard.status === 'CANCELLED' || approvedCancellation ? 0 : owedTotal}
               whatsAppFor={isEligibleFinance ? refundWhatsApp : undefined}
             />
           ) : null}
 
-          {payments.length > 0 || jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' || (credit?.onCredit && Boolean(invoice)) || (estimateTotal > 0 && estimate?.status === 'MANAGER_APPROVED' && ['IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status)) ? (
+          {paymentsSectionShown ? (
             <div id="payments" className="scroll-mt-20 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Payments</h2>
@@ -1644,7 +1657,7 @@ export default async function JobCardDetailPage({
                 <p className="mt-4 border-t border-[var(--ejo-border)] pt-4 text-xs font-medium text-[var(--ejo-success)]">
                   Paid in full — nothing further to record.
                 </p>
-              ) : (['AWAITING_CUSTOMER_APPROVAL', 'IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status) || (['CLOSED', 'CHECKED_OUT'].includes(jobCard.status) && Boolean(invoice))) && isEligibleFinance ? (
+              ) : paymentFormMayShow ? (
                 <>
                   <p className="mt-4 border-t border-[var(--ejo-border)] pt-4 text-xs text-[var(--ejo-text-muted)]">
                     {jobCard.status !== 'AWAITING_CUSTOMER_APPROVAL'
@@ -1654,7 +1667,7 @@ export default async function JobCardDetailPage({
                         : 'No deposit applies. A payment here counts as the customer’s approval, and the Job Card moves to In Progress.'}
                     {' '}Pick a suggested amount or choose &quot;Other&quot; to enter a different one.
                   </p>
-                  {paymentError ? <div id="payment-error" className="mt-3 scroll-mt-24"><FormFeedbackBanner kind="error" message={paymentError} /></div> : null}
+                  {paymentError && paymentErrorBesideForm ? <div id="payment-error" className="mt-3 scroll-mt-24"><FormFeedbackBanner kind="error" message={paymentError} /></div> : null}
                   <SaveForm key={payments.length} action={recordPaymentFormAction} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <IdempotencyKey />
                     <input type="hidden" name="jobCardId" value={jobCard.id} />
