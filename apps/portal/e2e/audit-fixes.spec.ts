@@ -13,11 +13,15 @@ import { jcForm, passQc } from './workflows';
 const DESK = who('receptionist');
 const FINANCE = who('finance-officer');
 const S = { branchId: '', deskId: '' };
+let mdWasActive = false;
 const FALLBACK = 'The payment was not recorded. Check the amount and try again.';
 
 test.beforeAll(async () => {
   const prisma = db();
   await resetCustomerAccount(PORTAL_CUSTOMER.email, PORTAL_CUSTOMER.password);
+  // The MD who does the QC is switched off until a spec needs them: switch on, and put back after.
+  mdWasActive = (await prisma.user.findUniqueOrThrow({ where: { email: LIFE_MD.email }, select: { isActive: true } })).isActive;
+  await prisma.user.update({ where: { email: LIFE_MD.email }, data: { isActive: true } });
   const desk = await prisma.user.findUniqueOrThrow({ where: { email: DESK.email }, select: { id: true, branchId: true } });
   S.deskId = desk.id;
   S.branchId = desk.branchId ?? (await prisma.branch.findFirstOrThrow({
@@ -27,6 +31,10 @@ test.beforeAll(async () => {
 });
 
 type Kind = 'LABOUR' | 'SUNDRY' | 'EXTERNAL_PART' | 'STORE_PART';
+test.afterAll(async () => {
+  await db().user.update({ where: { email: LIFE_MD.email }, data: { isActive: mdWasActive } });
+});
+
 async function job(tag: string, status: 'IN_PROGRESS' | 'CLOSED' | 'QUALITY_CHECK', kinds: Kind[] = ['LABOUR']): Promise<string> {
   const prisma = db();
   const customer = await prisma.customer.findUniqueOrThrow({ where: { email: PORTAL_CUSTOMER.email }, select: { id: true } });
