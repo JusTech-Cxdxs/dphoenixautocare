@@ -7,13 +7,14 @@ import { PayHow, bankUsable, type BankDetails } from './PayHow';
 import { Meter } from './Charts';
 import { Icon } from './Icon';
 import { moduleOn } from '@/lib/edition';
+import { customerGroupOf, orderByCustomerGroup } from '@/lib/customer-portal/estimate-groups';
 
 export type EstimateLine = { id: string; type: string; description: string; quantity: number; unitPrice: number | null; amount: number | null; unit: string | null; discount?: number };
 export type BranchInfo = { name: string; address: string | null; hotlines: string[]; email: string | null; bank: BankDetails };
 export type LinkedWarranty = { id: string; number: string; subject: string; endsAt: Date; status: string };
 
-// The customer's three groups only: any other kind (or one this edition does not know) is Parts & Services.
-const groupOf = (type: string) => (type === 'LABOUR' ? 'Labour' : type === 'SUNDRY' ? 'Sundry' : 'Parts & Services');
+// The customer's three groups only, in one order (lib/customer-portal/estimate-groups).
+const groupOf = customerGroupOf;
 
 /** How long after an approval that started the work at once the thanks stays on the visit page. */
 const JUST_APPROVED_MS = 30 * 60 * 1000;
@@ -78,8 +79,10 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
   const branchPhone = branch?.hotlines.map((h) => h.trim()).find(Boolean) ?? null;
   const callBranch = `call the branch${branchPhone ? ` on ${branchPhone}` : ''}`;
   const reference = `${item.number} — ${item.vehicle.label}${item.vehicle.plate ? ` — ${item.vehicle.plate}` : ''}`;
+  // The lines under their headings, Parts & Services first, then Labour, then Sundry: a heading shows once.
+  const orderedLines = lines ? orderByCustomerGroup(lines) : null;
   const groups = new Map<string, number>();
-  for (const l of lines ?? []) groups.set(groupOf(l.type), (groups.get(groupOf(l.type)) ?? 0) + (l.amount ?? 0));
+  for (const l of orderedLines ?? []) groups.set(groupOf(l.type), (groups.get(groupOf(l.type)) ?? 0) + (l.amount ?? 0));
   const waiting = item.waitingDays ?? 0;
 
   return (
@@ -193,9 +196,9 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
                     <span>Item</span><span className="text-right">Qty</span><span className="text-right">Unit price</span><span className="text-right">Amount</span>
                   </div>
                   <ul className="divide-y divide-[var(--ejo-border)]">
-                    {lines.map((l, index) => {
+                    {(orderedLines ?? lines).map((l, index) => {
                       const group = groupOf(l.type);
-                      const firstInGroup = index === 0 || groupOf(lines[index - 1]!.type) !== group;
+                      const firstInGroup = index === 0 || groupOf((orderedLines ?? lines)[index - 1]!.type) !== group;
                       const qty = `${l.quantity.toLocaleString('en-NG')}${l.unit ? ` ${l.unit}` : ''}`;
                       const unitPrice = l.unitPrice ?? (l.amount !== null && l.quantity ? l.amount / l.quantity : null);
                       return (

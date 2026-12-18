@@ -46,7 +46,7 @@ test('the service reminder: the vehicle, the plate, the due km and date, the wor
 
 test('ready for collection, the invoice and the receipt carry their numbers and amounts; the invoice links to the customer portal', () => {
   const ready = readyForCollectionMessage({ customerName: 'Tolani Bamgbose', vehicle: { make: 'Toyota', model: 'Camry', plateNumber: 'EKY 482 KJ' }, jobNumber: 'JC-2026-000123', balance: 54_312.5, workshop: { ...workshop, address: 'Victoria Island, Lagos' } });
-  assert.match(ready, /ready for collection \(job card JC-2026-000123\)/);
+  assert.match(ready, /ready for collection, job card JC-2026-000123/);
   assert.match(ready, /balance to pay on collection is ₦54,312\.50/);
   assert.match(ready, /Collect it from Victoria Island, Lagos/);
   assert.match(readyForCollectionMessage({ customerName: 'SEEPCO', organisation: true, vehicle: {}, jobNumber: 'JC-1', balance: 10, onCredit: true, workshop }), /goes on your account/);

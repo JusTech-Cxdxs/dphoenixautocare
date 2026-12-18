@@ -26,7 +26,7 @@ async function run(id: string, page: '' | 'examination' | 'release', work: () =>
     const r = await work();
     if (r && typeof r === 'object' && 'id' in r && typeof (r as { id: unknown }).id === 'string') hash = `finding-${(r as { id: string }).id}`;
     if (r && typeof r === 'object' && 'added' in r) extra = `&added=${(r as { added: number }).added}`;
-    if (r && typeof r === 'object' && 'lineLeft' in r && (r as { lineLeft: boolean }).lineLeft) extra = '&lineLeft=1';
+    if (r && typeof r === 'object' && 'lineLeft' in r && (r as { lineLeft: boolean }).lineLeft) extra = `&lineLeft=${(r as { lineLeftWhy?: string }).lineLeftWhy === 'failed' ? 'failed' : 'approved'}`;
   } catch (err) {
     error = friendlyError(err, fallback, 'stage3');
   }

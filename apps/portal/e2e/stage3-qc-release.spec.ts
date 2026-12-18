@@ -158,7 +158,6 @@ test('the MD does QC from the queue: a Not OK blocks the release until it is rec
   const tyres = form.getByTestId('qc-item-q2-tyres');
   await tyres.getByRole('button', { name: 'Not OK', exact: true }).click();
   await form.locator('#qc-note-q2-tyres').fill('Front left tyre low');
-  await form.locator('#qc-road-test').fill('6');
   await form.getByTestId('qc-final-f-work-matches').getByRole('button', { name: 'Yes', exact: true }).click();
   await form.getByTestId('qc-final-f-complaint-resolved').getByRole('button', { name: 'Yes', exact: true }).click();
   await form.getByTestId('qc-final-f-old-parts-returned').getByRole('button', { name: 'Yes', exact: true }).click();
@@ -166,6 +165,20 @@ test('the MD does QC from the queue: a Not OK blocks the release until it is rec
   const asCheckIn = form.getByTestId('qc-inventory-as-check-in');
   if (await asCheckIn.count()) await asCheckIn.click();
   await form.getByRole('group', { name: 'New damage' }).getByRole('button', { name: 'No', exact: true }).click();
+  // The road test is not answered yet: the Not OK still saves (the check is incomplete, so it cannot pass).
+  await form.getByRole('button', { name: 'Save the QC' }).click();
+  await expect(page.getByText(/1 item Not OK: fix and recheck before release/)).toBeVisible();
+  const partial = await db().jobCardQualityCheck.findUniqueOrThrow({ where: { jobCardId: J.id } });
+  expect(partial.passedAt).toBeNull();
+  expect((partial.answers as Record<string, { answer: string }>)['q2-tyres']?.answer).toBe('NOT_OK');
+  // "Not performed" is a statement, so it needs a real reason: a few letters are refused.
+  await form.getByRole('button', { name: 'Not performed', exact: true }).click();
+  await form.locator('#qc-road-test-reason').fill('No time');
+  await form.getByRole('button', { name: 'Save the QC' }).click();
+  await expect(page.getByText(/Give a real reason why the road test was not performed/)).toBeVisible();
+  // It was performed after all: the distance is the road test's record.
+  await form.getByRole('button', { name: 'Yes, performed', exact: true }).click();
+  await form.locator('#qc-road-test').fill('6');
   await form.getByRole('button', { name: 'Save the QC' }).click();
   await expect(page.getByText(/1 item Not OK: fix and recheck before release/)).toBeVisible();
 

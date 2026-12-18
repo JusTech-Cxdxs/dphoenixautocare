@@ -14,6 +14,7 @@ import { whatsAppToCustomer } from '@/lib/whatsapp/send';
 import { nairaText, waDate } from '@/lib/whatsapp/words';
 import { renderCustomerRefundReceiptEmail } from '@/lib/email-templates/customer-refund-receipt';
 import { billingOf, jobCardTotals, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT } from '@/lib/estimate-billing';
+import { creditedOnJobCard } from '@/lib/invoices';
 import { lagosYear } from '@/lib/utils/format-date';
 import { customerRecordUrl } from '@/lib/customer-links-core';
 
@@ -63,8 +64,9 @@ async function loadTarget(target: RefundTarget) {
       refunds: jc.refunds,
       cancellationReason: jc.cancellationRequests[0]?.reason ?? null,
       // What the customer still owes on an active Job Card (customer lines
-      // only); nothing once it's cancelled — then everything paid is owed back.
-      customerOwes: jc.status === 'CANCELLED' ? 0 : jobCardTotals(jc.estimate, billingOf(jc)).total,
+      // only, less approved credit notes); nothing once it's cancelled — then
+      // everything paid is owed back.
+      customerOwes: jc.status === 'CANCELLED' ? 0 : Math.max(0, round2(jobCardTotals(jc.estimate, billingOf(jc)).total - (await creditedOnJobCard(jc.id)))),
       entityType: 'JobCard' as const,
       portalId: jc.id,
     };
@@ -286,7 +288,10 @@ export async function recordRefund(input: RecordRefundInput): Promise<{ id: stri
     if (!fresh || fresh.status !== t.status) {
       throw new RefundActionError('This record changed while you were recording the refund — refresh the page.');
     }
-    const owesNow = fresh.status === 'CANCELLED' ? 0 : ('estimate' in fresh ? jobCardTotals(fresh.estimate, billingOf(fresh)).total : 0);
+    // Approved credit notes lower what is owed, read inside the transaction.
+    const creditedNow = fresh.status === 'CANCELLED' || !('estimate' in fresh) ? 0
+      : round2((await tx.creditNote.findMany({ where: { status: 'APPROVED', invoice: { jobCardId: t.id } }, select: { amount: true } })).reduce((s, r) => s + Number(r.amount ?? 0), 0));
+    const owesNow = fresh.status === 'CANCELLED' ? 0 : ('estimate' in fresh ? Math.max(0, round2(jobCardTotals(fresh.estimate, billingOf(fresh)).total - creditedNow)) : 0);
     const now = position(fresh.payments, fresh.refunds, owesNow);
     if (toMinor(amount) > toMinor(now.remaining)) {
       throw new RefundActionError(
