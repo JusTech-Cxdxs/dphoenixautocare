@@ -4,6 +4,7 @@ import { as, open, countMail, latestMail, waitOutcome } from './helpers';
 import { db, freshVehicle, resetCustomerAccount } from './db';
 import { WEB, customerSignedIn, websiteUp } from './customer';
 import { expectStatus } from './workflows';
+import { createHash, randomBytes } from 'node:crypto';
 
 /**
  * An estimate is approved once, whatever is pressed: a double tap on a
@@ -239,4 +240,34 @@ test('the front desk records a phone approval twice: the same result, recorded o
   await expect(page.getByTestId('customer-approval')).toContainText('by phone');
   const audits = await expectApprovedOnce(request, job, since);
   expect(await audits('estimate.customer_approved')).toBe(1);
+});
+
+test('a fresh link sent after a decline takes the customer\'s new decline: its note is kept, the staff are told, the other links stop', async ({ page, request }) => {
+  test.skip(!(await websiteUp(request)), 'the client portal (apps/website) is not running');
+  const prisma = db();
+  const job = await jobAwaitingAnswer('DBL');
+  const since = Date.now();
+  const estimate = await prisma.estimate.findUniqueOrThrow({ where: { jobCardId: job.id }, select: { id: true } });
+  // The customer declined once (no note); the estimate was not changed, and the staff sent a fresh link, plus a second one that is still unused.
+  await prisma.estimate.update({ where: { id: estimate.id }, data: { customerDeclinedAt: new Date(Date.now() - 3_600_000), customerDeclineNote: null } });
+  const token = randomBytes(32).toString('base64url');
+  const other = randomBytes(32).toString('base64url');
+  const expiresAt = new Date(Date.now() + 86_400_000);
+  const hash = (t: string) => createHash('sha256').update(t, 'utf8').digest('hex');
+  await prisma.estimateApprovalLink.create({ data: { estimateId: estimate.id, tokenHash: hash(token), expiresAt, createdById: S.deskId } });
+  await prisma.estimateApprovalLink.create({ data: { estimateId: estimate.id, tokenHash: hash(other), expiresAt, createdById: S.deskId } });
+
+  await page.setViewportSize(PHONE);
+  await page.goto(`${WEB}/estimate/approve/${token}`);
+  await page.getByRole('button', { name: 'Decline', exact: true }).click();
+  await page.locator('textarea[name="note"]').fill('Too dear, I will go elsewhere');
+  await page.getByRole('button', { name: 'Decline the estimate' }).click();
+  await expect(page.getByTestId('estimate-answer-done')).toContainText('Thank you for letting us know', { timeout: 15_000 });
+
+  const after = await prisma.estimate.findUniqueOrThrow({ where: { id: estimate.id }, select: { customerDeclineNote: true, customerDeclinedAt: true } });
+  expect(after.customerDeclineNote, 'the new note is kept').toBe('Too dear, I will go elsewhere');
+  expect(Date.now() - after.customerDeclinedAt!.getTime(), 'the decline is dated now').toBeLessThan(120_000);
+  expect(await prisma.auditLog.count({ where: { entityType: 'JobCard', entityId: job.id, action: 'estimate.customer_declined' } })).toBe(1);
+  expect((await prisma.estimateApprovalLink.findUniqueOrThrow({ where: { tokenHash: hash(other) }, select: { revokedAt: true } })).revokedAt, 'the other link stops').not.toBeNull();
+  await latestMail(request, DESK.email, new RegExp(`^Customer declined .*: Job Card ${job.number}$`), { since, ms: 30_000 });
 });
