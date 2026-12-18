@@ -744,7 +744,7 @@ export default async function JobCardDetailPage({
       ) : null}
       {status === 'credit-note-asked' || status === 'credit-note-approved' || status === 'credit-note-declined' ? (
         <div className="mb-6 max-w-xl">
-          <FormFeedbackBanner kind="success" message={status === 'credit-note-asked' ? 'The credit note is with the MD for approval. They have been told.' : status === 'credit-note-approved' ? 'Credit note approved. What the customer owes on the invoice is lower by that amount.' : 'Credit note declined. The invoice is unchanged.'} />
+          <FormFeedbackBanner kind="success" message={status === 'credit-note-asked' ? (creditNotes?.mayApprove ? 'The credit note is raised. Approve it below to take it off what the customer owes.' : 'The credit note is with the MD for approval. They have been told.') : status === 'credit-note-approved' ? 'Credit note approved. What the customer owes on the invoice is lower by that amount.' : 'Credit note declined. The invoice is unchanged.'} />
         </div>
       ) : null}
       {status === 'invoice-emailed' ? (

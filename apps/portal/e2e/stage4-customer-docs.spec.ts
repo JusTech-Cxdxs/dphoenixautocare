@@ -196,11 +196,17 @@ test('extra work found: a revision with the new line only; the MD approves, then
   await expect(page.getByTestId('revision-return-reason')).toContainText('Please confirm the disc measurements before approval.');
   await page.getByRole('button', { name: 'Send to the MD for approval' }).click();
   await waitOutcome(page, /status=submitted/);
+  // Sent again: the MD's reason no longer shows on the revision (it stays in the Job Card's history).
+  await expect(page.getByTestId('revision-return-reason')).toHaveCount(0);
+  const sentBack = await db().auditLog.findFirstOrThrow({ where: { entityType: 'JobCard', entityId: J.id, action: 'estimate.revision_sent_back' } });
+  expect(JSON.stringify(sentBack.metadata)).toContain('Please confirm the disc measurements before approval.');
 
   await as(page, SOLO_OWNER);
   await open(page, `${J.url}/revisions`);
+  await expect(page.getByTestId('revision-return-reason')).toHaveCount(0);
   await page.getByRole('button', { name: 'Approve the extra work' }).first().click();
   await waitOutcome(page, /status=md-approved/);
+  await expect(page.getByTestId('revision-return-reason')).toHaveCount(0);
 
   await as(page, SOLO_DESK);
   await open(page, `${J.url}/revisions`);
