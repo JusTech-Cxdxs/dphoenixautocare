@@ -116,7 +116,8 @@ test('emails, print copies, PDFs and the Client Portal never name an internal ki
   assert.match(print, /Parts &amp; Services<\/td>[\s\S]*>Labour<\/td>[\s\S]*>Sundry<\/td>/);
   // The Client Portal (apps/website): one rule, three groups, no "Other".
   const detail = readRepo('apps/website/components/customer/ServiceDetail.tsx');
-  assert.match(detail, /const groupOf = \(type: string\) => \(type === 'LABOUR' \? 'Labour' : type === 'SUNDRY' \? 'Sundry' : 'Parts & Services'\);/);
+  assert.match(detail, /const groupOf = customerGroupOf;/);
+  assert.match(readRepo('apps/website/lib/customer-portal/estimate-groups.ts'), /const customerGroupOf = \(type: string\): CustomerGroupName => \(type === 'LABOUR' \? 'Labour' : type === 'SUNDRY' \? 'Sundry' : 'Parts & Services'\);/);
   assert.doesNotMatch(detail, /'Other'/);
   assert.match(readRepo('apps/website/lib/estimate-revision-core.ts'), /const groupOf = \(type: string\) => \(type === 'LABOUR' \? 'Labour' : type === 'SUNDRY' \? 'Sundry' : 'Parts & Services'\);/);
   const invPage = readRepo('apps/website/app/customer-portal/dashboard/services/jc/[id]/invoice/page.tsx');
