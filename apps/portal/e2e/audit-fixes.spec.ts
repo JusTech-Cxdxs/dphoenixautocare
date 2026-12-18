@@ -119,7 +119,9 @@ test('QC: an incomplete check saves before the road test is answered; "Not perfo
   expect(final.roadTestNotPerformedReason).toBe(reason);
   expect(done.roadTestKm).toBeNull();
   await open(page, `/workshop/job-cards/${id}/qc`);
-  await expect(page.getByText(`Not performed · ${reason}`)).toBeVisible();
+  // Opened again, the form still says it was not performed, and why.
+  await expect(page.getByRole('button', { name: 'Not performed', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#qc-road-test-reason')).toHaveValue(reason);
 });
 
 test('the customer\'s estimate shows each heading once, in the order Parts & Services, Labour, Sundry', async ({ page, request }) => {
