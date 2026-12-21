@@ -292,29 +292,32 @@ test.describe('search (desktop header)', () => {
     return panel;
   }
 
+  const found = (panel: ReturnType<Page['locator']>, text: string) => expect(panel.getByRole('listbox', { name: 'Search results' })).toContainText(text);
+  const nothing = (panel: ReturnType<Page['locator']>) => expect(panel).toContainText('Nothing found');
+
   test('the Front Desk finds a customer by name and a vehicle by its workshop number; private ones only the MD', async ({ page }) => {
+    const privateNumber = (await db().customerVehicle.findUniqueOrThrow({ where: { id: S.privateVehicleId }, select: { workshopNumber: true } })).workshopNumber!;
     await as(page, 'receptionist');
     let panel = await search(page, S.walkInNumber);
-    await expect(panel).toContainText(S.walkInNumber);
+    await found(panel, S.walkInNumber);
     panel = await search(page, `Ordinary Walkin ${TAG}`);
-    await expect(panel).toContainText(`Ordinary Walkin ${TAG}`);
+    await found(panel, `Ordinary Walkin ${TAG}`);
     panel = await search(page, S.privateName);
-    await expect(panel).not.toContainText(S.privateName);
-    const privateNumber = (await db().customerVehicle.findUniqueOrThrow({ where: { id: S.privateVehicleId }, select: { workshopNumber: true } })).workshopNumber!;
+    await nothing(panel);
     panel = await search(page, privateNumber);
-    await expect(panel, 'a private customer’s vehicle is not found by the Front Desk').not.toContainText(privateNumber);
+    await nothing(panel); // a private customer's vehicle is not found by the Front Desk
 
     // The Administrator may see a private customer once opened, but may not find them by searching.
     await as(page, P2_ADMIN);
     panel = await search(page, S.privateName);
-    await expect(panel).not.toContainText(S.privateName);
+    await nothing(panel);
 
     // The MD finds them.
     await as(page, P2_MD);
     panel = await search(page, S.privateName);
-    await expect(panel).toContainText(S.privateName);
+    await found(panel, S.privateName);
     panel = await search(page, privateNumber);
-    await expect(panel).toContainText(privateNumber);
+    await found(panel, privateNumber);
   });
 });
 
