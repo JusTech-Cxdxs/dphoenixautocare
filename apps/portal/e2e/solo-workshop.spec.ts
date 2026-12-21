@@ -258,10 +258,10 @@ test('work done goes to QC by the MD; Front Desk marks it ready and takes the pa
   await expect(page.getByTestId('flow-release-waiting')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Release the vehicle' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Request close' })).toHaveCount(0);
-  // Front Desk never sees the release page: opened by its address, it is "Page not found" (the job card
+  // Front Desk never sees the release page: opened by its address, it is "You don't have access to this page" (the job card
   // pages stream behind a loading screen, so the answer is shown in the page rather than as a 404 status).
   await page.goto(`/workshop/job-cards/${S.id}/release`);
-  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: "You don't have access to this page" })).toBeVisible();
   await expect(page.getByTestId('release-form')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Release the vehicle' })).toHaveCount(0);
 
