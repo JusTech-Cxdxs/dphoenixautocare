@@ -150,6 +150,15 @@ model Organisation {
   // Desk (Admin)): their slugs. A role not listed is hidden from the role
   // pickers; people who already hold it keep it.
   extraRoles              String[] @default([])
+  // Phase 2: private (VIP) customers are numbered per organisation, gapless
+  // (P-0001, P-0002 ...): privateClientSeq is the last number given out.
+  privateClientSeq Int @default(0)
+  // Vehicles with no plate get a workshop number, per organisation from 1,
+  // gapless: vehicleNumberSeq is the last number given out. The number reads
+  // "<prefix>-V-0012"; vehicleNumberPrefix is the MD's own prefix (Organisation
+  // page), blank = the organisation's initials (D'Phoenix Autocare = DPA).
+  vehicleNumberSeq    Int     @default(0)
+  vehicleNumberPrefix String?
   // A demonstration organisation: the only kind that gets demo people with
   // sign-ins and demo records (apps/portal/lib/demo). Set by the platform
   // team or `npm run demo:reset`; a real organisation never has it.
@@ -691,7 +700,19 @@ model Customer {
   organisationId     String       // which organisation this customer belongs to
 
   customerType  CustomerType @default(INDIVIDUAL)
+  // Phase 2: an optional title before the name (Mr, Chief, Dr ...; any text).
+  // For a fleet it is the contact person's title (CustomerContact.title).
+  title         String?
   fullName      String
+  // Phase 2: a private (VIP) customer. Only people holding customer.private.view
+  // see the real name, phone, email, address and vehicle details; everyone else
+  // sees "Private client P-0007" (privateNumber, per organisation, gapless).
+  // privateReminders: the MD switched service reminders on for this customer.
+  isPrivate        Boolean   @default(false)
+  privateNumber    Int?
+  privateReminders Boolean   @default(false)
+  privateSetAt     DateTime?
+  privateSetById   String?
   // Primary address: one short line printed on the Job Card (max 80 characters,
   // enforced in the app). Extra addresses go in CustomerAddress.
   address       String?
@@ -761,6 +782,8 @@ model Customer {
   vehicleServices VehicleService[]
 
   @@index([organisationId])
+  @@unique([organisationId, privateNumber])
+  @@index([organisationId, isPrivate])
   @@unique([organisationId, externalSource, externalId])
   @@index([importJobId])
   // Search by the SAP / old-system number alone.
@@ -804,6 +827,15 @@ model CustomerVehicle {
   vehicleType  VehicleCategory? // Passenger vs Commercial — the Workshop's two operational sections
   year         Int?
   plateNumber  String?  @unique // no two vehicles may share a plate
+  // Phase 2: the workshop's own number for a vehicle ("DPX-V-0012", per
+  // organisation from 1, gapless), given when there is no plate (and always
+  // for a private customer's vehicle). Kept for good: adding the plate later
+  // never removes it. workshopSeq is the running number inside it.
+  workshopNumber String?
+  workshopSeq    Int?
+  // Copied from the owner at registration and kept in step with it: private
+  // customers' vehicles are hidden with them (search, lists, fleet).
+  isPrivate      Boolean @default(false)
   chassisNumber String? @unique // VIN — globally unique per vehicle by definition
   engineNumber String?
   // Engine type (e.g. "ISF2.8", "4HK1"), the key for parts fitment. Not the
@@ -839,6 +871,8 @@ model CustomerVehicle {
   reminderLogs ServiceReminderLog[]
 
   @@index([customerId])
+  @@index([workshopNumber])
+  @@index([isPrivate])
   @@index([externalSource, externalId])
   @@index([externalId])
   @@index([importJobId])
@@ -1973,6 +2007,8 @@ model CustomerContact {
   customerId String
   customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
+  // Phase 2: the contact person's title (Mr, Chief, Dr ...).
+  title String?
   name  String
   phone String?
   email String?
