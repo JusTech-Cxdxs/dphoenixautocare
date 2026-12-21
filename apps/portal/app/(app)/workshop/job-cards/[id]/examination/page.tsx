@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
 import { getPrincipal, guardAnyPage } from '@/lib/authz/server';
 import { getJobCard } from '@/lib/actions/workshop';
@@ -63,6 +65,7 @@ function GradePicker({ name, value, idPrefix }: { name: string; value?: FindingG
  * and shown again at the vehicle's next visit.
  */
 export default async function ExaminationPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; status?: string; added?: string; lineLeft?: string }> }) {
+  const reveal = await canRevealPrivate();
   await guardAnyPage(['workshop.view'], '/workshop');
   const { id } = await params;
   const sp = await searchParams;
@@ -86,7 +89,7 @@ export default async function ExaminationPage({ params, searchParams }: { params
           {ex.inspectedAt ? `Examined by ${ex.inspectedByName ?? 'staff'}, ${stamp(ex.inspectedAt)}` : ex.inspectionSkippedReason ? 'Skipped' : 'Not recorded yet'}
         </span>
       </div>
-      <p className="mb-5 text-sm text-[var(--ejo-text-muted)]">Job Card {jobCard.jobNumber} · {jobCard.vehicle.plateNumber ?? 'no plate'} · {jobCard.customer.fullName}</p>
+      <p className="mb-5 text-sm text-[var(--ejo-text-muted)]">Job Card {jobCard.jobNumber} · {jobCard.vehicle.plateNumber ?? 'no plate'} · {customerName(jobCard.customer, reveal)}</p>
 
       {sp.error ? <div className="mb-4"><FormFeedbackBanner kind="error" message={sp.error} /></div> : null}
       {message ? <div className="mb-4"><FormFeedbackBanner kind="success" message={message} /></div> : null}

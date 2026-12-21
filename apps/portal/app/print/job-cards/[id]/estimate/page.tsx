@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { jobCardVisible } from '@/lib/authz/server';
@@ -32,6 +34,7 @@ export default async function PrintJobCardEstimatePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ variant?: string }>;
 }) {
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { variant } = await searchParams;
   // An id the viewer can't see is a 404.
@@ -63,7 +66,7 @@ export default async function PrintJobCardEstimatePage({
       logoUrl={`${portalUrl}/images/logo/logo.png`}
       kindLabel="Job Card"
       referenceNumber={jobCard.jobNumber}
-      customer={{ name: jobCard.customer.fullName, address: jobCard.customer.address, phone: jobCard.customer.phone, email: jobCard.customer.email }}
+      customer={{ name: customerName(jobCard.customer, reveal), address: jobCard.customer.address, phone: jobCard.customer.phone, email: jobCard.customer.email }}
       vehicle={{
         summary: [jobCard.vehicle.year, jobCard.vehicle.make, jobCard.vehicle.model, jobCard.vehicle.engineType].filter(Boolean).join(' ') || 'No vehicle details on file',
         plateNumber: jobCard.vehicle.plateNumber,

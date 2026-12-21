@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
 import { seeJobCard, seeService, guardAnyPage } from '@/lib/authz/server';
 import { prisma } from '@ejo/database';
@@ -16,6 +18,7 @@ import { RefineTextButton } from '@/components/enyo/RefineTextButton';
 const DURATIONS = [15, 30, 45, 60, 90, 120, 180, 240];
 
 export default async function NewRoadTestPage({ searchParams }: { searchParams: Promise<{ jobCardId?: string; vehicleServiceId?: string; error?: string }> }) {
+  const reveal = await canRevealPrivate();
   await guardAnyPage(['security.view', 'workshop.job_card.view'], '/security/road-tests');
   const staffForCompanions = await loadStaffOptions();
   const { jobCardId, vehicleServiceId, error } = await searchParams;
@@ -28,9 +31,9 @@ export default async function NewRoadTestPage({ searchParams }: { searchParams: 
     notFound();
   }
   const rec = jobCardId
-    ? await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { jobNumber: true, vehicle: { select: { make: true, model: true, plateNumber: true, mileage: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } }).then((j) => j && { number: j.jobNumber, vehicle: j.vehicle, customer: j.customer.fullName, back: `/workshop/job-cards/${jobCardId}` })
+    ? await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { jobNumber: true, vehicle: { select: { make: true, model: true, plateNumber: true, mileage: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } }).then((j) => j && { number: j.jobNumber, vehicle: j.vehicle, customer: customerName(j.customer, reveal), back: `/workshop/job-cards/${jobCardId}` })
     : vehicleServiceId
-      ? await prisma.vehicleService.findUnique({ where: { id: vehicleServiceId }, select: { serviceNumber: true, vehicle: { select: { make: true, model: true, plateNumber: true, mileage: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } }).then((v) => v && { number: v.serviceNumber, vehicle: v.vehicle, customer: v.customer.fullName, back: `/workshop/vehicle-service/${vehicleServiceId}` })
+      ? await prisma.vehicleService.findUnique({ where: { id: vehicleServiceId }, select: { serviceNumber: true, vehicle: { select: { make: true, model: true, plateNumber: true, mileage: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } }).then((v) => v && { number: v.serviceNumber, vehicle: v.vehicle, customer: customerName(v.customer, reveal), back: `/workshop/vehicle-service/${vehicleServiceId}` })
       : null;
   if (!rec) notFound();
   const input = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';

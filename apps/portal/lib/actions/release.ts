@@ -2,6 +2,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
+import type { CustomerNameFields } from '@ejo/utils/customer-name';
 import { prisma, JobCardStatus } from '@ejo/database';
 import { allows, refuse, refuseDuringAssist, seeJobCard, NOT_AVAILABLE } from '@/lib/authz/server';
 import { workshopContactFor, writeAuditLog } from '@/lib/workshop-core';
@@ -43,7 +44,7 @@ const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDi
 
 export type ReleaseView = {
   jobCardId: string; jobNumber: string; status: string;
-  customer: { fullName: string; phone: string | null };
+  customer: CustomerNameFields & { phone: string | null };
   vehicle: { description: string; plateNumber: string | null; chassisNumber: string | null };
   technician: string | null; examinedBy: string | null;
   mileageIn: number | null; mileageOut: number | null; roadTestKm: number | null; roadTestPerformed: boolean | null; roadTestNotPerformedReason: string | null;
@@ -108,7 +109,7 @@ export async function getReleaseView(jobCardId: string): Promise<ReleaseView | n
   const rel = j.release;
   return {
     jobCardId: j.id, jobNumber: j.jobNumber, status: j.status,
-    customer: { fullName: j.customer.fullName, phone: j.customer.phone },
+    customer: { fullName: j.customer.fullName, title: j.customer.title, isPrivate: j.customer.isPrivate, privateNumber: j.customer.privateNumber, phone: j.customer.phone },
     vehicle: { description: [j.vehicle.make, j.vehicle.model].filter(Boolean).join(' ') || 'Vehicle', plateNumber: j.vehicle.plateNumber, chassisNumber: j.vehicle.chassisNumber },
     technician: j.assignedTechnician?.fullName ?? j.technicianName ?? null, examinedBy: j.inspectedByName,
     mileageIn: j.mileageAtCheckIn, mileageOut, roadTestKm: q?.roadTestKm ?? null,

@@ -1,5 +1,7 @@
 'use server';
 
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import type { CustomerNameFields } from '@ejo/utils/customer-name';
 import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
@@ -760,6 +762,7 @@ export async function approveServiceEstimateAsManager(estimateId: string): Promi
  * PDF (and the inspection PDF when there is one). Only the service's
  * creator or a Master Admin, and only after Manager approval. */
 export async function notifyCustomerOfApprovedServiceEstimate(estimateId: string): Promise<void> {
+  const reveal = await canRevealPrivate();
   await assertServiceNotEscalated({ estimateId });
   const estimate = await prisma.serviceEstimate.findUnique({
     where: { id: estimateId },
@@ -850,7 +853,7 @@ export async function notifyCustomerOfApprovedServiceEstimate(estimateId: string
       estimate.vehicleService.customer.email,
       `Your estimate is ready: ${estimate.vehicleService.serviceNumber}, ${[vehicleDescription, estimate.vehicleService.vehicle.plateNumber ? `(${estimate.vehicleService.vehicle.plateNumber})` : ''].filter(Boolean).join(' ')}`,
       renderCustomerServiceEstimateApprovedEmail({
-        customerName: estimate.vehicleService.customer.fullName,
+        customerName: customerName(estimate.vehicleService.customer, reveal),
         serviceNumber: estimate.vehicleService.serviceNumber,
         vehicleDescription,
         plateNumber: estimate.vehicleService.vehicle.plateNumber,
@@ -978,7 +981,7 @@ async function sendServiceEstimateNudge(params: {
     if (!toUser) return;
     const orgContext = await getWorkshopOrgContext();
     const portalUrl = portalBaseUrl();
-    await whatsAppToStaff({ to: [{ id: params.toUserId }], key: 'staff_update', related: { type: 'VehicleService', id: params.vehicleServiceId }, values: { what: `Please look at the estimate on Vehicle Service ${service.serviceNumber}`, details: detailsLine([['From', fromUser?.fullName ?? 'A team member'], ['Customer', service.customer.fullName], ['Note', params.note]]), link: `${portalUrl}/workshop/vehicle-service/${params.vehicleServiceId}` } });
+    await whatsAppToStaff({ to: [{ id: params.toUserId }], key: 'staff_update', related: { type: 'VehicleService', id: params.vehicleServiceId }, values: { what: `Please look at the estimate on Vehicle Service ${service.serviceNumber}`, details: detailsLine([['From', fromUser?.fullName ?? 'A team member'], ['Customer', customerNameForStaffText(service.customer)], ['Note', params.note]]), link: `${portalUrl}/workshop/vehicle-service/${params.vehicleServiceId}` } });
     await sendEmail(
       toUser.email,
       `Please look at the estimate — Vehicle Service ${service.serviceNumber}`,

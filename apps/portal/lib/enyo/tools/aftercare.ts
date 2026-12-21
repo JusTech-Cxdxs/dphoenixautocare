@@ -8,6 +8,8 @@
  * this edition (lib/modules.ts) it is never offered (lib/enyo/edition.ts);
  * service_due stays with the workshop.
  */
+import { customerName } from '@ejo/utils/customer-name';
+import { canRevealPrivate } from '@/lib/private-customers';
 import { prisma } from '@ejo/database';
 import { allows, orgWhere } from '@/lib/authz/server';
 import { listVehiclesDueForService } from '@/lib/actions/vehicle-service';
@@ -50,18 +52,19 @@ export const aftercareTools: StaffTool[] = [
           select: { id: true, claimNumber: true, status: true, causalPart: true, deadlineAt: true, claimedAmount: true, provider: { select: { name: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
         }),
       ]);
+      const reveal = await canRevealPrivate();
       const left = (d: Date | null) => (d ? Math.ceil((new Date(d).getTime() - now.getTime()) / DAY) : null);
       const claimRows = claims.map((c) => {
         const daysLeft = left(c.deadlineAt);
         return {
-          number: c.claimNumber, status: STATUS_WORDS(c.status), part: c.causalPart, provider: c.provider.name, customer: c.customer.fullName, claimed: money(c.claimedAmount),
+          number: c.claimNumber, status: STATUS_WORDS(c.status), part: c.causalPart, provider: c.provider.name, customer: customerName(c.customer, reveal), claimed: money(c.claimedAmount),
           deadline: day(c.deadlineAt), daysToDeadline: daysLeft, urgency: daysLeft === null ? 'No deadline' : daysLeft < 0 ? 'Deadline passed' : daysLeft <= 7 ? 'Due within 7 days' : 'On time',
           href: `/warranty/claims/${c.id}`,
         };
       });
       return ok({
         endingWithinDays: days,
-        ending: { count: ending.length, items: ending.map((w) => ({ number: w.warrantyNumber, covers: w.subjectDescription, customer: w.customer.fullName, plate: w.vehicle?.plateNumber ?? null, ends: day(w.endsAt), daysLeft: left(w.endsAt), href: `/warranty/${w.id}` })) },
+        ending: { count: ending.length, items: ending.map((w) => ({ number: w.warrantyNumber, covers: w.subjectDescription, customer: customerName(w.customer, reveal), plate: w.vehicle?.plateNumber ?? null, ends: day(w.endsAt), daysLeft: left(w.endsAt), href: `/warranty/${w.id}` })) },
         awaitingVerification: pending,
         openClaims: {
           count: claimRows.length,

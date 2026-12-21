@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { serviceVisible } from '@/lib/authz/server';
@@ -104,6 +106,7 @@ export default async function PrintVehicleInspectionPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ variant?: string }>;
 }) {
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';
@@ -140,7 +143,7 @@ export default async function PrintVehicleInspectionPage({
       />
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 24px', marginTop: '20px' }}>
-        <Field label="CUSTOMER" value={service.customer.fullName} />
+        <Field label="CUSTOMER" value={customerName(service.customer, reveal)} />
         {service.customer.address ? <Field label="CUSTOMER ADDRESS" value={service.customer.address} /> : null}
         <Field label="VEHICLE" value={vehicleSummary} />
         <Field label="PLATE NO." value={service.vehicle.plateNumber ?? '—'} />

@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { getRefund } from '@/lib/actions/refunds';
@@ -26,6 +28,7 @@ function Field({ label, value }: { label: string; value: string }) {
  * customer signs "Received By" on handover.
  */
 export default async function PrintRefundPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ variant?: string }> }) {
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';
@@ -53,7 +56,7 @@ export default async function PrintRefundPage({ params, searchParams }: { params
         accentColor="#D6890B"
       />
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 24px', marginTop: '20px' }}>
-        <Field label="CUSTOMER" value={record.customer.fullName} />
+        <Field label="CUSTOMER" value={customerName(record.customer, reveal)} />
         <Field label={recordLabel.toUpperCase()} value={recordNumber} />
         <Field label="VEHICLE" value={vehicle} />
         <Field label="PLATE NO." value={record.vehicle.plateNumber ?? '—'} />

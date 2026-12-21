@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { allows, guardAnyPage } from '@/lib/authz/server';
 import { listWarranties, listWarrantyIdsWithReminderDue } from '@/lib/actions/warranty';
@@ -19,6 +21,7 @@ import { ExportAction } from '@/components/ExportAction';
  * certificate for each.
  */
 export default async function WarrantyRegisterPage({ searchParams }: { searchParams: Promise<{ q?: string; filter?: string }> }) {
+  const reveal = await canRevealPrivate();
   await guardAnyPage(['warranty.view'], '/warranty');
   const { q, filter: rawFilter } = await searchParams;
   // Customer names link to their Customers (CRM) page for those who may open it.
@@ -118,7 +121,7 @@ export default async function WarrantyRegisterPage({ searchParams }: { searchPar
                     </div>
                   </td>
                   <td data-label="Covers" className="px-3 py-2 text-[var(--ejo-text)]">{w.subjectDescription}</td>
-                  <td data-label="Customer" className="px-3 py-2 text-[var(--ejo-text)]"><CustomerLink id={w.customerId} name={w.customer.fullName} canView={canSeeCustomers} /></td>
+                  <td data-label="Customer" className="px-3 py-2 text-[var(--ejo-text)]"><CustomerLink id={w.customerId} name={customerName(w.customer, reveal)} canView={canSeeCustomers} /></td>
                   <td data-label="Linked to" className="px-3 py-2 text-xs">
                     {w.jobCard ? (
                       <LoadingLink href={`/workshop/job-cards/${w.jobCard.id}`} className="block text-[var(--ejo-primary)] hover:underline">

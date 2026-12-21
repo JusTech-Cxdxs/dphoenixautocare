@@ -17,6 +17,8 @@
  * customer's name for those with the CRM. A VIN EJO has never seen is "not
  * found" — never a hint about another organisation's vehicles.
  */
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { modelByCode } from '@/lib/plant/pdi';
 import { prisma } from '@ejo/database';
 import { allows, authorize, getPrincipal, myOrganisationId, onMyJobsOnly, orgWhere, jobReach, reachWhere, refuseDuringAssist } from '@/lib/authz/server';
@@ -60,6 +62,7 @@ export type VehiclePassport = {
 
 /** The vehicle with this VIN (or chassis number), for this person — null when EJO has nothing for it. */
 export async function getVehiclePassport(raw: string): Promise<VehiclePassport | null> {
+  const reveal = await canRevealPrivate();
   await requireUser();
   let allowedAny = false;
   for (const k of VIEWERS) if (await allows(k)) { allowedAny = true; break; }
@@ -140,7 +143,7 @@ export async function getVehiclePassport(raw: string): Promise<VehiclePassport |
         inspector: null, source: 'ejo' as const, ...(canPlant ? { href: `/plant/pdi/${d.id}` } : {}),
       })),
     ],
-    sale: vehicle ? { date: ymd(vehicleWarranty && vehicleWarranty.startsAt < vehicle.createdAt ? vehicleWarranty.startsAt : vehicle.createdAt), label: canCustomers && vehicle.customer ? `Registered to ${vehicle.customer.fullName}` : 'Registered to its customer', href: canCustomers && vehicle.customer ? `/crm/customers/${vehicle.customer.id}` : undefined } : null,
+    sale: vehicle ? { date: ymd(vehicleWarranty && vehicleWarranty.startsAt < vehicle.createdAt ? vehicleWarranty.startsAt : vehicle.createdAt), label: canCustomers && vehicle.customer ? `Registered to ${customerName(vehicle.customer, reveal)}` : 'Registered to its customer', href: canCustomers && vehicle.customer ? `/crm/customers/${vehicle.customer.id}` : undefined } : null,
     warrantyStart: vehicleWarranty ? { date: ymd(vehicleWarranty.startsAt), label: canWarranty ? `Warranty ${vehicleWarranty.warrantyNumber} starts` : 'Vehicle warranty starts', href: canWarranty ? `/warranty/${vehicleWarranty.id}` : undefined } : null,
   });
 
@@ -153,7 +156,7 @@ export async function getVehiclePassport(raw: string): Promise<VehiclePassport |
     vin,
     checkDigitOk: vinCheckDigitOk(vin),
     description: vehicle ? [vehicle.make, vehicle.model, vehicle.year].filter(Boolean).join(' ') : plantVehicle ? [plantVehicle.make, plantVehicle.modelName ?? plantVehicle.modelCode].join(' ') : kits[0] ? (modelByCode(kits[0].modelCode)?.name.replace(/ \(.*\)$/, '') ?? kits[0].modelCode) : model,
-    vehicle: vehicle ? { id: vehicle.id, plate: vehicle.plateNumber, make: vehicle.make, model: vehicle.model, year: vehicle.year, engineNumber: vehicle.engineNumber, colour: vehicle.colour, mileage: vehicle.mileage, customer: canCustomers && vehicle.customer ? { id: vehicle.customer.id, name: vehicle.customer.fullName } : null, registeredAt: vehicle.createdAt } : null,
+    vehicle: vehicle ? { id: vehicle.id, plate: vehicle.plateNumber, make: vehicle.make, model: vehicle.model, year: vehicle.year, engineNumber: vehicle.engineNumber, colour: vehicle.colour, mileage: vehicle.mileage, customer: canCustomers && vehicle.customer ? { id: vehicle.customer.id, name: customerName(vehicle.customer, reveal) } : null, registeredAt: vehicle.createdAt } : null,
     stages,
     now: currentStage(stages)?.label ?? null,
     after: {

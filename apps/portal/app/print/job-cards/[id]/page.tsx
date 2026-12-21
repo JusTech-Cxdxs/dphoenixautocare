@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { billingOf, billingSplit, isCustomerLine, coveredLabel, jobCardTotals } from '@/lib/estimate-billing';
@@ -56,6 +58,7 @@ export default async function PrintJobCardPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ variant?: string }>;
 }) {
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';
@@ -119,7 +122,7 @@ export default async function PrintJobCardPage({
       />
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 24px', marginTop: '20px' }}>
-        <Field label="CUSTOMER" value={jobCard.customer.fullName} />
+        <Field label="CUSTOMER" value={customerName(jobCard.customer, reveal)} />
         <Field label="VEHICLE" value={vehicleSummary} />
         <Field label="PLATE NO." value={jobCard.vehicle.plateNumber ?? '—'} />
         <Field label="VIN / CHASSIS" value={jobCard.vehicle.chassisNumber ?? '—'} />

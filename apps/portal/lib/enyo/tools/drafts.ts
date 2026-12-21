@@ -4,6 +4,8 @@
  * that opens the normal Open Job Card form pre-filled. The person chooses the
  * supervisor, checks everything and presses "Open Job Card" themselves.
  */
+import { customerName, type CustomerNameFields } from '@ejo/utils/customer-name';
+import { canRevealPrivate } from '@/lib/private-customers';
 import { prisma } from '@ejo/database';
 import { allows, orgWhere } from '@/lib/authz/server';
 import { listVehiclesForCustomer, searchCustomers } from '@/lib/actions/workshop';
@@ -39,7 +41,7 @@ export const draftTools: StaffTool[] = [
       const mileage = typeof args.mileage === 'number' ? args.mileage : undefined;
       if (!plate && !who) return nothing('Ask for the vehicle\'s plate or the customer\'s name or phone first.');
 
-      let customer: { id: string; fullName: string } | null = null;
+      let customer: ({ id: string } & CustomerNameFields) | null = null;
       let vehicle: { id: string; plateNumber: string | null; chassisNumber: string | null; make: string | null; model: string | null; year: number | null; vehicleType: string | null } | null = null;
       if (plate) {
         const v = await prisma.customerVehicle.findFirst({
@@ -53,7 +55,7 @@ export const draftTools: StaffTool[] = [
         const found = await searchCustomers(who);
         if (!found.length) return nothing('No customer matches that. The customer may need to be registered first.');
         if (found.length > 1) return ok({ matches: found.slice(0, 8).map((c) => ({ name: c.fullName, phone: c.phone })), note: 'Several customers match. Ask which one (or for the plate).' });
-        customer = { id: found[0]!.id, fullName: found[0]!.fullName };
+        customer = { id: found[0]!.id, fullName: found[0]!.fullName, title: found[0]!.title, isPrivate: found[0]!.isPrivate, privateNumber: found[0]!.privateNumber };
       }
       let vehicles: { id: string; plateNumber: string | null; chassisNumber: string | null; make: string | null; model: string | null; year: number | null; vehicleType: string | null }[] = [];
       if (!vehicle) {
@@ -61,7 +63,7 @@ export const draftTools: StaffTool[] = [
         if (vehicles.length === 1) vehicle = vehicles[0]!;
       }
       const lines = [
-        `Customer: ${customer.fullName}`,
+        `Customer: ${customerName(customer, await canRevealPrivate())}`,
         vehicle ? `Vehicle: ${label(vehicle)}` : vehicles.length ? `Vehicle: choose one of ${vehicles.length} on the form` : 'Vehicle: none registered yet — register it first under Workshop → Vehicles',
         complaints.length ? `Complaints: ${complaints.map((c, i) => `${i + 1}. ${c}`).join(' ')}` : 'Complaints: add them on the form',
         ...(mileage !== undefined ? [`Mileage at check-in: ${mileage.toLocaleString('en-NG')} km`] : []),
@@ -70,7 +72,7 @@ export const draftTools: StaffTool[] = [
       ];
       return draftResult({
         kind: 'job_card',
-        title: `New Job Card for ${customer.fullName}`,
+        title: `New Job Card for ${customerName(customer, await canRevealPrivate())}`,
         lines,
         href: jobCardPrefillHref({ customerId: customer.id, ...(vehicle ? { vehicleId: vehicle.id } : {}), complaints, ...(mileage !== undefined ? { mileage } : {}) }),
         confirmLabel: 'Open the form',

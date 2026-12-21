@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { guardAnyPage, allows } from '@/lib/authz/server';
 import { STORE_COST_PERMISSIONS } from '@/lib/authz/catalogue';
@@ -52,6 +54,7 @@ export default async function PartRequestSlipDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ error?: string; status?: string }>;
 }) {
+  const reveal = await canRevealPrivate();
   await guardAnyPage(['workshop.view'], '/workshop');
   const { id } = await params;
   const { error, status } = await searchParams;
@@ -151,7 +154,7 @@ export default async function PartRequestSlipDetailPage({
           </div>
           <div>
             <dt className="text-xs text-[var(--ejo-text-muted)]">Customer</dt>
-            <dd className="text-sm font-medium text-[var(--ejo-text)]"><CustomerLink id={source!.customer.id} name={source!.customer.fullName} canView={canSeeCustomers} /></dd>
+            <dd className="text-sm font-medium text-[var(--ejo-text)]"><CustomerLink id={source!.customer.id} name={customerName(source!.customer, reveal)} canView={canSeeCustomers} /></dd>
           </div>
           <div>
             <dt className="text-xs text-[var(--ejo-text-muted)]">Vehicle</dt>

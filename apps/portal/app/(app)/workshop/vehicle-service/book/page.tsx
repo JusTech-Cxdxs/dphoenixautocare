@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { guardAnyPage, allows } from '@/lib/authz/server';
 import { notFound } from 'next/navigation';
 import { getVehicle, listEligibleSupervisorsForVehicleType } from '@/lib/actions/workshop';
@@ -20,6 +22,7 @@ import { separateVehicleServiceOn } from '@/lib/service-entry';
  * Submits to the normal Vehicle Service creation, nothing separate.
  */
 export default async function BookVehicleServicePage({ searchParams }: { searchParams: Promise<{ vehicleId?: string }> }) {
+  const reveal = await canRevealPrivate();
   await guardAnyPage(['workshop.view'], '/workshop');
   // No separate Vehicle Service for new work in this edition: a service is opened as a Job Card.
   if (!separateVehicleServiceOn()) notFound();
@@ -42,7 +45,7 @@ export default async function BookVehicleServicePage({ searchParams }: { searchP
         back={{ href: "/workshop/service-tracker", label: "Back to Service Tracker" }}
         title="Book in for service"
         description={<>{description}
-        {vehicle.plateNumber ? ` — ${vehicle.plateNumber}` : ''} · <CustomerLink id={vehicle.customerId} name={vehicle.customer.fullName} canView={canSeeCustomers} /></>}
+        {vehicle.plateNumber ? ` — ${vehicle.plateNumber}` : ''} · <CustomerLink id={vehicle.customerId} name={customerName(vehicle.customer, reveal)} canView={canSeeCustomers} /></>}
       />
 
       {health?.inWorkshop ? (

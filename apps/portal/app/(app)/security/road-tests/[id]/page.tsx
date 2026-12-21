@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { allows, guardAnyPage } from '@/lib/authz/server';
 import { notFound } from 'next/navigation';
 import { getRoadTest, getSecurityRoles, getSecurityHistory, canDecideRoadTest } from '@/lib/actions/security';
@@ -27,6 +29,7 @@ const DONE: Record<string, string> = {
 };
 
 export default async function RoadTestPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ status?: string; error?: string }> }) {
+  const reveal = await canRevealPrivate();
   await guardAnyPage(['security.view', 'workshop.job_card.view'], '/security/road-tests');
   const { id } = await params;
   const { status, error } = await searchParams;
@@ -37,7 +40,7 @@ export default async function RoadTestPage({ params, searchParams }: { params: P
   const away = minutesBetween(r.gateOutAt, r.gateInAt);
   const km = r.startOdometer !== null && r.endOdometer !== null ? r.endOdometer - r.startOdometer : null;
   const over = roadTestOverdueMinutes(r);
-  const rec = r.jobCard ? { number: r.jobCard.jobNumber, href: `/workshop/job-cards/${r.jobCard.id}`, customer: r.jobCard.customer.fullName, customerId: r.jobCard.customer.id } : r.vehicleService ? { number: r.vehicleService.serviceNumber, href: `/workshop/vehicle-service/${r.vehicleService.id}`, customer: r.vehicleService.customer.fullName, customerId: r.vehicleService.customer.id } : null;
+  const rec = r.jobCard ? { number: r.jobCard.jobNumber, href: `/workshop/job-cards/${r.jobCard.id}`, customer: customerName(r.jobCard.customer, reveal), customerId: r.jobCard.customer.id } : r.vehicleService ? { number: r.vehicleService.serviceNumber, href: `/workshop/vehicle-service/${r.vehicleService.id}`, customer: customerName(r.vehicleService.customer, reveal), customerId: r.vehicleService.customer.id } : null;
   const input = 'rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
   const btn = 'rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white hover:opacity-90';
   const line = 'rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-4 py-2 text-sm font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]';

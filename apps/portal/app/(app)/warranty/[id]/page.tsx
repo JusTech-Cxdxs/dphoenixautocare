@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { requireUser } from '@/lib/actions/workshop';
 import { guardAnyPage, allows } from '@/lib/authz/server';
 import type { ReactNode } from 'react';
@@ -52,6 +54,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 export default async function WarrantyDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ status?: string; error?: string }> }) {
+  const reveal = await canRevealPrivate();
   await guardAnyPage(['warranty.view'], '/warranty');
   const { id } = await params;
   const { status, error } = await searchParams;
@@ -134,7 +137,7 @@ export default async function WarrantyDetailPage({ params, searchParams }: { par
             <h2 className="mb-3 text-sm font-semibold text-[var(--ejo-text)]">Traceability</h2>
             <dl className="grid gap-4 sm:grid-cols-2">
               <Field label="Customer">
-                <CustomerLink id={w.customerId} name={w.customer.fullName} canView={canSeeCustomers} />
+                <CustomerLink id={w.customerId} name={customerName(w.customer, reveal)} canView={canSeeCustomers} />
                 <span className="block text-xs text-[var(--ejo-text-muted)]">{[w.customer.email, w.customer.phone].filter(Boolean).join(' · ')}</span>
               </Field>
               {w.vehicle ? (

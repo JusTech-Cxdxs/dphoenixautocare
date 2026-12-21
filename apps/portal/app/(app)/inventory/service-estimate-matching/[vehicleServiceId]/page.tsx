@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
 import { serviceVisible, guardAnyPage, allows } from '@/lib/authz/server';
 import { listUnmatchedServiceEstimateStorePartLinesForVehicleService } from '@/lib/actions/vehicle-service-estimate';
@@ -31,6 +33,7 @@ export default async function VehicleServiceMatchingPage({
   params: Promise<{ vehicleServiceId: string }>;
   searchParams: Promise<{ error?: string; status?: string }>;
 }) {
+  const reveal = await canRevealPrivate();
   await guardAnyPage(['store.view'], '/inventory');
   const { vehicleServiceId } = await params;
   // An id the viewer can't see is a 404.
@@ -64,7 +67,7 @@ export default async function VehicleServiceMatchingPage({
         </LoadingLink>
       </div>
       <p className="mb-6 text-sm text-[var(--ejo-text-muted)]">
-        <CustomerLink id={service.customerId} name={service.customer.fullName} canView={canSeeCustomers} /> —{' '}
+        <CustomerLink id={service.customerId} name={customerName(service.customer, reveal)} canView={canSeeCustomers} /> —{' '}
         <LoadingLink href={`/workshop/vehicles/${service.vehicle.id}/edit`} className="hover:underline">
           {vehicleLine}
         </LoadingLink>

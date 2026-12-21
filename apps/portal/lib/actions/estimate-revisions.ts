@@ -1,5 +1,7 @@
 'use server';
 
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { revalidatePath } from 'next/cache';
 import { prisma, answerEstimateRevision, RevisionAnswerRefused, type Prisma } from '@ejo/database';
 import { APPROVAL_LINK_MS, approvalLinkUrl, newApprovalToken } from '@ejo/utils/approval-link';
@@ -426,6 +428,7 @@ export async function sendEstimateRevisionToCustomer(revisionId: string): Promis
  * it down, with who they spoke with. Yes adds the new lines to the estimate.
  */
 export async function recordEstimateRevisionAnswer(revisionId: string, answer: 'approve' | 'decline', viaRaw: string, spokeWithRaw: string, noteRaw?: string): Promise<void> {
+  const reveal = await canRevealPrivate();
   await refuseDuringAssist('recordEstimateRevisionAnswer');
   const { rev, job } = await revisionWithJob(revisionId);
   const user = await revisionDesk(job, 'recordEstimateRevisionAnswer');
@@ -456,7 +459,7 @@ export async function recordEstimateRevisionAnswer(revisionId: string, answer: '
     notice: {
       subject: `Customer ${answer === 'approve' ? 'approved' : 'declined'} the extra work: Job Card ${job.jobNumber}`,
       heading: answer === 'approve' ? 'The customer approved the extra work' : 'The customer declined the extra work',
-      intro: `${job.customer.fullName} ${answer === 'approve' ? 'approved' : 'declined'} ${revisionName(rev.number)} on Job Card ${job.jobNumber} (${via === 'WHATSAPP' ? 'on WhatsApp' : 'by phone'}).`,
+      intro: `${customerName(job.customer, reveal)} ${answer === 'approve' ? 'approved' : 'declined'} ${revisionName(rev.number)} on Job Card ${job.jobNumber} (${via === 'WHATSAPP' ? 'on WhatsApp' : 'by phone'}).`,
       facts: [['Job Card', job.jobNumber], ['Spoke with', who]],
       next: answer === 'approve' ? 'The new lines are on the estimate: the work can go ahead.' : 'Do only the work already approved.',
       status: answer === 'approve' ? { label: 'Approved', tone: 'success' } : { label: 'Declined', tone: 'warning' },

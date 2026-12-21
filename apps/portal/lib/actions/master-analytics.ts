@@ -1,5 +1,7 @@
 'use server';
 
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { prisma } from '@ejo/database';
 import { requireUser } from './workshop';
 import { allows, orgWhere, reachWhere } from '@/lib/authz/server';
@@ -43,6 +45,7 @@ const SLIP_JOB = { slipLine: { select: { slip: { select: { jobCardId: true, vehi
 
 /** `opts.history` false: leave out the invoices from SAP before EJO (EJO's own figures only). */
 export async function getMasterAnalytics(periodKey?: string, custom?: { from?: string; to?: string }, opts: { history?: boolean } = {}) {
+  const reveal = await canRevealPrivate();
   if (!(await canSeeMasterAnalytics())) throw new Error('The master dashboard is for the Master Admin, Administrators, the Manager and Finance.');
   const now = new Date();
   const key = ((PERIODS as readonly string[]).includes(periodKey ?? '') ? periodKey : 'this_month') as PeriodKey;
@@ -108,7 +111,7 @@ export async function getMasterAnalytics(periodKey?: string, custom?: { from?: s
   const pay = (xs: { amount: unknown; recordedAt: Date }[]) => xs.map((p) => ({ at: p.recordedAt, amount: num(p.amount) }));
   const jobs: Job[] = [
     ...jcs.map((j: (typeof jcs)[number]) => ({
-      kind: 'JC' as const, id: j.id, number: j.jobNumber, customer: j.customer.fullName, customerId: j.customerId, status: j.status, openedAt: j.createdAt,
+      kind: 'JC' as const, id: j.id, number: j.jobNumber, customer: customerName(j.customer, reveal), customerId: j.customerId, status: j.status, openedAt: j.createdAt,
       // A cancelled hand-back (latest approved cancellation after its last
       // completion — even if it was later "checked out" to return the car)
       // earns nothing and owes nothing; its payments / refunds still count
@@ -122,7 +125,7 @@ export async function getMasterAnalytics(periodKey?: string, custom?: { from?: s
     })),
     // Escalated services moved to a Job Card — counted there, not twice.
     ...svs.filter((v: (typeof svs)[number]) => v.status !== 'ESCALATED').map((v: (typeof svs)[number]) => ({
-      kind: 'SV' as const, id: v.id, number: v.serviceNumber, customer: v.customer.fullName, customerId: v.customerId, status: v.status,
+      kind: 'SV' as const, id: v.id, number: v.serviceNumber, customer: customerName(v.customer, reveal), customerId: v.customerId, status: v.status,
       // A booking is not open work until the vehicle is actually received.
       openedAt: v.checkedInAt ?? v.createdAt,
       finishedAt: v.status === 'CANCELLED' || v.cancelledAt ? null : v.completedAt ?? v.collectedAt ?? v.closedAt ?? null,

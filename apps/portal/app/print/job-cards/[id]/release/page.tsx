@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { getJobCard } from '@/lib/actions/workshop';
@@ -29,6 +31,7 @@ function Field({ label, value }: { label: string; value: string }) {
  * customer (with the customer's on-screen signature, when there is one).
  */
 export default async function PrintReleasePage({ params }: { params: Promise<{ id: string }> }) {
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const [jobCard, organisation] = await orNotFound(Promise.all([getJobCard(id), getOrganisation()]));
   if (!jobCard || !organisation) notFound();
@@ -51,7 +54,7 @@ export default async function PrintReleasePage({ params }: { params: Promise<{ i
       />
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px 18px', marginTop: '14px' }}>
-        <Field label="CUSTOMER (OWNER)" value={v.customer.fullName} />
+        <Field label="CUSTOMER (OWNER)" value={customerName(v.customer, reveal)} />
         <Field label="VEHICLE" value={v.vehicle.description} />
         <Field label="REGISTRATION NO." value={v.vehicle.plateNumber ?? ''} />
         <Field label="VIN" value={v.vehicle.chassisNumber ?? ''} />

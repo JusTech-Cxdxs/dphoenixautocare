@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { actorLabel } from '@/lib/assist/rules';
 import { canRequestRoadTestOn } from '@/lib/actions/security';
 import { serviceVisible, guardAnyPage, can, allows } from '@/lib/authz/server';
@@ -319,6 +321,7 @@ export default async function VehicleServiceDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ editMileage?: string; editLineId?: string; error?: string; status?: string }>;
 }) {
+  const reveal = await canRevealPrivate();
   await guardAnyPage(['workshop.view'], '/workshop');
   const { editMileage, editLineId, error, status } = await searchParams;
   const { id } = await params;
@@ -625,7 +628,7 @@ export default async function VehicleServiceDetailPage({
               <div>
                 <dt className="text-[var(--ejo-text-muted)]">Customer</dt>
                 <dd className="mt-0.5 font-medium text-[var(--ejo-text)]">
-                  <CustomerLink id={service.customerId} name={service.customer.fullName} canView={canSeeCustomers} />
+                  <CustomerLink id={service.customerId} name={customerName(service.customer, reveal)} canView={canSeeCustomers} />
                   {service.customer.customerType === 'ORGANIZATION' ? (
                     <span className="ml-2 rounded-full bg-[var(--ejo-info)]/15 px-2 py-0.5 text-[10px] font-medium text-[var(--ejo-info)]">
                       Organization
@@ -1220,7 +1223,7 @@ export default async function VehicleServiceDetailPage({
               refunds={refunds}
               isCancelled={service.status === 'CANCELLED'}
               canRecord={isEligibleFinance}
-              defaultPaidTo={service.customer.fullName}
+              defaultPaidTo={customerName(service.customer, reveal)}
               defaultReason={approvedCancellation?.reason ?? pendingCancellation?.reason ?? 'Vehicle Service cancelled'}
             />
           ) : null}
@@ -1504,7 +1507,7 @@ export default async function VehicleServiceDetailPage({
                     <input id="workshop-vehicle-service-collectedByName"
                       name="collectedByName"
                       required
-                      defaultValue={service.customer.fullName}
+                      defaultValue={customerName(service.customer, reveal)}
                       placeholder="Person collecting the vehicle"
                       className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]"
                     />
@@ -1741,7 +1744,7 @@ export default async function VehicleServiceDetailPage({
                   <FormPendingOverlay />
                   <input type="hidden" name="serviceId" value={service.id} />
                   <label htmlFor="workshop-vehicle-service-collectedByName-2" className="block text-xs font-medium text-[var(--ejo-text-muted)]">Hand the vehicle back — collected by (full name)</label>
-                  <input id="workshop-vehicle-service-collectedByName-2" name="collectedByName" required defaultValue={service.customer.fullName} className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]" />
+                  <input id="workshop-vehicle-service-collectedByName-2" name="collectedByName" required defaultValue={customerName(service.customer, reveal)} className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]" />
                   <SubmitButton label="Hand vehicle back" pendingLabel="Saving…" className="w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-4 py-2 text-sm font-medium text-white hover:opacity-90" />
                 </form>
               )}

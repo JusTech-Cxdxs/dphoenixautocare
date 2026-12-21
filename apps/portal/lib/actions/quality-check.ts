@@ -1,5 +1,7 @@
 'use server';
 
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { revalidatePath } from 'next/cache';
 import { prisma, JobCardStatus, Prisma } from '@ejo/database';
 import { allows, getPrincipal, refuse, refuseDuringAssist, seeJobCard, NOT_AVAILABLE } from '@/lib/authz/server';
@@ -310,6 +312,7 @@ export type QcQueueRow = { id: string; jobNumber: string; status: string; vehicl
 
 /** The QC queue: jobs waiting for QC (or with a Not OK to recheck), for the person who does QC. */
 export async function listQcQueue(): Promise<{ rows: QcQueueRow[]; qcBy: QcBy; mayDo: boolean }> {
+  const reveal = await canRevealPrivate();
   await requireUser();
   const p = await getPrincipal();
   const orgBranchIds = p.orgBranchIds ?? [];
@@ -328,7 +331,7 @@ export async function listQcQueue(): Promise<{ rows: QcQueueRow[]; qcBy: QcBy; m
     qcBy, mayDo: true,
     rows: jobs.map((j) => {
       const notOk = Object.values(readQcAnswers(j.qualityCheck?.answers)).filter((a) => a.answer === 'NOT_OK').length;
-      return { id: j.id, jobNumber: j.jobNumber, status: j.status, vehicle: [j.vehicle.make, j.vehicle.model].filter(Boolean).join(' ') || 'Vehicle', plate: j.vehicle.plateNumber, customer: j.customer.fullName, since: j.updatedAt, notOk, passed: Boolean(j.qualityCheck?.passedAt) && notOk === 0 };
+      return { id: j.id, jobNumber: j.jobNumber, status: j.status, vehicle: [j.vehicle.make, j.vehicle.model].filter(Boolean).join(' ') || 'Vehicle', plate: j.vehicle.plateNumber, customer: customerName(j.customer, reveal), since: j.updatedAt, notOk, passed: Boolean(j.qualityCheck?.passedAt) && notOk === 0 };
     }),
   };
 }

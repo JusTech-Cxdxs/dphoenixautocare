@@ -1,3 +1,4 @@
+import { customerName } from '@ejo/utils/customer-name';
 import type { CheckInView } from '@/lib/actions/check-in';
 import {
   INVENTORY_SECTIONS, OBSERVATIONS_TITLE, fuelLabel, inventoryStateLabel, isOtherItem, warningLightLabel,
@@ -9,7 +10,7 @@ const dd = 'text-sm font-medium text-[var(--ejo-text)] break-words';
 const stamp = (d: Date) => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' });
 
 /** The check-in Job Order, read only: what was recorded and signed. */
-export function CheckInSummary({ view }: { view: CheckInView }) {
+export function CheckInSummary({ view, reveal }: { view: CheckInView; reveal: boolean }) {
   const lights = [...view.warningLights.map(warningLightLabel), ...(view.warningOther ? [view.warningOther] : [])];
   const row = (label: string, value: string | null | undefined) => (
     <div><dt className={dt}>{label}</dt><dd className={dd}>{value || 'Not recorded'}</dd></div>
@@ -18,7 +19,7 @@ export function CheckInSummary({ view }: { view: CheckInView }) {
     <div className="space-y-5" data-testid="check-in-summary">
       <section className={card}>
         <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {row('Customer', view.customer.fullName)}
+          {row('Customer', customerName(view.customer, reveal))}
           {row('Address', view.customer.address)}
           {row('Email', view.customer.email?.endsWith('.invalid') ? null : view.customer.email)}
           {row('Phone (work)', view.customer.phone)}

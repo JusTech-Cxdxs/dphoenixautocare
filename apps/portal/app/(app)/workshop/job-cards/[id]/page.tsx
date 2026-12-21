@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { actorLabel } from '@/lib/assist/rules';
 import { readPaymentError } from '@/lib/payment-flash';
 import { lineQuantity } from '@ejo/utils/billing';
@@ -467,6 +469,7 @@ export default async function JobCardDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ status?: string; error?: string; paymentError?: string; editLineId?: string; editStatus?: string; technician?: string }>;
 }) {
+  const reveal = await canRevealPrivate();
   await guardAnyPage(['workshop.view'], '/workshop');
   const { id } = await params;
   const { status, error, paymentError: paymentErrorFlag, editLineId, editStatus, technician: technicianParam } = await searchParams;
@@ -906,7 +909,7 @@ export default async function JobCardDetailPage({
               <div>
                 <dt className="text-[var(--ejo-text-muted)]">Customer</dt>
                 <dd className="mt-0.5 font-medium text-[var(--ejo-text)]">
-                  <CustomerLink id={jobCard.customerId} name={jobCard.customer.fullName} canView={canSeeCustomers} />
+                  <CustomerLink id={jobCard.customerId} name={customerName(jobCard.customer, reveal)} canView={canSeeCustomers} />
                   {jobCard.customer.customerType === 'ORGANIZATION' ? (
                     <span className="ml-2 rounded-full bg-[var(--ejo-info)]/15 px-2 py-0.5 text-[10px] font-medium text-[var(--ejo-info)]">
                       Organization
@@ -1532,7 +1535,7 @@ export default async function JobCardDetailPage({
                           <label className="inline-flex min-h-10 items-center gap-1.5"><input type="radio" name="via" value="WHATSAPP" /> On WhatsApp</label>
                         </fieldset>
                         <label htmlFor="jc-spoke-with" className="block text-xs font-medium text-[var(--ejo-text-muted)]">Who approved? (name)</label>
-                        <input id="jc-spoke-with" name="spokeWith" required minLength={2} maxLength={120} defaultValue={jobCard.customer.fullName} className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-2 py-2 text-xs text-[var(--ejo-text)]" />
+                        <input id="jc-spoke-with" name="spokeWith" required minLength={2} maxLength={120} defaultValue={customerName(jobCard.customer, reveal)} className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-2 py-2 text-xs text-[var(--ejo-text)]" />
                         <input name="note" maxLength={500} placeholder="Note (optional), e.g. the time of the call" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-2 py-2 text-xs text-[var(--ejo-text)]" />
                         <p className="text-[11px] text-[var(--ejo-text-muted)]">Recorded with your name. {minimumDeposit > 0 ? `The work starts once the deposit (${formatNaira(minimumDeposit)}) is paid.` : 'No deposit applies, so the Job Card moves to In Progress at once.'}</p>
                         <SubmitButton label="Record the approval" pendingLabel="Recording…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90" />
@@ -1600,7 +1603,7 @@ export default async function JobCardDetailPage({
               refunds={refunds}
               isCancelled={jobCard.status === 'CANCELLED' || Boolean(approvedCancellation)}
               canRecord={isEligibleFinance}
-              defaultPaidTo={jobCard.customer.fullName}
+              defaultPaidTo={customerName(jobCard.customer, reveal)}
               defaultReason={approvedCancellation?.reason ?? pendingCancellationRequest?.reason ?? ((billing?.overpaid ?? 0) > 0 ? 'Overpayment — lines now covered by warranty, goodwill or internally' : null)}
               customerOwes={jobCard.status === 'CANCELLED' || approvedCancellation ? 0 : owedTotal}
               whatsAppFor={isEligibleFinance ? refundWhatsApp : undefined}
@@ -2028,7 +2031,7 @@ export default async function JobCardDetailPage({
                       <input id="workshop-job-cards-collectedByName"
                         name="collectedByName"
                         required
-                        defaultValue={jobCard.customer.fullName}
+                        defaultValue={customerName(jobCard.customer, reveal)}
                         className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]"
                       />
                       {!isCancelled && !isPaidInFull && mayLeaveOnCredit ? (

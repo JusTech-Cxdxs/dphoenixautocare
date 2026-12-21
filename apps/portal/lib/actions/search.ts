@@ -1,5 +1,7 @@
 'use server';
 
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { AREA_BRANCH_TYPES } from '@/lib/branch-types';
 import { branchDetailsPath } from '@/lib/branch-links';
 import { prisma, type Prisma } from '@ejo/database';
@@ -53,7 +55,7 @@ const MORE_PAGES: (SearchHit & { needs?: PermissionKey[]; module?: string; featu
 
 type Text = { startsWith?: string; contains?: string; mode?: 'insensitive' };
 type Where = Record<string, unknown>;
-/** "customer.fullName" + filter → { customer: { fullName: filter } }; "people.some.name" works the same way. */
+/** "customerName(customer, reveal)" + filter → { customer: { fullName: filter } }; "people.some.name" works the same way. */
 const at = (path: string, f: Text): Where => path.split('.').reduceRight<unknown>((inner, key) => ({ [key]: inner }), f) as Where;
 
 /** What one table can be searched by. */
@@ -93,6 +95,7 @@ function conditions(plan: SearchPlan, f: Fields): Where[] {
  * again when opened. Search never shows more than the pages would.
  */
 export async function globalSearch(raw: string): Promise<SearchGroup[]> {
+  const reveal = await canRevealPrivate();
   const user = await requireUser();
   // The records and pages of modules and features this edition switches off are not searched (lib/modules.ts).
   const storeOn = moduleIsOn('inventory');
@@ -180,9 +183,9 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
   const newest = { createdAt: 'desc' } as const;
 
   const [jcs, svs, prs, eprs, grns, refunds, invoices, receipts, creditNotes, warranties, claims, visits, passes, exits, tests, incidents, deliveries, contractors, appts, broadcasts, tickets, imports, exportJobs, dataRequests, pdis, kits, shipments, defects, audits, vehicles, customers, parts, policies, providers, rooms, branches, departments, staff] = await Promise.all([
-    find(jobReach, { numbers: [['JC', 'jobNumber']], text: ['customer.fullName'], codes: ['vehicle.plateNumber'], phones: ['customer.phone'] },
+    find(jobReach, { numbers: [['JC', 'jobNumber']], text: ['customerName(customer, reveal)'], codes: ['vehicle.plateNumber'], phones: ['customer.phone'] },
       (w) => prisma.jobCard.findMany({ where: W<Prisma.JobCardWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, jobNumber: true, status: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { plateNumber: true } } } })),
-    find(jobReach, { numbers: [['SV', 'serviceNumber']], text: ['customer.fullName'], codes: ['vehicle.plateNumber'], phones: ['customer.phone'] },
+    find(jobReach, { numbers: [['SV', 'serviceNumber']], text: ['customerName(customer, reveal)'], codes: ['vehicle.plateNumber'], phones: ['customer.phone'] },
       (w) => prisma.vehicleService.findMany({ where: W<Prisma.VehicleServiceWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, serviceNumber: true, status: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { plateNumber: true } } } })),
     find(prsReach, { numbers: [['PRS', 'referenceNumber']] },
       (w) => prisma.partRequestSlip.findMany({ where: W<Prisma.PartRequestSlipWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, referenceNumber: true, status: true, jobCard: { select: { jobNumber: true } }, vehicleService: { select: { serviceNumber: true } } } })),
@@ -200,9 +203,9 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
     // Stage 4: credit notes, within reach of their invoice's Job Card.
     find(jobReach && { invoice: { jobCard: jobReach } }, { numbers: [['CN', 'creditNoteNumber']] },
       (w) => prisma.creditNote.findMany({ where: W<Prisma.CreditNoteWhereInput>(w), take, orderBy: { requestedAt: 'desc' }, select: { creditNoteNumber: true, amount: true, invoice: { select: { invoiceNumber: true, branchId: true, jobCard: { select: { id: true, jobNumber: true } } } } } })),
-    find(canWarranty && { customer: mineOrg }, { numbers: [['WR', 'warrantyNumber']], text: ['subjectDescription', 'customer.fullName'], codes: ['vehicle.plateNumber'] },
+    find(canWarranty && { customer: mineOrg }, { numbers: [['WR', 'warrantyNumber']], text: ['subjectDescription', 'customerName(customer, reveal)'], codes: ['vehicle.plateNumber'] },
       (w) => prisma.warranty.findMany({ where: W<Prisma.WarrantyWhereInput>(w), take, orderBy: newest, select: { id: true, warrantyNumber: true, subjectDescription: true } })),
-    find(canWarranty && { customer: mineOrg }, { numbers: [['WC', 'claimNumber']], text: ['customer.fullName', 'causalPart'], codes: ['causalPartNumber', 'providerReference'] },
+    find(canWarranty && { customer: mineOrg }, { numbers: [['WC', 'claimNumber']], text: ['customerName(customer, reveal)', 'causalPart'], codes: ['causalPartNumber', 'providerReference'] },
       (w) => prisma.warrantyClaim.findMany({ where: W<Prisma.WarrantyClaimWhereInput>(w), take, orderBy: newest, select: { id: true, claimNumber: true, status: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } })),
     find(visitReach, { numbers: [['VIS', 'visitNumber'], ['VP', 'passNumber']], text: ['visitorName', 'company'], codes: ['vehiclePlate'], phones: ['phone'] },
       (w) => prisma.visit.findMany({ where: W<Prisma.VisitWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, hostUserId: true, visitNumber: true, passNumber: true, visitorName: true, company: true } })),
@@ -279,8 +282,8 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
   const ref = (prefix: RefPrefix, group: string, hits: SearchHit[]): SearchGroup => ({ group, prefix, hits });
   const groups: SearchGroup[] = [
     { group: 'Pages', hits: pages },
-    ref('JC', 'Job Cards', jcs.filter((r) => opensJob(r.branchId)).map((r) => ({ label: r.jobNumber, sub: dot(r.customer.fullName, r.vehicle?.plateNumber, words(r.status)), href: referenceUrl('JC', r.id) }))),
-    ref('SV', 'Vehicle Services', svs.filter((r) => opensJob(r.branchId)).map((r) => ({ label: r.serviceNumber, sub: dot(r.customer.fullName, r.vehicle?.plateNumber, words(r.status)), href: referenceUrl('SV', r.id) }))),
+    ref('JC', 'Job Cards', jcs.filter((r) => opensJob(r.branchId)).map((r) => ({ label: r.jobNumber, sub: dot(customerName(r.customer, reveal), r.vehicle?.plateNumber, words(r.status)), href: referenceUrl('JC', r.id) }))),
+    ref('SV', 'Vehicle Services', svs.filter((r) => opensJob(r.branchId)).map((r) => ({ label: r.serviceNumber, sub: dot(customerName(r.customer, reveal), r.vehicle?.plateNumber, words(r.status)), href: referenceUrl('SV', r.id) }))),
     ref('PRS', 'Parts requests', prs.filter((r) => opens(['workshop.job_card.view', 'store.view'], r.branchId)).map((r) => ({ label: r.referenceNumber, sub: dot(r.jobCard?.jobNumber ?? r.vehicleService?.serviceNumber, words(r.status)), href: referenceUrl('PRS', r.id) }))),
     ref('EPR', 'External procurement', eprs.filter((r) => opens(['workshop.job_card.view', 'store.view', 'procurement.epr.review'], r.branchId)).map((r) => ({ label: r.referenceNumber, sub: dot(r.description, words(r.status)), href: referenceUrl('EPR', r.id) }))),
     ref('GRN', 'Goods receipts', grns.map((r) => ({ label: r.referenceNumber, sub: r.supplierName, href: referenceUrl('GRN', r.id) }))),
@@ -290,11 +293,11 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
       const parent = r.jobCard ? { n: r.jobCard.jobNumber, url: referenceUrl('JC', r.jobCard.id) } : r.vehicleService ? { n: r.vehicleService.serviceNumber, url: referenceUrl('SV', r.vehicleService.id) } : null;
       return parent ? [{ label: r.referenceNumber, sub: dot(`On ${parent.n}`, r.paidToName), href: parent.url }] : [];
     })),
-    ref('INV', 'Invoices', invoices.filter((r) => opensJob(r.branchId)).map((r) => ({ label: r.invoiceNumber, sub: dot(`On ${r.jobCard.jobNumber}`, r.customer.fullName), href: referenceUrl('JC', r.jobCard.id) }))),
+    ref('INV', 'Invoices', invoices.filter((r) => opensJob(r.branchId)).map((r) => ({ label: r.invoiceNumber, sub: dot(`On ${r.jobCard.jobNumber}`, customerName(r.customer, reveal)), href: referenceUrl('JC', r.jobCard.id) }))),
     ref('RCT', 'Receipts', receipts.flatMap((r) => (r.receiptNumber && r.jobCard && opensJob(r.jobCard.branchId) ? [{ label: r.receiptNumber, sub: dot(`On ${r.jobCard.jobNumber}`, `₦${Number(r.amount).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`), href: referenceUrl('JC', r.jobCard.id) }] : []))),
     ref('CN', 'Credit notes', creditNotes.flatMap((r) => (r.creditNoteNumber && opensJob(r.invoice.branchId) ? [{ label: r.creditNoteNumber, sub: dot(`On ${r.invoice.invoiceNumber}`, r.invoice.jobCard.jobNumber), href: `${referenceUrl('JC', r.invoice.jobCard.id)}#invoice` }] : []))),
     ref('WR', 'Warranties', warranties.map((r) => ({ label: r.warrantyNumber, sub: r.subjectDescription, href: referenceUrl('WR', r.id) }))),
-    ref('WC', 'Warranty claims', claims.map((r) => ({ label: r.claimNumber, sub: dot(r.customer.fullName, words(r.status)), href: referenceUrl('WC', r.id) }))),
+    ref('WC', 'Warranty claims', claims.map((r) => ({ label: r.claimNumber, sub: dot(customerName(r.customer, reveal), words(r.status)), href: referenceUrl('WC', r.id) }))),
     ref('VIS', 'Visitors', visits.filter((r) => opens(SEC, r.branchId) || r.hostUserId === user.id).map((r) => ({ label: r.visitNumber, sub: dot(r.visitorName, r.company, r.passNumber ? `Pass ${r.passNumber}` : null), href: referenceUrl('VIS', r.id) }))),
     ref('EP', 'Exit passes', passes.filter((r) => opens(SEC, r.branchId) || r.requestedById === user.id || r.people.some((x) => x.userId === user.id)).map((r) => ({ label: r.passNumber, sub: dot(r.requestedBy?.fullName, words(r.status)), href: referenceUrl('EP', r.id) }))),
     ref('VX', 'Vehicle exits', exits.filter((r) => opens(SEC, r.branchId)).map((r) => ({ label: r.exitNumber, sub: dot([r.vehicle?.make, r.vehicle?.model].filter(Boolean).join(' '), r.vehicle?.plateNumber), href: referenceUrl('VX', r.id) }))),
@@ -373,6 +376,7 @@ async function vinHits(q: string, mineOrg: Where, mayOpen: boolean, plantOn: boo
  * codes and fiscal years: every match is listed; "125262 2026" narrows to one year.
  */
 async function sapNumberHits(q: string, ctx: { mineOrg: Where; sameOrg: Where; canWorkshop: boolean; canCrm: boolean; canCustomers: boolean; storeReach: Where | null; canSuppliers: boolean; canWarranty: boolean; canUsers: boolean; opens: (keys: PermissionKey[], branchId: string | null | undefined) => boolean }): Promise<SearchHit[]> {
+  const reveal = await canRevealPrivate();
   const n = sapNumberQuery(q);
   if (!n) return [];
   const ext = { in: n.forms };
@@ -443,7 +447,7 @@ async function sapNumberHits(q: string, ctx: { mineOrg: Where; sameOrg: Where; c
       href: `/workshop/vehicle-service/${x.id}`,
     })),
     ...people.map((u) => ({ label: `${label(u.externalSource)} personnel number ${u.externalId}`, sub: dot(u.fullName, u.employeeId), href: `/users?q=${encodeURIComponent(u.email)}` })),
-    ...warranties.map((w) => ({ label: `${label(w.externalSource)} warranty ${w.externalId} → ${w.warrantyNumber}`, sub: dot(w.subjectDescription, w.customer.fullName), href: `/warranty/${w.id}` })),
+    ...warranties.map((w) => ({ label: `${label(w.externalSource)} warranty ${w.externalId} → ${w.warrantyNumber}`, sub: dot(w.subjectDescription, customerName(w.customer, reveal)), href: `/warranty/${w.id}` })),
     ...claims.map((c) => ({ label: `${label(c.externalSource)} claim ${c.externalId} → ${c.claimNumber}`, sub: dot(c.status.toLowerCase().replace(/_/g, ' '), c.causalPart, c.warranty.warrantyNumber), href: `/warranty/claims/${c.id}` })),
     ...pastJobs.map((j) => ({
       label: `${label(j.externalSource)} job card ${j.jobNumber}${j.kind === 'SERVICE' ? ' · service' : ''}`,

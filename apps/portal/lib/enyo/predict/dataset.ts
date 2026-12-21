@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import 'server-only';
 /**
  * The training set for the Python ML phase (docs/AI_READINESS.md, "Training
@@ -60,6 +62,7 @@ export async function buildTrainingRows(scope: DatasetScope, opts: { limit?: num
 
 /** The training rows and the data-quality report (what was left out and why). */
 export async function buildTrainingSet(scope: DatasetScope, opts: { limit?: number; now?: Date } = {}): Promise<{ rows: DatasetRow[]; report: QualityReport; learnFrom: Date | null }> {
+  const reveal = await canRevealPrivate();
   const limit = Math.min(opts.limit ?? DATASET_ROW_LIMIT, DATASET_ROW_LIMIT);
   const now = opts.now ?? new Date();
   const threeYears = new Date(now);
@@ -101,7 +104,7 @@ export async function buildTrainingSet(scope: DatasetScope, opts: { limit?: numb
   ]);
 
   type Row = (typeof jobRows)[number] | (typeof serviceRows)[number];
-  const namesOf = (r: Row) => [r.customer.fullName, ...r.customer.contacts.map((c: { name: string }) => c.name), ...nameOf(r.supervisor), ...nameOf(r.assignedTechnician), ...nameOf(r.createdBy)];
+  const namesOf = (r: Row) => [customerName(r.customer, reveal), ...r.customer.contacts.map((c: { name: string }) => c.name), ...nameOf(r.supervisor), ...nameOf(r.assignedTechnician), ...nameOf(r.createdBy)];
   const jobs: Job[] = [
     ...jobRows.map((r: (typeof jobRows)[number]) => ({
       id: r.id, kind: 'JOB_CARD' as const, createdAt: r.createdAt, branchCode: r.branch.code,

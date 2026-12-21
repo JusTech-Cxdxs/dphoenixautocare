@@ -1,5 +1,7 @@
 'use server';
 
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { randomBytes } from 'node:crypto';
 import { hashPassword } from 'better-auth/crypto';
 import { prisma } from '@ejo/database';
@@ -216,6 +218,7 @@ export type OrganisationCheck = {
  * The view is recorded.
  */
 export async function getOrganisationCheck(): Promise<OrganisationCheck> {
+  const reveal = await canRevealPrivate();
   await authorize('audit.view', undefined, 'organisation.check');
   const { p, org } = await platformOrganisation('organisation.check');
   const id = org.id;
@@ -262,7 +265,7 @@ export async function getOrganisationCheck(): Promise<OrganisationCheck> {
     // leftovers (test data) are listed, at most 20 from the newest 300; real-looking rows only count.
     exampleAddressCustomers: exampleCustomers.filter((c: { email: string | null; fullName: string }) => hasExampleAddress(c.email) && !customerLooksLikeTest(c.email, c.fullName)).length,
     customers: recentCustomers.map((c) => ({ id: c.id, label: c.fullName, detail: c.email ?? '', createdAt: c.createdAt.toISOString(), testHint: customerLooksLikeTest(c.email, c.fullName) })).filter((r) => r.testHint).slice(0, 20),
-    vehicles: recentVehicles.map((v) => ({ id: v.id, label: v.plateNumber ?? 'No plate', detail: [[v.make, v.model].filter(Boolean).join(' '), v.customer.fullName].filter(Boolean).join(' · '), createdAt: v.createdAt.toISOString(), testHint: customerLooksLikeTest(v.customer.email, `${v.customer.fullName} ${v.plateNumber ?? ''}`) })).filter((r) => r.testHint).slice(0, 20),
-    jobCards: recentJobs.map((j) => ({ id: j.id, label: j.jobNumber, detail: [j.customer.fullName, j.status.replace(/_/g, ' ').toLowerCase()].join(' · '), createdAt: j.createdAt.toISOString(), testHint: customerLooksLikeTest(j.customer.email, j.customer.fullName) })).filter((r) => r.testHint).slice(0, 20),
+    vehicles: recentVehicles.map((v) => ({ id: v.id, label: v.plateNumber ?? 'No plate', detail: [[v.make, v.model].filter(Boolean).join(' '), customerName(v.customer, reveal)].filter(Boolean).join(' · '), createdAt: v.createdAt.toISOString(), testHint: customerLooksLikeTest(v.customer.email, `${customerName(v.customer, reveal)} ${v.plateNumber ?? ''}`) })).filter((r) => r.testHint).slice(0, 20),
+    jobCards: recentJobs.map((j) => ({ id: j.id, label: j.jobNumber, detail: [customerName(j.customer, reveal), j.status.replace(/_/g, ' ').toLowerCase()].join(' · '), createdAt: j.createdAt.toISOString(), testHint: customerLooksLikeTest(j.customer.email, customerName(j.customer, reveal)) })).filter((r) => r.testHint).slice(0, 20),
   };
 }

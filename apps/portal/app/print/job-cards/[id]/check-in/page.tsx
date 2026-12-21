@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { getJobCard } from '@/lib/actions/workshop';
@@ -33,6 +35,7 @@ function Field({ label, value }: { label: string; value: string }) {
  * Works before the check-in is filled in too: a blank form to fill by hand.
  */
 export default async function PrintCheckInPage({ params }: { params: Promise<{ id: string }> }) {
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const [jobCard, organisation] = await orNotFound(Promise.all([getJobCard(id), getOrganisation()]));
   if (!jobCard || !organisation) notFound();
@@ -55,7 +58,7 @@ export default async function PrintCheckInPage({ params }: { params: Promise<{ i
       />
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px 20px', marginTop: '16px' }}>
-        <Field label="CUSTOMER" value={v.customer.fullName} />
+        <Field label="CUSTOMER" value={customerName(v.customer, reveal)} />
         <Field label="ADDRESS" value={v.customer.address ?? ''} />
         <Field label="EMAIL" value={v.customer.email && !v.customer.email.endsWith('.invalid') ? v.customer.email : ''} />
         <Field label="PHONE (WORK)" value={v.customer.phone ?? ''} />

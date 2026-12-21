@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { allows, guardAnyPage } from '@/lib/authz/server';
 import { notFound } from 'next/navigation';
 import { getClearedVehicle, getSecurityRoles } from '@/lib/actions/security';
@@ -13,6 +15,7 @@ import { BackLink, PageTitle } from '@/components/ui';
 /** One released vehicle — check it against what is at the gate, then
  * confirm the exit. */
 export default async function ReleaseVehiclePage({ params, searchParams }: { params: Promise<{ kind: string; id: string }>; searchParams: Promise<{ error?: string }> }) {
+  const reveal = await canRevealPrivate();
   await guardAnyPage(['security.view'], '/security/vehicles');
   const { kind: slug, id } = await params;
   const { error } = await searchParams;
@@ -36,7 +39,7 @@ export default async function ReleaseVehiclePage({ params, searchParams }: { par
           <Row k="VIN" val={v.vehicle.chassisNumber} />
           <Row k="Odometer" val={v.vehicle.mileage !== null && v.vehicle.mileage !== undefined ? `${v.vehicle.mileage.toLocaleString('en-NG')} km` : null} />
           <Row k="Record" val={`${v.number}${v.cancelled ? ' (handed back)' : ''}`} />
-          <Row k="Customer" val={`${v.customer.fullName}${v.customer.phone ? ` · ${v.customer.phone}` : ''}`} />
+          <Row k="Customer" val={`${customerName(v.customer, reveal)}${v.customer.phone ? ` · ${v.customer.phone}` : ''}`} />
           <Row k="Released by the Workshop" val={v.releasedAt ? formatDateTime(v.releasedAt) : null} />
           <Row k="Collected by (at checkout)" val={v.collectedBy} />
           {v.total !== null ? <Row k="Customer total / paid" val={`${naira(v.total)} / ${naira(v.paid)}`} /> : <Row k="Paid" val={naira(v.paid)} />}

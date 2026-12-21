@@ -245,7 +245,7 @@ export async function recordServicePayment(
         select: { id: true, fullName: true, email: true },
       });
 
-      if (!justCompletedFull) await whatsAppToStaff({ to: recipients, key: 'staff_update', related: { type: 'VehicleService', id: vehicleServiceId }, values: { what: `Deposit paid, work can start on Vehicle Service ${service.serviceNumber}`, details: detailsLine([['Customer', service.customer.fullName], ['Paid so far', formatNaira(newTotal)], ['Estimate', formatNaira(roundedTotal)]]), link: `${portalUrl}/workshop/vehicle-service/${vehicleServiceId}` } });
+      if (!justCompletedFull) await whatsAppToStaff({ to: recipients, key: 'staff_update', related: { type: 'VehicleService', id: vehicleServiceId }, values: { what: `Deposit paid, work can start on Vehicle Service ${service.serviceNumber}`, details: detailsLine([['Customer', customerNameForStaffText(service.customer)], ['Paid so far', formatNaira(newTotal)], ['Estimate', formatNaira(roundedTotal)]]), link: `${portalUrl}/workshop/vehicle-service/${vehicleServiceId}` } });
       for (const recipient of recipients) {
         if (justCompletedFull) {
           await sendEmail(

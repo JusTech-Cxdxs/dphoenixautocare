@@ -1,3 +1,4 @@
+import { canRevealPrivate } from '@/lib/private-customers';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { provenanceOf } from '@/lib/data-exchange/provenance-server';
 import { ProvenanceCard } from '@/components/ProvenanceCard';
@@ -94,6 +95,7 @@ export default async function VehiclePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ error?: string; edit?: string; status?: string }>;
 }) {
+  const reveal = await canRevealPrivate();
   await guardAnyPage(['workshop.view'], '/workshop');
   // The vehicle's history lists its other jobs: a technician sees only the jobs assigned to them.
   if (await jobsAssignedOnly()) notFound();
@@ -350,7 +352,7 @@ export default async function VehiclePage({
                 </div>
                 <div>
                   <dt className="text-xs text-[var(--ejo-text-muted)]">Owner</dt>
-                  <dd className="text-[var(--ejo-text)]"><CustomerLink id={vehicle.customerId} name={vehicle.customer.fullName} canView={canSeeCustomers} /></dd>
+                  <dd className="text-[var(--ejo-text)]"><CustomerLink id={vehicle.customerId} name={customerName(vehicle.customer, reveal)} canView={canSeeCustomers} /></dd>
                 </div>
               </dl>
               <div className="mt-4 border-t border-[var(--ejo-border)] pt-4">
@@ -576,7 +578,7 @@ export default async function VehiclePage({
             slipNumber: r.slip.referenceNumber,
             jobCard: r.slip.jobCard ? { id: r.slip.jobCard.id, number: r.slip.jobCard.jobNumber } : null,
             vehicleService: r.slip.vehicleService ? { id: r.slip.vehicleService.id, number: r.slip.vehicleService.serviceNumber } : null,
-            customer: r.slip.jobCard?.customer.fullName ?? r.slip.vehicleService?.customer.fullName ?? null,
+            customer: (r.slip.jobCard ? customerName(r.slip.jobCard.customer, reveal) : undefined) ?? (r.slip.vehicleService ? customerName(r.slip.vehicleService.customer, reveal) : undefined) ?? null,
             warranties: r.warranties.map((w: { id: string; warrantyNumber: string }) => ({ id: w.id, number: w.warrantyNumber })),
           }))}
         />

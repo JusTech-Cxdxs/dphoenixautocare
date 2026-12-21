@@ -1,5 +1,7 @@
 'use server';
 
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { NO_CUSTOMER_EMAIL } from '@/lib/customer-email';
 import { highestBinnedReference, highestSequence } from '@/lib/recycle-bin/numbers';
@@ -147,7 +149,7 @@ export async function createVehicleService(input: CreateVehicleServiceInput): Pr
     if (supervisor && customer) {
       const orgContext = await getWorkshopOrgContext(department.name);
       const portalUrl = portalBaseUrl();
-      await whatsAppToStaff({ to: [{ id: input.supervisorId }], key: 'staff_assigned', related: { type: 'VehicleService', id: service.id }, values: { what: `Vehicle Service ${serviceNumber}, to supervise`, details: detailsLine([['Customer', customer.fullName], ['Vehicle', vehicleText(vehicleFull ?? {})]]), link: `${portalUrl}/workshop/vehicle-service/${service.id}` } });
+      await whatsAppToStaff({ to: [{ id: input.supervisorId }], key: 'staff_assigned', related: { type: 'VehicleService', id: service.id }, values: { what: `Vehicle Service ${serviceNumber}, to supervise`, details: detailsLine([['Customer', customerNameForStaffText(customer)], ['Vehicle', vehicleText(vehicleFull ?? {})]]), link: `${portalUrl}/workshop/vehicle-service/${service.id}` } });
       await sendEmail(
         supervisor.email,
         `New Vehicle Service ${serviceNumber} assigned to you`,
@@ -386,7 +388,7 @@ export async function assignTechnicianToVehicleService(serviceId: string, techni
   try {
     const orgContext = await getWorkshopOrgContext(service.department?.name);
     const portalUrl = portalBaseUrl();
-    await whatsAppToStaff({ to: [technician], key: 'staff_assigned', related: { type: 'VehicleService', id: serviceId }, values: { what: `Vehicle Service ${service.serviceNumber}, to work on`, details: detailsLine([['Customer', service.customer.fullName], ['Vehicle', vehicleText(service.vehicle)], ['Supervisor', service.supervisor?.fullName]]), link: `${portalUrl}/workshop/vehicle-service/${serviceId}` } });
+    await whatsAppToStaff({ to: [technician], key: 'staff_assigned', related: { type: 'VehicleService', id: serviceId }, values: { what: `Vehicle Service ${service.serviceNumber}, to work on`, details: detailsLine([['Customer', customerNameForStaffText(service.customer)], ['Vehicle', vehicleText(service.vehicle)], ['Supervisor', service.supervisor?.fullName]]), link: `${portalUrl}/workshop/vehicle-service/${serviceId}` } });
     await sendEmail(
       technician.email,
       `You are assigned to Vehicle Service ${service.serviceNumber}`,
@@ -442,7 +444,7 @@ async function notifySupervisorOfVehicleServiceTechnicianResponse(params: {
     const [technician, orgContext] = await Promise.all([prisma.user.findUnique({ where: { id: params.technicianId }, select: { fullName: true } }), getWorkshopOrgContext(service.department?.name)]);
     const portalUrl = portalBaseUrl();
 
-    await whatsAppToStaff({ to: [service.supervisor], key: 'staff_update', related: { type: 'VehicleService', id: params.serviceId }, values: { what: params.response === 'ACCEPTED' ? `Assignment accepted on Vehicle Service ${params.serviceNumber}` : `Assignment declined on Vehicle Service ${params.serviceNumber}`, details: detailsLine([['Technician', technician?.fullName ?? 'Technician'], ['Customer', service.customer.fullName], ['Reason', params.rejectionReason]]), link: `${portalUrl}/workshop/vehicle-service/${params.serviceId}` } });
+    await whatsAppToStaff({ to: [service.supervisor], key: 'staff_update', related: { type: 'VehicleService', id: params.serviceId }, values: { what: params.response === 'ACCEPTED' ? `Assignment accepted on Vehicle Service ${params.serviceNumber}` : `Assignment declined on Vehicle Service ${params.serviceNumber}`, details: detailsLine([['Technician', technician?.fullName ?? 'Technician'], ['Customer', customerNameForStaffText(service.customer)], ['Reason', params.rejectionReason]]), link: `${portalUrl}/workshop/vehicle-service/${params.serviceId}` } });
     await sendEmail(
       service.supervisor.email,
       params.response === 'ACCEPTED'
@@ -929,6 +931,7 @@ export type VehicleServiceCancelledEntry = {
 const CANCELLED_HAND_BACK_GRACE_WORKING_DAYS = 7;
 
 async function listCancelledAwaitingHandBack(branchId: string, search?: string): Promise<VehicleServiceCancelledEntry[]> {
+  const reveal = await canRevealPrivate();
   await requireUser();
   const q = search?.trim();
   const services = await prisma.vehicleService.findMany({
@@ -984,7 +987,7 @@ async function listCancelledAwaitingHandBack(branchId: string, search?: string):
       vehicleType: x.vehicle.vehicleType ?? null,
       serviceNumber: x.serviceNumber,
       customerId: x.customer.id,
-      customerName: x.customer.fullName,
+      customerName: customerName(x.customer, reveal),
       vehicleDescription: [x.vehicle.make, x.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
       plateNumber: x.vehicle.plateNumber,
       cancelledAt,
@@ -1005,6 +1008,7 @@ async function listCancelledAwaitingHandBack(branchId: string, search?: string):
 }
 
 async function listVehicleServicesByStatuses(branchId: string, statuses: string[], search?: string): Promise<VehicleServiceCustodyEntry[]> {
+  const reveal = await canRevealPrivate();
   await requireUser();
   const q = search?.trim();
   const services = await prisma.vehicleService.findMany({
@@ -1083,7 +1087,7 @@ async function listVehicleServicesByStatuses(branchId: string, statuses: string[
           })()
         : undefined,
     customerId: s.customer.id,
-    customerName: s.customer.fullName,
+    customerName: customerName(s.customer, reveal),
     vehicleDescription: [s.vehicle.make, s.vehicle.model].filter(Boolean).join(' ') || s.vehicle.plateNumber || 'Vehicle',
   }));
 }

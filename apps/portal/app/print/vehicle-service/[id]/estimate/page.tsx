@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { serviceVisible } from '@/lib/authz/server';
@@ -29,6 +31,7 @@ export default async function PrintVehicleServiceEstimatePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ variant?: string }>;
 }) {
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { variant } = await searchParams;
   // An id the viewer can't see is a 404.
@@ -54,7 +57,7 @@ export default async function PrintVehicleServiceEstimatePage({
       logoUrl={`${portalUrl}/images/logo/logo.png`}
       kindLabel="Vehicle Service"
       referenceNumber={service.serviceNumber}
-      customer={{ name: service.customer.fullName, address: service.customer.address, phone: service.customer.phone, email: service.customer.email }}
+      customer={{ name: customerName(service.customer, reveal), address: service.customer.address, phone: service.customer.phone, email: service.customer.email }}
       vehicle={{
         summary: [service.vehicle.year, service.vehicle.make, service.vehicle.model, service.vehicle.engineType].filter(Boolean).join(' ') || 'No vehicle details on file',
         plateNumber: service.vehicle.plateNumber,

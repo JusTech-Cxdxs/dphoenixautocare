@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
 import { allows, guardAnyPage } from '@/lib/authz/server';
 import { getJobCard } from '@/lib/actions/workshop';
@@ -32,6 +34,7 @@ function Row({ k, v, bad = false }: { k: string; v: React.ReactNode; bad?: boole
  * customer can sign on the screen; the next-service reminder is given here.
  */
 export default async function ReleasePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; status?: string }> }) {
+  const reveal = await canRevealPrivate();
   await guardAnyPage(['workshop.view'], '/workshop');
   const { id } = await params;
   const sp = await searchParams;
@@ -52,7 +55,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
         <PageTitle icon="car">Release the vehicle</PageTitle>
         <a href={`/print/job-cards/${id}/release`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center rounded-full border border-[var(--ejo-border)] px-4 text-sm font-medium text-[var(--ejo-text)]" data-testid="release-print">Print the Authority to Release</a>
       </div>
-      <p className="mb-5 text-sm text-[var(--ejo-text-muted)]">Job Card {v.jobNumber} · {v.vehicle.description}{v.vehicle.plateNumber ? ` · ${v.vehicle.plateNumber}` : ''} · {v.customer.fullName}</p>
+      <p className="mb-5 text-sm text-[var(--ejo-text-muted)]">Job Card {v.jobNumber} · {v.vehicle.description}{v.vehicle.plateNumber ? ` · ${v.vehicle.plateNumber}` : ''} · {customerName(v.customer, reveal)}</p>
 
       {sp.error ? <div className="mb-4"><FormFeedbackBanner kind="error" message={sp.error} /></div> : null}
       {sp.status === 'release-signed' ? <div className="mb-4"><FormFeedbackBanner kind="success" message="Signature saved." /></div> : null}
@@ -108,7 +111,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
           <input type="hidden" name="jobCardId" value={id} />
           <div>
             <label htmlFor="release-collected-by" className={lbl}>Name of the person collecting the vehicle</label>
-            <input id="release-collected-by" name="collectedByName" required minLength={2} maxLength={120} defaultValue={v.customer.fullName} className={input} />
+            <input id="release-collected-by" name="collectedByName" required minLength={2} maxLength={120} defaultValue={customerName(v.customer, reveal)} className={input} />
           </div>
           <fieldset className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] p-3">
             <legend className="px-1 text-sm font-semibold text-[var(--ejo-text)]">Next service reminder</legend>
@@ -128,7 +131,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
             <p className="text-sm font-medium text-[var(--ejo-text)]" data-testid="release-statement">{RELEASE_STATEMENT}</p>
             <div className="mt-2">
               <label htmlFor="release-signed-name" className={lbl}>Customer signing (optional: they can sign the printed sheet instead)</label>
-              <input id="release-signed-name" name="customerSignedName" maxLength={120} defaultValue={v.customer.fullName} className={input} />
+              <input id="release-signed-name" name="customerSignedName" maxLength={120} defaultValue={customerName(v.customer, reveal)} className={input} />
             </div>
             <div className="mt-2"><SignaturePad name="customerSignature" label="Customer signature (optional)" /></div>
           </div>

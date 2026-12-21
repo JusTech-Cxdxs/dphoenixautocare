@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
 import { guardAnyPage, allows, getPrincipal } from '@/lib/authz/server';
 import { getJobCard } from '@/lib/actions/workshop';
@@ -28,6 +30,7 @@ const stamp = (d: Date) => d.toLocaleString('en-GB', { day: 'numeric', month: 's
  * fills it in; everyone who may open the Job Card reads it.
  */
 export default async function CheckInPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; edit?: string }> }) {
+  const reveal = await canRevealPrivate();
   await guardAnyPage(['workshop.view'], '/workshop');
   const { id } = await params;
   const { error, edit } = await searchParams;
@@ -51,7 +54,7 @@ export default async function CheckInPage({ params, searchParams }: { params: Pr
 
   const values: CheckInFormValues = {
     customer: {
-      fullName: checkIn.customer.fullName, address: checkIn.customer.address ?? '', email: hasEmail(checkIn.customer.email) ? checkIn.customer.email : '',
+      fullName: customerName(checkIn.customer, reveal), address: checkIn.customer.address ?? '', email: hasEmail(checkIn.customer.email) ? checkIn.customer.email : '',
       emailLocked: hasEmail(checkIn.customer.email), phone: checkIn.customer.phone ?? '', altPhone: checkIn.customer.altPhone ?? '',
     },
     vehicle: {
@@ -85,7 +88,7 @@ export default async function CheckInPage({ params, searchParams }: { params: Pr
         </div>
       </div>
       <p className="mb-5 text-sm text-[var(--ejo-text-muted)]">
-        Job Card {jobCard.jobNumber} · {checkIn.vehicle.plateNumber || 'No plate'} · {checkIn.customer.fullName}
+        Job Card {jobCard.jobNumber} · {checkIn.vehicle.plateNumber || 'No plate'} · {customerName(checkIn.customer, reveal)}
       </p>
 
       {error ? <div className="mb-4"><FormFeedbackBanner kind="error" message={error} /></div> : null}
@@ -93,7 +96,7 @@ export default async function CheckInPage({ params, searchParams }: { params: Pr
       {editing ? (
         <CheckInForm jobCardId={id} values={values} photoCounts={photoCounts} photosReady={photoData.canAdd && photoData.storageReady && !done} />
       ) : (
-        <CheckInSummary view={checkIn} />
+        <CheckInSummary view={checkIn} reveal={reveal} />
       )}
 
       <div className="mt-5">
@@ -116,7 +119,7 @@ export default async function CheckInPage({ params, searchParams }: { params: Pr
               </p>
               <div>
                 <label className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]" htmlFor="sign-name">Name of the person signing for the vehicle</label>
-                <input id="sign-name" name="customerName" required minLength={2} className={input} defaultValue={checkIn.customerSignedName ?? checkIn.customer.fullName} />
+                <input id="sign-name" name="customerName" required minLength={2} className={input} defaultValue={checkIn.customerSignedName ?? customerName(checkIn.customer, reveal)} />
               </div>
               <SignaturePad name="customerSignature" label="Customer signature" required />
               <div>

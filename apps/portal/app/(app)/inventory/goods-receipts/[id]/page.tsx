@@ -1,3 +1,5 @@
+import { customerName, type CustomerNameFields } from '@ejo/utils/customer-name';
+import { canRevealPrivate } from '@/lib/private-customers';
 import { guardAnyPage, allows } from '@/lib/authz/server';
 import { STORE_COST_PERMISSIONS } from '@/lib/authz/catalogue';
 import { notFound } from 'next/navigation';
@@ -29,14 +31,14 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
  */
 type ReceiptWithTrace = NonNullable<Awaited<ReturnType<typeof getGoodsReceipt>>>;
 type ReceiptLine = ReceiptWithTrace['lines'][number];
-type SlipDestination = { id: string; referenceNumber: string; jobCard: { jobNumber: string; customer: { id?: string; fullName: string } } | null; vehicleService: { serviceNumber: string; customer: { id?: string; fullName: string } } | null };
+type SlipDestination = { id: string; referenceNumber: string; jobCard: { jobNumber: string; customer: { id?: string } & CustomerNameFields } | null; vehicleService: { serviceNumber: string; customer: { id?: string } & CustomerNameFields } | null };
 
-function destination(slip: SlipDestination, quantity: number, detail: string | null): GoodsReceiptLineStockTrace['issuedTo'][number] {
+function destination(slip: SlipDestination, quantity: number, detail: string | null, reveal: boolean): GoodsReceiptLineStockTrace['issuedTo'][number] {
   return {
     slipId: slip.id,
     referenceNumber: slip.referenceNumber,
     sourceNumber: slip.jobCard?.jobNumber ?? slip.vehicleService?.serviceNumber ?? null,
-    customerName: slip.jobCard?.customer.fullName ?? slip.vehicleService?.customer.fullName ?? null,
+    customerName: (slip.jobCard ? customerName(slip.jobCard.customer, reveal) : undefined) ?? (slip.vehicleService ? customerName(slip.vehicleService.customer, reveal) : undefined) ?? null,
     customerId: slip.jobCard?.customer.id ?? slip.vehicleService?.customer.id ?? null,
     quantity,
     detail,
@@ -47,7 +49,7 @@ function destination(slip: SlipDestination, quantity: number, detail: string | n
  * Where this delivery's stock went (GRN → parts request → job → customer):
  * via the batch, the serials, or the FIFO layer for a Quantity part.
  */
-function buildStockTrace(line: ReceiptLine, quantityTraces: ReceiptWithTrace['quantityTraces']): GoodsReceiptLineStockTrace {
+function buildStockTrace(line: ReceiptLine, quantityTraces: ReceiptWithTrace['quantityTraces'], reveal: boolean): GoodsReceiptLineStockTrace {
   const received = Number(line.quantityInBaseUnit);
   if (line.part.trackingType === 'BATCH') {
     const remaining = line.batches.reduce((sum: number, b: (typeof line.batches)[number]) => sum + Number(b.remainingQuantity), 0);
@@ -59,7 +61,7 @@ function buildStockTrace(line: ReceiptLine, quantityTraces: ReceiptWithTrace['qu
       issued: Math.max(0, Math.round((received - remaining) * 10000) / 10000),
       isActive: line.batches.some((b: (typeof line.batches)[number]) => b.id === activeBatchId),
       issuedTo: line.batches.flatMap((b: (typeof line.batches)[number]) =>
-        b.consumptions.map((c: (typeof b.consumptions)[number]) => destination(c.slipLine.slip, Number(c.quantityTaken), null)),
+        b.consumptions.map((c: (typeof b.consumptions)[number]) => destination(c.slipLine.slip, Number(c.quantityTaken), null, reveal)),
       ),
     };
   }
@@ -73,7 +75,7 @@ function buildStockTrace(line: ReceiptLine, quantityTraces: ReceiptWithTrace['qu
       isActive: false,
       issuedTo: issuedSerials
         .filter((sr: (typeof issuedSerials)[number]) => sr.issuedToSlipLine)
-        .map((sr: (typeof issuedSerials)[number]) => destination(sr.issuedToSlipLine!.slip, 1, `Serial ${sr.serialNumber}`)),
+        .map((sr: (typeof issuedSerials)[number]) => destination(sr.issuedToSlipLine!.slip, 1, `Serial ${sr.serialNumber}`, reveal)),
     };
   }
   const trace = quantityTraces.get(line.partId);
@@ -117,6 +119,7 @@ export default async function GoodsReceiptDetailPage({
   if (!receipt) notFound();
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
+  const reveal = await canRevealPrivate();
 
   return (
     <div className="p-8">
@@ -187,7 +190,7 @@ export default async function GoodsReceiptDetailPage({
                   lineId={line.id}
                   partId={line.part.id}
                   partNumber={line.part.partNumber}
-                  stockTrace={buildStockTrace(line, receipt.quantityTraces)}
+                  stockTrace={buildStockTrace(line, receipt.quantityTraces, reveal)}
                   partName={line.part.name}
                   baseUnitOfMeasure={line.part.baseUnitOfMeasure}
                   quantityReceivedInUnit={Number(line.quantityReceivedInUnit)}

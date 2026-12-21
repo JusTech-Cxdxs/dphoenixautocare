@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { prisma, type Prisma } from '@ejo/database';
 import { serviceCycleFrom } from '@ejo/utils';
 import { addWorkingDays } from './utils/working-days';
@@ -428,6 +430,7 @@ export function laterAnchor(current: { primaryServiceDate: Date | null } | undef
  * job card in SAP before EJO are tracked from that job card (P4).
  */
 export async function loadServiceTracking(scope: ServiceScope = {}): Promise<TrackedVehicle[]> {
+  const reveal = await canRevealPrivate();
   await backfillServiceCycleAnchors();
   const services = await prisma.vehicleService.findMany({
     where: {
@@ -495,7 +498,7 @@ export async function loadServiceTracking(scope: ServiceScope = {}): Promise<Tra
       plateNumber: s.vehicle.plateNumber,
       currentMileage: s.vehicle.mileage,
       customerId: s.customer.id,
-      customerName: s.customer.fullName,
+      customerName: customerName(s.customer, reveal),
       customerEmail: s.customer.email,
       customerPhone: s.customer.phone ?? null,
       customerAltPhone: s.customer.altPhone ?? null,

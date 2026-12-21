@@ -1,5 +1,6 @@
 'use server';
 
+import { customerName } from '@ejo/utils/customer-name';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import type { CustomerNameFields } from '@ejo/utils/customer-name';
 import { completionBlockedByRevision } from '@/lib/workshop/revisions';
@@ -253,7 +254,7 @@ async function notifyJobCardCreatorOfDecision(params: {
       to: [jobCard.createdBy], key: 'staff_update', related: { type: 'JobCard', id: params.jobCardId },
       values: {
         what: params.decision === 'APPROVED' ? `Job Card ${params.jobNumber} approved` : `Job Card ${params.jobNumber} returned for correction`,
-        details: detailsLine([['Customer', jobCard.customer.fullName], ['By', approver?.fullName ?? 'Supervisor'], ['Reason', params.rejectionReason]]),
+        details: detailsLine([['Customer', customerNameForStaffText(jobCard.customer)], ['By', approver?.fullName ?? 'Supervisor'], ['Reason', params.rejectionReason]]),
         link: `${portalUrl}/workshop/job-cards/${params.jobCardId}`,
       },
     });
@@ -1061,7 +1062,7 @@ export async function createJobCard(input: CreateJobCardInput) {
     const portalUrl = portalBaseUrl();
     await whatsAppToStaff({
       to: [created.supervisor], key: 'staff_assigned', related: { type: 'JobCard', id: created.id },
-      values: { what: `Job Card ${created.jobNumber}, to supervise`, details: detailsLine([['Customer', created.customer.fullName], ['Vehicle', vehicleText(vehicle)]]), link: `${portalUrl}/workshop/job-cards/${created.id}` },
+      values: { what: `Job Card ${created.jobNumber}, to supervise`, details: detailsLine([['Customer', customerNameForStaffText(created.customer)], ['Vehicle', vehicleText(vehicle)]]), link: `${portalUrl}/workshop/job-cards/${created.id}` },
     });
     await sendEmail(
       created.supervisor!.email,
@@ -1160,6 +1161,7 @@ async function qcPassedNow(jobCardId: string): Promise<boolean> {
  * keeps the release record. A plain move to CHECKED_OUT is refused.
  */
 export async function updateJobCardStatus(id: string, status: JobCardStatus, collectedByName?: string, reworkReason?: string, skipReason?: string, releasing = false) {
+  const reveal = await canRevealPrivate();
   const user = await requireUser();
   const jobCard = await prisma.jobCard.findUnique({
     where: { id },
@@ -1392,7 +1394,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
       const dashboardUrl = `${customerLinks(websiteUrl).jobCard(id)}`;
       const logoUrl = `${websiteUrl}/images/logo/email-logo.png`;
       const shared = {
-        customerName: jobCard.customer.fullName,
+        customerName: customerName(jobCard.customer, reveal),
         jobNumber: jobCard.jobNumber,
         vehicleDescription,
         dashboardUrl,
@@ -1473,7 +1475,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
         subject: `Ready for quality check — Job Card ${jobCard.jobNumber}`,
         heading: 'A vehicle is ready for quality check',
         intro: `The work on Job Card ${jobCard.jobNumber} is done and waiting for its quality check.`,
-        facts: [['Job Card', jobCard.jobNumber], ['Customer', jobCard.customer.fullName], ['Vehicle', [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle']],
+        facts: [['Job Card', jobCard.jobNumber], ['Customer', customerNameForStaffText(jobCard.customer)], ['Vehicle', [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle']],
         next: 'Inspect the work, then mark it Completed — or send it back for rework with the reason.',
         status: { label: 'Quality check', tone: 'info' },
         ctaLabel: 'Open the Job Card',
@@ -1693,6 +1695,7 @@ export async function rejectJobCard(jobCardId: string, reason: string, notes?: s
  * Resets approval to PENDING and clears the previous decision, as
  * assignTechnician() does for acceptance. */
 export async function reassignSupervisor(jobCardId: string, newSupervisorId: string): Promise<void> {
+  const reveal = await canRevealPrivate();
   const user = await requireUser();
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
@@ -1752,7 +1755,7 @@ export async function reassignSupervisor(jobCardId: string, newSupervisorId: str
       notice: {
         subject: `Job Card ${jobCard.jobNumber} has a new supervisor`,
         heading: 'A Job Card was given to another supervisor',
-        intro: `Job Card ${jobCard.jobNumber} (${jobCard.customer.fullName}) now has another supervisor. You no longer need to approve or supervise it.`,
+        intro: `Job Card ${jobCard.jobNumber} (${customerName(jobCard.customer, reveal)}) now has another supervisor. You no longer need to approve or supervise it.`,
         status: { label: 'Reassigned', tone: 'neutral' },
         ctaLabel: 'Open the Job Card',
       },
@@ -1773,7 +1776,7 @@ export async function reassignSupervisor(jobCardId: string, newSupervisorId: str
     const portalUrl = portalBaseUrl();
     await whatsAppToStaff({
       to: [{ id: newSupervisorId }], key: 'staff_assigned', related: { type: 'JobCard', id: jobCardId },
-      values: { what: `Job Card ${jobCard.jobNumber}, to supervise`, details: detailsLine([['Customer', jobCard.customer.fullName], ['Vehicle', vehicleText(jobCard.vehicle)]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
+      values: { what: `Job Card ${jobCard.jobNumber}, to supervise`, details: detailsLine([['Customer', customerNameForStaffText(jobCard.customer)], ['Vehicle', vehicleText(jobCard.vehicle)]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
     });
     await sendEmail(
       supervisor.email,
@@ -1886,7 +1889,7 @@ async function tellTechnicianOfAssignment(
     const portalUrl = portalBaseUrl();
     await whatsAppToStaff({
       to: [{ id: tech.id }], key: 'staff_assigned', related: { type: 'JobCard', id: jobCard.id },
-      values: { what: `Job Card ${jobCard.jobNumber}, to work on`, details: detailsLine([['Customer', jobCard.customer.fullName], ['Vehicle', vehicleText(jobCard.vehicle)], ['Supervisor', jobCard.supervisor?.fullName]]), link: `${portalUrl}/workshop/job-cards/${jobCard.id}` },
+      values: { what: `Job Card ${jobCard.jobNumber}, to work on`, details: detailsLine([['Customer', customerNameForStaffText(jobCard.customer)], ['Vehicle', vehicleText(jobCard.vehicle)], ['Supervisor', jobCard.supervisor?.fullName]]), link: `${portalUrl}/workshop/job-cards/${jobCard.id}` },
     });
     await sendEmail(
       tech.email,
@@ -1941,7 +1944,7 @@ async function notifySupervisorOfTechnicianResponse(params: {
       to: [jobCard.supervisor], key: 'staff_update', related: { type: 'JobCard', id: params.jobCardId },
       values: {
         what: params.response === 'ACCEPTED' ? `Assignment accepted on Job Card ${params.jobNumber}` : `Assignment declined on Job Card ${params.jobNumber}`,
-        details: detailsLine([['Technician', technician?.fullName ?? 'Technician'], ['Customer', jobCard.customer.fullName], ['Reason', params.rejectionReason]]),
+        details: detailsLine([['Technician', technician?.fullName ?? 'Technician'], ['Customer', customerNameForStaffText(jobCard.customer)], ['Reason', params.rejectionReason]]),
         link: `${portalUrl}/workshop/job-cards/${params.jobCardId}`,
       },
     });
@@ -2850,7 +2853,7 @@ async function sendEstimateNudge(params: {
     const portalUrl = portalBaseUrl();
     await whatsAppToStaff({
       to: [{ id: params.toUserId }], key: 'staff_update', related: { type: 'JobCard', id: params.jobCardId },
-      values: { what: `Please look at the estimate on Job Card ${jobCard.jobNumber}`, details: detailsLine([['From', fromUser?.fullName ?? 'A team member'], ['Customer', jobCard.customer.fullName], ['Note', params.note]]), link: `${portalUrl}/workshop/job-cards/${params.jobCardId}` },
+      values: { what: `Please look at the estimate on Job Card ${jobCard.jobNumber}`, details: detailsLine([['From', fromUser?.fullName ?? 'A team member'], ['Customer', customerNameForStaffText(jobCard.customer)], ['Note', params.note]]), link: `${portalUrl}/workshop/job-cards/${params.jobCardId}` },
     });
     await sendEmail(
       toUser.email,
@@ -3007,7 +3010,7 @@ export async function submitEstimateForValidation(jobCardId: string): Promise<vo
     const total = (await jobCardTotalsNow(jobCardId)).total;
     await whatsAppToStaff({
       to: [estimate.jobCard.supervisor], key: 'staff_approval', related: { type: 'JobCard', id: jobCardId },
-      values: { what: `the estimate on Job Card ${estimate.jobCard.jobNumber}, to validate`, details: detailsLine([['Customer', estimate.jobCard.customer.fullName], ['Total', nairaText(total)], ['Submitted by', submitter?.fullName]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
+      values: { what: `the estimate on Job Card ${estimate.jobCard.jobNumber}, to validate`, details: detailsLine([['Customer', customerNameForStaffText(estimate.jobCard.customer)], ['Total', nairaText(total)], ['Submitted by', submitter?.fullName]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
     });
     await sendEmail(
       estimate.jobCard.supervisor.email,
@@ -3138,7 +3141,7 @@ export async function approveEstimate(jobCardId: string): Promise<void> {
     const branchName = estimate.jobCard.branch.name;
     await whatsAppToStaff({
       to: managers.supervisors, key: 'staff_approval', related: { type: 'JobCard', id: jobCardId },
-      values: { what: `the estimate on Job Card ${estimate.jobCard.jobNumber}, for final approval`, details: detailsLine([['Customer', estimate.jobCard.customer.fullName], ['Total', nairaText(total)], ['Validated by', approver?.fullName]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
+      values: { what: `the estimate on Job Card ${estimate.jobCard.jobNumber}, for final approval`, details: detailsLine([['Customer', customerNameForStaffText(estimate.jobCard.customer)], ['Total', nairaText(total)], ['Validated by', approver?.fullName]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
     });
     for (const manager of managers.supervisors) {
       await sendEmail(
@@ -3262,7 +3265,7 @@ export async function approveEstimateAsManager(jobCardId: string, approveDiscoun
     const portalUrl = portalBaseUrl();
     await whatsAppToStaff({
       to: [estimate.jobCard.createdBy], key: 'staff_update', related: { type: 'JobCard', id: jobCardId },
-      values: { what: `The estimate on Job Card ${estimate.jobCard.jobNumber} is approved and ready to send to the customer`, details: detailsLine([['Customer', estimate.jobCard.customer.fullName], ['Total', nairaText(total)], ['Approved by', manager?.fullName ?? 'The manager']]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
+      values: { what: `The estimate on Job Card ${estimate.jobCard.jobNumber} is approved and ready to send to the customer`, details: detailsLine([['Customer', customerNameForStaffText(estimate.jobCard.customer)], ['Total', nairaText(total)], ['Approved by', manager?.fullName ?? 'The manager']]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
     });
     await sendEmail(
       estimate.jobCard.createdBy.email,
@@ -3823,7 +3826,7 @@ export async function recordPayment(
       if (!justCompletedFull) {
         await whatsAppToStaff({
           to: recipients, key: 'staff_update', related: { type: 'JobCard', id: jobCardId },
-          values: { what: `Deposit paid, work can start on Job Card ${jobCard.jobNumber}`, details: detailsLine([['Customer', jobCard.customer.fullName], ['Paid so far', formatNaira(newTotal)], ['Estimate', formatNaira(settled.totalNow)]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
+          values: { what: `Deposit paid, work can start on Job Card ${jobCard.jobNumber}`, details: detailsLine([['Customer', customerNameForStaffText(jobCard.customer)], ['Paid so far', formatNaira(newTotal)], ['Estimate', formatNaira(settled.totalNow)]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
         });
       }
       for (const recipient of recipients) {
@@ -4025,7 +4028,7 @@ export async function requestJobCardCancellation(jobCardId: string, reason: stri
     const managers = await listEligibleManagersForBranch(jobCard.branchId);
     await whatsAppToStaff({
       to: managers.supervisors, key: 'staff_approval', related: { type: 'JobCard', id: jobCardId },
-      values: { what: `a request to cancel Job Card ${jobCard.jobNumber}`, details: detailsLine([['Customer', jobCard.customer.fullName], ['Requested by', requester?.fullName], ['Reason', trimmedReason]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
+      values: { what: `a request to cancel Job Card ${jobCard.jobNumber}`, details: detailsLine([['Customer', customerNameForStaffText(jobCard.customer)], ['Requested by', requester?.fullName], ['Reason', trimmedReason]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
     });
     for (const manager of managers.supervisors) {
       await sendEmail(
@@ -4253,7 +4256,7 @@ export async function declineCancellationRequest(requestId: string, decisionNote
     const portalUrl = portalBaseUrl();
     await whatsAppToStaff({
       to: [{ id: request.requestedById }], key: 'staff_update', related: { type: 'JobCard', id: request.jobCardId },
-      values: { what: `Your request to cancel Job Card ${request.jobCard.jobNumber} was declined`, details: detailsLine([['Customer', request.jobCard.customer.fullName], ['By', decliner?.fullName ?? 'The manager'], ['Note', decisionNotes?.trim()]]), link: `${portalUrl}/workshop/job-cards/${request.jobCardId}` },
+      values: { what: `Your request to cancel Job Card ${request.jobCard.jobNumber} was declined`, details: detailsLine([['Customer', customerNameForStaffText(request.jobCard.customer)], ['By', decliner?.fullName ?? 'The manager'], ['Note', decisionNotes?.trim()]]), link: `${portalUrl}/workshop/job-cards/${request.jobCardId}` },
     });
     await sendEmail(
       requester.email,
@@ -4364,7 +4367,7 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
     const managers = await listEligibleManagersForBranch(jobCard.branchId);
     await whatsAppToStaff({
       to: managers.supervisors, key: 'staff_approval', related: { type: 'JobCard', id: jobCardId },
-      values: { what: `a request to close Job Card ${jobCard.jobNumber}`, details: detailsLine([['Customer', jobCard.customer.fullName], ['Requested by', requester?.fullName]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
+      values: { what: `a request to close Job Card ${jobCard.jobNumber}`, details: detailsLine([['Customer', customerNameForStaffText(jobCard.customer)], ['Requested by', requester?.fullName]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
     });
     for (const manager of managers.supervisors) {
       await sendEmail(
@@ -4608,7 +4611,7 @@ export async function declineCloseRequest(requestId: string, decisionNotes?: str
     const portalUrl = portalBaseUrl();
     await whatsAppToStaff({
       to: [{ id: request.requestedById }], key: 'staff_update', related: { type: 'JobCard', id: request.jobCardId },
-      values: { what: `Your request to close Job Card ${request.jobCard.jobNumber} was declined`, details: detailsLine([['Customer', request.jobCard.customer.fullName], ['By', decliner?.fullName ?? 'The manager'], ['Note', decisionNotes?.trim()]]), link: `${portalUrl}/workshop/job-cards/${request.jobCardId}` },
+      values: { what: `Your request to close Job Card ${request.jobCard.jobNumber} was declined`, details: detailsLine([['Customer', customerNameForStaffText(request.jobCard.customer)], ['By', decliner?.fullName ?? 'The manager'], ['Note', decisionNotes?.trim()]]), link: `${portalUrl}/workshop/job-cards/${request.jobCardId}` },
     });
     await sendEmail(
       requester.email,
@@ -4685,6 +4688,7 @@ export async function getWorkshopCustodySummary(search?: string): Promise<{
   readyForCollection: WorkshopCustodyEntry[];
   inService: WorkshopCustodyEntry[];
 }> {
+  const reveal = await canRevealPrivate();
   await requireUser();
   const trimmedSearch = search?.trim();
   const jobCards = await prisma.jobCard.findMany({
@@ -4741,7 +4745,7 @@ export async function getWorkshopCustodySummary(search?: string): Promise<{
     isService: boolean;
     status: string;
     readyForCollectionAt: Date | null;
-    customer: { id: string; fullName: string; phone: string | null; altPhone: string | null; customerType: string };
+    customer: { id: string; fullName: string; title: string | null; isPrivate: boolean; privateNumber: number | null; phone: string | null; altPhone: string | null; customerType: string };
     vehicle: { id: string; make: string | null; model: string | null; plateNumber: string | null; vehicleType: string | null };
     estimate: { customerNotifiedAt: Date | null } | null;
     cancellationRequests: { id: string; status: string; reason: string; decidedAt: Date | null; requestedBy: { fullName: string } }[];
@@ -4754,7 +4758,7 @@ export async function getWorkshopCustodySummary(search?: string): Promise<{
       jobNumber: jc.jobNumber,
       isService: jc.isService,
       customerId: jc.customer.id,
-      customerName: jc.customer.fullName,
+      customerName: customerName(jc.customer, reveal),
       vehicleDescription,
       status: jc.status,
       // For "Send on WhatsApp" beside the emailed reminders (no usable phone, no button).

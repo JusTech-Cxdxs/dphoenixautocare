@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { orgWhere, guardAnyPage } from '@/lib/authz/server';
 import { prisma } from '@ejo/database';
 import { durationLabel } from '@/lib/warranty-state';
@@ -18,6 +20,7 @@ import { RefineTextButton } from '@/components/enyo/RefineTextButton';
  * A second person must verify it before it covers anything.
  */
 export default async function RegisterWarrantyPage({ searchParams }: { searchParams: Promise<{ vehicleId?: string; q?: string; error?: string }> }) {
+  const reveal = await canRevealPrivate();
   await guardAnyPage(['warranty.view'], '/warranty');
   const { vehicleId, q, error } = await searchParams;
   await requireUser();
@@ -81,7 +84,7 @@ export default async function RegisterWarrantyPage({ searchParams }: { searchPar
                 className="block rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-3 hover:border-[var(--ejo-primary)]"
               >
                 <p className="text-sm font-medium text-[var(--ejo-text)]">{[m.year, m.make, m.model].filter(Boolean).join(' ') || 'Vehicle'} {m.plateNumber ? `— ${m.plateNumber}` : ''}</p>
-                <p className="text-xs text-[var(--ejo-text-muted)]">{m.customer.fullName}{m.chassisNumber ? ` · VIN ${m.chassisNumber}` : ''}</p>
+                <p className="text-xs text-[var(--ejo-text-muted)]">{customerName(m.customer, reveal)}{m.chassisNumber ? ` · VIN ${m.chassisNumber}` : ''}</p>
               </LoadingLink>
             ))}
           </div>
@@ -96,7 +99,7 @@ export default async function RegisterWarrantyPage({ searchParams }: { searchPar
               <p className="text-sm font-medium text-[var(--ejo-text)]">
                 {[vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(' ') || 'Vehicle'} {vehicle.plateNumber ? `— ${vehicle.plateNumber}` : ''}
               </p>
-              <p className="text-xs text-[var(--ejo-text-muted)]">{vehicle.customer.fullName}{vehicle.chassisNumber ? ` · VIN ${vehicle.chassisNumber}` : ' · no VIN recorded'}</p>
+              <p className="text-xs text-[var(--ejo-text-muted)]">{customerName(vehicle.customer, reveal)}{vehicle.chassisNumber ? ` · VIN ${vehicle.chassisNumber}` : ' · no VIN recorded'}</p>
               <LoadingLink href="/warranty/register" className="text-xs text-[var(--ejo-primary)] hover:underline">Choose a different vehicle</LoadingLink>
             </div>
             <div>
