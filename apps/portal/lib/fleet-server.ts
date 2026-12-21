@@ -1,3 +1,4 @@
+import { canRevealPrivate } from '@/lib/private-customers';
 import { prisma } from '@ejo/database';
 import { billingOf, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT, jobCardTotals } from '@/lib/estimate-billing';
 import { loadServiceTracking } from '@/lib/vehicle-service-cycle';
@@ -89,7 +90,7 @@ export async function loadFleetData(customerIds: string[], organisationId: strin
   for (const i of pastInvoices) out.get(i.customerId)?.past.push({ id: i.id, number: i.invoiceNumber, at: midday(i.invoiceDate), amount: num(i.amount), vehicleId: i.vehicleId });
 
   // Each vehicle's service position: the same reading as the vehicle's own page and the reminders.
-  const tracked = vehicles.length ? await loadServiceTracking({ vehicleIds: vehicles.map((v: { id: string }) => v.id) }) : [];
+  const tracked = vehicles.length ? await loadServiceTracking({ vehicleIds: vehicles.map((v: { id: string }) => v.id) }, await canRevealPrivate()) : [];
   for (const t of tracked) {
     const owner = ownerOf.get(t.vehicleId);
     if (!owner) continue;

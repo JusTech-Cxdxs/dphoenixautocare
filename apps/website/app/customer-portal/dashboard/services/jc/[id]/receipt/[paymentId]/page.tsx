@@ -29,7 +29,7 @@ export default async function CustomerReceiptPage({ params }: { params: Promise<
       jobCard: {
         select: {
           jobNumber: true,
-          vehicle: { select: { make: true, model: true, year: true, plateNumber: true } },
+          vehicle: { select: { make: true, model: true, year: true, plateNumber: true, workshopNumber: true } },
           branch: { select: { name: true, address: true, businessUnit: { select: { organisation: { select: { name: true, legalName: true, hqAddress: true, rcNumber: true, hotlines: true, email: true, vatEnabled: true, vatRate: true } } } } } },
           payments: { select: { id: true, amount: true, recordedAt: true } },
           refunds: { select: { amount: true, recordedAt: true } },
@@ -84,7 +84,7 @@ export default async function CustomerReceiptPage({ params }: { params: Promise<
         <dl className="mt-5 grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
           <div><dt className="text-[10px] font-semibold tracking-wide text-[#94A3B8]">RECEIVED FROM</dt><dd className="font-semibold">{billTo}</dd></div>
           <div><dt className="text-[10px] font-semibold tracking-wide text-[#94A3B8]">JOB CARD</dt><dd className="font-semibold">{jc.jobNumber}</dd>{jc.invoice ? <dd className="text-xs text-[#475569]">Invoice {jc.invoice.invoiceNumber}</dd> : null}</div>
-          <div><dt className="text-[10px] font-semibold tracking-wide text-[#94A3B8]">VEHICLE</dt><dd className="font-semibold">{[v.year, v.make, v.model].filter(Boolean).join(' ') || 'Your vehicle'}{v.plateNumber ? ` (${v.plateNumber})` : ''}</dd></div>
+          <div><dt className="text-[10px] font-semibold tracking-wide text-[#94A3B8]">VEHICLE</dt><dd className="font-semibold">{[v.year, v.make, v.model].filter(Boolean).join(' ') || 'Your vehicle'}{v.plateNumber ?? v.workshopNumber ? ` (${v.plateNumber ?? v.workshopNumber})` : ''}</dd></div>
           <div><dt className="text-[10px] font-semibold tracking-wide text-[#94A3B8]">PAID BY</dt><dd className="font-semibold">{METHOD[String(pay.method)] ?? String(pay.method)}</dd></div>
         </dl>
 

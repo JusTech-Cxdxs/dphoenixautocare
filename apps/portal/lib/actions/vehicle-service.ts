@@ -568,7 +568,7 @@ export type VehicleServiceHealth = {
 export async function getVehicleServiceHealth(vehicleId: string): Promise<VehicleServiceHealth | null> {
   await requireUser();
   // Shared calculation, so custody, the Service Tracker and reminders agree.
-  const [t] = await loadServiceTracking({ vehicleId });
+  const [t] = await loadServiceTracking({ vehicleId }, await canRevealPrivate());
   if (!t) return null;
   return {
     status: t.status === 'ON_TRACK' ? 'UP_TO_DATE' : t.status,
@@ -782,7 +782,7 @@ export async function listVehiclesDueForService(branchId: string): Promise<Vehic
   // Uses the shared calculation (lib/vehicle-service-cycle). A vehicle back
   // in the workshop is listed and tagged with its current visit; only
   // predictions already handled (Attend To) are left out.
-  const tracked = await loadServiceTracking({ branchId });
+  const tracked = await loadServiceTracking({ branchId }, await canRevealPrivate());
   return tracked
     .filter((t) => (t.status === 'DUE_SOON' || t.status === 'OVERDUE') && !t.attendedAt && !t.lapsed)
     .map((t) => ({
@@ -1490,7 +1490,7 @@ export async function getServiceTracker(branchId: string) {
   branchId = await branchWithinReach('workshop.job_card.view', branchId);
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
   const [vehicles, remindersLast30Days, isMasterAdmin, managers] = await Promise.all([
-    loadServiceTracking({ branchId }),
+    loadServiceTracking({ branchId }, await canRevealPrivate()),
     // Vehicles serviced at this branch: on a Vehicle Service or a service Job Card.
     prisma.serviceReminderLog.count({ where: { sentAt: { gte: since }, vehicle: { OR: [{ vehicleServices: { some: { branchId } } }, { jobCards: { some: { branchId, isService: true } } }] } } }),
     currentUserIsMasterAdmin(),
@@ -1532,7 +1532,7 @@ export async function stopTrackingVehicle(vehicleId: string, reason: string): Pr
   await seeVehicle(vehicleId, 'stopTrackingVehicle');
   const why = reason.trim();
   if (!why) throw new VehicleServiceActionError('A reason is required to stop tracking this vehicle.');
-  const [current] = await loadServiceTracking({ vehicleId });
+  const [current] = await loadServiceTracking({ vehicleId }, await canRevealPrivate());
   if (!current) throw new VehicleServiceActionError('This vehicle has no service cycle being tracked.');
   if (current.attendedAt) throw new VehicleServiceActionError('This vehicle is already not being tracked for its current cycle.');
   await markAnchorAttended(current.lastService.id, new Date());
@@ -1682,7 +1682,7 @@ export async function approveVehicleServiceCancellationRequest(requestId: string
     metadata: { withdrawn: withdrawn && (withdrawn.slips.length || withdrawn.procurements.length) ? withdrawn : undefined,  reason: request.reason, notes: decisionNotes?.trim() || undefined, ...(paid > 0 ? { refundAuthorised: Math.round(paid * 100) / 100 } : {}) },
   });
   // Cancelling stops service tracking; no reminders until a service is next completed.
-  const [tracked] = await loadServiceTracking({ vehicleId: service.vehicleId });
+  const [tracked] = await loadServiceTracking({ vehicleId: service.vehicleId }, await canRevealPrivate());
   if (tracked && !tracked.attendedAt) {
     await markAnchorAttended(tracked.lastService.id, now);
     await writeAuditLog({

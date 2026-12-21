@@ -15,7 +15,6 @@ import { customerFormValues, customerInputFrom } from './customer-form-input';
  * button again carries on from where it stopped and never makes a second customer or vehicle).
  */
 
-export type { WalkInFormState };
 
 const VEHICLE_KEYS = ['vehicleType', 'make', 'model', 'engineType', 'colour', 'plateNumber', 'noPlate', 'mileageAtCheckIn', 'visitType', 'supervisorId', 'technicianId'] as const;
 

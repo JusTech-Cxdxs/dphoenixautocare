@@ -1,5 +1,4 @@
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
-import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { prisma, type Prisma } from '@ejo/database';
 import { serviceCycleFrom } from '@ejo/utils';
@@ -430,8 +429,7 @@ export function laterAnchor(current: { primaryServiceDate: Date | null } | undef
  * Vehicle Service (the later one wins). Vehicles whose last service was a
  * job card in SAP before EJO are tracked from that job card (P4).
  */
-export async function loadServiceTracking(scope: ServiceScope = {}): Promise<TrackedVehicle[]> {
-  const reveal = await canRevealPrivate();
+export async function loadServiceTracking(scope: ServiceScope = {}, reveal = false): Promise<TrackedVehicle[]> {
   await backfillServiceCycleAnchors();
   const services = await prisma.vehicleService.findMany({
     where: {
@@ -500,9 +498,11 @@ export async function loadServiceTracking(scope: ServiceScope = {}): Promise<Tra
       currentMileage: s.vehicle.mileage,
       customerId: s.customer.id,
       customerName: customerName(s.customer, reveal),
-      customerEmail: s.customer.email,
-      customerPhone: s.customer.phone ?? null,
-      customerAltPhone: s.customer.altPhone ?? null,
+      // A private customer's contact details are not carried for a viewer who may not see them (`reveal` is passed by the caller,
+      // which knows who is asking; this file also runs in scripts and the scheduler, so it cannot ask itself).
+      customerEmail: s.customer.isPrivate && !reveal ? null : s.customer.email,
+      customerPhone: s.customer.isPrivate && !reveal ? null : s.customer.phone ?? null,
+      customerAltPhone: s.customer.isPrivate && !reveal ? null : s.customer.altPhone ?? null,
       customerIsOrganisation: s.customer.customerType === 'ORGANIZATION',
       lastService: { id: s.id, serviceNumber: s.serviceNumber, date: s.primaryServiceDate, mileage: s.primaryServiceMileage, source: s.id.startsWith('hist:') ? ('SAP' as const) : ('EJO' as const) },
       nextServiceDueOdometer: s.nextServiceDueOdometer,

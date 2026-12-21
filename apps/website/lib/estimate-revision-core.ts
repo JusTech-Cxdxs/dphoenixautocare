@@ -40,7 +40,7 @@ const REVISION_SELECT = {
         select: {
           id: true, jobNumber: true, customerId: true, createdById: true, supervisorId: true, assignedTechnicianId: true,
           customer: { select: { fullName: true } },
-          vehicle: { select: { make: true, model: true, year: true, plateNumber: true } },
+          vehicle: { select: { make: true, model: true, year: true, plateNumber: true, workshopNumber: true } },
           branch: { select: { name: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true } } } } } },
         },
       },
@@ -71,7 +71,7 @@ function viewOf(r: RevisionRow): RevisionView {
   return {
     revisionId: r.id, number: r.number, reason: r.reason,
     organisationName: jc.branch.businessUnit.organisation.name, branchName: jc.branch.name, jobNumber: jc.jobNumber,
-    vehicle: [jc.vehicle.year, jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ') || 'Your vehicle', plate: jc.vehicle.plateNumber,
+    vehicle: [jc.vehicle.year, jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ') || 'Your vehicle', plate: jc.vehicle.plateNumber ?? jc.vehicle.workshopNumber,
     lines: r.lines.map((l) => ({ id: l.id, group: groupOf(String(l.type)), description: l.description, quantity: Number(l.exactQuantity), unitOfMeasure: l.unitOfMeasure, amount: Number(l.amount) })),
     removals,
     added: r.lines.reduce((s, l) => s + kobo(l.amount), 0) / 100,

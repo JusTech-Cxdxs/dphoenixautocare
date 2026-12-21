@@ -26,6 +26,8 @@ test("a 'use server' file exports only async functions and types", () => {
       const text = readFileSync(f, 'utf8');
       if (!/^\s*(\/\*[\s\S]*?\*\/\s*)?['"]use server['"]/.test(text)) continue;
       for (const m of text.matchAll(/^export\s+(const|let|var|class|enum|function)\b(?!\s*\*)(.*)$/gm)) offenders.push(`${f.slice(PORTAL.length)}: ${m[0].slice(0, 80)}`);
+      // A re-export (`export { x }`, `export type { T }`) is read as a value by Next's server-action check.
+      for (const m of text.matchAll(/^export\s+(type\s*)?\{.*$/gm)) offenders.push(`${f.slice(PORTAL.length)}: ${m[0].slice(0, 80)}`);
       for (const m of text.matchAll(/^export default\b.*$/gm)) if (!/async/.test(m[0])) offenders.push(`${f.slice(PORTAL.length)}: ${m[0].slice(0, 80)}`);
     }
   }

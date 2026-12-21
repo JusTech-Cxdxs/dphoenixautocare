@@ -34,7 +34,7 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
       // Stage 4: approved credit notes lower what is owed (the invoice itself never changes).
       creditNotes: { where: { status: 'APPROVED' }, orderBy: { decidedAt: 'asc' }, select: { creditNoteNumber: true, amount: true } },
       branch: { select: { name: true, address: true, hotlines: true, bankName: true, bankAccountName: true, bankAccountNumber: true } },
-      jobCard: { select: { jobNumber: true, mileageAtCheckIn: true, vehicle: { select: { make: true, model: true, year: true, plateNumber: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } },
+      jobCard: { select: { jobNumber: true, mileageAtCheckIn: true, vehicle: { select: { make: true, model: true, year: true, plateNumber: true, workshopNumber: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } },
     },
   });
   if (!inv) notFound();
@@ -80,7 +80,7 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
           <div><dt className="text-[10px] font-semibold tracking-wide text-[#94A3B8]">BILL TO</dt><dd className="font-semibold">{billTo}</dd>{billTo !== me.fullName ? <dd className="text-xs text-[#475569]">Attn: {me.fullName}</dd> : null}{me.phone ? <dd className="text-xs text-[#475569]">{me.phone}</dd> : null}</div>
           <div><dt className="text-[10px] font-semibold tracking-wide text-[#94A3B8]">JOB CARD</dt><dd className="font-semibold">{inv.jobCard.jobNumber}</dd>{vatRate > 0 && inv.vatNumber ? <dd className="text-xs text-[#475569]">Tax ID (TIN): {inv.vatNumber}</dd> : null}</div>
           <div><dt className="text-[10px] font-semibold tracking-wide text-[#94A3B8]">VEHICLE</dt><dd className="font-semibold">{[v.year, v.make, v.model].filter(Boolean).join(' ') || 'Your vehicle'}</dd></div>
-          <div><dt className="text-[10px] font-semibold tracking-wide text-[#94A3B8]">PLATE NO. / MILEAGE</dt><dd className="font-semibold">{[v.plateNumber ?? '—', inv.jobCard.mileageAtCheckIn != null ? `${inv.jobCard.mileageAtCheckIn.toLocaleString('en-NG')} km` : null].filter(Boolean).join(' · ')}</dd></div>
+          <div><dt className="text-[10px] font-semibold tracking-wide text-[#94A3B8]">PLATE NO. / MILEAGE</dt><dd className="font-semibold">{[v.plateNumber ?? v.workshopNumber ?? '—', inv.jobCard.mileageAtCheckIn != null ? `${inv.jobCard.mileageAtCheckIn.toLocaleString('en-NG')} km` : null].filter(Boolean).join(' · ')}</dd></div>
         </dl>
 
         <table className="mt-6 w-full border-collapse text-sm">

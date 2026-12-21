@@ -57,7 +57,7 @@ export const LINK_PROBLEM: Record<Exclude<AnswerOutcome, { ok: true }>['reason']
 const JOB_SELECT = {
   id: true, status: true, jobNumber: true, branchId: true, customerId: true, createdById: true, supervisorId: true, workStartedAt: true,
   customer: { select: { fullName: true, customerType: true } },
-  vehicle: { select: { make: true, model: true, year: true, plateNumber: true } },
+  vehicle: { select: { make: true, model: true, year: true, plateNumber: true, workshopNumber: true } },
   branch: { select: { name: true, hotlines: true, bankName: true, bankAccountName: true, bankAccountNumber: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, hotlines: true, vatEnabled: true, vatRate: true, depositRequired: true, depositPercent: true } } } } } },
   payments: { select: { amount: true } },
   refunds: { select: { amount: true } },
@@ -119,7 +119,7 @@ export async function viewApprovalLink(token: string, now = new Date()): Promise
     branchName: jc.branch.name,
     jobNumber: jc.jobNumber,
     vehicle: [jc.vehicle.year, jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ') || 'Your vehicle',
-    plate: jc.vehicle.plateNumber,
+    plate: jc.vehicle.plateNumber ?? jc.vehicle.workshopNumber,
     figures: estimateFigures(jc),
     mayPay: mayPayFirst(jc),
   };

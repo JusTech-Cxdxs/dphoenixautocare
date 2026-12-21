@@ -19,7 +19,7 @@ export default async function VehiclePage({ params }: { params: Promise<{ id: st
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) notFound();
   const v = await prisma.customerVehicle.findFirst({
     where: { id, customerId: me.id },
-    select: { id: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true, engineType: true, mileage: true, vehicleType: true, createdAt: true },
+    select: { id: true, make: true, model: true, year: true, plateNumber: true, workshopNumber: true, chassisNumber: true, engineType: true, mileage: true, vehicleType: true, createdAt: true },
   });
   if (!v) notFound();
   // Warranties are read and shown only while the warranty module is on (lib/edition.ts).
@@ -42,7 +42,7 @@ export default async function VehiclePage({ params }: { params: Promise<{ id: st
           <div className="min-w-0 flex-1">
             <h1 className="break-words text-2xl font-bold tracking-tight text-[var(--ejo-text)] sm:text-3xl">{vehicleLabel(v)}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              {v.plateNumber ? <p className="inline-flex whitespace-nowrap rounded-md border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-2 py-0.5 font-mono text-sm font-semibold tracking-wider text-[var(--ejo-text)]">{v.plateNumber}</p> : null}
+              {v.plateNumber ?? v.workshopNumber ? <p className="inline-flex whitespace-nowrap rounded-md border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-2 py-0.5 font-mono text-sm font-semibold tracking-wider text-[var(--ejo-text)]">{v.plateNumber ?? v.workshopNumber}</p> : null}
               {custody ? <Badge tone="progress">With us now</Badge> : <Badge tone="neutral">With you</Badge>}
             </div>
           </div>
