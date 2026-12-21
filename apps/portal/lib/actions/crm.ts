@@ -713,13 +713,13 @@ export async function removeCustomerAddress(addressId: string): Promise<void> {
 }
 
 // Contact people (mainly for organisations — e.g. the fleet manager).
-export type ContactInput = { name: string; role?: string; phone?: string; email?: string };
+export type ContactInput = { title?: string; name: string; role?: string; phone?: string; email?: string };
 
 function cleanContact(c: ContactInput) {
   const email = c.email?.trim() ? cleanEmail(c.email) : null;
   const phone = cleanPhone(c.phone, { required: false, label: 'Contact phone' });
   if (!email && !phone) throw new CrmError('Give the contact person a phone number or an email address.');
-  return { name: cleanName(c.name, 'Contact name'), role: cleanOptional(c.role, 60, 'Role'), phone, email };
+  return { title: cleanTitle(c.title), name: cleanName(c.name, 'Contact name'), role: cleanOptional(c.role, 60, 'Role'), phone, email };
 }
 
 export async function addCustomerContact(customerId: string, input: ContactInput): Promise<void> {

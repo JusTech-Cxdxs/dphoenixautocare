@@ -23,6 +23,7 @@ import { Chip, Empty, Kpi, NoticeBox, Section, type Notice } from '@/components/
 import { SpendChart } from '@/components/crm/LazyCrmCharts';
 import { EditCustomerForm } from '@/components/crm/EditCustomerForm';
 import { titledName, privateLabel, privateRef } from '@ejo/utils/customer-name';
+import { TitleInput } from '@/components/crm/CustomerFields';
 import { setCustomerPrivateFormAction, setPrivateRemindersFormAction } from '@/lib/actions/crm-form-handlers';
 import { RefineTextButton } from '@/components/enyo/RefineTextButton';
 import { ExportAction } from '@/components/ExportAction';
@@ -571,6 +572,7 @@ function ContactsTab({ data }: { data: Data }) {
   );
   const ContactFields = ({ p }: { p?: Data['contacts'][number] }) => (
     <div className="grid gap-2 sm:grid-cols-2">
+      <TitleInput id="crm-customers-contact-title" label="Title" defaultValue={p?.title ?? ''} />
       <div><label htmlFor="crm-customers-name" className={labelCls}>Name <span className="text-[var(--ejo-error)]">*</span></label><input id="crm-customers-name" name="name" required maxLength={120} defaultValue={p?.name ?? ''} className={field} /></div>
       <div><label htmlFor="crm-customers-role" className={labelCls}>Role</label><input id="crm-customers-role" name="role" maxLength={60} defaultValue={p?.role ?? ''} placeholder="e.g. Fleet manager" className={field} /></div>
       <div><label htmlFor="crm-customers-phone" className={labelCls}>Phone</label><input id="crm-customers-phone" name="phone" type="tel" maxLength={20} pattern="\+?[0-9 ]{7,20}" title="Digits, spaces and a leading + (7–20 characters)" defaultValue={p?.phone ?? ''} className={field} /></div>
@@ -636,7 +638,7 @@ function ContactsTab({ data }: { data: Data }) {
                 <div className="flex items-start gap-3">
                   <Avatar name={p.name} size={36} />
                   <div className="min-w-0">
-                    <p className="font-medium text-[var(--ejo-text)]">{p.name}{p.role ? <span className="font-normal text-[var(--ejo-text-muted)]"> · {p.role}</span> : null}</p>
+                    <p className="font-medium text-[var(--ejo-text)]">{titledName({ title: p.title, fullName: p.name })}{p.role ? <span className="font-normal text-[var(--ejo-text-muted)]"> · {p.role}</span> : null}</p>
                     <p className="break-all text-xs text-[var(--ejo-text-muted)]">{p.phone ? <a href={tel(p.phone)} className="hover:text-[var(--ejo-primary)]">{p.phone}</a> : null}{p.phone && p.email ? ' · ' : ''}{p.email ? <a href={`mailto:${p.email}`} className="hover:text-[var(--ejo-primary)]">{p.email}</a> : null}</p>
                   </div>
                 </div>

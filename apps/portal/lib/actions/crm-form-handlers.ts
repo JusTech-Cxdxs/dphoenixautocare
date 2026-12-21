@@ -83,7 +83,7 @@ export async function sendCustomerSetPasswordLinkFormAction(f: FormData) {
 }
 
 const addressOf = (f: FormData) => ({ label: str(f, 'label'), line1: str(f, 'line1'), line2: str(f, 'line2'), city: str(f, 'city'), state: str(f, 'state'), country: str(f, 'country') });
-const contactOf = (f: FormData) => ({ name: str(f, 'name'), role: str(f, 'role'), phone: str(f, 'phone'), email: str(f, 'email') });
+const contactOf = (f: FormData) => ({ title: str(f, 'title'), name: str(f, 'name'), role: str(f, 'role'), phone: str(f, 'phone'), email: str(f, 'email') });
 
 export async function customerAddressFormAction(f: FormData) {
   const id = str(f, 'customerId');

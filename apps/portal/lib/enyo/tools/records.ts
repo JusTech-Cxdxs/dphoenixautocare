@@ -5,7 +5,7 @@
  * fences by branch and organisation exactly as the pages do. A record the
  * person may not see is reported as "not found", never as "exists".
  */
-import { canRevealPrivate } from '@/lib/private-customers';
+import { canRevealPrivate, withoutPrivateCustomers } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { prisma } from '@ejo/database';
 import { lineQuantity, quantityText } from '@ejo/utils/billing';
@@ -256,7 +256,7 @@ export const recordTools: StaffTool[] = [
       const plate = raw.toUpperCase().replace(/\s+/g, ' ');
       const vin = raw.toUpperCase().replace(/\s+/g, '');
       const vehicle = await prisma.customerVehicle.findFirst({
-        where: { customer: await orgWhere(), OR: [{ plateNumber: { equals: plate, mode: 'insensitive' } }, { plateNumber: { equals: vin, mode: 'insensitive' } }, { chassisNumber: { equals: vin, mode: 'insensitive' } }] },
+        where: { customer: await orgWhere(), ...(await withoutPrivateCustomers()), OR: [{ plateNumber: { equals: plate, mode: 'insensitive' } }, { plateNumber: { equals: vin, mode: 'insensitive' } }, { chassisNumber: { equals: vin, mode: 'insensitive' } }] },
         select: { id: true, plateNumber: true, chassisNumber: true, make: true, model: true, year: true, mileage: true, engineType: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
       });
       if (!vehicle) return nothing('No vehicle of this organisation has that plate or VIN.');

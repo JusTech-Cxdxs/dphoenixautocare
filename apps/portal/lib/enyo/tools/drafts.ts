@@ -5,7 +5,7 @@
  * supervisor, checks everything and presses "Open Job Card" themselves.
  */
 import { customerName, type CustomerNameFields } from '@ejo/utils/customer-name';
-import { canRevealPrivate } from '@/lib/private-customers';
+import { canRevealPrivate, withoutPrivateCustomers } from '@/lib/private-customers';
 import { prisma } from '@ejo/database';
 import { allows, orgWhere } from '@/lib/authz/server';
 import { listVehiclesForCustomer, searchCustomers } from '@/lib/actions/workshop';
@@ -45,7 +45,7 @@ export const draftTools: StaffTool[] = [
       let vehicle: { id: string; plateNumber: string | null; chassisNumber: string | null; make: string | null; model: string | null; year: number | null; vehicleType: string | null } | null = null;
       if (plate) {
         const v = await prisma.customerVehicle.findFirst({
-          where: { customer: await orgWhere(), OR: [{ plateNumber: { equals: plate.replace(/\s+/g, ' '), mode: 'insensitive' } }, { chassisNumber: { equals: plate.replace(/\s+/g, ''), mode: 'insensitive' } }] },
+          where: { customer: await orgWhere(), ...(await withoutPrivateCustomers()), OR: [{ plateNumber: { equals: plate.replace(/\s+/g, ' '), mode: 'insensitive' } }, { chassisNumber: { equals: plate.replace(/\s+/g, ''), mode: 'insensitive' } }] },
           select: { id: true, plateNumber: true, chassisNumber: true, make: true, model: true, year: true, vehicleType: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } },
         });
         if (v) { vehicle = v; customer = v.customer; }
