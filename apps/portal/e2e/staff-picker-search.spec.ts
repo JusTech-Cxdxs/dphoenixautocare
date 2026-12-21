@@ -30,6 +30,10 @@ test.beforeAll(async () => {
     });
     if (p === TECH) techId = u.id;
   }
+  // The technician picker lists people by their Technician role only (a staff record's role is chosen, never typed):
+  // the person to find holds that role, the other does not.
+  const techRole = await db().role.findUniqueOrThrow({ where: { organisationId_slug: { organisationId: org.id, slug: 'technician' } }, select: { id: true } });
+  await db().userRole.upsert({ where: { userId_roleId: { userId: techId, roleId: techRole.id } }, create: { userId: techId, roleId: techRole.id }, update: {} });
   plate = (await freshVehicle('PICK')).plate;
 });
 test.afterAll(async () => {

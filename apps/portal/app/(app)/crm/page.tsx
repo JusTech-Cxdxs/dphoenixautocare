@@ -88,7 +88,7 @@ export default async function CrmHubPage({ searchParams }: { searchParams: Promi
         <Kpi icon="activity" label="Active · 90 days" value={k.active90} hint="Visited in the last 90 days" href={qs({ sort: 'last_visit', page: undefined })} delay={40} />
         <Kpi icon="spark" label="New this month" value={k.newThisMonth} hint="Registered since the 1st" href={qs({ sort: 'recent', page: undefined })} delay={80} />
         <Kpi icon="key" label="Portal access" value={k.withPortal} hint={`${k.signedIn} have signed in`} href={qs({ portal: 'signed_in', page: undefined })} delay={120} />
-        <Kpi icon="alert" label="Profile gaps" value={k.profileGaps} tone={k.profileGaps ? 'warning' : undefined} hint="Missing primary address or phone" href={qs({ gaps: 'yes', page: undefined })} delay={160} />
+        <Kpi icon="alert" label="Profile gaps" value={k.profileGaps} tone={k.profileGaps ? 'warning' : undefined} hint="Missing a phone number" href={qs({ gaps: 'yes', page: undefined })} delay={160} />
         <Kpi icon="wallet" label="Spend this year" value={k.spendThisYear} format="naira" hint="Paid, net of refunds" href={qs({ sort: 'spend', page: undefined })} delay={200} />
       </div>
 
@@ -101,7 +101,7 @@ export default async function CrmHubPage({ searchParams }: { searchParams: Promi
                   <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--ejo-primary)]/10 text-[var(--ejo-primary)]"><CrmIcon name="plus" size={18} /></span>
                   <span>
                     <span className="block text-sm font-semibold text-[var(--ejo-text)]">Register a customer</span>
-                    <span className="block text-xs text-[var(--ejo-text-muted)]">Primary address and phone required · welcome email with a set-password link</span>
+                    <span className="block text-xs text-[var(--ejo-text-muted)]">A phone is all that is needed · a welcome email with a set-password link when there is an email</span>
                   </span>
                 </span>
                 <span className="text-[var(--ejo-text-muted)] transition-transform group-open:rotate-45" aria-hidden="true">＋</span>

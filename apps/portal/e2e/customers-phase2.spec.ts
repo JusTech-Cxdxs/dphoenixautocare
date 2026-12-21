@@ -42,7 +42,13 @@ test.afterAll(async () => {
 async function readyForm(page: Page) {
   await page.goto('/crm?register=1');
   const form = page.locator('#register');
-  await expect(form).toBeVisible();
+  // (a page that is still fading in can briefly hold the old and the new copy: wait until one copy holds still)
+  await expect(async () => {
+    await expect(form).toHaveCount(1);
+    await page.waitForTimeout(700);
+    await expect(form).toHaveCount(1);
+    await expect(form).toBeVisible();
+  }).toPass({ timeout: 30_000 });
   return form;
 }
 
@@ -104,7 +110,7 @@ test('an individual with a title and no email: registered, no portal account, no
   await register(second);
   await page.waitForURL(/\/crm\/customers\/[^/?]+\?status=registered/);
   const mail = await latestMail(request, email, /Welcome/);
-  expect(mail.html).toContain(`Dear Chief Adaeze Nwosu${TAG},`.replace(/\s+/g, ' '));
+  expect(mail.html, "the greeting uses the title and the surname").toContain(`Dear Chief Nwosu${TAG},`);
 });
 
 test('an untitled customer is greeted by the first name', async ({ page, request }) => {

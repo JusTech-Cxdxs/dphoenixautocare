@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { allows } from '@/lib/authz/server';
 import { friendlyError } from '@/lib/errors';
 import { createJobCard, createVehicle, findOrCreateCustomer, requireUser } from './workshop';
+import type { WalkInFormState } from '@/lib/walk-in-state';
 import { customerFormValues, customerInputFrom } from './customer-form-input';
 
 /**
@@ -14,17 +15,7 @@ import { customerFormValues, customerInputFrom } from './customer-form-input';
  * button again carries on from where it stopped and never makes a second customer or vehicle).
  */
 
-export type WalkInFormState = {
-  error: string | null;
-  /** What was typed, so a failed step does not lose it. */
-  values: Record<string, string>;
-  complaints: string[];
-  /** Already saved by an earlier press of the button. */
-  savedCustomerId: string;
-  savedVehicleId: string;
-};
-
-export const WALK_IN_EMPTY: WalkInFormState = { error: null, values: {}, complaints: [], savedCustomerId: '', savedVehicleId: '' };
+export type { WalkInFormState };
 
 const VEHICLE_KEYS = ['vehicleType', 'make', 'model', 'engineType', 'colour', 'plateNumber', 'noPlate', 'mileageAtCheckIn', 'visitType', 'supervisorId', 'technicianId'] as const;
 

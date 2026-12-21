@@ -1,7 +1,8 @@
 'use client';
 
 import { useActionState, useEffect, useRef, useState, type ReactNode } from 'react';
-import { walkInAction, WALK_IN_EMPTY, type WalkInFormState } from '@/lib/actions/walk-in';
+import { walkInAction } from '@/lib/actions/walk-in';
+import { WALK_IN_EMPTY, type WalkInFormState } from '@/lib/walk-in-state';
 import { listEligibleSupervisorsForVehicleType, type EligibleSupervisor } from '@/lib/actions/workshop';
 import { SubmitButton } from '@/components/SubmitButton';
 import { FormPendingOverlay } from '@/components/FormPendingOverlay';
