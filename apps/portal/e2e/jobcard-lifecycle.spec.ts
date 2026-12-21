@@ -309,7 +309,7 @@ test('quality check → completed → ready; balance paid; close approved; vehic
   await expect(page.getByRole('button', { name: 'Check out vehicle' })).toHaveCount(0);
   await expect(page.getByTestId('status-release-link')).toHaveCount(0);
   await open(page, `${S.url}/release`);
-  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: "You don't have access to this page" })).toBeVisible();
 
   // The MD is switched on for this step only, so the other specs' counts of who is told stay as they were.
   await db().user.updateMany({ where: { email: LIFE_MD.email }, data: { isActive: true } });
