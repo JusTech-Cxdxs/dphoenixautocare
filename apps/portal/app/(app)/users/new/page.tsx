@@ -1,4 +1,4 @@
-import { guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { rolesForNewStaff, staffPlacementOptions } from '@/lib/actions/users-admin';
 import { ROLE_DESCRIPTIONS } from '@/lib/authz/catalogue';
 import { AddStaffForm } from '@/components/AddStaffForm';
@@ -13,7 +13,8 @@ export const metadata = { title: 'Add a staff member' };
  * people, nothing drawn over it.
  */
 export default async function AddStaffPage() {
-  await guardPage('admin.users.manage', '/users');
+  const refused = await layoutGuard('admin.users.manage', '/users');
+  if (refused) return refused;
   const [roles, placement] = await Promise.all([rolesForNewStaff(), staffPlacementOptions()]);
   const branchName = new Map(placement.branches.map((b) => [b.id, b.name]));
   const next: { icon: 'badge' | 'mail' | 'key' | 'history'; title: string; text: string }[] = [

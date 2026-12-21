@@ -1,5 +1,5 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
-import { guardPage } from '@/lib/authz/server';
 import { getFleetVehicles } from '@/lib/actions/fleet';
 import { naira, type Tone } from '@/lib/crm';
 import { DUE_LABEL, VEHICLE_SHOWS, VEHICLE_SHOW_LABEL, VEHICLE_SORTS, VEHICLE_SORT_LABEL, dueText, isVehicleShow, isVehicleSort, lastServiceText, nextDueText, type DueStatus, type VehicleShow, type VehicleSort } from '@/lib/fleet';
@@ -24,7 +24,8 @@ type Search = { show?: string | string[]; company?: string | string[]; q?: strin
  * works without JavaScript too.
  */
 export default async function FleetVehiclesPage({ searchParams }: { searchParams: Promise<Search> }) {
-  await guardPage('crm.view', '/fleet');
+  const refused = await layoutGuard('crm.view', '/fleet');
+  if (refused) return refused;
   const sp = await searchParams;
   const show: VehicleShow = isVehicleShow(one(sp.show)) ? (one(sp.show) as VehicleShow) : 'all';
   const sort: VehicleSort = isVehicleSort(one(sp.sort)) ? (one(sp.sort) as VehicleSort) : 'attention';

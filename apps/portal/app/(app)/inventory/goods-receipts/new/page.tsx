@@ -1,4 +1,5 @@
-import { allows, guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { allows } from '@/lib/authz/server';
 import { OrgTrail } from '@/components/OrgTrail';
 import { listPartsPage, getStoreBranchId } from '@/lib/actions/store';
 import { recordGoodsReceiptFormAction } from '@/lib/actions/store-form-handlers';
@@ -16,7 +17,8 @@ export default async function NewGoodsReceiptPage({
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
-  await guardAnyPage(['store.grn.record'], '/inventory/goods-receipts/new');
+  const refused = await layoutGuardAny(['store.grn.record'], '/inventory/goods-receipts/new');
+  if (refused) return refused;
   const { error } = await searchParams;
   const branchId = await getStoreBranchId();
   const [paged, canRecord] = await Promise.all([listPartsPage(branchId, undefined, 1), allows('store.grn.record', { branchId })]);

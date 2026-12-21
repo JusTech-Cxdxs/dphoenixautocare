@@ -1,4 +1,4 @@
-import { guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { listWarrantyPolicies, listWarrantyProviders, getWarrantyRoles, searchWarrantyProviderOptions, loadWarrantyProviderOptions, type PolicyStateFilter } from '@/lib/actions/warranty';
 import { SearchableSelect } from '@/components/SearchableSelect';
 import { PolicyCoverageFields } from '@/components/PolicyCoverageFields';
@@ -44,7 +44,8 @@ export default async function WarrantyPoliciesPage({
 }: {
   searchParams: Promise<{ status?: string; error?: string; created?: string; q?: string; state?: string; kind?: string }>;
 }) {
-  await guardAnyPage(['warranty.view'], '/warranty');
+  const refused = await layoutGuardAny(['warranty.view'], '/warranty');
+  if (refused) return refused;
   const { status, error, created, q, state: rawState, kind: rawKind } = await searchParams;
   const state = (['active', 'inactive', 'sample', 'archived'] as const).includes(rawState as never) ? (rawState as PolicyStateFilter) : undefined;
   const kind = rawKind === 'ASSET' || rawKind === 'PART' ? rawKind : undefined;

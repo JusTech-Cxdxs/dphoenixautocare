@@ -1,5 +1,6 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { notFound } from 'next/navigation';
-import { guardPage, getPrincipal } from '@/lib/authz/server';
+import { getPrincipal } from '@/lib/authz/server';
 import { listRoleHolders, listRolesForEditor } from '@/lib/actions/roles';
 import { grantRolePermissionFormAction, revokeRolePermissionFormAction } from '@/lib/actions/roles-form-handlers';
 import { APPROVAL_PERMISSIONS, PERMISSIONS, ROLE_DESCRIPTIONS, ROLE_GRANTS, SCOPE_WORDS, isPlatformOnlyKey, type PermissionKey } from '@/lib/authz/catalogue';
@@ -39,7 +40,8 @@ function Grouped({ keys, scope }: { keys: PermissionKey[]; scope: (k: Permission
  * permission is behind "Change permissions" — read first, changed on purpose.
  */
 export default async function RolePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ edit?: string; error?: string; status?: string }> }) {
-  await guardPage('admin.roles.manage', '/roles');
+  const refused = await layoutGuard('admin.roles.manage', '/roles');
+  if (refused) return refused;
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const roles = await listRolesForEditor();
   const r = roles.find((x) => x.id === id);

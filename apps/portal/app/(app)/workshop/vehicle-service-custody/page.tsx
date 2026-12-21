@@ -1,6 +1,7 @@
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { OrgTrail } from '@/components/OrgTrail';
-import { allows, guardAnyPage } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
 import { getVehicleServiceCustodySummary, type VehicleDueForService } from '@/lib/actions/vehicle-service';
 import { getWorkshopBranchId } from '@/lib/workshop-core';
 import { attendToOverdueVehicleFormAction, sendVehicleServiceCollectionReminderFormAction, sendManualServiceReminderFormAction, sendVehicleServiceCancelledCollectionNoticeFormAction } from '@/lib/actions/vehicle-service-form-handlers';
@@ -35,7 +36,7 @@ const REMINDER_STAGE_LABEL: Record<number, string> = { 1: '1st — Friendly', 2:
 /** One Due Soon / Overdue vehicle — shared by both sections. A vehicle
  * back in the workshop is still shown, named with the visit it's in on,
  * and is never offered a reminder (the customer is already here). */
-function DueEntryCard({ entry, canSeeCustomers = false }: { entry: VehicleDueForService; canSeeCustomers?: boolean }) {
+function DueEntryCard({ entry, canSeeCustomers = false, canNotify = false }: { entry: VehicleDueForService; canSeeCustomers?: boolean; canNotify?: boolean }) {
   const overdue = entry.status === 'OVERDUE';
   const remaining = [
     entry.kmRemaining !== null ? (entry.kmRemaining <= 0 ? `${Math.abs(entry.kmRemaining).toLocaleString('en-NG')} km over` : `${entry.kmRemaining.toLocaleString('en-NG')} km left`) : null,
@@ -70,7 +71,7 @@ function DueEntryCard({ entry, canSeeCustomers = false }: { entry: VehicleDueFor
               <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${overdue ? 'bg-[var(--ejo-error)]/15 text-[var(--ejo-error)]' : 'bg-[var(--ejo-warning)]/15 text-[var(--ejo-warning)]'}`}>
                 {overdue ? 'Overdue' : 'Due Soon'}
               </span>
-              {entry.reminderDue ? (
+              {canNotify && entry.reminderDue ? (
                 <form action={sendManualServiceReminderFormAction}>
                   <FormPendingOverlay />
                   <input type="hidden" name="vehicleId" value={entry.vehicleId} />
@@ -112,7 +113,8 @@ export default async function VehicleServiceCustodyPage({
 }: {
   searchParams: Promise<{ filter?: string; q?: string; status?: string; error?: string; type?: string }>;
 }) {
-  await guardAnyPage(['workshop.view'], '/workshop');
+  const refused = await layoutGuardRoute('/workshop/vehicle-service-custody');
+  if (refused) return refused;
   const { filter, q, status, error, type: rawType } = await searchParams;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
@@ -471,7 +473,7 @@ export default async function VehicleServiceCustodyPage({
           ) : (
             <div className="space-y-3">
               {summary.dueSoon.map((entry: (typeof summary.dueSoon)[number]) => (
-                <DueEntryCard key={entry.vehicleId} entry={entry} canSeeCustomers={canSeeCustomers} />
+                <DueEntryCard key={entry.vehicleId} entry={entry} canSeeCustomers={canSeeCustomers} canNotify={canNotify} />
               ))}
             </div>
           )}
@@ -486,7 +488,7 @@ export default async function VehicleServiceCustodyPage({
           ) : (
             <div className="space-y-3">
               {summary.overdue.map((entry: (typeof summary.overdue)[number]) => (
-                <DueEntryCard key={entry.vehicleId} entry={entry} canSeeCustomers={canSeeCustomers} />
+                <DueEntryCard key={entry.vehicleId} entry={entry} canSeeCustomers={canSeeCustomers} canNotify={canNotify} />
               ))}
             </div>
           )}

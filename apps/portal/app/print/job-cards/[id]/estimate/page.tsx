@@ -1,3 +1,5 @@
+import { allows } from '@/lib/authz/server';
+import { printGuard } from '@/lib/authz/print-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
@@ -35,6 +37,9 @@ export default async function PrintJobCardEstimatePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ variant?: string }>;
 }) {
+  const refused = await printGuard({ all: ['workshop.job_card.money'] }, '/print/job-cards/estimate');
+  if (refused) return refused;
+  const mayContact = await allows('workshop.customer.contact');
   const reveal = await canRevealPrivate();
   const { id } = await params;
   const { variant } = await searchParams;
@@ -67,7 +72,7 @@ export default async function PrintJobCardEstimatePage({
       logoUrl={`${portalUrl}/images/logo/logo.png`}
       kindLabel="Job Card"
       referenceNumber={jobCard.jobNumber}
-      customer={{ name: customerName(jobCard.customer, reveal), address: jobCard.customer.address, phone: jobCard.customer.phone, email: jobCard.customer.email }}
+      customer={{ name: customerName(jobCard.customer, reveal), address: mayContact ? jobCard.customer.address : null, phone: mayContact ? jobCard.customer.phone : null, email: mayContact ? jobCard.customer.email : null }}
       vehicle={{
         summary: [jobCard.vehicle.year, jobCard.vehicle.make, jobCard.vehicle.model, jobCard.vehicle.engineType].filter(Boolean).join(' ') || 'No vehicle details on file',
         plateNumber: vehicleTag(jobCard.vehicle, reveal),

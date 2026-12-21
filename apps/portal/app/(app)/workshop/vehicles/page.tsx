@@ -1,8 +1,9 @@
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { FormJumpLink } from '@/components/ui/FormJumpLink';
 import { SOURCE_PARAMS } from '@/lib/source-filter';
 import { SourceFilterBar } from '@/components/SourceFilterBar';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
-import { guardAnyPage, allows } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
 import { OrgTrail } from '@/components/OrgTrail';
 import { LoadingLink } from '@/components/LoadingLink';
 import { listAllVehicles } from '@/lib/actions/workshop';
@@ -30,7 +31,9 @@ export default async function WorkshopVehiclesPage({
 }: {
   searchParams: Promise<{ q?: string; type?: string; status?: string; error?: string; binned?: string } & Partial<Record<(typeof SOURCE_PARAMS)[number], string>>>;
 }) {
-  await guardAnyPage(['workshop.view'], '/workshop');
+  const refused = await layoutGuardRoute('/workshop/vehicles');
+  if (refused) return refused;
+  const canRegisterVehicle = await allows('workshop.customer.manage');
   const sp = await searchParams;
   const { q, type, status, error, binned } = sp;
   // Customer names link to their Customers (CRM) page for those who may open it.
@@ -78,8 +81,8 @@ export default async function WorkshopVehiclesPage({
       </form>
       <div className="mb-6"><SourceFilterBar action="/workshop/vehicles" values={sp} keep={{ q, type: vehicleType }} /></div>
 
-      <FormJumpLink target="register-vehicle" startOpen={Boolean(error)}>Register a new vehicle</FormJumpLink>
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+      {canRegisterVehicle ? <FormJumpLink target="register-vehicle" startOpen={Boolean(error)}>Register a new vehicle</FormJumpLink> : null}
+      <div className={canRegisterVehicle ? 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]' : 'grid gap-6'}>
         <ResponsiveTable className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]">
           {vehicles.length === 0 ? (
             <div className="p-8 text-center text-sm text-[var(--ejo-text-muted)]">
@@ -140,6 +143,7 @@ export default async function WorkshopVehiclesPage({
           )}
         </ResponsiveTable>
 
+        {canRegisterVehicle ? (
         <div id="register-vehicle" data-panel=""{...(error ? { "data-open": "" } : {})} className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
           <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Register vehicle</h2>
           <form action={createVehicleFormAction} className="mt-4 space-y-4">
@@ -191,6 +195,7 @@ export default async function WorkshopVehiclesPage({
               />
             </form>
         </div>
+        ) : null}
       </div>
     </div>
   );

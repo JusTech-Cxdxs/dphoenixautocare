@@ -1,6 +1,7 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { allows } from '@/lib/authz/server';
 import { customerName, type CustomerNameFields } from '@ejo/utils/customer-name';
 import { canRevealPrivate } from '@/lib/private-customers';
-import { guardAnyPage, allows } from '@/lib/authz/server';
 import { STORE_COST_PERMISSIONS } from '@/lib/authz/catalogue';
 import { notFound } from 'next/navigation';
 import { humanizeAction } from '@/lib/humanize-action';
@@ -112,7 +113,8 @@ export default async function GoodsReceiptDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ error?: string; status?: string }>;
 }) {
-  await guardAnyPage(STORE_COST_PERMISSIONS, '/inventory/goods-receipts');
+  const refused = await layoutGuardAny(STORE_COST_PERMISSIONS, '/inventory/goods-receipts');
+  if (refused) return refused;
   const { id } = await params;
   const { error, status } = await searchParams;
   const [receipt, auditTrail, grnWarranties] = await Promise.all([getGoodsReceipt(id), getGoodsReceiptAuditTrail(id), listWarrantiesFor({ goodsReceiptId: id })]);

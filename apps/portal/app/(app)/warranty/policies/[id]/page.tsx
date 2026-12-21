@@ -1,4 +1,4 @@
-import { guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { notFound } from 'next/navigation';
 import { humanizeAction } from '@/lib/humanize-action';
 import { PolicyCoverageFields } from '@/components/PolicyCoverageFields';
@@ -69,7 +69,8 @@ function describeChange(v: unknown): string {
 }
 
 export default async function WarrantyPolicyPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ status?: string; error?: string; edit?: string }> }) {
-  await guardAnyPage(['warranty.view'], '/warranty');
+  const refused = await layoutGuardAny(['warranty.view'], '/warranty');
+  if (refused) return refused;
   const { id } = await params;
   const { status, error, edit } = await searchParams;
   const [policy, trail, providers, roles, viewer] = await Promise.all([getWarrantyPolicy(id), getWarrantyPolicyAuditTrail(id), listWarrantyProviders(), getWarrantyRoles(), requireUser()]);

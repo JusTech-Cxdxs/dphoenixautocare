@@ -37,7 +37,7 @@ const TYPE_CHIP = 'inline-flex max-w-full items-center whitespace-nowrap rounded
  * .ejo-lines container query in globals.css; wider, it is a normal table that
  * scrolls inside the card before it would ever squeeze columns together.
  */
-export function EstimateLinesTable({ lines, withActions, sections }: {
+export function EstimateLinesTable({ lines, withActions, sections, showMoney = true }: {
   lines: EstimateLineView[];
   withActions: boolean;
   /**
@@ -46,9 +46,11 @@ export function EstimateLinesTable({ lines, withActions, sections }: {
    * absent: one list, as always.
    */
   sections?: { title: string | null; count: number; subtotal: string }[] | null;
+  /** False for someone who may not see prices (workshop.job_card.money): no price, amount or subtotal column at all. */
+  showMoney?: boolean;
 }) {
-  const columns = withActions ? 8 : 7;
-  const row = (line: EstimateLineView) => <LineRow key={line.id} line={line} columns={columns} withActions={withActions} />;
+  const columns = (withActions ? 8 : 7) - (showMoney ? 0 : 2);
+  const row = (line: EstimateLineView) => <LineRow key={line.id} line={line} columns={columns} withActions={withActions} showMoney={showMoney} />;
   return (
     <div className="ejo-lines ejo-scroll-x mt-3" style={{ ['--ejo-table-min' as string]: '44rem' }}>
       <table className="w-full text-xs">
@@ -58,8 +60,8 @@ export function EstimateLinesTable({ lines, withActions, sections }: {
             <th className="min-w-[10rem] py-2 pr-3 font-medium">Description</th>
             <th className="py-2 pr-3 text-right font-medium">Qty</th>
             <th className="py-2 pr-3 font-medium">Unit</th>
-            <th className="py-2 pr-3 text-right font-medium">Unit price</th>
-            <th className="py-2 pr-3 text-right font-medium">Amount</th>
+            {showMoney ? <th className="py-2 pr-3 text-right font-medium">Unit price</th> : null}
+            {showMoney ? <th className="py-2 pr-3 text-right font-medium">Amount</th> : null}
             <th className="py-2 pr-3 font-medium">Entered by</th>
             {withActions ? <th className="py-2 font-medium"><span className="sr-only">Actions</span></th> : null}
           </tr>
@@ -76,7 +78,7 @@ export function EstimateLinesTable({ lines, withActions, sections }: {
                       </tr>
                     ) : null}
                     {lines.slice(from, from + sec.count).map(row)}
-                    {sec.title ? (
+                    {sec.title && showMoney ? (
                       <tr data-section="subtotal" data-testid="estimate-section-subtotal-row" className="border-b border-[var(--ejo-border)]">
                         <td colSpan={columns} data-cell="section-total" className="py-2 text-right text-xs text-[var(--ejo-text-muted)]">
                           {sec.title} subtotal <span className="ml-2 text-[13px] font-semibold text-[var(--ejo-text)]">{sec.subtotal}</span>
@@ -94,7 +96,7 @@ export function EstimateLinesTable({ lines, withActions, sections }: {
 }
 
 /** One estimate line (or, while it is being edited, the edit form in its place). */
-function LineRow({ line, columns, withActions }: { line: EstimateLineView; columns: number; withActions: boolean }) {
+function LineRow({ line, columns, withActions, showMoney }: { line: EstimateLineView; columns: number; withActions: boolean; showMoney: boolean }) {
   return line.editor ? (
     <tr key={line.id} className="border-b border-[var(--ejo-border)] last:border-0">
       <td colSpan={columns} data-cell="editor" className="py-3">{line.editor}</td>
@@ -108,17 +110,19 @@ function LineRow({ line, columns, withActions }: { line: EstimateLineView; colum
         <span className="block break-words text-[13px] font-medium leading-snug">{line.description}</span>
         {line.notes}
         <span className="ejo-lines-summary mt-1 text-xs text-[var(--ejo-text-muted)]">
-          {line.unitPrice === '—' ? 'Qty ' : ''}{quantityText(line.quantity)}{line.unit !== '—' ? ` ${line.unit}` : ''}{line.unitPrice !== '—' ? ` × ${line.unitPrice}` : ''}
+          {!showMoney || line.unitPrice === '—' ? 'Qty ' : ''}{quantityText(line.quantity)}{line.unit !== '—' ? ` ${line.unit}` : ''}{showMoney && line.unitPrice !== '—' ? ` × ${line.unitPrice}` : ''}
           {line.liveTag ? <span className="ml-1 text-[9px] font-medium uppercase text-[var(--ejo-success)]">live</span> : null}
         </span>
       </td>
       <td data-cell="qty" className="whitespace-nowrap py-2 pr-3 text-right text-[var(--ejo-text)]">{quantityText(line.quantity)}</td>
       <td data-cell="unit" className="whitespace-nowrap py-2 pr-3 text-[var(--ejo-text-muted)]">{line.unit}</td>
-      <td data-cell="price" className="whitespace-nowrap py-2 pr-3 text-right text-[var(--ejo-text)]">
-        {line.unitPrice}
-        {line.liveTag ? <span className="ml-1 text-[9px] font-medium uppercase text-[var(--ejo-success)]">live</span> : null}
-      </td>
-      <td data-cell="amount" data-empty={line.amount === '—' ? '' : undefined} className="whitespace-nowrap py-2 pr-3 text-right text-[13px] font-semibold text-[var(--ejo-text)]">{line.amount}</td>
+      {showMoney ? (
+        <td data-cell="price" className="whitespace-nowrap py-2 pr-3 text-right text-[var(--ejo-text)]">
+          {line.unitPrice}
+          {line.liveTag ? <span className="ml-1 text-[9px] font-medium uppercase text-[var(--ejo-success)]">live</span> : null}
+        </td>
+      ) : null}
+      {showMoney ? <td data-cell="amount" data-empty={line.amount === '—' ? '' : undefined} className="whitespace-nowrap py-2 pr-3 text-right text-[13px] font-semibold text-[var(--ejo-text)]">{line.amount}</td> : null}
       <td data-cell="by" className="py-2 pr-3 text-[11px] text-[var(--ejo-text-muted)]">
         <span className="ejo-lines-by block max-w-[8rem] break-words">{line.enteredBy}</span>
       </td>
@@ -167,6 +171,7 @@ export function EstimateLineEditor({
   storePartUnit,
   isStorePart,
   unitPrice,
+  hidePrice = false,
   datalistId,
   cancelHref,
 }: {
@@ -180,6 +185,8 @@ export function EstimateLineEditor({
   storePartUnit: string | null;
   isStorePart: boolean;
   unitPrice: number | null;
+  /** The price box is there, but empty and never filled from the saved price (no money permission). */
+  hidePrice?: boolean;
   datalistId: string;
   cancelHref: string;
 }) {
@@ -218,8 +225,8 @@ export function EstimateLineEditor({
               inputMode="decimal"
               step="0.01"
               min="0"
-              placeholder="Unit Price"
-              defaultValue={unitPrice ?? ''}
+              placeholder={hidePrice ? 'Price (leave empty to keep it)' : 'Unit Price'}
+              defaultValue={hidePrice ? '' : unitPrice ?? ''}
               className={FIELD}
             />
           </label>

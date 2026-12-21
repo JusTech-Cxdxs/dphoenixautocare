@@ -1,8 +1,9 @@
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
-import { guardAnyPage, allows, getPrincipal } from '@/lib/authz/server';
+import { allows, getPrincipal } from '@/lib/authz/server';
 import { getJobCard } from '@/lib/actions/workshop';
 import { getCheckIn, listCheckInConsultants } from '@/lib/actions/check-in';
 import { listJobCardPhotos } from '@/lib/actions/job-card-photos';
@@ -31,8 +32,9 @@ const stamp = (d: Date) => d.toLocaleString('en-GB', { day: 'numeric', month: 's
  * fills it in; everyone who may open the Job Card reads it.
  */
 export default async function CheckInPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; edit?: string }> }) {
+  const refused = await layoutGuardRoute('/workshop/job-cards/[id]/check-in');
+  if (refused) return refused;
   const reveal = await canRevealPrivate();
-  await guardAnyPage(['workshop.view'], '/workshop');
   const { id } = await params;
   const { error, edit } = await searchParams;
   const jobCard = await getJobCard(id);

@@ -1,5 +1,6 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { PERMISSIONS, ROLE_GRANTS, ROLE_LABELS, PLATFORM_ONLY, isPlatformOnlyKey, scopeFor, type PermissionKey } from '@/lib/authz/catalogue';
-import { getPrincipal, guardPage } from '@/lib/authz/server';
+import { getPrincipal } from '@/lib/authz/server';
 import { PermissionsMatrix, type MatrixRow } from '@/components/PermissionsMatrix';
 import { PageHeader } from '@/components/ui';
 import { pluralize } from '@/lib/utils/pluralize';
@@ -11,7 +12,8 @@ import { permissionShown, roleShown } from '@/lib/edition';
  * enforces, so it can never disagree with what actually happens.
  */
 export default async function PermissionsPage() {
-  await guardPage('admin.roles.manage', '/permissions');
+  const refused = await layoutGuard('admin.roles.manage', '/permissions');
+  if (refused) return refused;
   const me = await getPrincipal();
   // This edition's roles and permissions (with Store, Warranty and the plant off, none of theirs; lib/edition.ts).
   const slugs = Object.keys(ROLE_GRANTS).filter((s) => roleShown(s));

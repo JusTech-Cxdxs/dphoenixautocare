@@ -1,6 +1,6 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { guardPage } from '@/lib/authz/server';
 import { getBuild } from '@/lib/actions/plant-line';
 import { PageHeader, SectionCard, StatusChip } from '@/components/ui';
 import { StationWork } from '@/components/plant/StationWork';
@@ -12,7 +12,8 @@ export const dynamic = 'force-dynamic';
 /** One vehicle's build: its route station by station, the checks and their results, defects and rework, the gate, the audits. */
 export default async function BuildPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await guardPage('plant.view', `/plant/line/${id}`);
+  const refused = await layoutGuard('plant.view', `/plant/line/${id}`);
+  if (refused) return refused;
   const b = await getBuild(id);
   if (!b) notFound();
   const v = b.vehicle;

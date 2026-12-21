@@ -1,4 +1,5 @@
-import { allows, firstReach, getPrincipal, guardAnyPage, myOrganisationId } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { allows, firstReach, getPrincipal, myOrganisationId } from '@/lib/authz/server';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { getEnyoSettings } from '@/lib/enyo/settings';
 import { learningData } from '@/lib/enyo/predict/learning';
@@ -44,7 +45,8 @@ export default async function EnyoLearningPage({ searchParams }: { searchParams:
   const sp = await searchParams;
   const status = typeof sp.status === 'string' ? LEARNED_STATUS[sp.status] : undefined;
   const error = typeof sp.error === 'string' ? sp.error.slice(0, 300) : undefined;
-  await guardAnyPage(['enyo.manage', 'analytics.business.view'], '/enyo/learning');
+  const refused = await layoutGuardAny(['enyo.manage', 'analytics.business.view'], '/enyo/learning');
+  if (refused) return refused;
   const p = await getPrincipal();
   const orgId = p.organisationId ?? (await myOrganisationId());
   const reach = await firstReach(['enyo.manage', 'analytics.business.view']);

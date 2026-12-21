@@ -1,4 +1,4 @@
-import { guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { listAudienceOptions, canBroadcast, canMessageStaff } from '@/lib/actions/notifications';
 import { featureOn } from '@/lib/modules';
 import { createBroadcastFormAction } from '@/lib/actions/notification-form-handlers';
@@ -8,7 +8,8 @@ import { PageHeader } from '@/components/ui';
 import { getCustomerNames } from '@/lib/actions/crm';
 
 export default async function NewBroadcastPage({ searchParams }: { searchParams: Promise<{ error?: string; for?: string; customerId?: string }> }) {
-  await guardPage('notifications.broadcast.send', '/notifications/broadcasts');
+  const refused = await layoutGuard('notifications.broadcast.send', '/notifications/broadcasts');
+  if (refused) return refused;
   const { error, for: forWhom, customerId } = await searchParams;
   const [options, allowed, staffAllowed] = await Promise.all([listAudienceOptions(), canBroadcast(), canMessageStaff()]);
   // Opened from the Customers pages: start with customers (one, or all) already chosen.

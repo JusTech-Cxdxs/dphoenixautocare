@@ -1,5 +1,5 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
-import { guardPage } from '@/lib/authz/server';
 import { getPlantOverview, getPlantReach, listPlantBranches } from '@/lib/actions/plant';
 import { PlantReachNotice } from '@/components/plant/PlantReachNotice';
 import { allows } from '@/lib/authz/server';
@@ -20,7 +20,8 @@ const STATUS_TONE: Record<PdiStatus, 'info' | 'warning' | 'success' | 'neutral' 
 
 /** The assembly plant: vehicles by stage, a PDI started by scanning the label, and the PDI queue. */
 export default async function PlantPage() {
-  await guardPage('plant.view', '/plant');
+  const refused = await layoutGuard('plant.view', '/plant');
+  if (refused) return refused;
   const [o, k, branches, me, reach, canStructure] = await Promise.all([getPlantOverview(), getKitOverview(), listPlantBranches(), getPrincipal(), getPlantReach(), allows('admin.structure.manage')]);
   const demo = canStructure ? await getPlantDemoState() : null;
   if (reach.reason !== 'ok') {

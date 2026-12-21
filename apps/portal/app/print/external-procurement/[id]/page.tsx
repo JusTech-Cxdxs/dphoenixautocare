@@ -1,3 +1,4 @@
+import { printGuard } from '@/lib/authz/print-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
@@ -37,6 +38,8 @@ export default async function PrintExternalProcurementRequestPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ variant?: string }>;
 }) {
+  const refused = await printGuard({ all: ['workshop.job_card.money'] }, '/print/external-procurement');
+  if (refused) return refused;
   const reveal = await canRevealPrivate();
   const { id } = await params;
   const { variant } = await searchParams;

@@ -1,5 +1,5 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
-import { guardPage } from '@/lib/authz/server';
 import { getFleetJobs, type FleetJobListRow } from '@/lib/actions/fleet';
 import { JOB_STATUS_LABEL, jobTone, naira } from '@/lib/crm';
 import { JOB_SHOWS, JOB_SHOW_LABEL, dayText, isJobShow, jobShowIsMoney, type JobShow } from '@/lib/fleet';
@@ -42,7 +42,8 @@ type Search = { show?: string | string[]; company?: string | string[] };
  * or for one company. The amounts add up to the figure.
  */
 export default async function FleetJobsPage({ searchParams }: { searchParams: Promise<Search> }) {
-  await guardPage('crm.view', '/fleet');
+  const refused = await layoutGuard('crm.view', '/fleet');
+  if (refused) return refused;
   const sp = await searchParams;
   const show: JobShow = isJobShow(one(sp.show)) ? (one(sp.show) as JobShow) : 'open';
   const companyId = one(sp.company).trim().slice(0, 64) || undefined;

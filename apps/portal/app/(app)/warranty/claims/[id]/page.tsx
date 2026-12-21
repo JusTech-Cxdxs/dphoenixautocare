@@ -1,6 +1,6 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
-import { guardAnyPage } from '@/lib/authz/server';
 import { notFound } from 'next/navigation';
 import { pluralize } from '@/lib/utils/pluralize';
 import { humanizeAction } from '@/lib/humanize-action';
@@ -77,8 +77,9 @@ const ACTION_LABEL: Record<string, string> = {
 };
 
 export default async function WarrantyClaimPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ status?: string; error?: string; edit?: string }> }) {
+  const refused = await layoutGuardAny(['warranty.view'], '/warranty');
+  if (refused) return refused;
   const reveal = await canRevealPrivate();
-  await guardAnyPage(['warranty.view'], '/warranty');
   const { id } = await params;
   const { status, error, edit } = await searchParams;
   const [c, trail, roles, viewer] = await Promise.all([getWarrantyClaim(id), getWarrantyClaimAuditTrail(id), getWarrantyRoles(), requireUser()]);

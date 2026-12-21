@@ -1,6 +1,7 @@
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { allows } from '@/lib/authz/server';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
-import { guardAnyPage, allows } from '@/lib/authz/server';
 import { notFound } from 'next/navigation';
 import { getVehicle, listEligibleSupervisorsForVehicleType } from '@/lib/actions/workshop';
 import { getVehicleServiceHealth } from '@/lib/actions/vehicle-service';
@@ -22,8 +23,9 @@ import { separateVehicleServiceOn } from '@/lib/service-entry';
  * Submits to the normal Vehicle Service creation, nothing separate.
  */
 export default async function BookVehicleServicePage({ searchParams }: { searchParams: Promise<{ vehicleId?: string }> }) {
+  const refused = await layoutGuardRoute('/workshop/vehicle-service/book');
+  if (refused) return refused;
   const reveal = await canRevealPrivate();
-  await guardAnyPage(['workshop.view'], '/workshop');
   // No separate Vehicle Service for new work in this edition: a service is opened as a Job Card.
   if (!separateVehicleServiceOn()) notFound();
   const { vehicleId } = await searchParams;

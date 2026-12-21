@@ -1,4 +1,4 @@
-import { guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { listRolesForEditor } from '@/lib/actions/roles';
 import { setRoleInUseFormAction } from '@/lib/actions/roles-form-handlers';
 import { SubmitButton } from '@/components/SubmitButton';
@@ -29,7 +29,8 @@ const GROUPS: { title: string; slugs: string[] }[] = [
  * where its permissions are listed and changed on purpose.
  */
 export default async function RolesPage({ searchParams }: { searchParams: Promise<{ error?: string; status?: string }> }) {
-  await guardPage('admin.roles.manage', '/roles');
+  const refused = await layoutGuard('admin.roles.manage', '/roles');
+  if (refused) return refused;
   const { error, status } = await searchParams;
   const all = await listRolesForEditor();
   // The roles this organisation uses; the rest are switched off and listed at the foot of the page.

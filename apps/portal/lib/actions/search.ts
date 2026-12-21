@@ -8,12 +8,14 @@ import { branchDetailsPath } from '@/lib/branch-links';
 import { prisma, type Prisma } from '@ejo/database';
 import { requireUser } from './workshop';
 import { navigationFor } from '@/lib/authz/navigation';
-import { firstReach, getBranchView, getPrincipal, jobOrServiceReach, jobReach as assignedJobReach, myOrganisationId, onMyJobsOnly, orgOwned, orgWhere, partsOfMyOrganisation, reachWhere, typedReach } from '@/lib/authz/server';
+import { firstReach, getBranchView, getPrincipal, jobOrServiceReach, jobReach as assignedJobReach, myOrganisationId, onMyJobsOnly, vehicleAccess, orgOwned, orgWhere, partsOfMyOrganisation, reachWhere, typedReach } from '@/lib/authz/server';
 import { ticketReachWhere } from '@/lib/support-rules';
 import { decide, STORE_COST_PERMISSIONS, type PermissionKey } from '@/lib/authz/catalogue';
 import { getSchedulingAccess } from './scheduling';
 import { EDITION_PREFIXES, groupRank, numberFilters, planSearch, referenceUrl, sapNumberQuery, withoutPrefixes, type RefPrefix, type SearchPlan } from '@/lib/search-plan';
 import { isChassisLike, normaliseVin, vehiclePagePath } from '@/lib/vin';
+import { pageOpens } from '@/lib/authz/page-areas';
+import { vehicleHrefFor, VEHICLE_RECORD_KEYS } from '@/lib/authz/vehicle-link';
 import { fenceStaffHelp } from '@/lib/support/reach';
 import { featureOn, moduleIsOn, type EditionFeature } from '@/lib/modules';
 
@@ -122,7 +124,7 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
   const pages: SearchHit[] = [
     ...navigationFor(principal, await getBranchView().catch(() => ({}))).filter((x) => x.status === 'LIVE' && x.name.toLowerCase().includes(lower)).map((x) => ({ label: x.name, sub: 'Module', href: x.href })),
     // Someone who can open Customers (CRM) goes straight there, not through the old workshop address.
-    ...MORE_PAGES.filter((x) => (!x.module || moduleIsOn(x.module)) && (!x.feature || featureOn(x.feature)) && x.label.toLowerCase().includes(lower) && (!x.needs || any(x.needs))).map(({ label, href }) => ({ label, sub: 'Page', href: href === '/workshop/customers' && allowed('crm.view') ? '/crm' : href })),
+    ...MORE_PAGES.filter((x) => (!x.module || moduleIsOn(x.module)) && (!x.feature || featureOn(x.feature)) && x.label.toLowerCase().includes(lower) && (!x.needs || any(x.needs)) && pageOpens(x.href, allowed, principal)).map(({ label, href }) => ({ label, sub: 'Page', href: href === '/workshop/customers' && allowed('crm.view') ? '/crm' : href })),
   ].filter((x, i, all) => all.findIndex((y) => y.href === x.href) === i).slice(0, 6);
 
   // Reach, per module: the same filters the lists and record pages use. null = may not open this type.
@@ -133,6 +135,11 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
     return reaches.some((r) => r.branchId === undefined) ? {} : { OR: reaches };
   };
   const canWorkshop = allowed('workshop.view');
+  // What the search may show follows what the pages open: vehicles and customers only to those who hold their lists,
+  // money only with the money permission, phone numbers only with the contact permission.
+  const access = await vehicleAccess();
+  const mayMoney = allowed('workshop.job_card.money');
+  const mayContact = allowed('workshop.customer.contact');
   const [jobReach, storeReach, securityReach, roadTestReach, deliveryReach, contractorReach, prsReach, eprReach, grnReach, refundReach] = await Promise.all([
     // Job Cards and Vehicle Services: a technician finds only the jobs assigned to them.
     canWorkshop && allowed('workshop.job_card.view') ? assignedJobReach({ lens: false }) : null,
@@ -145,7 +152,7 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
     canWorkshop && storeOn ? reachAny(['workshop.job_card.view', 'store.view']) : null,
     canWorkshop && eprOn ? reachAny(['workshop.job_card.view', 'store.view', 'procurement.epr.review']) : null,
     storeOn && any(STORE_COST_PERMISSIONS) ? firstReach(STORE_COST_PERMISSIONS) : null,
-    canWorkshop && allowed('workshop.job_card.view') ? jobOrServiceReach() : null,
+    canWorkshop && mayMoney && allowed('workshop.job_card.view') ? jobOrServiceReach() : null,
   ]);
   // The people a security record is about (requester, host, people on a pass) see it, inside their organisation.
   const ownOrg: Where = principal.orgBranchIds ? { branchId: { in: principal.orgBranchIds } } : {};
@@ -168,7 +175,7 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
   // Staff: same organisation; the platform team is never listed to organisations.
   const staffReach = { ...(me?.organisationId ? { organisationId: me.organisationId } : {}), ...(principal.isSuperAdmin ? {} : { roles: { none: { role: { isSuperAdmin: true } } } }) };
   const sameOrg = { organisationId: me?.organisationId ?? '__none__' };
-  const canCustomers = canWorkshop || allowed('crm.view');
+  const canCustomers = VEHICLE_RECORD_KEYS.some(allowed);
   const canWarranty = warrantyOn && allowed('warranty.view');
   const canStructure = allowed('admin.structure.manage');
   // Support tickets: the inbox's own fence (organisation + branch reach; website enquiries are the organisation's).
@@ -194,9 +201,9 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
   const newest = { createdAt: 'desc' } as const;
 
   const [jcs, svs, prs, eprs, grns, refunds, invoices, receipts, creditNotes, warranties, claims, visits, passes, exits, tests, incidents, deliveries, contractors, appts, broadcasts, tickets, imports, exportJobs, dataRequests, pdis, kits, shipments, defects, audits, vehicles, customers, parts, policies, providers, rooms, branches, departments, staff] = await Promise.all([
-    find(jobReach, { numbers: [['JC', 'jobNumber']], text: ['customer.fullName'], codes: ['vehicle.plateNumber', 'vehicle.workshopNumber'], phones: ['customer.phone'] },
+    find(jobReach, { numbers: [['JC', 'jobNumber']], text: ['customer.fullName'], codes: ['vehicle.plateNumber', 'vehicle.workshopNumber'], phones: mayContact ? ['customer.phone'] : [] },
       (w) => prisma.jobCard.findMany({ where: W<Prisma.JobCardWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, jobNumber: true, status: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true } } } })),
-    find(jobReach, { numbers: [['SV', 'serviceNumber']], text: ['customer.fullName'], codes: ['vehicle.plateNumber', 'vehicle.workshopNumber'], phones: ['customer.phone'] },
+    find(jobReach, { numbers: [['SV', 'serviceNumber']], text: ['customer.fullName'], codes: ['vehicle.plateNumber', 'vehicle.workshopNumber'], phones: mayContact ? ['customer.phone'] : [] },
       (w) => prisma.vehicleService.findMany({ where: W<Prisma.VehicleServiceWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, serviceNumber: true, status: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true } } } })),
     find(prsReach, { numbers: [['PRS', 'referenceNumber']] },
       (w) => prisma.partRequestSlip.findMany({ where: W<Prisma.PartRequestSlipWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, referenceNumber: true, status: true, jobCard: { select: { jobNumber: true } }, vehicleService: { select: { serviceNumber: true } } } })),
@@ -207,12 +214,12 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
     find(refundReach, { numbers: [['RF', 'referenceNumber']], text: ['paidToName'] },
       (w) => prisma.refund.findMany({ where: W<Prisma.RefundWhereInput>(w), take, orderBy: { recordedAt: 'desc' }, select: { referenceNumber: true, paidToName: true, jobCard: { select: { id: true, jobNumber: true, branchId: true } }, vehicleService: { select: { id: true, serviceNumber: true, branchId: true } } } })),
     // Invoices and receipts: within reach of their Job Card's branch, like the Job Card itself.
-    find(jobReach && { jobCard: jobReach }, { numbers: [['INV', 'invoiceNumber']] },
+    find(mayMoney && jobReach && { jobCard: jobReach }, { numbers: [['INV', 'invoiceNumber']] },
       (w) => prisma.invoice.findMany({ where: W<Prisma.InvoiceWhereInput>(w), take, orderBy: { issuedAt: 'desc' }, select: { invoiceNumber: true, branchId: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, jobCard: { select: { id: true, jobNumber: true } } } })),
-    find(jobReach && { jobCard: jobReach }, { numbers: [['RCT', 'receiptNumber']] },
+    find(mayMoney && jobReach && { jobCard: jobReach }, { numbers: [['RCT', 'receiptNumber']] },
       (w) => prisma.payment.findMany({ where: W<Prisma.PaymentWhereInput>(w), take, orderBy: { recordedAt: 'desc' }, select: { receiptNumber: true, amount: true, jobCard: { select: { id: true, jobNumber: true, branchId: true } } } })),
     // Stage 4: credit notes, within reach of their invoice's Job Card.
-    find(jobReach && { invoice: { jobCard: jobReach } }, { numbers: [['CN', 'creditNoteNumber']] },
+    find(mayMoney && jobReach && { invoice: { jobCard: jobReach } }, { numbers: [['CN', 'creditNoteNumber']] },
       (w) => prisma.creditNote.findMany({ where: W<Prisma.CreditNoteWhereInput>(w), take, orderBy: { requestedAt: 'desc' }, select: { creditNoteNumber: true, amount: true, invoice: { select: { invoiceNumber: true, branchId: true, jobCard: { select: { id: true, jobNumber: true } } } } } })),
     find(canWarranty && { customer: mineOrg }, { numbers: [['WR', 'warrantyNumber']], text: ['subjectDescription', 'customer.fullName'], codes: ['vehicle.plateNumber', 'vehicle.workshopNumber'] },
       (w) => prisma.warranty.findMany({ where: W<Prisma.WarrantyWhereInput>(w), take, orderBy: newest, select: { id: true, warrantyNumber: true, subjectDescription: true } })),
@@ -259,7 +266,7 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
       (w) => prisma.plantDefect.findMany({ where: W<Prisma.PlantDefectWhereInput>(w), take, orderBy: newest, select: { id: true, number: true, plantVehicleId: true, severity: true, status: true, description: true, vehicle: { select: { vin: true } } } })),
     find(plantOn && allowed('plant.view') && { AND: [sameOrg, await plantReach()] }, { numbers: [['QAA', 'number']] },
       (w) => prisma.plantQaAudit.findMany({ where: W<Prisma.PlantQaAuditWhereInput>(w), take, orderBy: newest, select: { id: true, number: true, result: true, demerits: true, vehicle: { select: { vin: true } } } })),
-    find(canWorkshop && { customer: mineOrg, ...(hidePrivate ? { isPrivate: false } : {}), ...(onMine ?? {}) }, { text: ['make', 'model'], codes: ['plateNumber', 'workshopNumber', 'chassisNumber', 'engineNumber'] },
+    find(access !== 'none' && { customer: mineOrg, ...(hidePrivate ? { isPrivate: false } : {}), ...(access === 'own-jobs' ? (onMine ?? {}) : {}) }, { text: ['make', 'model'], codes: ['plateNumber', 'workshopNumber', 'chassisNumber', 'engineNumber'] },
       (w) => prisma.customerVehicle.findMany({ where: W<Prisma.CustomerVehicleWhereInput>(w), take, select: { id: true, make: true, model: true, plateNumber: true, workshopNumber: true, chassisNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } })),
     find(canCustomers && mineOrg && { ...mineOrg, ...(hidePrivate ? { isPrivate: false } : {}), ...(onMine && !allowed('crm.view') ? onMine : {}) }, { text: ['fullName', 'email'], phones: ['phone', 'altPhone'] },
       (w) => prisma.customer.findMany({ where: W<Prisma.CustomerWhereInput>(w), take, select: { id: true, fullName: true, title: true, phone: true } })),
@@ -328,9 +335,13 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
     ref('DR', 'Data requests', dataRequests.map((r) => ({ label: r.number, sub: dot(words(r.kind), words(r.status)), href: referenceUrl('DR', r.id) }))),
     ref('EXP', 'Exports', exportJobs.map((r) => ({ label: r.number, sub: dot(words(r.kind.replace(/-/g, ' ')), r.format.toUpperCase()), href: referenceUrl('EXP', r.id) }))),
     // A vehicle with a VIN opens its one page (kit to latest visit); one without opens its workshop record.
-    { group: 'Vehicles', hits: vehicles.map((r) => ({ label: [r.make, r.model].filter(Boolean).join(' ') || 'Vehicle', sub: dot(r.plateNumber ?? r.workshopNumber, r.chassisNumber, r.customer ? titledName(r.customer) : null), href: r.chassisNumber && isChassisLike(r.chassisNumber) ? vehiclePagePath(r.chassisNumber) : `/workshop/vehicles/${r.id}/edit` })) },
+    // Only a vehicle the person can open: a person who works their own jobs finds the vehicles on them, by VIN; nobody is given a link that is refused.
+    { group: 'Vehicles', hits: vehicles.flatMap((r) => {
+      const href = r.chassisNumber && isChassisLike(r.chassisNumber) ? vehiclePagePath(r.chassisNumber) : vehicleHrefFor(access, r);
+      return href ? [{ label: [r.make, r.model].filter(Boolean).join(' ') || 'Vehicle', sub: dot(r.plateNumber ?? r.workshopNumber, r.chassisNumber, mayContact || access === 'record' ? (r.customer ? titledName(r.customer) : null) : null), href }] : [];
+    }) },
     // The customer's 360° page (CRM), or the Workshop customer list for people without the CRM.
-    { group: 'Customers', hits: customers.map((r) => ({ label: titledName(r), sub: r.phone ?? undefined, href: canCrm ? `/crm/customers/${r.id}` : `/workshop/customers?q=${encodeURIComponent(r.fullName)}` })) },
+    { group: 'Customers', hits: customers.map((r) => ({ label: titledName(r), sub: mayContact ? r.phone ?? undefined : undefined, href: canCrm ? `/crm/customers/${r.id}` : `/workshop/customers?q=${encodeURIComponent(r.fullName)}` })) },
     { group: 'Parts', hits: parts.filter((r) => opens(['store.view'], r.branchId)).map((r) => ({ label: r.partNumber ?? r.name, sub: r.partNumber ? r.name : undefined, href: `/inventory/parts/${r.id}` })) },
     { group: 'Warranty policies', hits: policies.map((r) => ({ label: r.name, sub: r.code, href: `/warranty/policies/${r.id}` })) },
     { group: 'Warranty providers', hits: providers.map((r) => ({ label: r.name, href: `/warranty/providers/${r.id}` })) },
@@ -344,10 +355,10 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
   // Old-system numbers can look like the start of an EJO reference ("W-2024-0412" after WR-, "C-2026-0184" after CTR-): only a
   // bare prefix ("WR") or a complete EJO reference (WR-2026-000031) skips them.
   const sapFits = plan.kind !== 'prefix' && !(plan.kind === 'reference' && plan.textScope === 'none');
-  const sap = !sapFits ? [] : await sapNumberHits(plan.q, { mineOrg: mineOrgFindable, sameOrg, canWorkshop, canCrm, canCustomers, storeReach, canSuppliers: storeOn && allowed('store.view'), canWarranty, canUsers: allowed('admin.users.manage'), opens });
+  const sap = !sapFits ? [] : await sapNumberHits(plan.q, { mineOrg: mineOrgFindable, sameOrg, canWorkshop: access === 'record', canJobs: Boolean(jobReach) && !onlyMine, mayMoney, canCrm, canCustomers, storeReach, canSuppliers: storeOn && allowed('store.view'), canWarranty, canUsers: allowed('admin.users.manage'), opens });
   if (sap.length) groups.splice(1, 0, { group: SAP_GROUP, hits: sap });
   // A VIN typed or scanned (a handheld scanner types it): that vehicle first — also before it is sold (plant registers only).
-  const vin = plan.kind === 'reference' || plan.kind === 'prefix' ? [] : await vinHits(plan.q, mineOrgFindable, any(['workshop.view', 'security.view', 'crm.view']) || canWarranty || (plantOn && allowed('plant.view')), plantOn);
+  const vin = plan.kind === 'reference' || plan.kind === 'prefix' ? [] : await vinHits(plan.q, mineOrgFindable, access !== 'none' || canWarranty || (plantOn && allowed('plant.view')), plantOn, access === 'own-jobs' ? onMine : null);
   if (vin.length) groups.splice(1, 0, { group: 'Vehicle (VIN)', hits: vin });
   return groups
     .map((g, i) => ({ g, i, rank: g.group === 'Vehicle (VIN)' ? -60 : g.group === SAP_GROUP ? -50 : groupRank(plan, g.group) }))
@@ -364,15 +375,15 @@ const SAP_GROUP = featureOn('sap') ? 'SAP numbers' : 'Old-system numbers';
 const plantReach = async () => (await typedReach('plant.view', AREA_BRANCH_TYPES.plant, { lens: false })).where;
 
 /** `plantOn`: whether this edition has the assembly plant (its registers are asked only then). */
-async function vinHits(q: string, mineOrg: Where, mayOpen: boolean, plantOn: boolean): Promise<SearchHit[]> {
+async function vinHits(q: string, mineOrg: Where, mayOpen: boolean, plantOn: boolean, onlyMine: Where | null): Promise<SearchHit[]> {
   const v = normaliseVin(q);
   if (!mayOpen || v.length < 11 || !isChassisLike(v)) return [];
   const [vehicle, record, plant, kit] = await Promise.all([
-    prisma.customerVehicle.findFirst({ where: { chassisNumber: { equals: v, mode: 'insensitive' }, customer: mineOrg as Prisma.CustomerWhereInput }, select: { make: true, model: true, plateNumber: true } }),
-    prisma.vehicleHistoryRecord.findFirst({ where: { ...(mineOrg as { organisationId?: string }), vinKey: v, voidedAt: null }, orderBy: { eventDate: 'desc' }, select: { model: true, kind: true } }),
-    !plantOn ? null : prisma.plantVehicle.findFirst({ where: { ...(mineOrg as { organisationId?: string }), vinKey: v }, select: { make: true, modelCode: true, modelName: true } }),
+    prisma.customerVehicle.findFirst({ where: { chassisNumber: { equals: v, mode: 'insensitive' }, customer: mineOrg as Prisma.CustomerWhereInput, ...((onlyMine ?? {}) as Prisma.CustomerVehicleWhereInput) }, select: { make: true, model: true, plateNumber: true } }),
+    onlyMine ? null : prisma.vehicleHistoryRecord.findFirst({ where: { ...(mineOrg as { organisationId?: string }), vinKey: v, voidedAt: null }, orderBy: { eventDate: 'desc' }, select: { model: true, kind: true } }),
+    !plantOn || onlyMine ? null : prisma.plantVehicle.findFirst({ where: { ...(mineOrg as { organisationId?: string }), vinKey: v }, select: { make: true, modelCode: true, modelName: true } }),
     // A kit not yet released to the line (its vehicle is created on release).
-    !plantOn ? null : prisma.plantKit.findFirst({ where: { ...(mineOrg as { organisationId?: string }), vinKey: v, status: { not: 'CANCELLED' } }, orderBy: { createdAt: 'desc' }, select: { modelCode: true } }),
+    !plantOn || onlyMine ? null : prisma.plantKit.findFirst({ where: { ...(mineOrg as { organisationId?: string }), vinKey: v, status: { not: 'CANCELLED' } }, orderBy: { createdAt: 'desc' }, select: { modelCode: true } }),
   ]).catch(() => [null, null, null, null] as const);
   if (!vehicle && !record && !plant && !kit) return [];
   const what = vehicle ? [vehicle.make, vehicle.model].filter(Boolean).join(' ') : plant ? `${plant.make} ${plant.modelName ?? plant.modelCode}` : kit ? `${kit.modelCode} kit` : record?.model;
@@ -386,7 +397,7 @@ async function vinHits(q: string, mineOrg: Where, mayOpen: boolean, plantOn: boo
  * reach as the other results. SAP reuses document numbers across company
  * codes and fiscal years: every match is listed; "125262 2026" narrows to one year.
  */
-async function sapNumberHits(q: string, ctx: { mineOrg: Where; sameOrg: Where; canWorkshop: boolean; canCrm: boolean; canCustomers: boolean; storeReach: Where | null; canSuppliers: boolean; canWarranty: boolean; canUsers: boolean; opens: (keys: PermissionKey[], branchId: string | null | undefined) => boolean }): Promise<SearchHit[]> {
+async function sapNumberHits(q: string, ctx: { mineOrg: Where; sameOrg: Where; canWorkshop: boolean; canJobs: boolean; mayMoney: boolean; canCrm: boolean; canCustomers: boolean; storeReach: Where | null; canSuppliers: boolean; canWarranty: boolean; canUsers: boolean; opens: (keys: PermissionKey[], branchId: string | null | undefined) => boolean }): Promise<SearchHit[]> {
   const reveal = await canRevealPrivate();
   const n = sapNumberQuery(q);
   if (!n) return [];
@@ -399,7 +410,7 @@ async function sapNumberHits(q: string, ctx: { mineOrg: Where; sameOrg: Where; c
     ctx.canWorkshop ? prisma.customerVehicle.findMany({ where: { customer: ctx.mineOrg as Prisma.CustomerWhereInput, externalId: ext }, take, select: { id: true, make: true, model: true, plateNumber: true, externalId: true, externalSource: true } }).catch(() => []) : [],
     ctx.canSuppliers ? prisma.supplier.findMany({ where: { ...(ctx.sameOrg as Prisma.SupplierWhereInput), externalId: ext }, take, select: { id: true, name: true, externalId: true, externalSource: true } }).catch(() => []) : [],
     ctx.storeReach ? prisma.part.findMany({ where: { AND: [ctx.storeReach as Prisma.PartWhereInput, { externalId: ext }] }, take, select: { id: true, branchId: true, name: true, partNumber: true, externalId: true, externalSource: true, branch: { select: { name: true } } } }).catch(() => []) : [],
-    ctx.canCrm ? prisma.historicalInvoice.findMany({
+    ctx.canCrm && ctx.mayMoney ? prisma.historicalInvoice.findMany({
       where: { ...(ctx.sameOrg as Prisma.HistoricalInvoiceWhereInput), voidedAt: null, invoiceNumber: ext, ...(n.year ? { fiscalYear: n.year } : {}) },
       orderBy: [{ fiscalYear: 'desc' }, { invoiceDate: 'desc' }], take: 10,
       select: { id: true, invoiceNumber: true, fiscalYear: true, companyCode: true, documentType: true, invoiceDate: true, amount: true, externalSource: true, customerId: true },
@@ -411,7 +422,7 @@ async function sapNumberHits(q: string, ctx: { mineOrg: Where; sameOrg: Where; c
       select: { id: true, jobNumber: true, kind: true, openedAt: true, completedAt: true, mileage: true, description: true, totalAmount: true, externalSource: true, customerId: true, vehicleId: true },
     }).catch(() => []) : [],
     // Open job cards brought in at the cut-over (P5): found by the number they had in SAP; they open as EJO job cards.
-    ctx.canWorkshop ? prisma.jobCard.findMany({
+    ctx.canJobs ? prisma.jobCard.findMany({
       where: { customer: ctx.mineOrg as Prisma.CustomerWhereInput, externalId: ext },
       orderBy: { createdAt: 'desc' }, take: 10,
       select: { id: true, jobNumber: true, externalId: true, externalSource: true, status: true, branchId: true, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, make: true, model: true } } },
@@ -426,7 +437,7 @@ async function sapNumberHits(q: string, ctx: { mineOrg: Where; sameOrg: Where; c
       select: { id: true, claimNumber: true, externalId: true, externalSource: true, status: true, causalPart: true, warranty: { select: { warrantyNumber: true } } },
     }).catch(() => []) : [],
     // Services and bookings brought in at the cut-over (P6b), by their old number.
-    ctx.canWorkshop ? prisma.vehicleService.findMany({
+    ctx.canJobs ? prisma.vehicleService.findMany({
       where: { customer: ctx.mineOrg as Prisma.CustomerWhereInput, externalId: ext }, orderBy: { createdAt: 'desc' }, take,
       select: { id: true, serviceNumber: true, externalId: true, externalSource: true, status: true, branchId: true, bookedFor: true, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, make: true, model: true } } },
     }).catch(() => []) : [],
@@ -462,7 +473,7 @@ async function sapNumberHits(q: string, ctx: { mineOrg: Where; sameOrg: Where; c
     ...claims.map((c) => ({ label: `${label(c.externalSource)} claim ${c.externalId} → ${c.claimNumber}`, sub: dot(c.status.toLowerCase().replace(/_/g, ' '), c.causalPart, c.warranty.warrantyNumber), href: `/warranty/claims/${c.id}` })),
     ...pastJobs.map((j) => ({
       label: `${label(j.externalSource)} job card ${j.jobNumber}${j.kind === 'SERVICE' ? ' · service' : ''}`,
-      sub: dot(names.get(j.customerId), day(j.completedAt ?? j.openedAt), j.mileage !== null ? `${j.mileage.toLocaleString('en-NG')} km` : null, j.totalAmount !== null ? naira(j.totalAmount) : null, j.description),
+      sub: dot(names.get(j.customerId), day(j.completedAt ?? j.openedAt), j.mileage !== null ? `${j.mileage.toLocaleString('en-NG')} km` : null, ctx.mayMoney && j.totalAmount !== null ? naira(j.totalAmount) : null, j.description),
       href: j.vehicleId && ctx.canWorkshop ? `/workshop/vehicles/${j.vehicleId}/edit#before-ejo` : `/crm/customers/${j.customerId}?tab=jobs`,
     })),
   ];

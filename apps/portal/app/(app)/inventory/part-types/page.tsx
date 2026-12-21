@@ -1,4 +1,4 @@
-import { guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { listPartCategories, listPartTypes, getStoreBranchId, searchPartCategoriesForSelect, listAllPartCategoriesForSelect } from '@/lib/actions/store';
 import { createPartCategoryFormAction, createPartTypeFormAction } from '@/lib/actions/store-form-handlers';
 import { SubmitButton } from '@/components/SubmitButton';
@@ -40,7 +40,8 @@ export default async function PartTypesPage({
 }: {
   searchParams: Promise<{ error?: string; status?: string }>;
 }) {
-  await guardAnyPage(['store.view'], '/inventory');
+  const refused = await layoutGuardAny(['store.view'], '/inventory');
+  if (refused) return refused;
   const { error, status } = await searchParams;
   const branchId = await getStoreBranchId();
   const [categories, types] = await Promise.all([listPartCategories(branchId), listPartTypes(branchId)]);

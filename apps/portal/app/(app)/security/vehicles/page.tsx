@@ -1,6 +1,6 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
-import { guardAnyPage } from '@/lib/authz/server';
 import { JobRef } from '@/components/JobRef';
 import { listVehiclesClearedToLeave } from '@/lib/actions/security';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -12,8 +12,9 @@ import { LiveSearchInput } from '@/components/LiveSearchInput';
 import { HeaderAction, PageHeader } from '@/components/ui';
 
 export default async function ClearedToLeavePage({ searchParams }: { searchParams: Promise<{ q?: string; kind?: string }> }) {
+  const refused = await layoutGuardAny(['security.view'], '/security/vehicles');
+  if (refused) return refused;
   const reveal = await canRevealPrivate();
-  await guardAnyPage(['security.view'], '/security/vehicles');
   const { q, kind } = await searchParams;
   const all = await listVehiclesClearedToLeave();
   const term = (q ?? '').trim().toLowerCase();

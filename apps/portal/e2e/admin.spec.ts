@@ -34,7 +34,7 @@ test('an administrator gives a role; the person’s menu follows; the role is ta
   await expect(card(page).getByRole('button', { name: `Remove the role Technician from ${SWITCHABLE.name}` })).toBeVisible();
 
   await as(page, SWITCHABLE);
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Workshop', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'My jobs', exact: true })).toBeVisible();
 
   await as(page, 'administrator');
   await open(page, `/users?q=${encodeURIComponent(SWITCHABLE.email)}`);

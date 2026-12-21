@@ -1,5 +1,5 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
-import { guardPage } from '@/lib/authz/server';
 import type { ReactNode } from 'react';
 import { getWarrantyAnalytics } from '@/lib/actions/warranty-analytics';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -55,7 +55,8 @@ const td = 'px-3 py-2 text-sm text-[var(--ejo-text)]';
  * coming) and prescriptive (what to do now, linked to each record).
  */
 export default async function WarrantyAnalyticsPage() {
-  await guardPage('analytics.warranty.view', '/warranty/analytics');
+  const refused = await layoutGuard('analytics.warranty.view', '/warranty/analytics');
+  if (refused) return refused;
   const a = await getWarrantyAnalytics();
   const d = a.descriptive;
   const g = a.diagnostic;

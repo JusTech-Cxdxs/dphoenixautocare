@@ -6,7 +6,8 @@ import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
 
 import { claimed } from '@/lib/integrity';
-import { authorize, authorizeOnService, refuse, branchWithinReach, seeService, refuseDuringAssist } from '@/lib/authz/server';
+import { withoutEstimatePrices } from '@/lib/authz/redact';
+import { allows, authorize, authorizeOnService, refuse, branchWithinReach, seeService, refuseDuringAssist } from '@/lib/authz/server';
 
 import { assertServiceNotEscalated } from '@/lib/vehicle-service-cycle';
 import { prisma } from '@ejo/database';
@@ -934,7 +935,7 @@ export async function notifyCustomerOfApprovedServiceEstimate(estimateId: string
 export async function getServiceEstimate(vehicleServiceId: string) {
   await requireUser();
   await seeService(vehicleServiceId, 'getServiceEstimate');
-  return prisma.serviceEstimate.findUnique({
+  const estimate = await prisma.serviceEstimate.findUnique({
     where: { vehicleServiceId },
     include: {
       createdBy: { select: { fullName: true } },
@@ -947,6 +948,8 @@ export async function getServiceEstimate(vehicleServiceId: string) {
       },
     },
   });
+  // Cut where it is read: no prices without the money permission.
+  return (await allows('workshop.job_card.money')) ? estimate : withoutEstimatePrices(estimate);
 }
 
 async function sendServiceEstimateNudge(params: {

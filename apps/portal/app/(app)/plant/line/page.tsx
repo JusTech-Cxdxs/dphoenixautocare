@@ -1,5 +1,6 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
-import { allows, guardPage } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
 import { getLineBoard } from '@/lib/actions/plant-line';
 import { getPlantReach } from '@/lib/actions/plant';
 import { PlantReachNotice } from '@/components/plant/PlantReachNotice';
@@ -15,7 +16,8 @@ const nf = (n: number | null) => (n === null ? '—' : n.toLocaleString('en-NG')
 
 /** The line board: every VIN at its station, live, with its defects and time there; the plant's figures. */
 export default async function LinePage() {
-  await guardPage('plant.view', '/plant/line');
+  const refused = await layoutGuard('plant.view', '/plant/line');
+  if (refused) return refused;
   const [b, reach, canStructure] = await Promise.all([getLineBoard(), getPlantReach(), allows('admin.structure.manage')]);
   const f = b.figures;
   return (

@@ -1,10 +1,12 @@
+import { VehicleRecordLink } from '@/components/VehicleRecordLink';
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { FormJumpLink } from '@/components/ui/FormJumpLink';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { signedInSession } from '@/lib/assist/server';
-import { guardAnyPage, allows } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
 import { headers } from 'next/headers';
 import { getVehicleServiceOutcomes } from '@/lib/actions/visit-outcomes';
 import { OutcomeFilterTabs } from '@/components/OutcomeFilterTabs';
@@ -53,8 +55,11 @@ export default async function VehicleServicePage({
 }: {
   searchParams: Promise<{ q?: string; type?: string; error?: string; status?: string; editInterval?: string; outcome?: string; binned?: string }>;
 }) {
+  const refused = await layoutGuardRoute('/workshop/vehicle-service');
+  if (refused) return refused;
+  const canCreateVisit = await allows('workshop.job_card.create');
+  const canSeeCustomerRecords = (await allows('crm.view')) || (await allows('crm.manage')) || (await allows('workshop.customer.manage'));
   const reveal = await canRevealPrivate();
-  await guardAnyPage(['workshop.view'], '/workshop');
   const { q, type, error, status, editInterval, outcome: rawOutcome, binned } = await searchParams;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
@@ -76,7 +81,7 @@ export default async function VehicleServicePage({
   ]);
   const [services, dueVehicles] = await Promise.all([
     branchId ? listVehicleServices(branchId, q, vehicleType) : Promise.resolve([]),
-    branchId ? listVehiclesDueForService(branchId) : Promise.resolve([]),
+    branchId && canSeeCustomerRecords ? listVehiclesDueForService(branchId) : Promise.resolve([]),
   ]);
   // How each service ended — completed normally, cancelled (refunded or
   // not), or escalated. Works alongside the Passenger / Commercial filter.
@@ -206,15 +211,15 @@ export default async function VehicleServicePage({
       </form>
 
       {/* No separate Vehicle Service for new work in this edition: past ones stay listed and searchable here. */}
-      {separateVehicleServiceOn() ? (
+      {separateVehicleServiceOn() && canCreateVisit ? (
         <FormJumpLink target="open-vehicle-service" startOpen={Boolean(error)}>Open a new Vehicle Service</FormJumpLink>
-      ) : (
+      ) : (!separateVehicleServiceOn() && canCreateVisit ? (
         <p role="status" data-testid="vehicle-service-off" className="mb-4 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-info)]/30 bg-[var(--ejo-info)]/5 px-3 py-2 text-sm text-[var(--ejo-text)]">
           {VEHICLE_SERVICE_OFF_MESSAGE}{' '}
           <LoadingLink href="/workshop/job-cards?service=1#open-job-card" className="font-medium text-[var(--ejo-primary)] hover:underline">Open a service Job Card</LoadingLink>
         </p>
-      )}
-      <div className={separateVehicleServiceOn() ? 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]' : 'grid gap-6'}>
+      ) : null)}
+      <div className={separateVehicleServiceOn() && canCreateVisit ? 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]' : 'grid gap-6'}>
         <ResponsiveTable className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]">
           {shown.length === 0 ? (
             <div className="p-8 text-center text-sm text-[var(--ejo-text-muted)]">
@@ -251,10 +256,10 @@ export default async function VehicleServicePage({
                     </td>
                     <td data-label="Customer" className="px-4 py-3 text-[var(--ejo-text)]"><CustomerLink id={s.customerId} name={customerName(s.customer, reveal)} canView={canSeeCustomers} /></td>
                     <td data-label="Vehicle" className="px-4 py-3 text-[var(--ejo-text-muted)]">
-                      <LoadingLink href={`/workshop/vehicles/${s.vehicle.id}/edit`} className="hover:underline hover:text-[var(--ejo-text)]">
+                      <VehicleRecordLink vehicle={s.vehicle} className="hover:underline hover:text-[var(--ejo-text)]">
                         {[s.vehicle.make, s.vehicle.model].filter(Boolean).join(' ') || '—'}
                         {vehicleTag(s.vehicle, reveal) ? ` — ${vehicleTag(s.vehicle, reveal)}` : ''}
-                      </LoadingLink>
+                      </VehicleRecordLink>
                     </td>
                     <td data-label="Status" className="px-4 py-3">
                       {s.escalatedToJobCard ? <StatusChip tone="warning">Escalated</StatusChip> : <StatusChip status={s.status} label={STATUS_LABEL[s.status]} />}
@@ -274,7 +279,7 @@ export default async function VehicleServicePage({
           )}
         </ResponsiveTable>
 
-        {separateVehicleServiceOn() ? (
+        {separateVehicleServiceOn() && canCreateVisit ? (
         <div id="open-vehicle-service" data-panel=""{...(error ? { "data-open": "" } : {})} className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
           <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Open a Vehicle Service</h2>
           <form action={createVehicleServiceFormAction} className="mt-4 space-y-3">

@@ -1,7 +1,8 @@
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
-import { guardAnyPage, allows } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
 import { notFound } from 'next/navigation';
 import { getVehicleService } from '@/lib/actions/vehicle-service';
 import { getVehicleServiceSourcingNeeds, getRequestableServiceEstimatePartRequestLines } from '@/lib/actions/sourcing';
@@ -28,8 +29,9 @@ export default async function VehicleServiceRequestPartsPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ error?: string }>;
 }) {
+  const refused = await layoutGuardRoute('/workshop/vehicle-service/[id]/request-parts');
+  if (refused) return refused;
   const reveal = await canRevealPrivate();
-  await guardAnyPage(['workshop.view'], '/workshop');
   const { id } = await params;
   const { error } = await searchParams;
   const service = await getVehicleService(id);

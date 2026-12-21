@@ -1,9 +1,10 @@
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { provenanceOf } from '@/lib/data-exchange/provenance-server';
 import { ProvenanceCard } from '@/components/ProvenanceCard';
 import { actorLabel } from '@/lib/assist/rules';
-import { guardAnyPage, allows, jobsAssignedOnly } from '@/lib/authz/server';
+import { allows, jobsAssignedOnly } from '@/lib/authz/server';
 import { notFound } from 'next/navigation';
 import { listPartsFittedToVehicle, getVehicleCoveredValue, getVehicleHistoryBeforeEjo } from '@/lib/actions/vehicle-history';
 import { naira as nairaText } from '@/lib/crm';
@@ -95,10 +96,12 @@ export default async function VehiclePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ error?: string; edit?: string; status?: string }>;
 }) {
+  const refused = await layoutGuardRoute('/workshop/vehicles/[id]/edit');
+  if (refused) return refused;
   const reveal = await canRevealPrivate();
-  await guardAnyPage(['workshop.view'], '/workshop');
   // The vehicle's history lists its other jobs: a technician sees only the jobs assigned to them.
   if (await jobsAssignedOnly()) notFound();
+  const mayNotify = await allows('workshop.customer.notify');
   const { id } = await params;
   const { error, edit, status } = await searchParams;
   // Everything on this page needs only the vehicle's id — one round, all at once.
@@ -470,7 +473,7 @@ export default async function VehiclePage({
                     ? ` · Next from ${formatDateOnly(serviceHealth.nextReminderFrom)}`
                     : ''}
               </p>
-              {serviceHealth.reminderDue ? (
+              {mayNotify && serviceHealth.reminderDue ? (
                 <form action={sendManualServiceReminderFormAction} className="mt-3">
                   <FormPendingOverlay />
                   <input type="hidden" name="vehicleId" value={vehicle.id} />
@@ -482,7 +485,7 @@ export default async function VehiclePage({
                   />
                 </form>
               ) : null}
-              {(serviceHealth.status === 'DUE_SOON' || serviceHealth.status === 'OVERDUE') && !serviceHealth.inWorkshop && !serviceHealth.attendedAt ? (
+              {mayNotify && (serviceHealth.status === 'DUE_SOON' || serviceHealth.status === 'OVERDUE') && !serviceHealth.inWorkshop && !serviceHealth.attendedAt ? (
                 // The same reminder on WhatsApp, sent by the colleague from their own phone.
                 <div className="mt-2">
                   <WhatsAppLink

@@ -1,4 +1,5 @@
-import { guardPage, allows } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
+import { allows } from '@/lib/authz/server';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { HistoryToggle } from '@/components/HistoryToggle';
 import { canSeeMasterAnalytics, getMasterAnalytics } from '@/lib/actions/master-analytics';
@@ -20,7 +21,8 @@ const pct = (n: number | null) => (n === null ? '—' : `${n}%`);
 const PERIODS: [string, string][] = [['today', 'Today'], ['this_month', 'This month'], ['last_month', 'Last month'], ['last_30', 'Last 30 days'], ['this_quarter', 'This quarter'], ['this_year', 'This year']];
 
 export default async function BusinessAnalyticsPage({ searchParams }: { searchParams: Promise<{ period?: string; from?: string; to?: string; history?: string }> }) {
-  await guardPage('analytics.business.view', '/analytics');
+  const refused = await layoutGuard('analytics.business.view', '/analytics');
+  if (refused) return refused;
   const { period, from, to, history: h } = await searchParams;
   const history = h !== 'exclude';
   // Refused on the server — typing the address directly does not get round it.

@@ -1,3 +1,5 @@
+import { allows } from '@/lib/authz/server';
+import { printGuard } from '@/lib/authz/print-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
@@ -32,6 +34,9 @@ export default async function PrintVehicleServiceEstimatePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ variant?: string }>;
 }) {
+  const refused = await printGuard({ all: ['workshop.job_card.money'] }, '/print/vehicle-service/estimate');
+  if (refused) return refused;
+  const mayContact = await allows('workshop.customer.contact');
   const reveal = await canRevealPrivate();
   const { id } = await params;
   const { variant } = await searchParams;
@@ -58,7 +63,7 @@ export default async function PrintVehicleServiceEstimatePage({
       logoUrl={`${portalUrl}/images/logo/logo.png`}
       kindLabel="Vehicle Service"
       referenceNumber={service.serviceNumber}
-      customer={{ name: customerName(service.customer, reveal), address: service.customer.address, phone: service.customer.phone, email: service.customer.email }}
+      customer={{ name: customerName(service.customer, reveal), address: mayContact ? service.customer.address : null, phone: mayContact ? service.customer.phone : null, email: mayContact ? service.customer.email : null }}
       vehicle={{
         summary: [service.vehicle.year, service.vehicle.make, service.vehicle.model, service.vehicle.engineType].filter(Boolean).join(' ') || 'No vehicle details on file',
         plateNumber: vehicleTag(service.vehicle, reveal),

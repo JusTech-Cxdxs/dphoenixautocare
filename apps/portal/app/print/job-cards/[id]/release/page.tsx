@@ -1,3 +1,4 @@
+import { printGuard } from '@/lib/authz/print-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
@@ -32,6 +33,8 @@ function Field({ label, value }: { label: string; value: string }) {
  * customer (with the customer's on-screen signature, when there is one).
  */
 export default async function PrintReleasePage({ params }: { params: Promise<{ id: string }> }) {
+  const refused = await printGuard({ all: ['workshop.vehicle.release'] }, '/print/job-cards/release');
+  if (refused) return refused;
   const reveal = await canRevealPrivate();
   const { id } = await params;
   const [jobCard, organisation] = await orNotFound(Promise.all([getJobCard(id), getOrganisation()]));

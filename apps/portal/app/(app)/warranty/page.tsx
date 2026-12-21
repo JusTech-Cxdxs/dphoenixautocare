@@ -1,8 +1,9 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
-import { allows, guardAnyPage } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
 import { listWarranties, listWarrantyIdsWithReminderDue } from '@/lib/actions/warranty';
 import { LoadingLink } from '@/components/LoadingLink';
 import { PrintMenu } from '@/components/print/PrintMenu';
@@ -22,8 +23,9 @@ import { ExportAction } from '@/components/ExportAction';
  * certificate for each.
  */
 export default async function WarrantyRegisterPage({ searchParams }: { searchParams: Promise<{ q?: string; filter?: string }> }) {
+  const refused = await layoutGuardAny(['warranty.view'], '/warranty');
+  if (refused) return refused;
   const reveal = await canRevealPrivate();
-  await guardAnyPage(['warranty.view'], '/warranty');
   const { q, filter: rawFilter } = await searchParams;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');

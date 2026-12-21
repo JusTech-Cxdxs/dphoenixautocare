@@ -1,4 +1,4 @@
-import { guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { getSupportSetup } from '@/lib/actions/support-admin';
 import { saveSupportQueueAction } from '@/lib/actions/support-form-handlers';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -12,7 +12,8 @@ export const dynamic = 'force-dynamic';
 
 /** The support teams (queues): one row each, opening its own page; and adding a team. */
 export default async function SupportTeamsPage({ searchParams }: { searchParams: Promise<{ status?: string; error?: string; edit?: string }> }) {
-  await guardPage('support.manage', '/settings/support');
+  const refused = await layoutGuard('support.manage', '/settings/support');
+  if (refused) return refused;
   const sp = await searchParams;
   const s = await getSupportSetup();
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

@@ -38,6 +38,7 @@ async function eligibleWarranties(vehicleId: string, mileage: number | null) {
 export async function getJobCardBilling(jobCardId: string) {
   await requireUser();
   await seeJobCard(jobCardId, 'getJobCardBilling');
+  if (!(await allows('workshop.job_card.money'))) return null;
   const jc = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
     select: {

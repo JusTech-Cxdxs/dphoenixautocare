@@ -40,10 +40,12 @@ const principal = (a: Account): Principal => ({
 });
 const may = (a: Account, url: string): boolean => {
   if (EVERYONE.includes(url)) return true;
+  // A page listed in both maps needs the section's permission (any of) AND the pair's (all of).
   const both = BOTH.find((b) => b.url === url);
-  if (both) return both.needs.every((k) => decide(principal(a), k).allowed);
-  const area = AREAS.find((x) => x.url === url)!;
-  return area.needs.some((k: PermissionKey) => decide(principal(a), k).allowed);
+  const area = AREAS.find((x) => x.url === url);
+  const allowedAll = !both || both.needs.every((k) => decide(principal(a), k).allowed);
+  const allowedAny = !area || area.needs.some((k: PermissionKey) => decide(principal(a), k).allowed);
+  return allowedAll && allowedAny;
 };
 
 const MD = person('MD', MATRIX_MD);

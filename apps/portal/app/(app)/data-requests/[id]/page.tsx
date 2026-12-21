@@ -1,6 +1,6 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { guardPage } from '@/lib/authz/server';
 import { getDataRequest } from '@/lib/actions/data-requests';
 import { dueOf, dueWords, KIND_LABEL, STATUS_LABEL, VIA_LABEL, type Via } from '@/lib/privacy/requests';
 import { formatDateTimeCompact } from '@/lib/utils/format-date';
@@ -15,7 +15,8 @@ const Row = ({ term, children }: { term: string; children: React.ReactNode }) =>
 
 /** One data request: who and what, the identity check, the copy (for a request for one), and closing it. */
 export default async function DataRequestPage({ params }: { params: Promise<{ id: string }> }) {
-  await guardPage('privacy.requests.manage', '/data-requests');
+  const refused = await layoutGuard('privacy.requests.manage', '/data-requests');
+  if (refused) return refused;
   const { id } = await params;
   const r = await getDataRequest(id);
   if (!r) notFound();

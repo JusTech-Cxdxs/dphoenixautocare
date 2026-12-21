@@ -1,4 +1,5 @@
-import { getPrincipal, guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
+import { getPrincipal } from '@/lib/authz/server';
 import { featureOn } from '@/lib/modules';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { getDemoConsoleState } from '@/lib/actions/demo-console';
@@ -53,7 +54,8 @@ function SignInBars({ days }: { days: { label: string; ok: number; failed: numbe
  * the public website's visitors and every scheduled job. Read-only; each section opens the page where it is managed.
  */
 export default async function ItControlRoomPage() {
-  await guardPage('audit.view', '/it');
+  const refused = await layoutGuard('audit.view', '/it');
+  if (refused) return refused;
   const it = await getItControlRoom();
   const demo = (await getPrincipal()).isSuperAdmin ? await getDemoConsoleState() : null;
   const p = it.pulse;

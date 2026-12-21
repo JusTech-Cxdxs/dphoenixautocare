@@ -101,6 +101,9 @@ export async function makeWhatsAppMessage(input: { kind: DocumentKind; id: strin
     if (!isDocumentKind(input?.kind) || !id) throw new WhatsAppError('Nothing to send.');
     // A (separate) Vehicle Service's estimate goes automatically only (lib/whatsapp/send).
     if (input.kind === 'SERVICE_ESTIMATE') throw new WhatsAppError('Nothing to send.');
+    // These messages carry prices and balances and go to the customer's phone: both permissions are needed.
+    await authorize('workshop.job_card.money', undefined, 'makeWhatsAppMessage', 'You are not allowed to send prices or payments to a customer.');
+    await authorize('workshop.customer.contact', undefined, 'makeWhatsAppMessage', 'You are not allowed to use the customer’s contact details.');
     if (input.kind === 'ESTIMATE') {
       const made = await prepareEstimateWhatsApp(id);
       return { ok: true, url: made.whatsAppUrl, note: `${DOCUMENT_NOTE} The approval link in it replaces the one we emailed: only the newest link works.` };

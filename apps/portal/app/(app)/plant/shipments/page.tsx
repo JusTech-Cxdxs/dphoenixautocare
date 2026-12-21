@@ -1,5 +1,6 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
-import { allows, guardPage } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
 import { getPlantReach } from '@/lib/actions/plant';
 import { PlantReachNotice } from '@/components/plant/PlantReachNotice';
 import { listShipments } from '@/lib/actions/plant-kits';
@@ -11,7 +12,8 @@ export const dynamic = 'force-dynamic';
 
 /** Shipments of kits, newest first: search by number, supplier, bill of lading, container or SAP number. */
 export default async function ShipmentsPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  await guardPage('plant.view', '/plant/shipments');
+  const refused = await layoutGuard('plant.view', '/plant/shipments');
+  if (refused) return refused;
   const [reach, canStructure] = await Promise.all([getPlantReach(), allows('admin.structure.manage')]);
   const sp = await searchParams;
   const [rows, receive] = await Promise.all([listShipments(sp.q), allows('plant.kit.receive')]);

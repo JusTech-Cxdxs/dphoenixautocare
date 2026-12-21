@@ -1,5 +1,5 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { featureOn, moduleIsOn } from '@/lib/modules';
-import { guardPage } from '@/lib/authz/server';
 import { getBranches, getStrandedPlantRecords } from '@/lib/actions/branches';
 import { MovePlantRecords } from '@/components/branches/MovePlantRecords';
 import { BRANCH_TYPE_WORDS } from '@/lib/branch-types';
@@ -11,7 +11,8 @@ import { EmptyState, HeaderAction, PageHeader } from '@/components/ui';
  * the branch contact block alongside the organisation's.
  */
 export default async function BranchesPage() {
-  await guardPage('admin.structure.manage', '/branches');
+  const refused = await layoutGuard('admin.structure.manage', '/branches');
+  if (refused) return refused;
   const [branches, stranded] = await Promise.all([getBranches(), getStrandedPlantRecords()]);
 
   return (

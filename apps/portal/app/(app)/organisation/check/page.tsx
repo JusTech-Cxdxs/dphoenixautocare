@@ -1,5 +1,6 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { redirect } from 'next/navigation';
-import { getPrincipal, guardPage } from '@/lib/authz/server';
+import { getPrincipal } from '@/lib/authz/server';
 import { getOrganisationCheck, type CheckRow } from '@/lib/actions/first-owner';
 import { PageTitle, SubNav } from '@/components/ui';
 import { organisationTabs } from '../tabs';
@@ -42,7 +43,8 @@ function Recent({ title, rows, testId }: { title: string; rows: CheckRow[]; test
  * separately. Opening it is recorded in the audit trail.
  */
 export default async function OrganisationCheckPage() {
-  await guardPage('audit.view', '/organisation/check');
+  const refused = await layoutGuard('audit.view', '/organisation/check');
+  if (refused) return refused;
   const principal = await getPrincipal();
   if (!principal.isSuperAdmin) redirect(`/access-denied?area=${encodeURIComponent('Organisation check (the platform account)')}`);
   const check = await getOrganisationCheck();

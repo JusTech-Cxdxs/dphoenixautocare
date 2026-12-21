@@ -1,4 +1,4 @@
-import { guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { listAppointments } from '@/lib/actions/scheduling';
 import { LoadingLink } from '@/components/LoadingLink';
 import { ScheduleNav } from '@/components/ScheduleNav';
@@ -18,7 +18,8 @@ const when = (a: Date, b: Date) => `${new Date(a).toLocaleDateString('en-NG', { 
 
 export default async function AppointmentsRegisterPage({ searchParams }: { searchParams: Promise<{ q?: string; show?: string }> }) {
   // Calendars are for people who keep one (an appointment itself stays open to the people in it).
-  await guardAnyPage(['schedule.view', 'schedule.manage'], '/schedule');
+  const refused = await layoutGuardAny(['schedule.view', 'schedule.manage'], '/schedule');
+  if (refused) return refused;
   const { q, show } = await searchParams;
   const { tab, counts, rows } = await listAppointments(q, show);
   return (

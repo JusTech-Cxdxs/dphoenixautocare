@@ -1,5 +1,6 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
-import { allows, guardPage } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
 import { getPlantReach } from '@/lib/actions/plant';
 import { PlantReachNotice } from '@/components/plant/PlantReachNotice';
 import { listPlantVehicles } from '@/lib/actions/plant';
@@ -13,7 +14,8 @@ export const dynamic = 'force-dynamic';
 
 /** Every vehicle in the plant: its stage, latest PDI and SAP numbers. Search by VIN, model, engine number, production order or equipment number. */
 export default async function PlantVehiclesPage({ searchParams }: { searchParams: Promise<{ q?: string; stage?: string }> }) {
-  await guardPage('plant.view', '/plant/vehicles');
+  const refused = await layoutGuard('plant.view', '/plant/vehicles');
+  if (refused) return refused;
   const [reach, canStructure] = await Promise.all([getPlantReach(), allows('admin.structure.manage')]);
   const sp = await searchParams;
   const stage = PLANT_STAGES.includes(sp.stage as PlantStage) ? (sp.stage as PlantStage) : undefined;

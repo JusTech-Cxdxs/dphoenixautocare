@@ -1,10 +1,11 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
 import { HistoryToggle } from '@/components/HistoryToggle';
 import { SOURCE_PARAMS } from '@/lib/source-filter';
 import { SourceFilterBar } from '@/components/SourceFilterBar';
 import { BinnedNotice } from '@/components/RecycleBinPanel';
 import { getCrmHub, type CrmHubParams } from '@/lib/actions/crm';
-import { allows, guardPage } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
 import { profileGaps, naira, nairaShort } from '@/lib/crm';
 import { formatDateOnly } from '@/lib/utils/format-date';
 import { Avatar } from '@/components/Avatar';
@@ -33,7 +34,8 @@ const NOTICES: Record<string, Notice> = {
 
 export default async function CrmHubPage({ searchParams }: { searchParams: Promise<SP> }) {
   // Guarded here as well as in the layout: they render together, and the page's own reads must never run for someone refused.
-  await guardPage('crm.view', '/crm');
+  const refused = await layoutGuard('crm.view', '/crm');
+  if (refused) return refused;
   const sp = await searchParams;
   const [hub, canBroadcast, canPrivate] = await Promise.all([getCrmHub(sp), allows('notifications.broadcast.send'), canRevealPrivate()]);
   const k = hub.kpis;

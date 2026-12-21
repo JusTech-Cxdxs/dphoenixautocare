@@ -1,4 +1,4 @@
-import { guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { getSupportSetup } from '@/lib/actions/support-admin';
 import { saveSupportSettingsAction } from '@/lib/actions/support-form-handlers';
 import { SubmitButton } from '@/components/SubmitButton';
@@ -19,7 +19,8 @@ const fmt = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB'
  * organisation's own closed days or opens on a holiday.
  */
 export default async function SupportHoursPage({ searchParams }: { searchParams: Promise<{ status?: string; error?: string; edit?: string }> }) {
-  await guardPage('support.manage', '/settings/support');
+  const refused = await layoutGuard('support.manage', '/settings/support');
+  if (refused) return refused;
   const sp = await searchParams;
   const s = await getSupportSetup();
   const year = Number(new Date(Date.now() + 3_600_000).toISOString().slice(0, 4));

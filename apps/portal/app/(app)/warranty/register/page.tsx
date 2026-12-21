@@ -1,6 +1,7 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { orgWhere } from '@/lib/authz/server';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
-import { orgWhere, guardAnyPage } from '@/lib/authz/server';
 import { prisma } from '@ejo/database';
 import { durationLabel } from '@/lib/warranty-state';
 import { requireUser } from '@/lib/actions/workshop';
@@ -20,8 +21,9 @@ import { RefineTextButton } from '@/components/enyo/RefineTextButton';
  * A second person must verify it before it covers anything.
  */
 export default async function RegisterWarrantyPage({ searchParams }: { searchParams: Promise<{ vehicleId?: string; q?: string; error?: string }> }) {
+  const refused = await layoutGuardAny(['warranty.view'], '/warranty');
+  if (refused) return refused;
   const reveal = await canRevealPrivate();
-  await guardAnyPage(['warranty.view'], '/warranty');
   const { vehicleId, q, error } = await searchParams;
   await requireUser();
   // Only this organisation's vehicles.

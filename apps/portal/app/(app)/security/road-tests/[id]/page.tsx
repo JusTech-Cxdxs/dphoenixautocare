@@ -1,7 +1,8 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { allows } from '@/lib/authz/server';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
-import { allows, guardAnyPage } from '@/lib/authz/server';
 import { notFound } from 'next/navigation';
 import { getRoadTest, getSecurityRoles, getSecurityHistory, canDecideRoadTest } from '@/lib/actions/security';
 import { roadTestActionFormAction, securityFollowUpFormAction } from '@/lib/actions/security-form-handlers';
@@ -30,8 +31,9 @@ const DONE: Record<string, string> = {
 };
 
 export default async function RoadTestPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ status?: string; error?: string }> }) {
+  const refused = await layoutGuardAny(['security.view', 'workshop.job_card.view'], '/security/road-tests');
+  if (refused) return refused;
   const reveal = await canRevealPrivate();
-  await guardAnyPage(['security.view', 'workshop.job_card.view'], '/security/road-tests');
   const { id } = await params;
   const { status, error } = await searchParams;
   const [r, roles, history, canDecide] = await Promise.all([getRoadTest(id), getSecurityRoles(), getSecurityHistory('RoadTestPermit', id), canDecideRoadTest(id)]);

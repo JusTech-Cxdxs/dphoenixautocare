@@ -1,4 +1,4 @@
-import { guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { listPeopleOut } from '@/lib/actions/security';
 import { LoadingLink } from '@/components/LoadingLink';
 import { SecurityNav } from '@/components/SecurityNav';
@@ -9,7 +9,8 @@ import { pluralize } from '@/lib/utils/pluralize';
 import { PageHeader } from '@/components/ui';
 
 export default async function PeopleOutPage() {
-  await guardAnyPage(['security.view'], '/security/people-out');
+  const refused = await layoutGuardAny(['security.view'], '/security/people-out');
+  if (refused) return refused;
   const rows = await listPeopleOut();
   const now = new Date();
   const people = rows.reduce((s, p) => s + p.people.length, 0);

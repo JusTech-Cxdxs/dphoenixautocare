@@ -43,9 +43,15 @@ test('the technician sees only the job assigned to them, and cannot open the oth
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(MINE.number);
 
   // The other job: as if it did not exist, by its address and its steps.
-  for (const path of [OTHER.url, `${OTHER.url}/check-in`, `${OTHER.url}/examination`, `${OTHER.url}/qc`]) {
+  for (const path of [OTHER.url, `${OTHER.url}/examination`]) {
     await open(page, path);
     await expect(page.getByRole('heading', { name: 'Page not found' }), path).toBeVisible();
+    await expect(page.getByText(OTHER.number)).toHaveCount(0);
+  }
+  // Check-in and the quality check are not the technician's: refused in plain words, on any job.
+  for (const path of [`${OTHER.url}/check-in`, `${MINE.url}/check-in`, `${OTHER.url}/qc`]) {
+    await open(page, path);
+    await expect(page.getByRole('heading', { name: "You don't have access to this page" }), path).toBeVisible();
     await expect(page.getByText(OTHER.number)).toHaveCount(0);
   }
 
@@ -56,10 +62,9 @@ test('the technician sees only the job assigned to them, and cannot open the oth
   expect(hits).not.toContain(OTHER.number);
   expect(await search(MINE.number)).toContain(MINE.number);
 
-  // Vehicles: only the vehicle on their job, in the list, the search and its own page.
+  // Vehicles: no list for them (the vehicle list is not theirs); the search and the vehicle's own page show only the vehicle on their job.
   await open(page, '/workshop/vehicles');
-  await expect(page.getByText(MINE.plate).first()).toBeVisible();
-  await expect(page.getByText(OTHER.plate)).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: "You don't have access to this page" })).toBeVisible();
   const plateHits = await search(OTHER.plate);
   expect(plateHits).toMatch(/^200 /);
   expect(plateHits).not.toContain(OTHER.plate);

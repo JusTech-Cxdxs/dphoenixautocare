@@ -1,8 +1,9 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
-import { seeJobCard, seeService, guardAnyPage } from '@/lib/authz/server';
+import { seeJobCard, seeService } from '@/lib/authz/server';
 import { prisma } from '@ejo/database';
 import { searchStaffOptions, loadStaffOptions } from '@/lib/actions/security';
 import { requireUser } from '@/lib/actions/workshop';
@@ -19,8 +20,9 @@ import { RefineTextButton } from '@/components/enyo/RefineTextButton';
 const DURATIONS = [15, 30, 45, 60, 90, 120, 180, 240];
 
 export default async function NewRoadTestPage({ searchParams }: { searchParams: Promise<{ jobCardId?: string; vehicleServiceId?: string; error?: string }> }) {
+  const refused = await layoutGuardAny(['security.view', 'workshop.job_card.view'], '/security/road-tests');
+  if (refused) return refused;
   const reveal = await canRevealPrivate();
-  await guardAnyPage(['security.view', 'workshop.job_card.view'], '/security/road-tests');
   const staffForCompanions = await loadStaffOptions();
   const { jobCardId, vehicleServiceId, error } = await searchParams;
   await requireUser();

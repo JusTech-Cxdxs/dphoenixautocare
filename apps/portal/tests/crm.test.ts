@@ -186,7 +186,9 @@ test('welcome email: a set-password link and what the portal is for — never a 
 
 test('permissions: who sees and who manages customers', () => {
   const who = (roleSlugs: string[]): Principal => ({ userId: 'me', isSuperAdmin: false, roleSlugs, branchId: 'b1', departmentId: null });
-  for (const r of ['receptionist', 'workshop-supervisor', 'workshop-manager', 'administrator', 'branch-administrator']) assert.ok(decide(who([r]), 'crm.view').allowed, `${r} sees customers`);
+  for (const r of ['receptionist', 'workshop-manager', 'administrator', 'branch-administrator']) assert.ok(decide(who([r]), 'crm.view').allowed, `${r} sees customers`);
+  // A supervisor works their own jobs: no customer or vehicle lists.
+  assert.ok(!decide(who(['workshop-supervisor']), 'crm.view').allowed, 'the supervisor has no customer list');
   for (const r of ['receptionist', 'workshop-manager', 'administrator', 'branch-administrator']) assert.ok(decide(who([r]), 'crm.manage').allowed, `${r} manages customers`);
   for (const r of ['technician', 'finance-officer', 'store-officer', 'security-officer', 'broadcaster']) assert.equal(decide(who([r]), 'crm.view').allowed, false, `${r} does not open the CRM`);
   assert.equal(decide(who(['workshop-supervisor']), 'crm.manage').allowed, false, 'supervisors view only');

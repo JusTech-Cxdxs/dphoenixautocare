@@ -1,7 +1,8 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { allows, guardPage } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
 import { getFleetVehicle } from '@/lib/actions/fleet';
 import { JOB_STATUS_LABEL, jobTone, naira, type Tone } from '@/lib/crm';
 import { DUE_LABEL, dayText, dueText, lastServiceText, type DueStatus } from '@/lib/fleet';
@@ -31,7 +32,8 @@ function Figure({ label, children }: { label: string; children: ReactNode }) {
  * Job Card for it.
  */
 export default async function FleetVehiclePage({ params }: { params: Promise<{ id: string }> }) {
-  await guardPage('crm.view', '/fleet');
+  const refused = await layoutGuard('crm.view', '/fleet');
+  if (refused) return refused;
   const { id } = await params;
   const view = await getFleetVehicle(id);
   if (!view) notFound();

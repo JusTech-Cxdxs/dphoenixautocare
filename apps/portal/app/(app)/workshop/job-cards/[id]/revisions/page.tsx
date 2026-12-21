@@ -1,8 +1,8 @@
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
-import { guardAnyPage } from '@/lib/authz/server';
 import { getJobCard } from '@/lib/actions/workshop';
 import { getEstimateRevisions, type RevisionView } from '@/lib/actions/estimate-revisions';
 import {
@@ -63,8 +63,9 @@ const VIA: Record<string, string> = { LINK: 'by the link', PORTAL: 'in the clien
  * version is listed here for the staff.
  */
 export default async function RevisionsPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; status?: string }> }) {
+  const refused = await layoutGuardRoute('/workshop/job-cards/[id]/revisions');
+  if (refused) return refused;
   const reveal = await canRevealPrivate();
-  await guardAnyPage(['workshop.view'], '/workshop');
   const { id } = await params;
   const sp = await searchParams;
   const jobCard = await getJobCard(id);

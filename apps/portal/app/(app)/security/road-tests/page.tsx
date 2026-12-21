@@ -1,6 +1,6 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
-import { guardAnyPage } from '@/lib/authz/server';
 import { JobRef } from '@/components/JobRef';
 import { listRoadTests, getSecurityRoles } from '@/lib/actions/security';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -14,8 +14,9 @@ import { PageHeader, StatusChip } from '@/components/ui';
 const TABS = [['out', 'Out now'], ['approved', 'Approved — ready to go'], ['to_decide', 'To approve'], ['all', 'All']] as const;
 
 export default async function RoadTestsPage({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string }> }) {
+  const refused = await layoutGuardAny(['security.view', 'workshop.job_card.view'], '/security/road-tests');
+  if (refused) return refused;
   const reveal = await canRevealPrivate();
-  await guardAnyPage(['security.view', 'workshop.job_card.view'], '/security/road-tests');
   const { tab, q } = await searchParams;
   const roles = await getSecurityRoles();
   const scope = (TABS.some(([k]) => k === tab) ? tab : 'out') as (typeof TABS)[number][0];

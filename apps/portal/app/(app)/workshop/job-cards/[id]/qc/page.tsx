@@ -1,8 +1,9 @@
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
-import { guardAnyPage, getPrincipal } from '@/lib/authz/server';
+import { getPrincipal } from '@/lib/authz/server';
 import { getJobCard } from '@/lib/actions/workshop';
 import { getQualityCheck } from '@/lib/actions/quality-check';
 import { listJobStaffFor } from '@/lib/actions/examination';
@@ -21,12 +22,13 @@ const stamp = (d: Date) => d.toLocaleString('en-GB', { day: 'numeric', month: 's
  * open the Job Card.
  */
 export default async function QcPage({ params }: { params: Promise<{ id: string }> }) {
+  const refused = await layoutGuardRoute('/workshop/job-cards/[id]/qc');
+  if (refused) return refused;
   const reveal = await canRevealPrivate();
-  await guardAnyPage(['workshop.view'], '/workshop');
   const { id } = await params;
   const jobCard = await getJobCard(id);
   if (!jobCard) notFound();
-  const [qc, staff, photoData, me] = await Promise.all([getQualityCheck(id), listJobStaffFor(id), listJobCardPhotos(id), getPrincipal()]);
+  const [qc, staff, photoData, me] = await Promise.all([getQualityCheck(id), listJobStaffFor(id, 'qc'), listJobCardPhotos(id), getPrincipal()]);
   if (!qc) notFound();
   const photoCounts: Record<string, number> = {};
   for (const p of photoData.photos) if (p.stage === 'QUALITY' && p.slot) photoCounts[p.slot] = (photoCounts[p.slot] ?? 0) + 1;

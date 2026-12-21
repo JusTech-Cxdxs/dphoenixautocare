@@ -1,4 +1,4 @@
-import { guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { notFound, redirect } from 'next/navigation';
 import { getVisit, getSecurityRoles, searchStaffOptions, loadStaffOptions } from '@/lib/actions/security';
 import { updateBookingFormAction } from '@/lib/actions/security-form-handlers';
@@ -10,7 +10,8 @@ import { orNotFound } from '@/lib/or-not-found';
 
 /** Change a booking before the visitor arrives. */
 export default async function EditBookingPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
-  await guardAnyPage(['security.view'], '/security/visitors/edit');
+  const refused = await layoutGuardAny(['security.view'], '/security/visitors/edit');
+  if (refused) return refused;
   const { id } = await params;
   const { error } = await searchParams;
   const [v, roles] = await orNotFound(Promise.all([getVisit(id), getSecurityRoles()]));

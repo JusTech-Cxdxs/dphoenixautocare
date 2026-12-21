@@ -1,5 +1,5 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
-import { guardPage } from '@/lib/authz/server';
 import { getSupportInbox } from '@/lib/actions/support';
 import { getMySupportAway } from '@/lib/actions/support-admin';
 import { setMySupportAwayAction } from '@/lib/actions/support-form-handlers';
@@ -40,7 +40,8 @@ const EMPTY: Record<SupportFilter, string> = {
  * the organisation and the person's branch reach.
  */
 export default async function SupportCentrePage({ searchParams }: { searchParams: Promise<{ filter?: string; q?: string; queue?: string; priority?: string; status?: string; error?: string }> }) {
-  await guardPage('support.tickets.manage', '/crm/support');
+  const refused = await layoutGuard('support.tickets.manage', '/crm/support');
+  if (refused) return refused;
   const sp = await searchParams;
   const [inbox, away] = await Promise.all([getSupportInbox({ filter: sp.filter, q: sp.q, queue: sp.queue, priority: sp.priority }), getMySupportAway()]);
   const q = (sp.q ?? '').slice(0, 60);

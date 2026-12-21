@@ -1,3 +1,4 @@
+import { printGuard } from '@/lib/authz/print-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
@@ -32,6 +33,8 @@ function Field({ label, value }: { label: string; value: string }) {
  * approved by then, payments up to and including this one, refunds by then.
  */
 export default async function PrintReceiptPage({ params }: { params: Promise<{ id: string }> }) {
+  const refused = await printGuard({ all: ['workshop.job_card.money'] }, '/print/receipts');
+  if (refused) return refused;
   const reveal = await canRevealPrivate();
   const { id } = await params;
   const [payment, organisation] = await orNotFound(Promise.all([getReceipt(id), getOrganisation()]));

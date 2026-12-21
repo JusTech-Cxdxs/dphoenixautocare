@@ -1,8 +1,9 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { prisma } from '@ejo/database';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { whatsAppCloudConfig, listWhatsAppTemplates, type MetaTemplate } from '@ejo/utils/whatsapp-cloud';
 import { WHATSAPP_TEMPLATES, type WhatsAppTemplateDef } from '@ejo/utils/whatsapp-templates';
-import { guardPage, myOrganisationId } from '@/lib/authz/server';
+import { myOrganisationId } from '@/lib/authz/server';
 import { BackLink, PageHeader } from '@/components/ui';
 import { WhatsAppTestForm } from '@/components/WhatsAppTestForm';
 import { formatDateTimeCompact } from '@/lib/utils/format-date';
@@ -25,7 +26,8 @@ export const dynamic = 'force-dynamic';
  * set, the latest messages and failures, and "Send a test template".
  */
 export default async function WhatsAppSettingsPage() {
-  await guardPage('admin.settings.manage', '/settings/whatsapp');
+  const refused = await layoutGuard('admin.settings.manage', '/settings/whatsapp');
+  if (refused) return refused;
   const orgId = await myOrganisationId();
   const cfg = whatsAppCloudConfig();
   const all = WHATSAPP_TEMPLATES as readonly WhatsAppTemplateDef[];

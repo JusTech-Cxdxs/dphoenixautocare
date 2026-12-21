@@ -5,7 +5,7 @@ import { INVENTORY_ENABLED, MULTI_BRANCH } from './edition';
 
 /** What each role is shown — and that typing the address is refused just the same. */
 const CASES: { role: string; sees: string[]; hidden: string[]; refused: string[] }[] = [
-  { role: 'technician', sees: ['Dashboard', 'Workshop'], hidden: ['Users', 'Roles', 'Business Analytics', 'Settings'], refused: ['/users', '/roles', '/analytics', '/settings'] },
+  { role: 'technician', sees: ['Dashboard', 'My jobs'], hidden: ['Workshop', 'Customers', 'Users', 'Roles', 'Business Analytics', 'Settings'], refused: ['/users', '/roles', '/analytics', '/settings'] },
   { role: 'receptionist', sees: ['Dashboard', 'Workshop'], hidden: ['Users', 'Roles', 'Settings'], refused: ['/users', '/permissions'] },
   // The Store only where the edition has it (edition.ts).
   ...(INVENTORY_ENABLED ? [{ role: 'store-manager', sees: ['Inventory'], hidden: ['Users', 'Roles'], refused: ['/users'] }] : []),

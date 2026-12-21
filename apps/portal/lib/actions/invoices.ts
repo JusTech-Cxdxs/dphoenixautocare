@@ -62,6 +62,7 @@ export async function emailInvoice(invoiceId: string): Promise<void> {
 export async function getJobCardInvoice(jobCardId: string) {
   await requireUser();
   await seeJobCard(jobCardId, 'getJobCardInvoice');
+  if (!(await allows('workshop.job_card.money'))) return null;
   return prisma.invoice.findUnique({ where: { jobCardId }, select: { id: true, invoiceNumber: true, issuedAt: true, total: true, dueDate: true } });
 }
 

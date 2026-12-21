@@ -1,4 +1,4 @@
-import { guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { listRooms, getSchedulingAccess } from '@/lib/actions/scheduling';
 import { saveRoomFormAction, roomActiveFormAction } from '@/lib/actions/scheduling-form-handlers';
 import { ScheduleNav } from '@/components/ScheduleNav';
@@ -10,7 +10,8 @@ import { PageHeader, RevealPanel } from '@/components/ui';
 
 export default async function RoomsPage({ searchParams }: { searchParams: Promise<{ status?: string; error?: string; edit?: string }> }) {
   // Calendars are for people who keep one (an appointment itself stays open to the people in it).
-  await guardAnyPage(['schedule.view', 'schedule.manage'], '/schedule');
+  const refused = await layoutGuardAny(['schedule.view', 'schedule.manage'], '/schedule');
+  if (refused) return refused;
   const { status, error, edit } = await searchParams;
   const [rooms, access] = await Promise.all([listRooms(true), getSchedulingAccess()]);
   const editing = rooms.find((r) => r.id === edit) ?? null;

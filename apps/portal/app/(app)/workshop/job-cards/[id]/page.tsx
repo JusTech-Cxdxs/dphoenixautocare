@@ -1,3 +1,5 @@
+import { VehicleRecordLink } from '@/components/VehicleRecordLink';
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
@@ -5,7 +7,7 @@ import { actorLabel } from '@/lib/assist/rules';
 import { readPaymentError } from '@/lib/payment-flash';
 import { lineQuantity } from '@ejo/utils/billing';
 import { canRequestRoadTestOn } from '@/lib/actions/security';
-import { jobCardVisible, guardAnyPage, can, allows, getPrincipal } from '@/lib/authz/server';
+import { jobCardVisible, can, allows, getPrincipal } from '@/lib/authz/server';
 import { organisationOfBranch, priceWarnings, shownDuration } from '@/lib/enyo/ml/models';
 import { getEnyoSettings } from '@/lib/enyo/settings';
 import { ReadyEstimate, UnusualPrice } from '@/components/enyo/EnyoInsights';
@@ -470,8 +472,9 @@ export default async function JobCardDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ status?: string; error?: string; paymentError?: string; editLineId?: string; editStatus?: string; technician?: string }>;
 }) {
+  const refused = await layoutGuardRoute('/workshop/job-cards/[id]');
+  if (refused) return refused;
   const reveal = await canRevealPrivate();
-  await guardAnyPage(['workshop.view'], '/workshop');
   const { id } = await params;
   const { status, error, paymentError: paymentErrorFlag, editLineId, editStatus, technician: technicianParam } = await searchParams;
   // Why a payment was refused: the address only says "yes"; the words come from this browser's own short-lived cookie.
@@ -520,6 +523,8 @@ export default async function JobCardDetailPage({
   const nextService = jobCard.isService && jobCard.checkedOutAt ? await serviceJobCardCycle(id).catch(() => null) : null;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
+  // What this person may see on the job: figures and customer contact details are cut where they are read (getJobCard and the others), and the panels that would only be empty are left out here.
+  const [mayMoney, mayContact] = await Promise.all([allows('workshop.job_card.money'), allows('workshop.customer.contact')]);
   // Round 2: what needs the branch or the estimate.
   const [eligibleManagers, eligibleFinance, partCategories, partTypes, partWarrantyBadges, mayInvoice] = await Promise.all([
     listEligibleManagersForBranch(jobCard.branchId),
@@ -609,7 +614,7 @@ export default async function JobCardDetailPage({
   // The same figures on the lines as shown (a draft Store Part line follows its part's price).
   const liveTotals = jobCardTotals(estimate ? { discountAmount: estimate.discountAmount, vatRate: estimate.vatRate, lineItems: estimateLineItems.map((li: (typeof estimateLineItems)[number]) => ({ amount: getLiveLineAmount(li), billTo: li.billTo, discountAmount: li.discountAmount })) } : null, billingSettings);
   const discountForManager = Boolean(estimate && !estimate.discountApprovedAt && discountNeedsManager(liveTotals, billingSettings?.discountApprovalPercent ?? null));
-  const canDiscount = Boolean(estimate && isEstimateContributor && (estimate.status === 'DRAFT' || estimate.status === 'SUBMITTED') && estimateLineItems.length > 0);
+  const canDiscount = Boolean(mayMoney && estimate && isEstimateContributor && (estimate.status === 'DRAFT' || estimate.status === 'SUBMITTED') && estimateLineItems.length > 0);
   // The one-screen estimate entry (components/estimate/EstimateEditor) for the people writing it.
   // With the Store on, Store Part lines need its part types and matching, so the line-by-line form stays.
   const useEstimateEditor = !moduleIsOn('inventory') && jobCard.approvalStatus === 'APPROVED' && isEstimateContributor && (!estimate || estimate.status === 'DRAFT' || estimate.status === 'SUBMITTED');
@@ -639,19 +644,19 @@ export default async function JobCardDetailPage({
   const outstanding = Math.max(0, Math.round((owedTotal - paymentsTotal) * 100) / 100);
   // An organisation on credit leaves with a balance once invoiced, within its
   // credit limit; a Job Card a Manager has closed has had that decision.
-  const credit = !isPaidInFull && !isCancelled && jobCard.customer.customerType === 'ORGANIZATION' ? await creditStanding(id, outstanding) : null;
+  const credit = mayMoney && !isPaidInFull && !isCancelled && jobCard.customer.customerType === 'ORGANIZATION' ? await creditStanding(id, outstanding) : null;
   const mayLeaveOnCredit = Boolean(credit?.onCredit && (jobCard.status === 'CLOSED' || credit.withinLimit));
   // "Send on WhatsApp" next to the emails: the message is written here, the colleague sends it from their own phone.
   const workshopContact = await workshopContactFor(jobCard.branchId);
   const asOrganisation = jobCard.customer.customerType === 'ORGANIZATION';
   const waVehicle = { make: jobCard.vehicle.make, model: jobCard.vehicle.model, plateNumber: vehicleTag(jobCard.vehicle, reveal) };
-  const readyWhatsApp = jobCard.status === 'READY_FOR_COLLECTION'
+  const readyWhatsApp = mayMoney && jobCard.status === 'READY_FOR_COLLECTION'
     ? customerWhatsAppUrl(jobCard.customer, readyForCollectionMessage({ customerName: jobCard.customer.fullName, customerTitle: jobCard.customer.title, customerOrganisation: jobCard.customer.customerType === 'ORGANIZATION', organisation: asOrganisation, vehicle: waVehicle, jobNumber: jobCard.jobNumber, balance: outstanding, onCredit: Boolean(credit?.onCredit), workshop: workshopContact }))
     : null;
   // The estimate, the invoice and each receipt go with their PDF (a secure
   // link): the button asks the server to prepare the message, as the email
   // (lib/actions/whatsapp makeWhatsAppMessage). No usable phone, no button.
-  const canWhatsApp = customerCanWhatsApp(jobCard.customer);
+  const canWhatsApp = mayMoney && customerCanWhatsApp(jobCard.customer);
   // The status notice the customer was emailed for where the Job Card is now (checked in … closed), as WhatsApp.
   // The internal steps (quality check, passed) only when the organisation tells customers about them (off in this edition).
   const noticeKind = (jobCardNoticesFor(jobCard.branch.businessUnit.organisation.customerHearsInternalSteps === true) as readonly string[]).includes(jobCard.status) ? (jobCard.status as JobCardNotice) : null;
@@ -691,7 +696,7 @@ export default async function JobCardDetailPage({
 
   const canRoadTest = await canRequestRoadTestOn('JOB_CARD', jobCard.id);
   // Where a refused payment's message goes: beside the payment form when it is on the page, else at the top (never lost).
-  const paymentsSectionShown = payments.length > 0 || jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' || (credit?.onCredit && Boolean(invoice)) || (estimateTotal > 0 && estimate?.status === 'MANAGER_APPROVED' && ['IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status));
+  const paymentsSectionShown = mayMoney && (payments.length > 0 || jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' || (credit?.onCredit && Boolean(invoice)) || (estimateTotal > 0 && estimate?.status === 'MANAGER_APPROVED' && ['IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status)));
   const paymentFormMayShow = (['AWAITING_CUSTOMER_APPROVAL', 'IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status) || (['CLOSED', 'CHECKED_OUT'].includes(jobCard.status) && Boolean(invoice))) && isEligibleFinance;
   const paymentErrorBesideForm = paymentsSectionShown && !(estimateTotal > 0 && isPaidInFull) && paymentFormMayShow;
   return (
@@ -785,7 +790,7 @@ export default async function JobCardDetailPage({
           {jobCard.approvalStatus === 'REJECTED' ? `Rejected — ${jobCard.rejectionReason}` : 'Awaiting Supervisor Approval'}
         </StatusChip>
         ) : null}
-        {payments.length > 0 || jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' ? (
+        {mayMoney && (payments.length > 0 || jobCard.status === 'AWAITING_CUSTOMER_APPROVAL') ? (
           <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${PAYMENT_STATUS_COLOR[paymentStatus]}`}>
             {PAYMENT_STATUS_LABEL[paymentStatus]}
           </span>
@@ -922,13 +927,13 @@ export default async function JobCardDetailPage({
                   )}
                 </dd>
               </div>
-              {jobCard.customer.address ? (
+              {mayContact && jobCard.customer.address ? (
                 <div>
                   <dt className="text-[var(--ejo-text-muted)]">Address</dt>
                   <dd className="mt-0.5 font-medium text-[var(--ejo-text)]">{jobCard.customer.address}</dd>
                 </div>
               ) : null}
-              <div>
+              {mayContact ? <div>
                 <dt className="text-[var(--ejo-text-muted)]">Contact</dt>
                 <dd className="mt-0.5 font-medium text-[var(--ejo-text)]">
                   {jobCard.customer.phone || jobCard.customer.email}
@@ -943,13 +948,13 @@ export default async function JobCardDetailPage({
                     </div>
                   ) : null}
                 </dd>
-              </div>
+              </div> : null}
               <div>
                 <dt className="text-[var(--ejo-text-muted)]">Vehicle</dt>
                 <dd className="mt-0.5 font-medium text-[var(--ejo-text)]">
-                  <LoadingLink href={`/workshop/vehicles/${jobCard.vehicle.id}/edit`} className="hover:underline">
+                  <VehicleRecordLink vehicle={jobCard.vehicle}>
                     {[jobCard.vehicle.year, jobCard.vehicle.make, jobCard.vehicle.model, jobCard.vehicle.engineType].filter(Boolean).join(' ') || '—'}
-                  </LoadingLink>
+                  </VehicleRecordLink>
                 </dd>
               </div>
               <div>
@@ -1072,7 +1077,7 @@ export default async function JobCardDetailPage({
                   >
                     {estimate.status === 'APPROVED' && isEligibleManager && estimate.approvedById !== viewerId && estimate.createdById !== viewerId ? 'Waiting for you (Manager)' : ESTIMATE_STATUS_LABEL[estimate.status]}
                   </span>
-                  {estimate.status === 'MANAGER_APPROVED' ? (
+                  {mayMoney && estimate.status === 'MANAGER_APPROVED' ? (
                     <PrintMenu
                       orgHref={`/print/job-cards/${jobCard.id}/estimate`}
                       clientHref={`/print/job-cards/${jobCard.id}/estimate?variant=client`}
@@ -1081,7 +1086,7 @@ export default async function JobCardDetailPage({
                       align="right"
                     />
                   ) : null}
-                  {estimate.status === 'MANAGER_APPROVED' && estimate.customerApprovedAt && jobCard.customer.customerType === 'ORGANIZATION' && !invoice ? (
+                  {mayMoney && estimate.status === 'MANAGER_APPROVED' && estimate.customerApprovedAt && jobCard.customer.customerType === 'ORGANIZATION' && !invoice ? (
                     // Stage 4: the fleet customer's proforma invoice (not a tax invoice), from the estimate the customer approved.
                     <a href={`/print/job-cards/${jobCard.id}/estimate?variant=proforma`} target="_blank" rel="noopener" data-testid="proforma-print"
                       className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-xs font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]">
@@ -1092,7 +1097,7 @@ export default async function JobCardDetailPage({
               ) : null}
             </div>
 
-            {estimate && estimate.status === 'MANAGER_APPROVED' && estimate.customerApprovedAt ? (() => {
+            {mayMoney && estimate && estimate.status === 'MANAGER_APPROVED' && estimate.customerApprovedAt ? (() => {
               // Stage 4: extra work found after the customer approved: a revision (approved lines never change).
               const openRev = estimate.revisions.find((r: { status: string }) => ['DRAFT', 'SUBMITTED', 'MD_APPROVED'].includes(r.status));
               return (
@@ -1125,6 +1130,7 @@ export default async function JobCardDetailPage({
                 mileage={jobCard.mileageAtCheckIn}
                 canAdd={!estimate || estimate.status === 'DRAFT'}
                 canPrice={isApprover ? [...ENTRY_TYPES] : ['EXTERNAL_PART', 'EXTERNAL_JOB']}
+                hideMoney={!mayMoney}
                 discountNote={billingSettings?.discountApprovalPercent != null
                   ? `A discount above ${billingSettings.discountApprovalPercent}% of the subtotal needs the Manager's approval.`
                   : undefined}
@@ -1140,6 +1146,7 @@ export default async function JobCardDetailPage({
               <>
                 {readyEstimate ? <ReadyEstimate prediction={readyEstimate} name={enyoName} /> : null}
                 <EstimateLinesTable
+                  showMoney={mayMoney}
                   withActions={isEstimateContributor}
                   sections={lineSections}
                   lines={estimate.lineItems.map((item: (typeof estimate.lineItems)[number]): EstimateLineView => {
@@ -1181,7 +1188,7 @@ export default async function JobCardDetailPage({
                               <div className="mt-0.5 text-[11px] font-medium text-[var(--ejo-warning-text)]">Awaiting Store match</div>
                             )
                           ) : null}
-                          {priceFlags.get(item.id) ? <UnusualPrice check={priceFlags.get(item.id)!} /> : null}
+                          {mayMoney && priceFlags.get(item.id) ? <UnusualPrice check={priceFlags.get(item.id)!} /> : null}
                           {item.discountAmount !== null && Number(item.discountAmount) > 0 && isCustomerLine(item) ? (
                             <div className="mt-0.5 text-[11px] font-medium text-[var(--ejo-success)]">Discount −{formatNaira(item.discountAmount)}</div>
                           ) : null}
@@ -1220,6 +1227,7 @@ export default async function JobCardDetailPage({
                           storePartUnit={storePartPreviewUnit}
                           isStorePart={item.type === 'STORE_PART'}
                           unitPrice={item.unitPrice != null ? Number(item.unitPrice) : null}
+                          hidePrice={!mayMoney}
                           datalistId="internal-job-suggestions"
                           cancelHref={`/workshop/job-cards/${jobCard.id}`}
                         />
@@ -1227,7 +1235,7 @@ export default async function JobCardDetailPage({
                     };
                   })}
                 />
-                <div className="mt-3 space-y-1 border-t border-[var(--ejo-border)] pt-3 text-sm">
+                {mayMoney ? <div className="mt-3 space-y-1 border-t border-[var(--ejo-border)] pt-3 text-sm">
                   {ESTIMATE_TYPES.map((type) => {
                     const subtotal = estimate.lineItems
                       .filter((item: (typeof estimate.lineItems)[number]) => item.type === type)
@@ -1292,7 +1300,7 @@ export default async function JobCardDetailPage({
                       <span>{formatNaira(liveTotals.total)}</span>
                     </div>
                   ) : null}
-                </div>
+                </div> : null}
                 {canDiscount ? (
                   <details className="mt-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] p-3">
                     <summary className="cursor-pointer text-xs font-medium text-[var(--ejo-text)]">Give a discount</summary>
@@ -1460,7 +1468,7 @@ export default async function JobCardDetailPage({
                   Approved by the supervisor. When you approve, {jobCard.createdBy.fullName} (who opened this Job
                   Card) is asked to review it and tell the customer.
                 </p>
-                {discountForManager ? (
+                {mayMoney && discountForManager ? (
                   <div className="mb-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/40 bg-[var(--ejo-warning)]/5 p-3 text-xs text-[var(--ejo-text)]" data-testid="discount-needs-manager">
                     <p className="font-medium">
                       This estimate carries a discount of {formatNaira(liveTotals.discountAmount)} ({discountPercent(liveTotals)}% of the customer&apos;s subtotal){estimate.discountReason ? ` — ${estimate.discountReason}` : ''}.
@@ -1548,13 +1556,13 @@ export default async function JobCardDetailPage({
             ) : null}
           </div>
 
-          {billing ? <JobCardBillingPanel jobCardId={jobCard.id} billing={billing} /> : null}
+          {mayMoney && billing ? <JobCardBillingPanel jobCardId={jobCard.id} billing={billing} /> : null}
 
           {SECURITY_ON ? <RoadTestsPanel rows={roadTests} ready={jobCard.status === 'QUALITY_CHECK'} requestHref={['CHECKED_IN', 'IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'AWAITING_CUSTOMER_APPROVAL', 'COMPLETED', 'READY_FOR_COLLECTION', 'CLOSED'].includes(jobCard.status) && canRoadTest ? `/security/road-tests/new?jobCardId=${jobCard.id}` : null} /> : null}
 
           {WARRANTY_ON ? <WarrantyList warranties={warranties} title="Warranties issued" /> : null}
 
-          {invoice || (invoiceable && mayInvoice) ? (
+          {mayMoney && (invoice || (invoiceable && mayInvoice)) ? (
             <div id="invoice" className="scroll-mt-20 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6" data-testid="invoice-panel">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Invoice</h2>
@@ -1597,7 +1605,7 @@ export default async function JobCardDetailPage({
             </div>
           ) : null}
 
-          {refunds.length > 0 || ((jobCard.status === 'CANCELLED' || pendingCancellationRequest) && paymentsTotal > 0) || (billing?.overpaid ?? 0) > 0 ? (
+          {mayMoney && (refunds.length > 0 || ((jobCard.status === 'CANCELLED' || pendingCancellationRequest) && paymentsTotal > 0) || (billing?.overpaid ?? 0) > 0) ? (
             <RefundsPanel
               target={{ jobCardId: jobCard.id }}
               paid={paymentsTotal}

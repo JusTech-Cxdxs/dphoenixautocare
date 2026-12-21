@@ -1,7 +1,8 @@
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
-import { guardAnyPage, allows } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
 import { listAllRefunds } from '@/lib/actions/refunds';
 import { LoadingLink } from '@/components/LoadingLink';
 import { PrintMenu } from '@/components/print/PrintMenu';
@@ -17,8 +18,9 @@ function naira(n: number): string {
 
 /** Refunds register: every refund paid to a customer, with its printable receipt. */
 export default async function RefundsRegisterPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  const refused = await layoutGuardRoute('/workshop/refunds');
+  if (refused) return refused;
   const reveal = await canRevealPrivate();
-  await guardAnyPage(['workshop.view'], '/workshop');
   const { q } = await searchParams;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');

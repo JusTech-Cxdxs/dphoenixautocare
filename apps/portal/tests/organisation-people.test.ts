@@ -78,7 +78,7 @@ test('support set-up: separate pages, each form saves only its own part', () => 
   assert.match(admin, /if \(input\.hours !== undefined\)/);
   for (const page of ['page.tsx', 'teams/page.tsx', 'teams/[id]/page.tsx', 'hours/page.tsx', 'enyo/page.tsx', 'follow-ups/page.tsx']) {
     const src = read(`app/(app)/settings/support/${page}`);
-    assert.match(src, /guardPage\('support\.manage'/, page);
+    assert.match(src, /layoutGuard\('support\.manage'/, page);
   }
   assert.doesNotMatch(read('app/(app)/settings/support/hours/page.tsx'), /YYYY-MM-DD, separated by commas/);
 });

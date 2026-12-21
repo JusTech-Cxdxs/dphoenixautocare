@@ -1,3 +1,4 @@
+import { printGuard } from '@/lib/authz/print-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
@@ -29,6 +30,8 @@ function Field({ label, value }: { label: string; value: string }) {
  * customer signs "Received By" on handover.
  */
 export default async function PrintRefundPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ variant?: string }> }) {
+  const refused = await printGuard({ all: ['workshop.job_card.money'] }, '/print/refunds');
+  if (refused) return refused;
   const reveal = await canRevealPrivate();
   const { id } = await params;
   const { variant } = await searchParams;
