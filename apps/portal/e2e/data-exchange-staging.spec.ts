@@ -36,7 +36,7 @@ test('the administrator sets how long finished imports keep their file; the hub 
   await expect(space.getByRole('meter', { name: 'Database space used' })).toBeVisible();
   await page.getByLabel('Release a finished import’s file after (days)').fill('45');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
   await expect(page.getByText(/the copy is released after 45 days/)).toBeVisible();
   // Back to the default for the other tests.
   await page.getByLabel('Release a finished import’s file after (days)').fill('30');
