@@ -40,7 +40,10 @@ export async function seedScopeJob(page: Page, tag: string, opts: { assignTo?: '
   const sup = await db().user.findUniqueOrThrow({ where: { email: who('workshop-supervisor').email }, select: { id: true } });
   // Approved by the supervisor, so the job card shows its estimate.
   await db().jobCard.update({ where: { id }, data: { approvalStatus: 'APPROVED', approvedById: sup.id } });
-  const estimate = await db().estimate.upsert({ where: { jobCardId: id }, update: {}, create: { jobCardId: id, createdById: sup.id } });
+  // Approved by the Manager (the printed estimate and the PDF exist only from then on).
+  const now = new Date();
+  const approved = { status: 'MANAGER_APPROVED' as const, submittedAt: now, approvedAt: now, approvedById: sup.id, managerApprovedAt: now, managerApprovedById: sup.id };
+  const estimate = await db().estimate.upsert({ where: { jobCardId: id }, update: approved, create: { jobCardId: id, createdById: sup.id, ...approved } });
   await db().estimateLineItem.create({ data: { estimateId: estimate.id, type: 'LABOUR', description: `E2E scope labour ${tag}`, quantity: 1, unitPrice: PRICE, amount: PRICE, enteredById: sup.id } });
   const job = await db().jobCard.findUniqueOrThrow({ where: { id }, select: { customerId: true } });
   return { url, id, number, plate, vin, customerId: job.customerId };
