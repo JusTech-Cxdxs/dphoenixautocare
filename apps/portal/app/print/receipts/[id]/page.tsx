@@ -1,3 +1,4 @@
+import { printGuard } from '@/lib/authz/print-guard';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { getReceipt } from '@/lib/actions/invoices';
@@ -29,6 +30,8 @@ function Field({ label, value }: { label: string; value: string }) {
  * approved by then, payments up to and including this one, refunds by then.
  */
 export default async function PrintReceiptPage({ params }: { params: Promise<{ id: string }> }) {
+  const refused = await printGuard({ all: ['workshop.job_card.money'] }, '/print/receipts');
+  if (refused) return refused;
   const { id } = await params;
   const [payment, organisation] = await orNotFound(Promise.all([getReceipt(id), getOrganisation()]));
   if (!payment?.jobCard || !organisation) notFound();

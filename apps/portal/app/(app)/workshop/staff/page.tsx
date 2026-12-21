@@ -1,4 +1,4 @@
-import { layoutGuard } from '@/lib/authz/layout-guard';
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { listStaffRecords } from '@/lib/actions/users-admin';
 import { inviteStaffRecordFormAction, setStaffRecordDetailsFormAction } from '@/lib/actions/staff-records-form-handlers';
 import { StaffRecordForm } from '@/components/StaffRecordForm';
@@ -28,7 +28,7 @@ const STATUS: Record<string, { kind: 'success' | 'warning'; text: string }> = {
  * with the MD on Users.
  */
 export default async function StaffRecordsPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; error?: string }> }) {
-  const refused = await layoutGuard('staff.records.manage', '/workshop/staff');
+  const refused = await layoutGuardRoute('/workshop/staff');
   if (refused) return refused;
   const sp = await searchParams;
   const q = (sp.q ?? '').slice(0, 80);

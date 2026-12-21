@@ -1,4 +1,5 @@
-import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { VehicleRecordLink } from '@/components/VehicleRecordLink';
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { actorLabel } from '@/lib/assist/rules';
 import { canRequestRoadTestOn } from '@/lib/actions/security';
 import { serviceVisible, can, allows } from '@/lib/authz/server';
@@ -320,7 +321,7 @@ export default async function VehicleServiceDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ editMileage?: string; editLineId?: string; error?: string; status?: string }>;
 }) {
-  const refused = await layoutGuardAny(['workshop.view'], '/workshop');
+  const refused = await layoutGuardRoute('/workshop/vehicle-service/[id]');
   if (refused) return refused;
   const { editMileage, editLineId, error, status } = await searchParams;
   const { id } = await params;
@@ -654,9 +655,9 @@ export default async function VehicleServiceDetailPage({
               <div>
                 <dt className="text-[var(--ejo-text-muted)]">Vehicle</dt>
                 <dd className="mt-0.5 font-medium text-[var(--ejo-text)]">
-                  <LoadingLink href={`/workshop/vehicles/${service.vehicle.id}/edit`} className="hover:underline">
+                  <VehicleRecordLink vehicle={service.vehicle}>
                     {[service.vehicle.year, service.vehicle.make, service.vehicle.model, service.vehicle.engineType].filter(Boolean).join(' ') || '—'}
-                  </LoadingLink>
+                  </VehicleRecordLink>
                 </dd>
               </div>
               <div>

@@ -1,4 +1,4 @@
-import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { notFound } from 'next/navigation';
 import { getPrincipal } from '@/lib/authz/server';
 import { getJobCard } from '@/lib/actions/workshop';
@@ -64,7 +64,7 @@ function GradePicker({ name, value, idPrefix }: { name: string; value?: FindingG
  * and shown again at the vehicle's next visit.
  */
 export default async function ExaminationPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; status?: string; added?: string; lineLeft?: string }> }) {
-  const refused = await layoutGuardAny(['workshop.view'], '/workshop');
+  const refused = await layoutGuardRoute('/workshop/job-cards/[id]/examination');
   if (refused) return refused;
   const { id } = await params;
   const sp = await searchParams;

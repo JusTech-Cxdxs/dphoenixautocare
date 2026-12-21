@@ -1,4 +1,4 @@
-import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { FormJumpLink } from '@/components/ui/FormJumpLink';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { redirect } from 'next/navigation';
@@ -28,7 +28,7 @@ export default async function WorkshopCustomersPage({
 }: {
   searchParams: Promise<{ q?: string; status?: string; error?: string; customer?: string }>;
 }) {
-  const refused = await layoutGuardAny(['crm.view', 'crm.manage', 'workshop.customer.manage'], '/workshop/customers');
+  const refused = await layoutGuardRoute('/workshop/customers');
   if (refused) return refused;
   const { q, status, error, customer: createdId } = await searchParams;
   const justCreated = Boolean(createdId) && (status === 'customer_created_emailed' || status === 'customer_created_no_email');

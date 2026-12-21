@@ -1,4 +1,4 @@
-import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { provenanceOf } from '@/lib/data-exchange/provenance-server';
 import { ProvenanceCard } from '@/components/ProvenanceCard';
@@ -94,7 +94,7 @@ export default async function VehiclePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ error?: string; edit?: string; status?: string }>;
 }) {
-  const refused = await layoutGuardAny(['workshop.view'], '/workshop');
+  const refused = await layoutGuardRoute('/workshop/vehicles/[id]/edit');
   if (refused) return refused;
   // The vehicle's history lists its other jobs: a technician sees only the jobs assigned to them.
   if (await jobsAssignedOnly()) notFound();

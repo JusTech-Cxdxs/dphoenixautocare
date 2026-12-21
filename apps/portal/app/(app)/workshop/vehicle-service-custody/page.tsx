@@ -1,4 +1,4 @@
-import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { OrgTrail } from '@/components/OrgTrail';
 import { allows } from '@/lib/authz/server';
@@ -113,10 +113,8 @@ export default async function VehicleServiceCustodyPage({
 }: {
   searchParams: Promise<{ filter?: string; q?: string; status?: string; error?: string; type?: string }>;
 }) {
-  const refused = await layoutGuardAny(['workshop.job_card.view'], '/workshop/vehicle-service-custody');
+  const refused = await layoutGuardRoute('/workshop/vehicle-service-custody');
   if (refused) return refused;
-  const refused2 = await layoutGuardAny(['crm.view', 'crm.manage', 'workshop.customer.manage'], '/workshop/vehicle-service-custody');
-  if (refused2) return refused2;
   const { filter, q, status, error, type: rawType } = await searchParams;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');

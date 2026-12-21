@@ -1,3 +1,4 @@
+import { printGuard } from '@/lib/authz/print-guard';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { getExternalProcurementRequest } from '@/lib/actions/sourcing';
@@ -34,6 +35,8 @@ export default async function PrintExternalProcurementRequestPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ variant?: string }>;
 }) {
+  const refused = await printGuard({ all: ['workshop.job_card.money'] }, '/print/external-procurement');
+  if (refused) return refused;
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';

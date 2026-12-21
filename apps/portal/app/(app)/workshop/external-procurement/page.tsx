@@ -1,4 +1,4 @@
-import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { listExternalProcurementRequests } from '@/lib/actions/sourcing';
 import { getStoreBranchId } from '@/lib/actions/store';
@@ -28,7 +28,7 @@ export default async function ExternalProcurementPage({
 }: {
   searchParams: Promise<{ q?: string }>;
 }) {
-  const refused = await layoutGuardAny(['procurement.epr.review', 'procurement.epr.approve', 'procurement.epr.disburse'], '/workshop/external-procurement');
+  const refused = await layoutGuardRoute('/workshop/external-procurement');
   if (refused) return refused;
   const { q } = await searchParams;
   const branchId = await getStoreBranchId();

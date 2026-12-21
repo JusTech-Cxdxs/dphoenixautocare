@@ -1,4 +1,5 @@
-import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { VehicleRecordLink } from '@/components/VehicleRecordLink';
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { actorLabel } from '@/lib/assist/rules';
 import { readPaymentError } from '@/lib/payment-flash';
 import { lineQuantity } from '@ejo/utils/billing';
@@ -468,7 +469,7 @@ export default async function JobCardDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ status?: string; error?: string; paymentError?: string; editLineId?: string; editStatus?: string; technician?: string }>;
 }) {
-  const refused = await layoutGuardAny(['workshop.view'], '/workshop');
+  const refused = await layoutGuardRoute('/workshop/job-cards/[id]');
   if (refused) return refused;
   const { id } = await params;
   const { status, error, paymentError: paymentErrorFlag, editLineId, editStatus, technician: technicianParam } = await searchParams;
@@ -945,9 +946,9 @@ export default async function JobCardDetailPage({
               <div>
                 <dt className="text-[var(--ejo-text-muted)]">Vehicle</dt>
                 <dd className="mt-0.5 font-medium text-[var(--ejo-text)]">
-                  <LoadingLink href={`/workshop/vehicles/${jobCard.vehicle.id}/edit`} className="hover:underline">
+                  <VehicleRecordLink vehicle={jobCard.vehicle}>
                     {[jobCard.vehicle.year, jobCard.vehicle.make, jobCard.vehicle.model, jobCard.vehicle.engineType].filter(Boolean).join(' ') || '—'}
-                  </LoadingLink>
+                  </VehicleRecordLink>
                 </dd>
               </div>
               <div>

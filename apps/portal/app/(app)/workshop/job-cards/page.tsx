@@ -1,4 +1,5 @@
-import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { VehicleRecordLink } from '@/components/VehicleRecordLink';
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { FormJumpLink } from '@/components/ui/FormJumpLink';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { allows, jobsAssignedOnly } from '@/lib/authz/server';
@@ -50,7 +51,7 @@ export default async function WorkshopJobCardsPage({
 }: {
   searchParams: Promise<{ q?: string; type?: string; state?: string; status?: string; error?: string; outcome?: string; binned?: string; prefill?: string; customerId?: string; vehicleId?: string; complaint?: string | string[]; mileage?: string; service?: string; vehicle?: string }>;
 }) {
-  const refused = await layoutGuardAny(['workshop.job_card.view'], '/workshop/job-cards');
+  const refused = await layoutGuardRoute('/workshop/job-cards');
   if (refused) return refused;
   const sp = await searchParams;
   const { q, type, error, outcome: rawOutcome, binned } = sp;
@@ -62,7 +63,6 @@ export default async function WorkshopJobCardsPage({
   const prefill = canCreateJobCard ? enyoPrefill ?? (forService ? await checkServiceVehiclePrefill(sp.vehicle) : null) : null;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
-  const canOpenVehicle = !(await jobsAssignedOnly());
   // Front Desk (acting supervisor, while that setting is on) or the MD opens the Job Card and supervises it: no supervisor to choose.
   const runsAlone = canCreateJobCard ? await actsForAnyRole(await getWorkshopBranchId().catch(() => null)) : false;
   // Staff choices are only loaded for people allowed to open a Job Card.
@@ -161,9 +161,9 @@ export default async function WorkshopJobCardsPage({
                     </td>
                     <td data-label="Customer" className="px-4 py-3 text-[var(--ejo-text-muted)]"><CustomerLink id={jc.customerId} name={jc.customer.fullName} canView={canSeeCustomers} /></td>
                     <td data-label="Vehicle" className="px-4 py-3 text-[var(--ejo-text-muted)]">
-                      {canOpenVehicle ? <LoadingLink href={`/workshop/vehicles/${jc.vehicle.id}/edit`} className="hover:underline hover:text-[var(--ejo-text)]">
+                      <VehicleRecordLink vehicle={jc.vehicle} className="hover:underline hover:text-[var(--ejo-text)]">
                         {jc.vehicle.plateNumber || [jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ') || '—'}
-                      </LoadingLink> : <span>{jc.vehicle.plateNumber || [jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ') || '—'}</span>}
+                      </VehicleRecordLink>
                     </td>
                     <td data-label="Technician" className="px-4 py-3 text-[var(--ejo-text-muted)]">
                       {jc.assignedTechnician?.fullName ?? 'Unassigned'}

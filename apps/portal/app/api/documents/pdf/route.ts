@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { prisma } from '@ejo/database';
-import { getPrincipal, seeJobCard } from '@/lib/authz/server';
+import { allows, getPrincipal, seeJobCard } from '@/lib/authz/server';
 import { estimatePdfFor, invoicePdfFor, receiptPdfFor } from '@/lib/document-pdfs';
 import { isShareKind } from '@/lib/share-pdf';
 import { logError } from '@/lib/errors';
@@ -31,6 +31,8 @@ export async function GET(request: NextRequest): Promise<Response> {
   try {
     const p = await getPrincipal().catch(() => null);
     if (!p?.userId) return NextResponse.json({ error: 'Sign in first.' }, { status: 401, headers: NO_STORE });
+    // Estimates, invoices and receipts are money documents with the customer's contact details on them.
+    if (!(await allows('workshop.job_card.money')) || !(await allows('workshop.customer.contact'))) return NextResponse.json({ error: 'Your role does not include these documents.' }, { status: 403, headers: NO_STORE });
     const q = request.nextUrl.searchParams;
     const kind = q.get('kind');
     const id = (q.get('id') ?? '').trim();

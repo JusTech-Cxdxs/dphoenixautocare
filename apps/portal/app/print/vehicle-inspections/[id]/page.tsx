@@ -1,3 +1,4 @@
+import { allows } from '@/lib/authz/server';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { serviceVisible } from '@/lib/authz/server';
@@ -104,6 +105,7 @@ export default async function PrintVehicleInspectionPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ variant?: string }>;
 }) {
+  const mayContact = await allows('workshop.customer.contact');
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';
@@ -141,7 +143,7 @@ export default async function PrintVehicleInspectionPage({
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 24px', marginTop: '20px' }}>
         <Field label="CUSTOMER" value={service.customer.fullName} />
-        {service.customer.address ? <Field label="CUSTOMER ADDRESS" value={service.customer.address} /> : null}
+        {mayContact && service.customer.address ? <Field label="CUSTOMER ADDRESS" value={service.customer.address} /> : null}
         <Field label="VEHICLE" value={vehicleSummary} />
         <Field label="PLATE NO." value={service.vehicle.plateNumber ?? '—'} />
         <Field label="VIN / CHASSIS" value={service.vehicle.chassisNumber ?? '—'} />

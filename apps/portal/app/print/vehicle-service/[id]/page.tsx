@@ -1,3 +1,4 @@
+import { printGuard } from '@/lib/authz/print-guard';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { serviceVisible } from '@/lib/authz/server';
@@ -55,6 +56,8 @@ export default async function PrintVehicleServicePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ variant?: string }>;
 }) {
+  const refused = await printGuard({ all: ['workshop.job_card.money'] }, '/print/vehicle-service');
+  if (refused) return refused;
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';

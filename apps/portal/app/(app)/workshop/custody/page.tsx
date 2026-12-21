@@ -1,4 +1,4 @@
-import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { OrgTrail } from '@/components/OrgTrail';
 import { allows } from '@/lib/authz/server';
@@ -151,7 +151,7 @@ export default async function WorkshopCustodyPage({
 }: {
   searchParams: Promise<{ error?: string; status?: string; reminders?: string; overdue?: string; filter?: string; q?: string; type?: string }>;
 }) {
-  const refused = await layoutGuardAny(['workshop.view'], '/workshop');
+  const refused = await layoutGuardRoute('/workshop/custody');
   if (refused) return refused;
   const { error, status, reminders, overdue, filter, q, type: rawType } = await searchParams;
   // Customer names link to their Customers (CRM) page for those who may open it.

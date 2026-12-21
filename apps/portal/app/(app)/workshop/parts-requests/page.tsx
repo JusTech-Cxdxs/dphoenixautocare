@@ -1,4 +1,4 @@
-import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { listPartRequestSlips } from '@/lib/actions/sourcing';
 import { getStoreBranchId } from '@/lib/actions/store';
@@ -33,7 +33,7 @@ export default async function PartsRequestsPage({
 }: {
   searchParams: Promise<{ q?: string; type?: string }>;
 }) {
-  const refused = await layoutGuardAny(['store.view'], '/workshop/parts-requests');
+  const refused = await layoutGuardRoute('/workshop/parts-requests');
   if (refused) return refused;
   const { q, type } = await searchParams;
   const branchId = await getStoreBranchId();

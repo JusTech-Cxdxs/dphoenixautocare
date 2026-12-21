@@ -1,4 +1,4 @@
-import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { notFound } from 'next/navigation';
 import { featureOn } from '@/lib/modules';
 import { getVehiclePassport, type VehiclePassport } from '@/lib/actions/vehicle-passport';
@@ -30,7 +30,7 @@ const day = (s: string) => formatDateOnly(new Date(`${s}T12:00:00Z`));
  */
 export default async function VehiclePassportPage({ params }: { params: Promise<{ vin: string }> }) {
   const { vin: raw } = await params;
-  const refused = await layoutGuardAny(['workshop.view', 'warranty.view', 'security.view', 'crm.view', 'plant.view'], `/vehicles/${raw}`);
+  const refused = await layoutGuardRoute('/vehicles/[vin]', `/vehicles/${raw}`);
   if (refused) return refused;
   const p = await getVehiclePassport(decodeURIComponent(raw));
   if (!p) notFound();

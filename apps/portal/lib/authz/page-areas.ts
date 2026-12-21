@@ -26,7 +26,9 @@ export const AREAS: { url: string; needs: PermissionKey[] }[] = [
   { url: '/workshop/job-cards', needs: ['workshop.job_card.view'] },
   { url: '/workshop/vehicle-service', needs: ['workshop.job_card.view'] },
   { url: '/workshop/customers', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage'] },
-  { url: '/workshop/custody', needs: ['workshop.job_card.view'] },
+  { url: '/workshop/custody', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage'] },
+  { url: '/workshop/qc', needs: ['workshop.qc.perform', 'workshop.job.run_alone'] },
+  { url: '/workshop/vehicle-service/book', needs: ['workshop.job_card.create'] },
   { url: '/workshop/refunds', needs: ['workshop.refund.record'] },
   { url: '/workshop/parts-requests', needs: ['store.view'] },
   { url: '/workshop/external-procurement', needs: ['procurement.epr.review', 'procurement.epr.approve', 'procurement.epr.disburse'] },
@@ -83,12 +85,61 @@ export const AREAS: { url: string; needs: PermissionKey[] }[] = [
 ];
 /** Pages whose guard is a pair (a layout's permission AND the page's own): both are needed. */
 export const BOTH: { url: string; needs: PermissionKey[] }[] = [
+  { url: '/workshop/custody', needs: ['workshop.job_card.view'] },
   { url: '/workshop/service-tracker', needs: ['workshop.job_card.view'] },
   { url: '/workshop/vehicle-service-custody', needs: ['workshop.job_card.view'] },
   { url: '/settings/support', needs: ['admin.settings.manage', 'support.manage'] },
   { url: '/settings/enyo', needs: ['admin.settings.manage', 'enyo.manage'] },
   { url: '/crm/support', needs: ['crm.view', 'support.tickets.manage'] },
 ];
+/**
+ * Pages of one record (an id in the address, written [id] here) whose permission is not the section's: the person
+ * needs ANY of `needs`, and ALL of `both` too. The longest matching address wins over a section in AREAS. `ownJobs`:
+ * a person who sees only the jobs they are on (a technician, a supervisor) opens it too: the page then shows only
+ * what is on their own jobs.
+ */
+export type RecordPage = { url: string; needs: PermissionKey[]; both?: PermissionKey[]; ownJobs?: true };
+export const RECORD_PAGES: RecordPage[] = [
+  // Check-in is the front desk's (and the Manager's, who closes jobs): not the technician's or the supervisor's.
+  { url: '/workshop/job-cards/[id]/check-in', needs: ['workshop.job_card.create', 'workshop.close.approve'], both: ['workshop.job_card.view'] },
+  { url: '/workshop/job-cards/[id]/examination', needs: ['workshop.inspection.perform', 'workshop.job.run_alone'] },
+  { url: '/workshop/job-cards/[id]/qc', needs: ['workshop.qc.perform', 'workshop.job.run_alone'] },
+  // Releasing the vehicle is the MD's alone.
+  { url: '/workshop/job-cards/[id]/release', needs: ['workshop.vehicle.release'] },
+  { url: '/workshop/job-cards/[id]/request-parts', needs: ['sourcing.request'] },
+  { url: '/workshop/job-cards/[id]/request-procurement', needs: ['sourcing.request'] },
+  // Estimate versions are all prices: only the people who see money.
+  { url: '/workshop/job-cards/[id]/revisions', needs: ['workshop.estimate.edit', 'workshop.estimate.revision_approve', 'workshop.customer.notify'], both: ['workshop.job_card.money'] },
+  { url: '/workshop/vehicle-service/[id]/inspection', needs: ['workshop.inspection.perform', 'workshop.job.run_alone'] },
+  { url: '/workshop/vehicle-service/[id]/request-parts', needs: ['sourcing.request'] },
+  { url: '/workshop/external-procurement/[id]', needs: ['procurement.epr.review', 'procurement.epr.approve', 'procurement.epr.disburse', 'sourcing.request'] },
+  // A vehicle's page (by VIN): the customer and vehicle lists, Warranty, Security and the plant; a person on their own jobs only, for a vehicle on one of them.
+  { url: '/vehicles/[vin]', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage', 'warranty.view', 'security.view', 'plant.view'], ownJobs: true },
+];
+
+/** Does the address (or a section pattern with [id]s) sit inside this section? Segment by segment; [x] matches any one segment. */
+function sectionMatches(section: string, path: string): boolean {
+  const a = section.split('/').filter(Boolean);
+  const b = path.split('/').filter(Boolean);
+  if (a.length > b.length) return false;
+  return a.every((seg, i) => (seg.startsWith('[') ? Boolean(b[i]) : seg === b[i]));
+}
+const segments = (url: string) => url.split('/').filter(Boolean).length;
+function longestMatch<T extends { url: string }>(list: readonly T[], path: string): T | undefined {
+  return list.filter((x) => sectionMatches(x.url, path)).sort((x, y) => segments(y.url) - segments(x.url) || y.url.length - x.url.length)[0];
+}
+
+/** The permissions the guard of this page needs (the page's own address, with [id] for its record), from the maps above. Null: no rule. */
+export function ruleFor(url: string): { any: PermissionKey[]; all: PermissionKey[]; ownJobs: boolean } | null {
+  const record = RECORD_PAGES.find((r) => r.url === url);
+  if (record) return { any: record.needs, all: record.both ?? [], ownJobs: Boolean(record.ownJobs) };
+  // A page of a record that has no rule of its own (/workshop/job-cards/[id]) takes its section's.
+  const area = longestMatch(AREAS, url);
+  const pair = longestMatch(BOTH, url);
+  if (!area && !pair) return null;
+  return { any: area?.needs ?? [], all: pair?.needs ?? [], ownJobs: false };
+}
+
 /**
  * Whether the guards on the way to an address let this person in, from the
  * map above: the most specific section the address sits in (a paired guard
@@ -108,13 +159,15 @@ export function pageOpens(href: string, allowed: (k: PermissionKey) => boolean, 
   if ((path === '/roadmap' || path.startsWith('/roadmap/')) && !featureOn('roadmap')) return false;
   if ((path === '/support/speak-up' || path.startsWith('/support/speak-up/')) && !featureOn('speakUp')) return false;
   if ((path === '/data-exchange/sap' || path.startsWith('/data-exchange/sap/')) && !featureOn('sap')) return false;
-  // Technicians have assigned-job access only; the vehicle history page intentionally refuses that scope.
-  if (principal && (path === '/workshop/vehicles' || path.startsWith('/workshop/vehicles/')) && scopeFor(principal, 'workshop.job_card.view') === 'ASSIGNED') return false;
-  const within = (url: string) => path === url || path.startsWith(`${url}/`);
-  const longest = <T extends { url: string }>(list: T[]) => list.filter((x) => within(x.url)).sort((a, b) => b.url.length - a.url.length)[0];
-  const area = longest(AREAS);
+  const record = longestMatch(RECORD_PAGES, path);
+  const area = longestMatch(AREAS, path);
+  // A record page that is more specific than the section it sits in decides on its own.
+  if (record && (!area || segments(record.url) >= segments(area.url))) {
+    if (!record.needs.some(allowed) && !(record.ownJobs && principal && scopeFor(principal, 'workshop.job_card.view') === 'ASSIGNED' && allowed('workshop.job_card.view'))) return false;
+    return (record.both ?? []).every(allowed);
+  }
   if (area && !area.needs.some(allowed)) return false;
-  const pair = longest(BOTH);
+  const pair = longestMatch(BOTH, path);
   return !pair || pair.needs.every(allowed);
 }
 

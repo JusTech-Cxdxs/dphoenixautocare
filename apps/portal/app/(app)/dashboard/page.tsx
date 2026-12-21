@@ -54,7 +54,7 @@ const QUICK: { key: PermissionKey; label: string; href: string; icon: IconName }
   separateVehicleServiceOn()
     ? { key: 'workshop.job_card.create', label: 'Book a service', href: '/workshop/vehicle-service/book', icon: 'droplet' }
     : { key: 'workshop.job_card.create', label: OPEN_SERVICE_JOB_CARD, href: '/workshop/job-cards?service=1#open-job-card', icon: 'droplet' },
-  { key: 'workshop.view', label: 'Vehicles in custody', href: '/workshop/custody', icon: 'garage' },
+  { key: 'workshop.job_card.view', label: 'Vehicles in custody', href: '/workshop/custody', icon: 'garage' },
   // Store and Warranty: shown only where those modules are on (isOffPermission, below).
   { key: 'store.grn.record', label: 'Record goods receipt', href: '/inventory/goods-receipts/new', icon: 'receipt' },
   { key: 'store.view', label: 'Parts catalog', href: '/inventory/parts', icon: 'package' },

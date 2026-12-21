@@ -1,4 +1,4 @@
-import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { notFound } from 'next/navigation';
 import { getPrincipal } from '@/lib/authz/server';
 import { getJobCard } from '@/lib/actions/workshop';
@@ -19,7 +19,7 @@ const stamp = (d: Date) => d.toLocaleString('en-GB', { day: 'numeric', month: 's
  * open the Job Card.
  */
 export default async function QcPage({ params }: { params: Promise<{ id: string }> }) {
-  const refused = await layoutGuardAny(['workshop.view'], '/workshop');
+  const refused = await layoutGuardRoute('/workshop/job-cards/[id]/qc');
   if (refused) return refused;
   const { id } = await params;
   const jobCard = await getJobCard(id);

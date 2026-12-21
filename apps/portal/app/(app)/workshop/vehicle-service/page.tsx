@@ -1,4 +1,5 @@
-import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { VehicleRecordLink } from '@/components/VehicleRecordLink';
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { FormJumpLink } from '@/components/ui/FormJumpLink';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { signedInSession } from '@/lib/assist/server';
@@ -51,7 +52,7 @@ export default async function VehicleServicePage({
 }: {
   searchParams: Promise<{ q?: string; type?: string; error?: string; status?: string; editInterval?: string; outcome?: string; binned?: string }>;
 }) {
-  const refused = await layoutGuardAny(['workshop.job_card.view'], '/workshop/vehicle-service');
+  const refused = await layoutGuardRoute('/workshop/vehicle-service');
   if (refused) return refused;
   const canCreateVisit = await allows('workshop.job_card.create');
   const canSeeCustomerRecords = (await allows('crm.view')) || (await allows('crm.manage')) || (await allows('workshop.customer.manage'));
@@ -251,10 +252,10 @@ export default async function VehicleServicePage({
                     </td>
                     <td data-label="Customer" className="px-4 py-3 text-[var(--ejo-text)]"><CustomerLink id={s.customerId} name={s.customer.fullName} canView={canSeeCustomers} /></td>
                     <td data-label="Vehicle" className="px-4 py-3 text-[var(--ejo-text-muted)]">
-                      <LoadingLink href={`/workshop/vehicles/${s.vehicle.id}/edit`} className="hover:underline hover:text-[var(--ejo-text)]">
+                      <VehicleRecordLink vehicle={s.vehicle} className="hover:underline hover:text-[var(--ejo-text)]">
                         {[s.vehicle.make, s.vehicle.model].filter(Boolean).join(' ') || '—'}
                         {s.vehicle.plateNumber ? ` — ${s.vehicle.plateNumber}` : ''}
-                      </LoadingLink>
+                      </VehicleRecordLink>
                     </td>
                     <td data-label="Status" className="px-4 py-3">
                       {s.escalatedToJobCard ? <StatusChip tone="warning">Escalated</StatusChip> : <StatusChip status={s.status} label={STATUS_LABEL[s.status]} />}

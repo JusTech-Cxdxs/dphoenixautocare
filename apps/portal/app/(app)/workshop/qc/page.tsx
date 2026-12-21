@@ -1,4 +1,4 @@
-import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { notFound } from 'next/navigation';
 import { listQcQueue } from '@/lib/actions/quality-check';
 import { PageTitle } from '@/components/ui';
@@ -8,7 +8,7 @@ const stamp = (d: Date) => d.toLocaleString('en-GB', { day: 'numeric', month: 's
 
 /** The QC queue: every job waiting for its quality check, for the person who does QC (Organisation → How the workshop runs). */
 export default async function QcQueuePage() {
-  const refused = await layoutGuardAny(['workshop.view'], '/workshop');
+  const refused = await layoutGuardRoute('/workshop/qc');
   if (refused) return refused;
   const { rows, qcBy, mayDo } = await listQcQueue();
   if (!mayDo) notFound();

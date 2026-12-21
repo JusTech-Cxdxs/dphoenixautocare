@@ -1,3 +1,4 @@
+import { printGuard } from '@/lib/authz/print-guard';
 import { notFound } from 'next/navigation';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { getJobCard } from '@/lib/actions/workshop';
@@ -29,6 +30,8 @@ function Field({ label, value }: { label: string; value: string }) {
  * customer (with the customer's on-screen signature, when there is one).
  */
 export default async function PrintReleasePage({ params }: { params: Promise<{ id: string }> }) {
+  const refused = await printGuard({ all: ['workshop.vehicle.release'] }, '/print/job-cards/release');
+  if (refused) return refused;
   const { id } = await params;
   const [jobCard, organisation] = await orNotFound(Promise.all([getJobCard(id), getOrganisation()]));
   if (!jobCard || !organisation) notFound();
