@@ -83,7 +83,8 @@ test('a technician is offered no link into Customers on "What I can do here"', a
   await expect(page.locator('#main a[href="/workshop/vehicles"], #main a[href^="/workshop/vehicles/"]')).toHaveCount(0);
 
   await page.goto('/workshop/job-cards');
-  await expect(page.locator('td[data-label="Vehicle"] a')).toHaveCount(0);
+  // A vehicle on their own job opens by its VIN (their own work); never the workshop's vehicle record, which is the lists' holders'.
+  await expect(page.locator('td[data-label="Vehicle"] a[href^="/workshop/vehicles"]')).toHaveCount(0);
   const vehicleCells = page.locator('td[data-label="Vehicle"]');
   if (await vehicleCells.count()) await expect(vehicleCells.first()).toContainText(/.+/);
 });
