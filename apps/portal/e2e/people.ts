@@ -70,6 +70,9 @@ export const FLOW_MD: Person = { email: 'md-flow@e2e.test', name: 'Femi Flowmd',
 export const LIFE_MD: Person = { email: 'md-life@e2e.test', name: 'Lami Lifemd', role: 'owner' };
 export const NOTICE_DESK: Person = { email: 'desk-notice@e2e.test', name: 'Nike Noticedesk', role: 'front-desk-admin' };
 export const BIN_MD: Person = { email: 'md-bin@e2e.test', name: 'Bisi Mdbin', role: 'owner' };
+/** Phase 2 (customers-phase2.spec): the MD who may find private customers and sets the vehicle number prefix, and the Administrator who may see them but not search for them. Switched on only for that spec. */
+export const P2_MD: Person = { email: 'md-p2@e2e.test', name: 'Mosun Mdphase', role: 'owner' };
+export const P2_ADMIN: Person = { email: 'admin-p2@e2e.test', name: 'Amaka Adminphase', role: 'front-desk-admin' };
 /** The Front Desk refused the MD-only screens (stage4-refusals.spec); switched on only for that spec. */
 export const REFUSE_DESK: Person = { email: 'desk-refuse@e2e.test', name: 'Rafiu Refusedesk', role: 'front-desk-admin' };
 
