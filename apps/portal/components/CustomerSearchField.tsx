@@ -1,5 +1,6 @@
 'use client';
 
+import { titledName } from '@ejo/utils/customer-name';
 import { SearchableSelect } from './SearchableSelect';
 import { searchCustomers, listRecentCustomers } from '@/lib/actions/workshop';
 
@@ -35,7 +36,7 @@ export function CustomerSearchField({
         const recent = await listRecentCustomers();
         return recent.map((c) => ({
           value: c.id,
-          label: c.fullName,
+          label: titledName(c),
           sublabel: [c.email ?? 'No email on file', c.phone].filter(Boolean).join(' · '),
         }));
       }}
@@ -43,7 +44,7 @@ export function CustomerSearchField({
         const found = await searchCustomers(query);
         return found.map((c) => ({
           value: c.id,
-          label: c.fullName,
+          label: titledName(c),
           sublabel: [c.email ?? 'No email on file', c.phone].filter(Boolean).join(' · '),
         }));
       }}

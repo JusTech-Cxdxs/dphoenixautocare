@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import Link from 'next/link';
 import { provenanceOf } from '@/lib/data-exchange/provenance-server';
 import { ProvenanceCard } from '@/components/ProvenanceCard';
@@ -198,7 +199,7 @@ export default async function Customer360Page({ params, searchParams }: { params
         <Kpi icon="alert" label="Outstanding" value={money.outstanding} format="naira" tone={money.outstanding > 0 ? 'warning' : undefined} hint="Still owed on finished work" href={`${base}?tab=jobs`} delay={40} />
         <Kpi icon="refund" label="Refunds" value={money.refunded} format="naira" hint="Money returned to them" href={`${base}?tab=payments`} delay={80} />
         <Kpi icon="calendar" label="Visits" value={money.visits} hint={money.lastVisit ? `Last: ${formatDateOnly(money.lastVisit)}${money.sapInvoices ? ` · ${money.sapInvoices} before EJO` : ''}` : 'No visits yet'} href={`${base}?tab=jobs`} delay={120} />
-        <Kpi icon="car" label="Vehicles" value={data.vehicles.length} hint={data.vehicles.length ? data.vehicles.slice(0, 2).map((v) => v.plateNumber || v.make).filter(Boolean).join(', ') : 'None registered'} href={`${base}?tab=vehicles`} delay={160} />
+        <Kpi icon="car" label="Vehicles" value={data.vehicles.length} hint={data.vehicles.length ? data.vehicles.slice(0, 2).map((v) => vehicleTag(v, true) || v.make).filter(Boolean).join(', ') : 'None registered'} href={`${base}?tab=vehicles`} delay={160} />
         <Kpi icon="receipt" label="Average job" value={money.averageJob} format="naira" hint={`${pluralize(money.finishedJobs, 'finished job')}`} delay={200} />
         <Kpi icon="clock" label="Average turnaround" value={money.averageTurnaroundDays} format="days" hint="Received → completed" delay={240} />
         {moduleIsOn('warranty') ? <Kpi icon="shield" label="Warranties active" value={money.activeWarranties} hint={`${pluralize(data.warranties.length, 'warranty', 'warranties')} in all`} href={`${base}?tab=warranties`} delay={280} /> : null}
@@ -242,7 +243,7 @@ export default async function Customer360Page({ params, searchParams }: { params
               <Section icon="car" title="Vehicles" action={<Link href={`${base}?tab=vehicles`} className="text-xs font-medium text-[var(--ejo-primary)] hover:underline">Details →</Link>}>
                 {data.vehicles.length === 0 ? <p className="text-sm text-[var(--ejo-text-muted)]">No vehicles registered yet.</p> : (
                   <ul className="space-y-2">{data.vehicles.slice(0, 4).map((v) => (
-                    <li key={v.id}><Link href={`/workshop/vehicles/${v.id}/edit`} prefetch={false} className="flex items-center justify-between gap-2 rounded-[var(--ejo-radius-md)] px-2 py-1.5 text-sm hover:bg-[var(--ejo-bg)]"><span className="min-w-0 truncate"><span className="font-medium text-[var(--ejo-text)]">{v.plateNumber || v.chassisNumber || 'No plate'}</span> <span className="text-[var(--ejo-text-muted)]">{[v.year, v.make, v.model].filter(Boolean).join(' ')}</span></span><span className="shrink-0 text-xs text-[var(--ejo-text-muted)]">{pluralize(v.jobs, 'visit')}</span></Link></li>
+                    <li key={v.id}><Link href={`/workshop/vehicles/${v.id}/edit`} prefetch={false} className="flex items-center justify-between gap-2 rounded-[var(--ejo-radius-md)] px-2 py-1.5 text-sm hover:bg-[var(--ejo-bg)]"><span className="min-w-0 truncate"><span className="font-medium text-[var(--ejo-text)]">{vehicleTag(v, true) || v.chassisNumber || 'No plate'}</span> <span className="text-[var(--ejo-text-muted)]">{[v.year, v.make, v.model].filter(Boolean).join(' ')}</span></span><span className="shrink-0 text-xs text-[var(--ejo-text-muted)]">{pluralize(v.jobs, 'visit')}</span></Link></li>
                   ))}</ul>
                 )}
               </Section>
@@ -257,7 +258,7 @@ export default async function Customer360Page({ params, searchParams }: { params
                 {data.vehicles.map((v) => (
                   <li key={v.id} className="flex flex-col rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] p-4 transition hover:-translate-y-0.5 hover:shadow-md motion-reduce:transform-none">
                     <Link href={`/workshop/vehicles/${v.id}/edit`} prefetch={false} className="group min-w-0">
-                      <p className="flex items-center gap-2 text-base font-semibold text-[var(--ejo-text)] group-hover:text-[var(--ejo-primary)]"><CrmIcon name="car" size={16} />{v.plateNumber || v.chassisNumber || 'No plate'}</p>
+                      <p className="flex items-center gap-2 text-base font-semibold text-[var(--ejo-text)] group-hover:text-[var(--ejo-primary)]"><CrmIcon name="car" size={16} />{vehicleTag(v, true) || v.chassisNumber || 'No plate'}</p>
                       <p className="truncate text-sm text-[var(--ejo-text-muted)]">{[v.year, v.make, v.model].filter(Boolean).join(' ') || 'Make and model not recorded'}</p>
                     </Link>
                     <div className="mt-2 flex flex-wrap gap-1.5">

@@ -141,6 +141,12 @@ export function vehicleLabel(v: { make: string | null; model: string | null; yea
   return [v.year, v.make, v.model].filter(Boolean).join(' ') || 'Your vehicle';
 }
 
+/** How the portal addresses a person: "Chief Okafor" with a title, "Tolani" without. */
+export function addressedAs(fullName: string, title: string | null | undefined): string {
+  const t = (title ?? '').trim();
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  return t && parts.length ? `${t} ${parts[parts.length - 1]}` : firstName(fullName);
+}
 export function firstName(fullName: string): string {
   return fullName.trim().split(/\s+/)[0] ?? fullName;
 }

@@ -1,6 +1,6 @@
 'use server';
 
-import { canRevealPrivate } from '@/lib/private-customers';
+import { canRevealPrivate, hiddenCustomerIds } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { prisma } from '@ejo/database';
 import { requireUser } from './workshop';
@@ -159,7 +159,9 @@ export async function getMasterAnalytics(periodKey?: string, custom?: { from?: s
     : null;
   const sapTotal = sapRows.reduce((t, r) => t + num(r._sum.amount), 0);
   const sapHistory = { invoices: sapRows.reduce((t, r) => t + r._count._all, 0), amount: Math.round(sapTotal * 100) / 100, previous: Math.round(num(sapPrev?._sum.amount) * 100) / 100 };
-  let topCustomers: { id: string | null; name: string; value: number; fromSap?: number }[] = analytics.diagnostic.topCustomers;
+  // The biggest-customers list leaves private customers out for anyone who may not find them (their money still counts in the totals).
+  const hiddenIds = new Set(await hiddenCustomerIds(fence.organisationId ?? null));
+  let topCustomers: { id: string | null; name: string; value: number; fromSap?: number }[] = analytics.diagnostic.topCustomers.filter((c) => !c.id || !hiddenIds.has(c.id));
   if (sapRows.length) {
     const by = new Map(topCustomers.map((c) => [c.id ?? c.name, { ...c, fromSap: 0 }]));
     const names = new Map((await prisma.customer.findMany({ where: { id: { in: sapRows.map((r) => r.customerId) } }, select: { id: true, fullName: true } })).map((c) => [c.id, c.fullName]));
@@ -169,7 +171,7 @@ export async function getMasterAnalytics(periodKey?: string, custom?: { from?: s
       e.value = Math.round((e.value + amount) * 100) / 100; e.fromSap = Math.round((e.fromSap + amount) * 100) / 100;
       by.set(r.customerId, e);
     }
-    topCustomers = [...by.values()].sort((a, b) => b.value - a.value).slice(0, 8);
+    topCustomers = [...by.values()].filter((c) => !c.id || !hiddenIds.has(c.id)).sort((a, b) => b.value - a.value).slice(0, 8);
   }
   return { ...analytics, diagnostic: { ...analytics.diagnostic, topCustomers }, sapHistory, partsCostNote, periodKey: key, periodLabel: label };
 }

@@ -61,7 +61,7 @@ export async function sendServiceReminder(need: VehicleNeedingReminder, trigger?
       model: true,
       plateNumber: true,
       mileage: true,
-      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true, email: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, privateReminders: true, customerType: true, id: true, fullName: true, email: true } },
       vehicleServices: {
         // Every completed service has an anchor date; the odometer can be
         // missing (date-only anchor), so the date is the reliable key.
@@ -80,6 +80,8 @@ export async function sendServiceReminder(need: VehicleNeedingReminder, trigger?
     },
   });
   if (!vehicle) return;
+  // A private client is reminded only when the MD has switched private reminders on for them.
+  if (vehicle.customer.isPrivate && !vehicle.customer.privateReminders) return;
 
   const serviceRow = vehicle.vehicleServices[0];
   const serviceCard = vehicle.jobCards[0];

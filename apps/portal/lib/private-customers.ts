@@ -53,6 +53,23 @@ export async function hiddenCustomerIds(organisationId: string | null): Promise<
   return rows.map((r) => r.id);
 }
 
+/**
+ * The audit trail, scrubbed: for anyone who may not see private customers, the entries about a private customer
+ * or their vehicle (and what was recorded under their other names) are left out.
+ */
+export async function privateAuditFence(organisationId: string | null): Promise<Record<string, unknown>> {
+  if (await canRevealPrivate()) return {};
+  const orgFilter = organisationId ? { organisationId } : {};
+  const [customers, vehicles] = await Promise.all([
+    prisma.customer.findMany({ where: { isPrivate: true, ...orgFilter }, select: { id: true } }),
+    prisma.customerVehicle.findMany({ where: { isPrivate: true, ...(organisationId ? { customer: { organisationId } } : {}) }, select: { id: true } }),
+  ]);
+  const clauses: Record<string, unknown>[] = [];
+  if (customers.length) clauses.push({ entityType: { in: ['Customer', 'db:Customer', 'CustomerCompany', 'db:CustomerCompany', 'CustomerContact', 'db:CustomerContact'] }, entityId: { in: customers.map((c) => c.id) } });
+  if (vehicles.length) clauses.push({ entityType: { in: ['CustomerVehicle', 'db:CustomerVehicle'] }, entityId: { in: vehicles.map((v) => v.id) } });
+  return clauses.length ? { NOT: { OR: clauses } } : {};
+}
+
 /** The same, for a vehicle's own flag. */
 export async function withoutPrivateVehicles(): Promise<{ isPrivate?: false }> {
   return (await canFindPrivate()) ? {} : { isPrivate: false };

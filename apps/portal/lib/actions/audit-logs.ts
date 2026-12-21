@@ -1,9 +1,10 @@
 'use server';
 
+import { privateAuditFence } from '@/lib/private-customers';
 import { actorLabel } from '@/lib/assist/rules';
 import { prisma } from '@ejo/database';
 import { requireUser } from './workshop';
-import { allows, getPrincipal, lensPeopleWhere, orgWhere } from '@/lib/authz/server';
+import { allows, getPrincipal, lensPeopleWhere, myOrganisationId, orgWhere } from '@/lib/authz/server';
 import { nameWithRole } from '@/lib/authz/catalogue';
 import { JOBS } from '@/lib/job-runs';
 import { securityActionLabel, securityActionDetail } from '@/lib/security-labels';
@@ -62,6 +63,7 @@ export async function getAuditLogPage(f: { kind?: string; q?: string; userId?: s
         // Personal screen state (read markers, mute) is not business history.
         { entityType: { notIn: ['db:NotificationRead', 'db:NotificationPreference', 'db:CustomerNotificationRead'] } },
         integrityFence,
+        await privateAuditFence(await myOrganisationId()),
       ],
       ...(f.userId ? { userId: f.userId } : await lensPeopleWhere()),
       ...(createdAt.gte || createdAt.lt ? { createdAt } : {}),

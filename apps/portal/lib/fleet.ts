@@ -18,7 +18,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
 
-export type FleetVehicle = { id: string; plateNumber: string | null; make: string | null; model: string | null; year: number | null; mileage: number | null };
+export type FleetVehicle = { id: string; plateNumber: string | null; workshopNumber?: string | null; make: string | null; model: string | null; year: number | null; mileage: number | null };
 
 export type DueStatus = 'OVERDUE' | 'DUE_SOON' | 'ON_TRACK' | 'UNKNOWN';
 
@@ -113,7 +113,7 @@ export function fleetVehicleRows(vehicles: FleetVehicle[], services: FleetServic
       const visits = [...mine.map((j) => j.openedAt), ...past.filter((p) => p.vehicleId === v.id).map((p) => p.at)];
       return {
         id: v.id,
-        plate: v.plateNumber?.trim() || 'No plate',
+        plate: v.plateNumber?.trim() || v.workshopNumber || 'No plate',
         name: vehicleName(v),
         mileage: v.mileage,
         lastService: s ? { date: s.lastServiceDate, mileage: s.lastServiceMileage, number: s.lastServiceNumber } : null,

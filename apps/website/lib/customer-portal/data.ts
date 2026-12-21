@@ -24,7 +24,7 @@ import {
  * count; warranty, goodwill and internal lines never reach this view.
  */
 
-const vehicleSelect = { id: true, make: true, model: true, year: true, plateNumber: true } as const;
+const vehicleSelect = { id: true, make: true, model: true, year: true, plateNumber: true, workshopNumber: true } as const;
 const paySelect = { id: true, amount: true, method: true, recordedAt: true, receiptNumber: true } as const;
 const refundSelect = { id: true, amount: true, method: true, recordedAt: true, referenceNumber: true } as const;
 
@@ -176,7 +176,7 @@ export function jobCardItem(jc: JobCardRow, now = new Date(), sent: SentEstimate
   return {
     kind: 'jc', id: jc.id, number: jc.jobNumber, status, info: jobCardStatusFor(status, Boolean(approvedAt)), phase: jobCardPhase(status),
     step: jobCardStep(status), steps: JOB_CARD_STEPS,
-    vehicle: { id: jc.vehicle.id, label: vehicleLabel(jc.vehicle), plate: jc.vehicle.plateNumber },
+    vehicle: { id: jc.vehicle.id, label: vehicleLabel(jc.vehicle), plate: jc.vehicle.plateNumber ?? jc.vehicle.workshopNumber },
     branchName: jc.branch?.name ?? null,
     href: `/customer-portal/dashboard/services/jc/${jc.id}`,
     createdAt: jc.createdAt, checkedInAt: jc.createdAt, workStartedAt: jc.workStartedAt, completedAt: jc.completedAt,
@@ -215,7 +215,7 @@ export function serviceItem(vs: ServiceRow, now = new Date()): ServiceItem {
   return {
     kind: 'vs', id: vs.id, number: vs.serviceNumber, status, info: serviceStatus(status), phase: servicePhase(status),
     step: serviceStep(status), steps: SERVICE_STEPS,
-    vehicle: { id: vs.vehicle.id, label: vehicleLabel(vs.vehicle), plate: vs.vehicle.plateNumber },
+    vehicle: { id: vs.vehicle.id, label: vehicleLabel(vs.vehicle), plate: vs.vehicle.plateNumber ?? vs.vehicle.workshopNumber },
     branchName: vs.branch?.name ?? null,
     href: `/customer-portal/dashboard/services/vs/${vs.id}`,
     createdAt: vs.createdAt, checkedInAt: vs.checkedInAt, workStartedAt: vs.workStartedAt, completedAt: vs.completedAt,
@@ -290,10 +290,10 @@ export const loadVehicles = cache(async (customerId: string): Promise<VehicleCar
   const rows = await prisma.customerVehicle.findMany({
     where: { customerId },
     orderBy: { createdAt: 'desc' },
-    select: { id: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true, mileage: true, vehicleType: true, createdAt: true },
+    select: { id: true, make: true, model: true, year: true, plateNumber: true, workshopNumber: true, chassisNumber: true, mileage: true, vehicleType: true, createdAt: true },
   });
   return rows.map((v) => ({
-    id: v.id, label: vehicleLabel(v), plate: v.plateNumber, chassis: v.chassisNumber, mileage: v.mileage,
+    id: v.id, label: vehicleLabel(v), plate: v.plateNumber ?? v.workshopNumber, chassis: v.chassisNumber, mileage: v.mileage,
     vehicleType: v.vehicleType ? String(v.vehicleType) : null, year: v.year, make: v.make, model: v.model, addedAt: v.createdAt,
   }));
 });
@@ -345,7 +345,7 @@ export const loadWarranties = cache(async (customerId: string): Promise<Warranty
     subject: w.subjectDescription, startsAt: w.startsAt, endsAt: w.endsAt, issuedAt: w.issuedAt, distanceLimit: w.distanceLimit, startReading: w.startReading,
     coverage: w.coverageSnapshot, exclusions: w.exclusionsSnapshot, conditions: w.conditionsSnapshot,
     policyName: w.policy.name, coversParts: w.policy.coversParts, coversLabour: w.policy.coversLabour, providerName: w.provider.name,
-    vehicle: w.vehicle ? { id: w.vehicle.id, label: vehicleLabel(w.vehicle), plate: w.vehicle.plateNumber } : null,
+    vehicle: w.vehicle ? { id: w.vehicle.id, label: vehicleLabel(w.vehicle), plate: w.vehicle.plateNumber ?? w.vehicle.workshopNumber ?? null } : null,
     source: w.jobCard ? { kind: 'jc', id: w.jobCard.id, number: w.jobCard.jobNumber } : w.vehicleService ? { kind: 'vs', id: w.vehicleService.id, number: w.vehicleService.serviceNumber } : null,
     claims: w.claims.map((c) => ({ id: c.id, number: c.claimNumber, status: String(c.status), complaint: c.complaint, failureDate: c.failureDate, resolution: c.customerResolution ? String(c.customerResolution) : null, createdAt: c.createdAt, decidedAt: c.decidedAt, settledAt: c.settledAt })),
   }));
