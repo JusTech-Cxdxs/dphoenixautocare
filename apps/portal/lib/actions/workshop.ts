@@ -9,6 +9,7 @@ import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
 import { emailColleaguesLater } from '@/lib/workflow-notify';
 
+import { historyWithoutMoney, withoutContact, withoutEstimatePrices } from '@/lib/authz/redact';
 import { allows, authorize, authorizeOnJobCard, getPrincipal, authorizeOnService, canSeeRecord, inMyOrganisation, jobReach, mayOpenJobCard, onMyJobsOnly, myOrganisationId, orgWhere, reachWhere, refuse, seeJobCard, seeVehicle, seePart, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
 import { givesFinalEstimateWord } from '@/lib/authz/catalogue';
 import { cleanEmail, cleanName, cleanPhone, cleanPrimaryAddress, normaliseTags } from '@/lib/crm';
@@ -870,8 +871,9 @@ export async function listJobCards(status?: JobCardStatus, search?: string, vehi
   await requireUser();
   const q = search?.trim();
   const reach = await jobReach();
+  const mayContact = await allows('workshop.customer.contact');
 
-  return prisma.jobCard.findMany({
+  const rows = await prisma.jobCard.findMany({
     where: {
       ...reach,
       ...(status ? { status } : statuses ? { status: { in: [...statuses] } } : {}),
@@ -893,11 +895,12 @@ export async function listJobCards(status?: JobCardStatus, search?: string, vehi
     take: statuses ? 2000 : 100,
     include: {
       customer: { select: { fullName: true, phone: true } },
-      vehicle: { select: { id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
+      vehicle: { select: { id: true, make: true, model: true, plateNumber: true, vehicleType: true, chassisNumber: true } },
       assignedTechnician: { select: { fullName: true } },
       escalatedFromVehicleService: { select: { id: true, serviceNumber: true } },
     },
   });
+  return mayContact ? rows : rows.map((r) => ({ ...r, customer: { ...r.customer, phone: null } }));
 }
 
 async function getJobCardUnscoped(id: string) {
@@ -969,13 +972,14 @@ export async function getJobCardAuditTrail(jobCardId: string): Promise<JobCardAu
     ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } })
     : [];
   const userById = new Map(users.map((u: (typeof users)[number]) => [u.id, u]));
-  return entries.map((e: (typeof entries)[number]) => ({
+  const trail = entries.map((e: (typeof entries)[number]) => ({
     id: e.id,
     action: e.action,
     createdAt: e.createdAt,
     metadata: e.metadata,
     user: e.userId ? (userById.get(e.userId) ?? null) : null,
   }));
+  return (await allows('workshop.job_card.money')) ? trail : historyWithoutMoney(trail);
 }
 
 export type CreateJobCardInput = {
@@ -2324,7 +2328,7 @@ async function requirePricingAuthority(
 export async function getJobCardEstimate(jobCardId: string) {
   await requireUser();
   await seeJobCard(jobCardId, 'getJobCardEstimate');
-  return prisma.estimate.findUnique({
+  const estimate = await prisma.estimate.findUnique({
     where: { jobCardId },
     include: {
       lineItems: {
@@ -2343,6 +2347,7 @@ export async function getJobCardEstimate(jobCardId: string) {
       revisions: { select: { id: true, number: true, status: true, reason: true }, orderBy: { number: 'desc' } },
     },
   });
+  return (await allows('workshop.job_card.money')) ? estimate : withoutEstimatePrices(estimate);
 }
 
 /** Adds a line, creating the estimate on first use. Only on a Job Card its
@@ -2699,7 +2704,9 @@ export async function estimateLineSuggestions(jobCardId: string): Promise<LineSu
     take: 3000,
     select: { description: true, type: true, unitOfMeasure: true, unitPrice: true },
   });
-  return pastLineSuggestions(rows.map((r) => ({ ...r, unitPrice: r.unitPrice === null ? null : Number(r.unitPrice) })), MAX_SUGGESTIONS);
+  // Someone who may not see money is offered what was written before, never what it cost.
+  const money = await allows('workshop.job_card.money');
+  return pastLineSuggestions(rows.map((r) => ({ ...r, unitPrice: !money || r.unitPrice === null ? null : Number(r.unitPrice) })), MAX_SUGGESTIONS);
 }
 
 /**
@@ -2744,6 +2751,18 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
   }
   const settings = billingOf(jobCard);
   const existing = jobCard.estimate?.lineItems ?? [];
+  // Someone who may not see money is never shown a saved price, so their screen sends none back for it: a blank
+  // price, the discount and the VAT choice on their form mean "leave as it is", not "clear it".
+  if (!(await allows('workshop.job_card.money'))) {
+    const saved = new Map(existing.map((l) => [l.id, l.unitPrice === null ? null : Number(l.unitPrice)]));
+    entry = {
+      ...entry,
+      lines: entry.lines.map((l) => (l.id && l.unitPrice === null && saved.get(l.id) != null ? { ...l, unitPrice: saved.get(l.id) ?? null } : l)),
+      discountAmount: jobCard.estimate?.discountAmount == null ? 0 : Number(jobCard.estimate.discountAmount),
+      discountReason: jobCard.estimate?.discountReason ?? '',
+      vatOn: !(jobCard.estimate?.vatExempt ?? false),
+    };
+  }
   const mine: SavedLine[] = existing.filter((l) => l.type !== 'STORE_PART').map((l) => ({ id: l.id, type: l.type, description: l.description, quantity: lineQuantity(l), unitPrice: l.unitPrice === null ? null : Number(l.unitPrice), unitOfMeasure: l.unitOfMeasure }));
   const diff = diffLines(mine, entry.lines);
   // Each line's heading and place on the estimate, as shown on the screen (nothing to do with what is charged).
@@ -3651,6 +3670,7 @@ export async function requireEligibleFinanceOfficer(branchId: string, key: 'work
 export async function getJobCardPayments(jobCardId: string) {
   await requireUser();
   await seeJobCard(jobCardId, 'getJobCardPayments');
+  if (!(await allows('workshop.job_card.money'))) return [];
   return prisma.payment.findMany({
     where: { jobCardId },
     orderBy: { recordedAt: 'asc' },
@@ -5273,5 +5293,14 @@ export async function getJobCard(id: string) {
   if (!rec) return rec;
   // The people on the job count: a technician opens only the jobs assigned to them.
   const allowed = await mayOpenJobCard(id, `JobCard:${id}`);
-  return allowed ? rec : null;
+  if (!allowed) return null;
+  // Cut where it is read: no prices, payments or refunds without the money permission, no phone, email or address without the contact one.
+  const [money, contact] = await Promise.all([allows('workshop.job_card.money'), allows('workshop.customer.contact')]);
+  return {
+    ...rec,
+    customer: contact ? rec.customer : withoutContact(rec.customer),
+    estimate: money ? rec.estimate : withoutEstimatePrices(rec.estimate),
+    payments: money ? rec.payments : [],
+    refunds: money ? rec.refunds : [],
+  };
 }

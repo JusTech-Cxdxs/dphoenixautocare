@@ -2,7 +2,7 @@
 import { websiteBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
 
-import { authorize, jobOrServiceReach, seeJobCard, seeService, } from '@/lib/authz/server';
+import { allows, authorize, jobOrServiceReach, seeJobCard, seeService } from '@/lib/authz/server';
 
 import { prisma } from '@ejo/database';
 import { lockExisting } from '@/lib/integrity';
@@ -135,6 +135,7 @@ export async function getRefundPosition(target: RefundTarget): Promise<RefundPos
 export async function listRefunds(target: RefundTarget) {
   await requireUser();
   await seeTarget(target, 'listRefunds');
+  if (!(await allows('workshop.job_card.money'))) return [];
   return prisma.refund.findMany({
     where: 'jobCardId' in target ? { jobCardId: target.jobCardId } : { vehicleServiceId: target.vehicleServiceId },
     orderBy: { recordedAt: 'desc' },

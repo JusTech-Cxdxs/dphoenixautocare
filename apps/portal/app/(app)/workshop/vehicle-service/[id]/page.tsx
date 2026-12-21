@@ -437,7 +437,9 @@ export default async function VehicleServiceDetailPage({
           ? 'DEPOSIT_MET'
           : 'PARTIAL';
   // Payments show once the customer has been notified or any payment exists.
-  const showPayments = payments.length > 0 || Boolean(serviceEstimate?.customerNotifiedAt);
+  // Figures and customer contact details are cut where they are read; the panels that would only be empty are left out here.
+  const [mayMoney, mayContact] = await Promise.all([allows('workshop.job_card.money'), allows('workshop.customer.contact')]);
+  const showPayments = mayMoney && payments.length > 0 || Boolean(serviceEstimate?.customerNotifiedAt);
 
   const canRoadTest = await canRequestRoadTestOn('VEHICLE_SERVICE', service.id);
   return (
@@ -640,18 +642,20 @@ export default async function VehicleServiceDetailPage({
                   )}
                 </dd>
               </div>
-              {service.customer.address ? (
+              {mayContact && service.customer.address ? (
                 <div>
                   <dt className="text-[var(--ejo-text-muted)]">Address</dt>
                   <dd className="mt-0.5 font-medium text-[var(--ejo-text)]">{service.customer.address}</dd>
                 </div>
               ) : null}
-              <div>
-                <dt className="text-[var(--ejo-text-muted)]">Contact</dt>
-                <dd className="mt-0.5 font-medium text-[var(--ejo-text)]">
-                  {service.customer.phone || service.customer.email}
-                </dd>
-              </div>
+              {mayContact ? (
+                <div>
+                  <dt className="text-[var(--ejo-text-muted)]">Contact</dt>
+                  <dd className="mt-0.5 font-medium text-[var(--ejo-text)]">
+                    {service.customer.phone || service.customer.email}
+                  </dd>
+                </div>
+              ) : null}
               <div>
                 <dt className="text-[var(--ejo-text-muted)]">Vehicle</dt>
                 <dd className="mt-0.5 font-medium text-[var(--ejo-text)]">
@@ -861,7 +865,7 @@ export default async function VehicleServiceDetailPage({
                     >
                       {serviceEstimate.status === 'APPROVED' && isEligibleManager && serviceEstimate.approvedById !== viewerId && serviceEstimate.createdById !== viewerId ? 'Waiting for you (Manager)' : SERVICE_ESTIMATE_STATUS_LABEL[serviceEstimate.status] ?? serviceEstimate.status}
                     </span>
-                    {serviceEstimate.status === 'MANAGER_APPROVED' ? (
+                    {mayMoney && serviceEstimate.status === 'MANAGER_APPROVED' ? (
                       <PrintMenu
                         orgHref={`/print/vehicle-service/${service.id}/estimate`}
                         clientHref={`/print/vehicle-service/${service.id}/estimate?variant=client`}
@@ -945,6 +949,7 @@ export default async function VehicleServiceDetailPage({
                     <div className="mt-4">
                     {readyEstimate ? <ReadyEstimate prediction={readyEstimate} name={enyoName} /> : null}
                     <EstimateLinesTable
+                      showMoney={mayMoney}
                       withActions={isEstimateContributor}
                       lines={serviceEstimate.lineItems.map((line: (typeof serviceEstimate.lineItems)[number]): EstimateLineView => {
                         const canModifyThis = serviceEstimate.status !== 'MANAGER_APPROVED' && isEstimateContributor && (viewerId === line.enteredById || isApprover);
@@ -982,7 +987,7 @@ export default async function VehicleServiceDetailPage({
                                   <div className="mt-0.5 text-[11px] font-medium text-[var(--ejo-warning-text)]">Awaiting Store match</div>
                                 )
                               ) : null}
-                              {priceFlags.get(line.id) ? <UnusualPrice check={priceFlags.get(line.id)!} /> : null}
+                              {mayMoney && priceFlags.get(line.id) ? <UnusualPrice check={priceFlags.get(line.id)!} /> : null}
                             </>
                           ),
                           quantity: Number(line.quantity),
@@ -1018,6 +1023,7 @@ export default async function VehicleServiceDetailPage({
                               storePartUnit={storePartPreviewUnit}
                               isStorePart={line.type === 'STORE_PART'}
                               unitPrice={line.unitPrice != null ? Number(line.unitPrice) : null}
+                              hidePrice={!mayMoney}
                               datalistId="service-estimate-line-suggestions"
                               cancelHref={`/workshop/vehicle-service/${service.id}`}
                             />
@@ -1030,7 +1036,7 @@ export default async function VehicleServiceDetailPage({
                     <p className="mt-3 text-xs text-[var(--ejo-text-muted)]">No line items yet.</p>
                   )}
 
-                  {serviceEstimate.lineItems.length > 0 ? (
+                  {mayMoney && serviceEstimate.lineItems.length > 0 ? (
                     <div className="mt-3 space-y-1 border-t border-[var(--ejo-border)] pt-3 text-sm">
                       {SERVICE_ESTIMATE_LINE_TYPES.map((type) => {
                         const subtotal = serviceEstimate.lineItems
@@ -1216,7 +1222,7 @@ export default async function VehicleServiceDetailPage({
 
           {WARRANTY_ON ? <WarrantyList warranties={warranties} title="Warranties issued" /> : null}
 
-          {refunds.length > 0 || ((service.status === 'CANCELLED' || pendingCancellation) && paymentsTotal > 0) ? (
+          {mayMoney && (refunds.length > 0 || ((service.status === 'CANCELLED' || pendingCancellation) && paymentsTotal > 0)) ? (
             <RefundsPanel
               target={{ vehicleServiceId: service.id }}
               paid={paymentsTotal}
@@ -1595,13 +1601,13 @@ export default async function VehicleServiceDetailPage({
             <div className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-success)]/30 bg-[var(--ejo-success)]/5 p-5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Checked out</h2>
-                <PrintMenu
+                {mayMoney ? <PrintMenu
                   orgHref={`/print/vehicle-service/${service.id}`}
                   clientHref={`/print/vehicle-service/${service.id}?variant=client`}
                   clientLabel="Customer Copy"
                   size="compact"
                   align="right"
-                />
+                /> : null}
               </div>
               <p className="mt-2 text-xs text-[var(--ejo-text)]">
                 Collected by <span className="font-medium">{service.collectedByName ?? '—'}</span>

@@ -7,6 +7,7 @@ import { logFailure } from '@/lib/log';
 import { claimed, lockExisting } from '@/lib/integrity';
 import { retryOnNumberClash } from '@/lib/integrity-core';
 import { withdrawOpenSourcing } from '@/lib/sourcing-lifecycle';
+import { historyWithoutMoney, withoutContact } from '@/lib/authz/redact';
 import { allows, authorize, canSeeRecord, jobReach, reachWhere, serviceVisible, authorizeOnService, authorizeOnJobCard, refuse, branchWithinReach, orgWhere, seeService, seeVehicle, refuseDuringAssist, inMyOrganisation } from '@/lib/authz/server';
 
 import { notifyGateOfRelease } from '@/lib/security-notify';
@@ -193,13 +194,14 @@ export async function getVehicleServiceAuditTrail(serviceId: string): Promise<Ve
     ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } })
     : [];
   const userById = new Map(users.map((u: (typeof users)[number]) => [u.id, u]));
-  return entries.map((e: (typeof entries)[number]) => ({
+  const trail = entries.map((e: (typeof entries)[number]) => ({
     id: e.id,
     action: e.action,
     createdAt: e.createdAt,
     metadata: e.metadata,
     user: e.userId ? (userById.get(e.userId) ?? null) : null,
   }));
+  return (await allows('workshop.job_card.money')) ? trail : historyWithoutMoney(trail);
 }
 
 export async function approveVehicleService(serviceId: string, notes?: string): Promise<void> {
@@ -2341,5 +2343,7 @@ export async function getVehicleService(serviceId: string) {
   if (!rec) return rec;
   // The people on the job count: a technician opens only the services assigned to them.
   const allowed = await serviceVisible(serviceId, `VehicleService:${serviceId}`);
-  return allowed ? rec : null;
+  if (!allowed) return null;
+  // Cut where it is read: no phone, email or address without the contact permission.
+  return (await allows('workshop.customer.contact')) ? rec : { ...rec, customer: withoutContact(rec.customer) };
 }
