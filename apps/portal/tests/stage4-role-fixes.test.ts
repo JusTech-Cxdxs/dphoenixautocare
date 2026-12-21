@@ -47,7 +47,7 @@ test('with one workshop, "Add bank details" opens Organisation → Workshop deta
 
 test('the Workshop details screen: name, address, hotlines, email and the bank account, behind the same server checks', () => {
   const page = read('app/(app)/organisation/workshop/[id]/page.tsx');
-  assert.match(page, /await guardPage\('admin\.structure\.manage', '\/organisation'\);/);
+  assert.match(page, /layoutGuard\('admin\.structure\.manage', '\/organisation'\);/);
   for (const field of ['name="name"', 'name="address"', 'name="email"', 'HotlineListInput', 'name="bankName"', 'name="bankAccountName"', 'name="bankAccountNumber"']) assert.ok(page.includes(field), field);
   assert.match(read('app/(app)/organisation/layout.tsx'), /admin\.organisation\.manage/);
   // The save is the same guarded action as a branch's page.

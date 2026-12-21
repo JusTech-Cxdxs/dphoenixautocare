@@ -226,7 +226,7 @@ test('the screen: an optional heading row with its subtotal, a unit on every lin
   // Choosing one fills only what is still empty (or the default type).
   assert.match(c, /r\.type === DEFAULT_TYPE \? s\.type : r\.type/);
   assert.match(c, /if \(!r\.unit\.trim\(\) && s\.unit\)/);
-  assert.match(c, /if \(!r\.price\.trim\(\) && s\.unitPrice !== null && canPrice\.includes\(type\)\)/);
+  assert.match(c, /if \(!hideMoney && !r\.price\.trim\(\) && s\.unitPrice !== null && canPrice\.includes\(type\)\)/);
   // Heading rows are not lines: the browser tests' line count and "Line n" labels stay as they were.
   assert.doesNotMatch(c, /data-testid="estimate-section"[^\n]*data-testid="estimate-row"/);
   assert.match(c, /const n = \(lineNo \+= 1\);/);

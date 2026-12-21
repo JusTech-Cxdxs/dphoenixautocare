@@ -61,66 +61,138 @@ Administrator's dashboards opens a page they may use
 
 | Person | Role | What they see |
 |---|---|---|
-| **MD** (owner) | `owner` | Everything, Business Analytics (revenue, profit, spend, cash) and Settings included. Users, Roles, the Recycle bin and Data Exchange (imports and exports) are the MD's alone. Can grant Business Analytics, Settings or the IT control room to another person (*Users*, a person's access). Only the MD permanently deletes a staff member. |
-| **Administrator** | `front-desk-admin` | All the daily workshop and fleet work: customers, vehicles, job cards, estimates, sending to customers, fleet, schedule, broadcasts. Prints and shares a single job card, estimate or report from its own page. Never opens Users, Roles, the Recycle bin or Data Exchange (imports and exports), whatever the MD grants (`MD_ONLY_KEYS` in `lib/authz/catalogue.ts`). No Business Analytics, IT control room, organisation or system settings unless the MD grants them. |
-| **Supervisor, Technician, Accounts** | `workshop-supervisor`, `technician`, `finance-officer` | Off by default; switched on in *Settings → Switch on more roles*. When on, each sees only its own work. |
+| **MD** (owner) | `owner` | Everything, Business Analytics (revenue, profit, spend, cash) and Settings included. Releasing a vehicle is the MD's alone. Users, Roles, the Recycle bin and Data Exchange are the MD's, the Org admin's and the IT admin's (see the table), never the front desk's. |
+| **Administrator** | `front-desk-admin` | All the daily workshop and fleet work: customers, vehicles, job cards, estimates, sending to customers, fleet, schedule, broadcasts, prices and payments. Never Users, Roles, the Recycle bin, Data Exchange or the release. |
+| **Supervisor** | `workshop-supervisor` | The jobs they supervise (and one they turned down, with the reason, while it stays rejected). Prices and customer contact details, as the job shows them. No customer or vehicle lists. |
+| **Technician** | `technician` | "My jobs": only the jobs assigned to them. They accept or turn down a job, inspect and examine the vehicle, take work photos, add estimate lines (a price may be typed on a line they may price, and is never shown back) and raise parts requests. No prices, payments, totals, customer phone numbers, emails or addresses; no customer or vehicle lists; no refunds, custody, service tracker, CRM, fleet, check-in or release. |
+| **Accounts** | `finance-officer` | Money: payments, invoices, receipts, refunds and the job's contact details. No customer or vehicle lists. |
 | **Platform support account** | platform | The IT control room, system settings, roles and the audit trail only: no customers, jobs, fleet or money. |
+
+Two permissions decide what a job shows: **`workshop.job_card.money`** (prices,
+totals, discounts, VAT, payments, balances, invoices, receipts, refunds, and the
+documents that print them) and **`workshop.customer.contact`** (phone numbers,
+emails and addresses). Every role holds both except the technician. Where a
+person lacks one, the data is cut where it is read (the Job Card, the estimate,
+payments, refunds, the history, search, the prints and PDFs, the messages), not
+only hidden on the screen.
 
 The rule is enforced in four places: the menu, the page (a blocked address
 typed into the browser shows "You don't have access to this page"), every
 server action and the API. `apps/portal/e2e/who-sees-what.spec.ts` signs in as
-each person and opens every page. The table it checks (Security and Assisted
-sessions are switched off, so their pages are not found for everyone and are
-not listed):
+each person and opens every page; `apps/portal/tests/page-access-table.test.ts`
+fails when a page has no rule, when a page's guard disagrees with the rule, or
+when the table below is not what the code says. After a change, regenerate the
+table with `WRITE_ROLE_TABLE=1 npm test --workspace=apps/portal` and read the
+diff.
 
-| Page | MD | Administrator | Supervisor | Technician | Accounts | Platform (JusTech) |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|
-| `/analytics` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/analytics/workflows` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/approvals` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
-| `/audit-logs` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/audit-logs/errors` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/crm` | Allowed | Allowed | Allowed | Blocked | Blocked | Blocked |
-| `/crm/support` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
-| `/dashboard` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
-| `/data-exchange` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/data-exchange/exports` | Allowed | Blocked | Blocked | Blocked | Allowed | Blocked |
-| `/data-exchange/new` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/enyo/learning` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/enyo/models` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/fleet` | Allowed | Allowed | Allowed | Blocked | Blocked | Blocked |
-| `/fleet/jobs` | Allowed | Allowed | Allowed | Blocked | Blocked | Blocked |
-| `/fleet/vehicles` | Allowed | Allowed | Allowed | Blocked | Blocked | Blocked |
-| `/integrity` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/it` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/notifications` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
-| `/notifications/broadcasts` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
-| `/notifications/broadcasts/analytics` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
-| `/notifications/broadcasts/new` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
-| `/organisation` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/permissions` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/profile` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
-| `/recycle-bin` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/reminders` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
-| `/roles` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/schedule` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
-| `/schedule/rooms` | Allowed | Allowed | Blocked | Blocked | Blocked | Blocked |
-| `/settings` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/settings/enyo` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/settings/support` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/settings/whatsapp` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/structure` | Allowed | Blocked | Blocked | Blocked | Blocked | Allowed |
-| `/support/help` | Allowed | Allowed | Allowed | Allowed | Allowed | Allowed |
-| `/users` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/users/new` | Allowed | Blocked | Blocked | Blocked | Blocked | Blocked |
-| `/workshop` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked |
-| `/workshop/custody` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked |
-| `/workshop/customers` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked |
-| `/workshop/job-cards` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked |
-| `/workshop/refunds` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked |
-| `/workshop/service-tracker` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked |
-| `/workshop/vehicle-service` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked |
-| `/workshop/vehicles` | Allowed | Allowed | Allowed | Allowed | Allowed | Blocked |
+How to read the table: **Opens** = the page opens; **Own jobs** = opens, and shows
+only what is on that person's own jobs; **–** = blocked ("You don't have access
+to this page"; the menu, hub and dashboard never offer it); **Off** = the part of
+the platform is switched off in this edition (Store, Warranty, the assembly
+plant, Security, SAP, headquarters and branches, outside purchases, news,
+roadmap, Speak Up, data requests, assisted sessions, new Vehicle Services), so
+the page is "not found" for everyone. A page with `[id]` or `[vin]` is one
+record. The Manager keeps Data Exchange (imports, exports and the documents in
+bulk), the service tracker and the customer and vehicle lists, and no longer
+opens the refunds register (the Administrator, Accounts and the MD do): read
+the table for any other page.
+
+<!-- page-table:begin (generated: WRITE_ROLE_TABLE=1 npm test --workspace=apps/portal) -->
+
+| Page | MD | Administrator | Executive | Org admin | IT admin | Manager | Supervisor | Technician | Accounts | Receptionist | Care lead | Care | Branch admin | Dept head | Scheduling | Broadcaster | Calendar | Assistant | Platform |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| `/analytics` | Opens | – | Opens | Opens | – | Opens | – | – | – | – | – | – | Opens | – | – | – | – | – | – |
+| `/analytics/workflows` | Opens | – | Opens | Opens | – | Opens | – | – | – | – | – | – | Opens | – | – | – | – | – | – |
+| `/audit-logs` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
+| `/audit-logs/errors` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
+| `/crm` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/crm/customers/[id]` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/crm/support` | Opens | Opens | – | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/crm/support/[id]` | Opens | Opens | – | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/crm/support/analytics` | Opens | Opens | – | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/crm/support/enyo` | Opens | Opens | – | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/crm/support/new` | Opens | Opens | – | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/data-exchange` | Opens | – | – | Opens | Opens | Opens | – | – | – | – | Opens | – | Opens | – | – | – | – | – | – |
+| `/data-exchange/cutover` | Opens | – | – | Opens | Opens | Opens | – | – | – | – | Opens | – | Opens | – | – | – | – | – | – |
+| `/data-exchange/cutover/[branchId]` | Opens | – | – | Opens | Opens | Opens | – | – | – | – | Opens | – | Opens | – | – | – | – | – | – |
+| `/data-exchange/documents` | Opens | – | – | Opens | – | Opens | – | – | Opens | – | Opens | – | – | – | – | – | – | – | – |
+| `/data-exchange/exports` | Opens | – | Opens | Opens | Opens | Opens | – | – | Opens | – | Opens | – | Opens | – | – | – | – | – | – |
+| `/data-exchange/exports/[id]` | Opens | – | Opens | Opens | Opens | Opens | – | – | Opens | – | Opens | – | Opens | – | – | – | – | – | – |
+| `/data-exchange/imports/[id]` | Opens | – | – | Opens | Opens | Opens | – | – | – | – | Opens | – | Opens | – | – | – | – | – | – |
+| `/data-exchange/new` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | Opens | – | – | – | – | – | – |
+| `/data-exchange/timeline` | Opens | – | – | Opens | Opens | Opens | – | – | – | – | Opens | – | Opens | – | – | – | – | – | – |
+| `/enyo/learning` | Opens | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – | Opens | – | – | – | – | – | Opens |
+| `/enyo/models` | Opens | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – | Opens | – | – | – | – | – | Opens |
+| `/fleet` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/fleet/[id]` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/fleet/jobs` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/fleet/vehicles` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/fleet/vehicles/[id]` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/integrity` | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| `/integrity/[id]` | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| `/it` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
+| `/notifications/broadcasts` | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – | – | – | – | – | Opens | – | – | – |
+| `/notifications/broadcasts/[id]` | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – | – | – | – | – | Opens | – | – | – |
+| `/notifications/broadcasts/analytics` | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – | – | – | – | – | Opens | – | – | – |
+| `/notifications/broadcasts/new` | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – | – | – | – | – | Opens | – | – | – |
+| `/organisation` | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
+| `/organisation/check` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
+| `/organisation/people` | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
+| `/organisation/workshop/[id]` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
+| `/permissions` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
+| `/recycle-bin` | Opens | – | – | Opens | – | – | – | – | – | – | – | – | Opens | – | – | – | – | – | – |
+| `/roles` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
+| `/roles/[id]` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
+| `/schedule` | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | Opens | Opens | Opens | Opens | Opens | Opens | – | Opens | – | – |
+| `/schedule/[id]` | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | Opens | Opens | Opens | Opens | Opens | Opens | – | Opens | – | – |
+| `/schedule/[id]/edit` | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | Opens | Opens | Opens | Opens | Opens | Opens | – | Opens | – | – |
+| `/schedule/[id]/visitors/[visitId]` | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | Opens | Opens | Opens | Opens | Opens | Opens | – | Opens | – | – |
+| `/schedule/[id]/visitors/new` | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | Opens | Opens | Opens | Opens | Opens | Opens | – | Opens | – | – |
+| `/schedule/aides` | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | Opens | Opens | Opens | Opens | Opens | Opens | – | Opens | – | – |
+| `/schedule/appointments` | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | Opens | Opens | Opens | Opens | Opens | Opens | – | Opens | – | – |
+| `/schedule/availability` | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | Opens | Opens | Opens | Opens | Opens | Opens | – | Opens | – | – |
+| `/schedule/calendar` | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | Opens | Opens | Opens | Opens | Opens | Opens | – | Opens | – | – |
+| `/schedule/new` | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | Opens | Opens | Opens | Opens | Opens | Opens | – | Opens | – | – |
+| `/schedule/rooms` | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | Opens | Opens | Opens | Opens | Opens | Opens | – | Opens | – | – |
+| `/settings` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
+| `/settings/enyo` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
+| `/settings/support` | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| `/settings/support/enyo` | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| `/settings/support/follow-ups` | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| `/settings/support/hours` | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| `/settings/support/teams` | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| `/settings/support/teams/[id]` | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| `/settings/whatsapp` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
+| `/structure` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
+| `/users` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | Opens | – | – | – | – | – | – |
+| `/users/new` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | Opens | – | – | – | – | – | – |
+| `/vehicles/[vin]` | Opens | Opens | Opens | Opens | – | Opens | Own jobs | Own jobs | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/workshop` | Opens | Opens | Opens | Opens | – | Opens | Opens | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/workshop/custody` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/workshop/customers` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/workshop/job-cards` | Opens | Opens | Opens | Opens | – | Opens | Opens | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/workshop/job-cards/[id]` | Opens | Opens | Opens | Opens | – | Opens | Opens | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/workshop/job-cards/[id]/check-in` | Opens | Opens | – | – | – | Opens | – | – | – | Opens | – | – | – | – | – | – | – | – | – |
+| `/workshop/job-cards/[id]/examination` | Opens | Opens | – | – | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – |
+| `/workshop/job-cards/[id]/qc` | Opens | Opens | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| `/workshop/job-cards/[id]/release` | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| `/workshop/job-cards/[id]/revisions` | Opens | Opens | – | – | – | – | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – |
+| `/workshop/qc` | Opens | Opens | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| `/workshop/refunds` | Opens | Opens | – | – | – | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – |
+| `/workshop/service-tracker` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/workshop/staff` | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| `/workshop/vehicle-service` | Opens | Opens | Opens | Opens | – | Opens | Opens | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/workshop/vehicle-service-custody` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/workshop/vehicle-service/[id]` | Opens | Opens | Opens | Opens | – | Opens | Opens | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/workshop/vehicle-service/[id]/inspection` | Opens | Opens | – | – | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – |
+| `/workshop/vehicles` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/workshop/vehicles/[id]/edit` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+
+**Open to everyone signed in** (each person sees only their own): `/access-denied`, `/approvals`, `/dashboard`, `/mail`, `/mail/compose`, `/mail/connect`, `/mail/consent`, `/mail/settings`, `/notifications`, `/profile`, `/profile/enyo`, `/reminders`, `/reminders/[id]/edit`, `/reminders/new`, `/support/features`, `/support/help`, `/support/help/[id]`.
+
+**Switched off in this edition, not found for anyone** (the Store, Warranty, Security and assembly-plant modules and the features this edition does not have): `/branches`, `/branches/[id]`, `/data-exchange/sap`, `/data-exchange/sap/[id]`, `/data-requests`, `/data-requests/[id]`, `/data-requests/new`, `/headquarters`, `/headquarters/team`, `/inventory`, `/inventory/analytics`, `/inventory/estimate-matching`, `/inventory/estimate-matching/[jobCardId]`, `/inventory/goods-receipts`, `/inventory/goods-receipts/[id]`, `/inventory/goods-receipts/new`, `/inventory/part-types`, `/inventory/parts`, `/inventory/parts/[id]`, `/inventory/parts/[id]/edit`, `/inventory/pricing`, `/inventory/reorder`, `/inventory/service-estimate-matching/[vehicleServiceId]`, `/inventory/suppliers`, `/news`, `/news/[id]`, `/news/new`, `/plant`, `/plant/kits`, `/plant/kits/[id]`, `/plant/line`, `/plant/line/[id]`, `/plant/pdi/[id]`, `/plant/qa`, `/plant/qa/[id]`, `/plant/routes`, `/plant/shipments`, `/plant/shipments/[id]`, `/plant/shipments/new`, `/plant/vehicles`, `/roadmap`, `/roadmap/[module]`, `/security`, `/security/contractors`, `/security/contractors/[id]`, `/security/contractors/new`, `/security/deliveries`, `/security/deliveries/[id]`, `/security/deliveries/new`, `/security/exit-passes`, `/security/exit-passes/[id]`, `/security/exit-passes/new`, `/security/incidents`, `/security/incidents/[id]`, `/security/incidents/new`, `/security/my-visitors`, `/security/on-premises`, `/security/overdue`, `/security/people-out`, `/security/register`, `/security/road-tests`, `/security/road-tests/[id]`, `/security/road-tests/new`, `/security/vehicles`, `/security/vehicles-inside`, `/security/vehicles/exits`, `/security/vehicles/exits/[id]`, `/security/vehicles/release/[kind]/[id]`, `/security/visitors`, `/security/visitors/[id]`, `/security/visitors/[id]/edit`, `/support/assist`, `/support/speak-up`, `/warranty`, `/warranty/[id]`, `/warranty/analytics`, `/warranty/claims`, `/warranty/claims/[id]`, `/warranty/claims/new`, `/warranty/policies`, `/warranty/policies/[id]`, `/warranty/providers`, `/warranty/providers/[id]`, `/warranty/register`, `/workshop/external-procurement`, `/workshop/external-procurement/[id]`, `/workshop/job-cards/[id]/request-parts`, `/workshop/job-cards/[id]/request-procurement`, `/workshop/parts-requests`, `/workshop/parts-requests/[id]`, `/workshop/vehicle-service/[id]/request-parts`, `/workshop/vehicle-service/book`.
+
+<!-- page-table:end -->
 
 (The Store role belongs to the Inventory module, which is switched off in this
 edition.)

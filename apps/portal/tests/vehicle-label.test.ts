@@ -161,5 +161,5 @@ test('printing labels is its own permission; the pages, search and scan address 
   // A handheld scanner types the VIN and presses Enter, often before results arrive.
   assert.match(read('components/GlobalSearch.tsx'), /e\.key === 'Enter' && isVin\(q\)/);
   assert.match(read('lib/actions/search.ts'), /group: 'Vehicle \(VIN\)'/);
-  assert.match(read('app/(app)/v/[vin]/page.tsx'), /redirect\(vehiclePagePath\(v\)\)/);
+  assert.match(read('app/(app)/v/[vin]/route.ts'), /vehiclePagePath\(/);
 });

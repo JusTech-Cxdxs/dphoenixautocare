@@ -82,6 +82,10 @@ export const AREAS: { url: string; needs: PermissionKey[] }[] = [
   { url: '/workshop/service-tracker', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage'] },
   { url: '/security/vehicles', needs: ['security.view'] },
   { url: '/security/register', needs: ['security.view'] },
+  { url: '/security/overdue', needs: ['security.view'] },
+  { url: '/security/people-out', needs: ['security.view'] },
+  { url: '/security/vehicles-inside', needs: ['security.view'] },
+  { url: '/news', needs: ['website.news.manage'] },
 ];
 /** Pages whose guard is a pair (a layout's permission AND the page's own): both are needed. */
 export const BOTH: { url: string; needs: PermissionKey[] }[] = [
@@ -113,6 +117,14 @@ export const RECORD_PAGES: RecordPage[] = [
   { url: '/workshop/vehicle-service/[id]/inspection', needs: ['workshop.inspection.perform', 'workshop.job.run_alone'] },
   { url: '/workshop/vehicle-service/[id]/request-parts', needs: ['sourcing.request'] },
   { url: '/workshop/external-procurement/[id]', needs: ['procurement.epr.review', 'procurement.epr.approve', 'procurement.epr.disburse', 'sourcing.request'] },
+  { url: '/data-exchange/documents', needs: ['dataexchange.export.sensitive'] },
+  { url: '/data-exchange/sap', needs: ['dataexchange.export.run', 'dataexchange.import.approve'] },
+  { url: '/data-exchange/sap/[id]', needs: ['dataexchange.export.run', 'dataexchange.import.approve'] },
+  { url: '/inventory/goods-receipts/new', needs: ['store.grn.record'] },
+  { url: '/inventory/parts/[id]/edit', needs: ['store.parts.manage'] },
+  { url: '/inventory/reorder', needs: ['analytics.inventory.view'] },
+  { url: '/organisation/check', needs: ['audit.view'] },
+  { url: '/organisation/workshop/[id]', needs: ['admin.structure.manage'] },
   // A vehicle's page (by VIN): the customer and vehicle lists, Warranty, Security and the plant; a person on their own jobs only, for a vehicle on one of them.
   { url: '/vehicles/[vin]', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage', 'warranty.view', 'security.view', 'plant.view'], ownJobs: true },
 ];
@@ -140,6 +152,29 @@ export function ruleFor(url: string): { any: PermissionKey[]; all: PermissionKey
   return { any: area?.needs ?? [], all: pair?.needs ?? [], ownJobs: false };
 }
 
+/** Whether an address belongs to a part of the platform this edition switches off (a module in lib/modules.ts, or an edition feature). Such pages are "not found" for everyone. */
+export function pageOffInEdition(href: string): boolean {
+  const path = (href.split(/[?#]/)[0] ?? '').replace(/(.)\/$/, '$1');
+  const under = (prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
+  const modulePath = path.split('/').filter(Boolean)[0];
+  const moduleKey = modulePath === 'inventory' ? 'inventory' : modulePath === 'warranty' ? 'warranty' : modulePath === 'plant' ? 'plant' : modulePath === 'security' ? 'security' : null;
+  if (moduleKey && !moduleIsOn(moduleKey)) return true;
+  // The Store's parts requests are the Store's pages.
+  if (under('/workshop/parts-requests') && !moduleIsOn('inventory')) return true;
+  // Asking the Store for parts, or for an outside purchase, needs the Store's request permission, which this edition switches off with it.
+  if (/^\/workshop\/(job-cards|vehicle-service)\/[^/]+\/request-(parts|procurement)$/.test(path) && !moduleIsOn('inventory')) return true;
+  if (under('/workshop/external-procurement') && !featureOn('externalProcurement')) return true;
+  if (under('/data-requests') && !featureOn('dataRequests')) return true;
+  if (under('/news') && !featureOn('news')) return true;
+  if (under('/roadmap') && !featureOn('roadmap')) return true;
+  if (under('/support/speak-up') && !featureOn('speakUp')) return true;
+  if (under('/data-exchange/sap') && !featureOn('sap')) return true;
+  if ((under('/branches') || under('/headquarters')) && !featureOn('multiBranch')) return true;
+  if (under('/support/assist') && !featureOn('assistedSessions')) return true;
+  if (path === '/workshop/vehicle-service/book' && !featureOn('separateVehicleService')) return true;
+  return false;
+}
+
 /**
  * Whether the guards on the way to an address let this person in, from the
  * map above: the most specific section the address sits in (a paired guard
@@ -148,17 +183,8 @@ export function ruleFor(url: string): { any: PermissionKey[]; all: PermissionKey
  */
 export function pageOpens(href: string, allowed: (k: PermissionKey) => boolean, principal?: Principal): boolean {
   const path = (href.split(/[?#]/)[0] ?? '').replace(/(.)\/$/, '$1');
-  // Do not offer a shortcut into an edition module that is switched off.
-  const modulePath = path.split('/').filter(Boolean)[0];
-  const moduleKey = modulePath === 'inventory' ? 'inventory' : modulePath === 'warranty' ? 'warranty' : modulePath === 'plant' ? 'plant' : modulePath === 'security' ? 'security' : null;
-  if (moduleKey && !moduleIsOn(moduleKey)) return false;
-  // Edition features are not platform modules, but their shortcuts must be hidden too.
-  if ((path === '/workshop/external-procurement' || path.startsWith('/workshop/external-procurement/')) && !featureOn('externalProcurement')) return false;
-  if ((path === '/data-requests' || path.startsWith('/data-requests/')) && !featureOn('dataRequests')) return false;
-  if ((path === '/news' || path.startsWith('/news/')) && !featureOn('news')) return false;
-  if ((path === '/roadmap' || path.startsWith('/roadmap/')) && !featureOn('roadmap')) return false;
-  if ((path === '/support/speak-up' || path.startsWith('/support/speak-up/')) && !featureOn('speakUp')) return false;
-  if ((path === '/data-exchange/sap' || path.startsWith('/data-exchange/sap/')) && !featureOn('sap')) return false;
+  // Do not offer a shortcut into a part of the platform this edition switches off.
+  if (pageOffInEdition(href)) return false;
   const record = longestMatch(RECORD_PAGES, path);
   const area = longestMatch(AREAS, path);
   // A record page that is more specific than the section it sits in decides on its own.

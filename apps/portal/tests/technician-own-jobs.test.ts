@@ -30,15 +30,20 @@ test('the technician’s view of Job Cards is the jobs assigned to them', () => 
   assert.equal(decide(tech, 'workshop.job_card.create').allowed, false);
   assert.equal(decide(tech, 'workshop.customer.notify').allowed, false);
   // Everyone else who sees jobs keeps the branch (a person with both roles keeps the wider one).
-  for (const r of ['receptionist', 'workshop-supervisor', 'workshop-manager', 'finance-officer', 'front-desk-admin', 'owner']) {
+  for (const r of ['receptionist', 'workshop-manager', 'finance-officer', 'front-desk-admin', 'owner']) {
     assert.equal(decide({ ...tech, roleSlugs: [r] }, 'workshop.job_card.view', job({})).allowed, true, r);
   }
-  assert.equal(decide({ ...tech, roleSlugs: ['technician', 'workshop-supervisor'] }, 'workshop.job_card.view', job({})).allowed, true);
+  // A supervisor works their own jobs too (the ones they supervise or opened), and sees a job they turned down while its approval stays Rejected.
+  const sup: Principal = { ...tech, userId: 'sup', roleSlugs: ['workshop-supervisor'] };
+  assert.equal(ROLE_GRANTS['workshop-supervisor']?.['workshop.job_card.view'], 'ASSIGNED');
+  assert.equal(decide(sup, 'workshop.job_card.view', job({ sup: 'sup' })).allowed, true, 'their job opens');
+  assert.equal(decide(sup, 'workshop.job_card.view', job({ sup: 'another' })).allowed, false, 'another supervisor’s job does not');
+  assert.equal(decide({ ...tech, roleSlugs: ['technician', 'workshop-manager'] }, 'workshop.job_card.view', job({})).allowed, true, 'a person with both roles keeps the wider one');
 });
 
 test('opening a job checks the people on it, on the server', () => {
   const s = read('lib/authz/server.ts');
-  assert.match(s, /function onTheJob\(j[\s\S]{0,200}assigneeIds: \[j\.supervisorId, j\.assignedTechnicianId\], ownerIds: \[j\.createdById\]/);
+  assert.match(s, /function onTheJob\(j[\s\S]{0,900}assigneeIds: \[j\.supervisorId, j\.assignedTechnicianId, turnedDown\], ownerIds: \[j\.createdById\]/);
   assert.match(s, /export async function seeJobCard[\s\S]{0,200}canSeeRecord\(key, onTheJob\(j\), where\)/);
   assert.match(s, /export async function seeService[\s\S]{0,200}canSeeRecord\(key, onTheJob\(v\), where\)/);
   assert.match(s, /export async function jobCardVisible\(id: string, where: string\): Promise<boolean> \{\s*return mayOpenJobCard\(id, where\);/);
@@ -48,7 +53,7 @@ test('opening a job checks the people on it, on the server', () => {
 
 test('lists, counts and search add "assigned to me" for a technician', () => {
   const s = read('lib/authz/server.ts');
-  assert.match(s, /if \(decide\(p, 'workshop\.job_card\.view'\)\.scope !== 'ASSIGNED'\) return reach;\s*return \{ \.\.\.reach, AND: \[\{ OR: \[\{ assignedTechnicianId: p\.userId \}, \{ supervisorId: p\.userId \}, \{ createdById: p\.userId \}\] \}\] \};/);
+  assert.match(s, /if \(decide\(p, 'workshop\.job_card\.view'\)\.scope !== 'ASSIGNED'\) return reach;\s*return \{ \.\.\.reach, AND: \[\{ OR: \[\{ assignedTechnicianId: p\.userId \}, \{ supervisorId: p\.userId \}, \{ createdById: p\.userId \}, \{ approvalStatus: 'REJECTED', approvedById: p\.userId \}\] \}\] \};/);
   assert.match(s, /const reach = key === 'workshop\.job_card\.view' \? await jobReach\(\) : await reachWhere\(key\);/);
   // No Job Card or Vehicle Service list is left on the plain branch reach.
   for (const f of ['lib/actions/workshop.ts', 'lib/actions/dashboard.ts', 'lib/actions/vehicle-passport.ts', 'lib/actions/visit-outcomes.ts', 'lib/actions/support.ts', 'lib/enyo/tools/records.ts']) {
@@ -58,7 +63,7 @@ test('lists, counts and search add "assigned to me" for a technician', () => {
   assert.match(read('lib/actions/my-work.ts'), /const \[work, parts, store, desk, mine\] = await Promise\.all\(\[jobReach\(\{ lens: false \}\)/);
   const search = read('lib/actions/search.ts');
   assert.match(search, /canWorkshop && allowed\('workshop\.job_card\.view'\) \? assignedJobReach\(\{ lens: false \}\) : null/);
-  assert.match(search, /find\(jobReach && \{ jobCard: jobReach \}, \{ numbers: \[\['INV', 'invoiceNumber'\]\] \}/);
+  assert.match(search, /find\(mayMoney && jobReach && \{ jobCard: jobReach \}, \{ numbers: \[\['INV', 'invoiceNumber'\]\] \}/);
   // The vehicle page lists the vehicle's other jobs: not for a technician.
   assert.match(read('app/(app)/workshop/vehicles/[id]/edit/page.tsx'), /if \(await jobsAssignedOnly\(\)\) notFound\(\);/);
 });
@@ -91,7 +96,7 @@ test('a technician finds only the vehicles and customers on their jobs (lists, v
   assert.match(read('app/(app)/workshop/job-cards/page.tsx'), /\{canCreateJobCard \? \(/);
   assert.match(read('lib/actions/vehicle-passport.ts'), /const onMine = await onMyJobsOnly\(\);[\s\S]{0,250}customerVehicle\.count\(\{ where: \{ id: vehicle\.id, \.\.\.onMine \} \}\)\)\) return null;/);
   const search = read('lib/actions/search.ts');
-  assert.match(search, /find\(canWorkshop && \{ customer: mineOrg, \.\.\.\(onMine \?\? \{\}\) \}, \{ text: \['make', 'model'\]/);
+  assert.match(search, /find\(access !== 'none' && \{ customer: mineOrg, \.\.\.\(access === 'own-jobs' \? \(onMine \?\? \{\}\) : \{\}\) \}, \{ text: \['make', 'model'\]/);
   assert.match(search, /find\(canCustomers && mineOrg && \{ \.\.\.mineOrg, \.\.\.\(onMine && !allowed\('crm\.view'\) \? onMine : \{\}\) \}/);
 });
 
@@ -128,10 +133,8 @@ test('dashboard metrics and Workshop navigation are permission-specific', () => 
   assert.match(dashboard, /typeof counts\.totalVehicles === 'number'/);
 
   const workshop = read('app/(app)/workshop/page.tsx');
-  assert.match(workshop, /needs: \['workshop\.job_card\.view'\]/);
-  assert.match(workshop, /alsoNeeds\?: PermissionKey\[\]/);
-  assert.match(workshop, /\(s\.alsoNeeds \?\? \[\]\)/);
-  assert.match(workshop, /allows\(key\)/);
+  // Every card goes by the same rule as the page it opens (lib/authz/page-areas pageOpens).
+  assert.match(workshop, /pageOpens\(s\.href, allowed, principal\)/);
 
   const areas = read('lib/authz/page-areas.ts');
   assert.match(areas, /url: '\/workshop\/customers', needs: \['crm\.view', 'crm\.manage', 'workshop\.customer\.manage'\]/);

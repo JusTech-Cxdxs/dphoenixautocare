@@ -168,7 +168,7 @@ test('every figure on the Fleet pages opens its list', () => {
 });
 
 test('the lists and the vehicle page are guarded, and read only the person’s own fleets', () => {
-  for (const page of Object.values(PAGES)) assert.match(src(page), /guardPage\('crm\.view', '\/fleet'/, `${page} is guarded`);
+  for (const page of Object.values(PAGES)) assert.match(src(page), /layoutGuard\('crm\.view', '\/fleet'/, `${page} is guarded`);
   for (const page of [PAGES.vehicles, PAGES.jobs]) {
     const s = src(page);
     assert.match(s, /data-testid="fleet-list-count"/);
