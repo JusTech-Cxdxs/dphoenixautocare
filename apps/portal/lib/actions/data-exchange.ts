@@ -21,6 +21,7 @@
  * Every step is in the audit trail; every read and write is fenced to the
  * person's own organisation (myImportJob / exchangeOrg).
  */
+import { nextWorkshopNumber } from '@/lib/private-customers';
 import { prisma, Prisma } from '@ejo/database';
 import { allows, authorize, financeConfirmsImports, getPrincipal, myOrganisationId, refuse, refuseDuringAssist } from '@/lib/authz/server';
 import { writeAuditLog } from '@/lib/workshop-core';
@@ -921,10 +922,13 @@ async function loadVehicles(tx: Prisma.TransactionClient, job: JobForLoad, mappi
     creates.push({ rowId: r.id, id: newId(), customerId: owner, v });
   }
   if (creates.length) {
+    // A vehicle that comes in without a plate (a VIN-only row) gets the workshop's own number, in this same transaction.
+    const numbers = new Map<string, { workshopNumber: string; workshopSeq: number }>();
+    for (const x of creates) if (!x.v.plateNumber) numbers.set(x.id, await nextWorkshopNumber(tx, job.organisationId));
     await tx.customerVehicle.createMany({
       skipDuplicates: true,
       data: creates.map(({ id, customerId, v }) => ({
-        id, customerId, chassisNumber: v.chassisNumber, plateNumber: v.plateNumber, engineNumber: v.engineNumber, engineType: v.engineType,
+        id, customerId, ...(numbers.get(id) ?? {}), chassisNumber: v.chassisNumber, plateNumber: v.plateNumber, engineNumber: v.engineNumber, engineType: v.engineType,
         make: v.make, model: v.model, year: v.year, vehicleType: v.vehicleType, mileage: v.mileage, createdById: job.createdById, importJobId: job.id,
         externalSource: v.externalId ? source : null, externalId: v.externalId,
       })),

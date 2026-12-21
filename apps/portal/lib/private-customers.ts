@@ -46,6 +46,13 @@ export async function withoutPrivateCustomers(): Promise<{ isPrivate?: false }> 
   return (await canFindPrivate()) ? {} : { isPrivate: false };
 }
 
+/** The ids of the organisation's private customers for someone who may not find them (none for someone who may): for records that carry only a customer id. */
+export async function hiddenCustomerIds(organisationId: string | null): Promise<string[]> {
+  if (await canFindPrivate()) return [];
+  const rows = await prisma.customer.findMany({ where: { isPrivate: true, ...(organisationId ? { organisationId } : {}) }, select: { id: true } });
+  return rows.map((r) => r.id);
+}
+
 /** The same, for a vehicle's own flag. */
 export async function withoutPrivateVehicles(): Promise<{ isPrivate?: false }> {
   return (await canFindPrivate()) ? {} : { isPrivate: false };

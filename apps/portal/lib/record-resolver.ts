@@ -1,3 +1,5 @@
+import { titledName } from '@ejo/utils/customer-name';
+import { withoutPrivateCustomers, withoutPrivateVehicles } from '@/lib/private-customers';
 import { prisma } from '@ejo/database';
 import { recordUrl } from '@/lib/notification-rules';
 import { REFERENCE_PATTERN, referenceUrl } from '@/lib/search-plan';
@@ -38,8 +40,8 @@ export async function resolveRecords(pairs: Pair[]): Promise<Map<string, Resolve
 
   run('JobCard', async (l) => { for (const r of await prisma.jobCard.findMany({ where: { id: { in: l } }, select: { id: true, branchId: true, jobNumber: true } })) set('JobCard', r.id, r.jobNumber, jcUrl(r.id), r.branchId); });
   run('VehicleService', async (l) => { for (const r of await prisma.vehicleService.findMany({ where: { id: { in: l } }, select: { id: true, branchId: true, serviceNumber: true } })) set('VehicleService', r.id, r.serviceNumber, svUrl(r.id), r.branchId); });
-  run('CustomerVehicle', async (l) => { for (const r of await prisma.customerVehicle.findMany({ where: { id: { in: l } }, select: { id: true, make: true, model: true, plateNumber: true } })) set('CustomerVehicle', r.id, `${[r.make, r.model].filter(Boolean).join(' ') || 'Vehicle'}${r.plateNumber ? ` — ${r.plateNumber}` : ''}`, `/workshop/vehicles/${r.id}/edit`); });
-  run('Customer', async (l) => { for (const r of await prisma.customer.findMany({ where: { id: { in: l } }, select: { id: true, fullName: true } })) set('Customer', r.id, r.fullName, `/crm/customers/${r.id}`); });
+  run('CustomerVehicle', async (l) => { for (const r of await prisma.customerVehicle.findMany({ where: { id: { in: l }, ...(await withoutPrivateVehicles()) }, select: { id: true, make: true, model: true, plateNumber: true } })) set('CustomerVehicle', r.id, `${[r.make, r.model].filter(Boolean).join(' ') || 'Vehicle'}${r.plateNumber ? ` — ${r.plateNumber}` : ''}`, `/workshop/vehicles/${r.id}/edit`); });
+  run('Customer', async (l) => { for (const r of await prisma.customer.findMany({ where: { id: { in: l }, ...(await withoutPrivateCustomers()) }, select: { id: true, fullName: true, title: true } })) set('Customer', r.id, titledName(r), `/crm/customers/${r.id}`); });
   run('Part', async (l) => { for (const r of await prisma.part.findMany({ where: { id: { in: l } }, select: { id: true, branchId: true, partNumber: true, name: true } })) set('Part', r.id, `${r.partNumber} ${r.name}`, `/inventory/parts/${r.id}`, r.branchId); });
   run('PricingAlert', async (l) => { for (const r of await prisma.pricingAlert.findMany({ where: { id: { in: l } }, select: { id: true, part: { select: { id: true, partNumber: true, name: true } } } })) set('PricingAlert', r.id, `Pricing alert — ${r.part.partNumber} ${r.part.name}`, `/inventory/parts/${r.part.id}`); });
   run('GoodsReceipt', async (l) => { for (const r of await prisma.goodsReceipt.findMany({ where: { id: { in: l } }, select: { id: true, branchId: true, referenceNumber: true } })) set('GoodsReceipt', r.id, r.referenceNumber, `/inventory/goods-receipts/${r.id}`, r.branchId); });

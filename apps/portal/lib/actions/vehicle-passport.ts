@@ -82,6 +82,8 @@ export async function getVehiclePassport(raw: string): Promise<VehiclePassport |
       select: { id: true, kind: true, eventDate: true, stage: true, result: true, inspector: true, reference: true, notes: true, model: true },
     }),
   ]);
+  // A private customer's vehicle is "not found" to anyone who may not see private customers (the page says so; nothing is hinted).
+  if (vehicle?.customer?.isPrivate && !reveal) return null;
   // A technician (their own jobs only, and no other way in) opens only a vehicle on one of their jobs.
   const onMine = await onMyJobsOnly();
   if (onMine && !(await Promise.all(VIEWERS.filter((k) => k !== 'workshop.view').map((k) => allows(k)))).some(Boolean)) {
