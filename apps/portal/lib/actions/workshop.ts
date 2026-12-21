@@ -1,4 +1,7 @@
 'use server';
+
+import { customerNameForStaffText } from '@ejo/utils/customer-name';
+import type { CustomerNameFields } from '@ejo/utils/customer-name';
 import { completionBlockedByRevision } from '@/lib/workshop/revisions';
 import { NO_CUSTOMER_EMAIL } from '@/lib/customer-email';
 import { cleanColour, colourSuggestions } from '@/lib/vehicle-colours';
@@ -234,7 +237,7 @@ async function notifyJobCardCreatorOfDecision(params: {
     const jobCard = await prisma.jobCard.findUnique({
       where: { id: params.jobCardId },
       select: {
-        customer: { select: { fullName: true } },
+        customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
         createdBy: { select: { id: true, fullName: true, email: true } },
         department: { select: { name: true } },
       },
@@ -264,7 +267,7 @@ async function notifyJobCardCreatorOfDecision(params: {
         decision: params.decision,
         recipientName: jobCard.createdBy.fullName,
         jobNumber: params.jobNumber,
-        customerName: jobCard.customer.fullName,
+        customerName: customerNameForStaffText(jobCard.customer),
         approverName: approver?.fullName ?? 'Supervisor',
         rejectionReason: params.rejectionReason,
         notes: params.notes,
@@ -540,7 +543,7 @@ export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER'
     orderBy: { createdAt: 'desc' },
     take: 100,
     include: {
-      customer: { select: { title: true, fullName: true, email: true, isPrivate: true, privateNumber: true } },
+      customer: { select: { customerType: true, title: true, fullName: true, email: true, isPrivate: true, privateNumber: true } },
       createdBy: { select: { fullName: true } },
     },
   });
@@ -553,7 +556,7 @@ export async function getVehicle(id: string) {
   const vehicle = await prisma.customerVehicle.findFirst({
     where: { id, customer: await orgWhere() },
     include: {
-      customer: { select: { title: true, fullName: true, organisationId: true, isPrivate: true, privateNumber: true } },
+      customer: { select: { customerType: true, title: true, fullName: true, organisationId: true, isPrivate: true, privateNumber: true } },
       createdBy: { select: { fullName: true } },
     },
   });
@@ -788,7 +791,7 @@ export async function listJobCards(status?: JobCardStatus, search?: string, vehi
     // A list behind a figure (statuses) shows every job it counts.
     take: statuses ? 2000 : 100,
     include: {
-      customer: { select: { fullName: true, phone: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, phone: true } },
       vehicle: { select: { id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
       assignedTechnician: { select: { fullName: true } },
       escalatedFromVehicleService: { select: { id: true, serviceNumber: true } },
@@ -1014,7 +1017,7 @@ export async function createJobCard(input: CreateJobCardInput) {
         },
       },
       include: {
-        customer: { select: { fullName: true, email: true } },
+        customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
         supervisor: { select: { fullName: true, email: true } },
         complaints: { orderBy: { sequenceNumber: 'asc' } },
       },
@@ -1066,7 +1069,7 @@ export async function createJobCard(input: CreateJobCardInput) {
       renderSupervisorJobCardAssignedEmail({
         supervisorName: created.supervisor!.fullName,
         jobNumber: created.jobNumber,
-        customerName: created.customer.fullName,
+        customerName: customerNameForStaffText(created.customer),
         vehicleDescription: [vehicle.make, vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
         complaints: created.complaints.map((c: (typeof created.complaints)[number]) => c.description),
         jobCardUrl: `${portalUrl}/workshop/job-cards/${created.id}`,
@@ -1095,7 +1098,7 @@ export async function createJobCard(input: CreateJobCardInput) {
         ? `Your service continues as job card ${created.jobNumber}`
         : `Your vehicle is checked in: job card ${created.jobNumber}`,
       renderCustomerJobCardAcknowledgmentEmail({
-        customerName: created.customer.fullName,
+        customerName: created.customer.fullName, customerTitle: created.customer.title, customerOrganisation: created.customer.customerType === 'ORGANIZATION',
         jobNumber: created.jobNumber,
         vehicleDescription: [vehicle.make, vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
         complaints: created.complaints.map((c: (typeof created.complaints)[number]) => c.description),
@@ -1174,7 +1177,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
       assignedTechnicianId: true,
       customerId: true,
       department: { select: { name: true } },
-      customer: { select: { fullName: true, email: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
       vehicle: { select: { make: true, model: true, plateNumber: true } },
       estimate: { select: ESTIMATE_TOTALS_SELECT },
       ...JOB_CARD_BILLING_SELECT,
@@ -1531,7 +1534,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
         jobCard.customer.email,
         `Your vehicle has been collected: job card ${jobCard.jobNumber}`,
         renderCustomerVehicleCheckedOutEmail({
-          customerName: jobCard.customer.fullName,
+          customerName: jobCard.customer.fullName, customerTitle: jobCard.customer.title, customerOrganisation: jobCard.customer.customerType === 'ORGANIZATION',
           jobNumber: jobCard.jobNumber,
           vehicleDescription,
           collectedByName: realCollectedByName,
@@ -1563,7 +1566,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
           renderVehicleCheckedOutStaffEmail({
             recipientName: recipient.fullName,
             jobNumber: jobCard.jobNumber,
-            customerName: jobCard.customer.fullName,
+            customerName: customerNameForStaffText(jobCard.customer),
             collectedByName: realCollectedByName,
             jobCardUrl,
             logoUrl: portalLogoUrl,
@@ -1699,7 +1702,7 @@ export async function reassignSupervisor(jobCardId: string, newSupervisorId: str
       departmentId: true,
       jobNumber: true,
       supervisorId: true,
-      customer: { select: { fullName: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       vehicle: { select: { make: true, model: true } },
       complaints: { orderBy: { sequenceNumber: 'asc' } },
     },
@@ -1778,7 +1781,7 @@ export async function reassignSupervisor(jobCardId: string, newSupervisorId: str
       renderSupervisorJobCardAssignedEmail({
         supervisorName: supervisor.fullName,
         jobNumber: jobCard.jobNumber,
-        customerName: jobCard.customer.fullName,
+        customerName: customerNameForStaffText(jobCard.customer),
         vehicleDescription: [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
         complaints: jobCard.complaints.map((c: (typeof jobCard.complaints)[number]) => c.description),
         jobCardUrl: `${portalUrl}/workshop/job-cards/${jobCardId}`,
@@ -1836,7 +1839,7 @@ export async function assignTechnician(jobCardId: string, technicianId: string) 
     select: {
       id: true,
       jobNumber: true,
-      customer: { select: { fullName: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       supervisor: { select: { fullName: true } },
       department: { select: { name: true } },
       vehicle: { select: { make: true, model: true } },
@@ -1874,7 +1877,7 @@ export async function assignTechnician(jobCardId: string, technicianId: string) 
  * login hears it at the desk. Fail-soft: never undoes the assignment.
  */
 async function tellTechnicianOfAssignment(
-  jobCard: { id: string; jobNumber: string; customer: { fullName: string }; supervisor: { fullName: string } | null; department: { name: string } | null; vehicle: { make: string | null; model: string | null }; complaints: { description: string }[] },
+  jobCard: { id: string; jobNumber: string; customer: CustomerNameFields; supervisor: { fullName: string } | null; department: { name: string } | null; vehicle: { make: string | null; model: string | null }; complaints: { description: string }[] },
   tech: { id: string; fullName: string; email: string; hasLogin: boolean; emailVerified: boolean },
 ) {
   if (!isVerifiedStaff(tech)) return;
@@ -1891,7 +1894,7 @@ async function tellTechnicianOfAssignment(
       renderTechnicianJobCardAssignedEmail({
         technicianName: tech.fullName,
         jobNumber: jobCard.jobNumber,
-        customerName: jobCard.customer.fullName,
+        customerName: customerNameForStaffText(jobCard.customer),
         vehicleDescription: [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
         complaints: jobCard.complaints.map((c) => c.description),
         supervisorName: jobCard.supervisor?.fullName ?? 'Supervisor',
@@ -1920,7 +1923,7 @@ async function notifySupervisorOfTechnicianResponse(params: {
     const jobCard = await prisma.jobCard.findUnique({
       where: { id: params.jobCardId },
       select: {
-        customer: { select: { fullName: true } },
+        customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
         supervisor: { select: { id: true, fullName: true, email: true, hasLogin: true, emailVerified: true } },
         department: { select: { name: true } },
       },
@@ -1951,7 +1954,7 @@ async function notifySupervisorOfTechnicianResponse(params: {
         response: params.response,
         supervisorName: jobCard.supervisor.fullName,
         jobNumber: params.jobNumber,
-        customerName: jobCard.customer.fullName,
+        customerName: customerNameForStaffText(jobCard.customer),
         technicianName: technician?.fullName ?? 'Technician',
         rejectionReason: params.rejectionReason,
         jobCardUrl: `${portalUrl}/workshop/job-cards/${params.jobCardId}`,
@@ -2821,7 +2824,7 @@ async function sendEstimateNudge(params: {
     where: { id: params.jobCardId },
     select: {
       jobNumber: true,
-      customer: { select: { fullName: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       department: { select: { name: true } },
     },
   });
@@ -2857,7 +2860,7 @@ async function sendEstimateNudge(params: {
         fromName: fromUser?.fullName ?? 'A team member',
         fromRole: params.fromRole,
         jobNumber: jobCard.jobNumber,
-        customerName: jobCard.customer.fullName,
+        customerName: customerNameForStaffText(jobCard.customer),
         note: params.note,
         jobCardUrl: `${portalUrl}/workshop/job-cards/${params.jobCardId}`,
         logoUrl: `${portalUrl}/images/logo/email-logo.png`,
@@ -2933,7 +2936,7 @@ export async function submitEstimateForValidation(jobCardId: string): Promise<vo
           supervisorId: true,
           branchId: true, assignedTechnicianId: true,
           department: { select: { name: true } },
-          customer: { select: { fullName: true } },
+          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
           supervisor: { select: { fullName: true, email: true } },
         },
       },
@@ -3012,7 +3015,7 @@ export async function submitEstimateForValidation(jobCardId: string): Promise<vo
       renderEstimateSubmittedEmail({
         supervisorName: estimate.jobCard.supervisor.fullName,
         jobNumber: estimate.jobCard.jobNumber,
-        customerName: estimate.jobCard.customer.fullName,
+        customerName: customerNameForStaffText(estimate.jobCard.customer),
         submittedByName: submitter?.fullName ?? 'A team member',
         totalAmount: `₦${total.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
         jobCardUrl: `${portalUrl}/workshop/job-cards/${jobCardId}`,
@@ -3087,7 +3090,7 @@ export async function approveEstimate(jobCardId: string): Promise<void> {
           supervisorId: true,
           branchId: true,
           jobNumber: true,
-          customer: { select: { fullName: true } },
+          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
           branch: { select: { name: true, businessUnit: { select: { organisation: { select: { name: true } } } } } },
         },
       },
@@ -3144,7 +3147,7 @@ export async function approveEstimate(jobCardId: string): Promise<void> {
         renderEstimateReadyForManagerEmail({
           managerName: manager.fullName,
           jobNumber: estimate.jobCard.jobNumber,
-          customerName: estimate.jobCard.customer.fullName,
+          customerName: customerNameForStaffText(estimate.jobCard.customer),
           approvedByName: approver?.fullName ?? 'The supervisor',
           totalAmount: `₦${total.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
           jobCardUrl: `${portalUrl}/workshop/job-cards/${jobCardId}`,
@@ -3187,7 +3190,7 @@ export async function approveEstimateAsManager(jobCardId: string, approveDiscoun
           branchId: true,
           jobNumber: true,
           createdBy: { select: { fullName: true, email: true } },
-          customer: { select: { fullName: true } },
+          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
           branch: { select: { name: true, businessUnit: { select: { organisation: { select: { name: true, ...BILLING_SETTINGS_SELECT } } } } } },
         },
       },
@@ -3267,7 +3270,7 @@ export async function approveEstimateAsManager(jobCardId: string, approveDiscoun
       renderEstimateReadyForCustomerNotificationEmail({
         recipientName: estimate.jobCard.createdBy.fullName,
         jobNumber: estimate.jobCard.jobNumber,
-        customerName: estimate.jobCard.customer.fullName,
+        customerName: customerNameForStaffText(estimate.jobCard.customer),
         approvedByManagerName: manager?.fullName ?? 'The manager',
         totalAmount: `₦${total.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
         jobCardUrl: `${portalUrl}/workshop/job-cards/${jobCardId}`,
@@ -3348,7 +3351,7 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
           customerId: true,
           jobNumber: true,
           vehicle: { select: { make: true, model: true, plateNumber: true, chassisNumber: true } },
-          customer: { select: { fullName: true, email: true, phone: true, altPhone: true, address: true, customerType: true } },
+          customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, phone: true, altPhone: true, address: true, customerType: true } },
           branch: { select: { id: true, name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, ...BILLING_SETTINGS_SELECT } } } } } },
         },
       },
@@ -3437,7 +3440,7 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
       estimate.jobCard.customer.email,
       `Your estimate is ready: job card ${estimate.jobCard.jobNumber}, ${[vehicleDescription, estimate.jobCard.vehicle.plateNumber ? `(${estimate.jobCard.vehicle.plateNumber})` : ''].filter(Boolean).join(' ')}`,
       renderCustomerEstimateApprovedEmail({
-        customerName: estimate.jobCard.customer.fullName,
+        customerName: estimate.jobCard.customer.fullName, customerTitle: estimate.jobCard.customer.title, customerOrganisation: estimate.jobCard.customer.customerType === 'ORGANIZATION',
         jobNumber: estimate.jobCard.jobNumber,
         vehicleDescription,
         plateNumber: estimate.jobCard.vehicle.plateNumber,
@@ -3582,7 +3585,7 @@ export async function recordPayment(
       supervisorId: true,
       assignedTechnicianId: true,
       workStartedAt: true,
-      customer: { select: { fullName: true, email: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
       department: { select: { name: true } },
       estimate: { select: ESTIMATE_TOTALS_SELECT },
       ...JOB_CARD_BILLING_SELECT,
@@ -3777,7 +3780,7 @@ export async function recordPayment(
         renderPaymentRecordedUpdateEmail({
           recipientName: recipient.fullName,
           jobNumber: jobCard.jobNumber,
-          customerName: jobCard.customer.fullName,
+          customerName: customerNameForStaffText(jobCard.customer),
           amountReceived: formatNaira(roundedAmount),
           totalPaidSoFar: formatNaira(newTotal),
           totalEstimate: formatNaira(settled.totalNow),
@@ -3831,7 +3834,7 @@ export async function recordPayment(
             renderPaymentCompletedInFullEmail({
               recipientName: recipient.fullName,
               jobNumber: jobCard.jobNumber,
-              customerName: jobCard.customer.fullName,
+              customerName: customerNameForStaffText(jobCard.customer),
               totalPaid: formatNaira(newTotal),
               jobCardUrl: `${portalUrl}/workshop/job-cards/${jobCardId}`,
               logoUrl: `${portalUrl}/images/logo/email-logo.png`,
@@ -3847,7 +3850,7 @@ export async function recordPayment(
             renderPaymentRequirementMetEmail({
               recipientName: recipient.fullName,
               jobNumber: jobCard.jobNumber,
-              customerName: jobCard.customer.fullName,
+              customerName: customerNameForStaffText(jobCard.customer),
               totalPaidSoFar: formatNaira(newTotal),
               totalEstimate: formatNaira(settled.totalNow),
               jobCardUrl: `${portalUrl}/workshop/job-cards/${jobCardId}`,
@@ -3881,7 +3884,7 @@ export async function recordPayment(
       jobCard.customer.email,
       `Payment received: job card ${jobCard.jobNumber}`,
       renderCustomerPaymentReceivedEmail({
-        customerName: jobCard.customer.fullName,
+        customerName: jobCard.customer.fullName, customerTitle: jobCard.customer.title, customerOrganisation: jobCard.customer.customerType === 'ORGANIZATION',
         jobNumber: jobCard.jobNumber,
         receiptNumber: settled.receiptNumber,
         amountReceived: formatNaira(roundedAmount),
@@ -3979,7 +3982,7 @@ export async function requestJobCardCancellation(jobCardId: string, reason: stri
       jobNumber: true,
       createdById: true,
       supervisorId: true,
-      customer: { select: { fullName: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       department: { select: { name: true } },
     },
   });
@@ -4031,7 +4034,7 @@ export async function requestJobCardCancellation(jobCardId: string, reason: stri
         renderCancellationRequestedEmail({
           managerName: manager.fullName,
           jobNumber: jobCard.jobNumber,
-          customerName: jobCard.customer.fullName,
+          customerName: customerNameForStaffText(jobCard.customer),
           requestedByName: requester?.fullName ?? 'A team member',
           reason: trimmedReason,
           jobCardUrl: `${portalUrl}/workshop/job-cards/${jobCardId}`,
@@ -4067,7 +4070,7 @@ export async function approveCancellationRequest(requestId: string, decisionNote
           supervisorId: true,
           assignedTechnicianId: true,
           customerId: true,
-          customer: { select: { fullName: true, email: true } },
+          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
           vehicle: { select: { make: true, model: true, plateNumber: true } },
           department: { select: { name: true } },
         },
@@ -4156,7 +4159,7 @@ export async function approveCancellationRequest(requestId: string, decisionNote
         renderJobCardCancelledStaffEmail({
           recipientName: recipient.fullName,
           jobNumber: request.jobCard.jobNumber,
-          customerName: request.jobCard.customer.fullName,
+          customerName: customerNameForStaffText(request.jobCard.customer),
           approvedByName: approver?.fullName ?? 'The manager',
           reason: request.reason,
           jobCardUrl: `${portalUrl}/workshop/job-cards/${request.jobCardId}`,
@@ -4179,7 +4182,7 @@ export async function approveCancellationRequest(requestId: string, decisionNote
       request.jobCard.customer.email,
       `Your job card ${request.jobCard.jobNumber} has been cancelled`,
       renderCustomerJobCardCancelledEmail({
-        customerName: request.jobCard.customer.fullName,
+        customerName: request.jobCard.customer.fullName, customerTitle: request.jobCard.customer.title, customerOrganisation: request.jobCard.customer.customerType === 'ORGANIZATION',
         jobNumber: request.jobCard.jobNumber,
         vehicleDescription: [request.jobCard.vehicle.make, request.jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
         dashboardUrl: `${customerLinks(websiteUrl).jobCard(request.jobCardId)}`,
@@ -4208,7 +4211,7 @@ export async function declineCancellationRequest(requestId: string, decisionNote
         select: {
           branchId: true,
           jobNumber: true,
-          customer: { select: { fullName: true } },
+          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
           department: { select: { name: true } },
         },
       },
@@ -4258,7 +4261,7 @@ export async function declineCancellationRequest(requestId: string, decisionNote
       renderCancellationDeclinedEmail({
         recipientName: requester.fullName,
         jobNumber: request.jobCard.jobNumber,
-        customerName: request.jobCard.customer.fullName,
+        customerName: customerNameForStaffText(request.jobCard.customer),
         declinedByName: decliner?.fullName ?? 'The manager',
         decisionNotes,
         jobCardUrl: `${portalUrl}/workshop/job-cards/${request.jobCardId}`,
@@ -4296,7 +4299,7 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
       jobNumber: true,
       createdById: true,
       supervisorId: true,
-      customer: { select: { fullName: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       department: { select: { name: true } },
       estimate: { select: ESTIMATE_TOTALS_SELECT },
       ...JOB_CARD_BILLING_SELECT,
@@ -4370,7 +4373,7 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
         renderCloseRequestedEmail({
           managerName: manager.fullName,
           jobNumber: jobCard.jobNumber,
-          customerName: jobCard.customer.fullName,
+          customerName: customerNameForStaffText(jobCard.customer),
           requestedByName: requester?.fullName ?? 'A team member',
           jobCardUrl: `${portalUrl}/workshop/job-cards/${jobCardId}`,
           logoUrl: `${portalUrl}/images/logo/email-logo.png`,
@@ -4408,7 +4411,7 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
           supervisorId: true,
           assignedTechnicianId: true,
           customerId: true,
-          customer: { select: { fullName: true, email: true } },
+          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
           vehicle: { select: { make: true, model: true, plateNumber: true } },
           department: { select: { name: true } },
         },
@@ -4503,7 +4506,7 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
         request.jobCard.customer.email,
         `Your job card ${request.jobCard.jobNumber} is closed`,
         renderCustomerJobCardClosedEmail({
-          customerName: request.jobCard.customer.fullName,
+          customerName: request.jobCard.customer.fullName, customerTitle: request.jobCard.customer.title, customerOrganisation: request.jobCard.customer.customerType === 'ORGANIZATION',
           jobNumber: request.jobCard.jobNumber,
           vehicleDescription,
           dashboardUrl: `${websiteUrl}/customer-portal/dashboard`,
@@ -4533,7 +4536,7 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
         renderJobCardClosedStaffEmail({
           recipientName: recipient.fullName,
           jobNumber: request.jobCard.jobNumber,
-          customerName: request.jobCard.customer.fullName,
+          customerName: customerNameForStaffText(request.jobCard.customer),
           closedByName: approver?.fullName ?? 'The manager',
           jobCardUrl: `${portalUrl}/workshop/job-cards/${request.jobCardId}`,
           logoUrl: `${portalUrl}/images/logo/email-logo.png`,
@@ -4563,7 +4566,7 @@ export async function declineCloseRequest(requestId: string, decisionNotes?: str
         select: {
           branchId: true,
           jobNumber: true,
-          customer: { select: { fullName: true } },
+          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
           department: { select: { name: true } },
         },
       },
@@ -4613,7 +4616,7 @@ export async function declineCloseRequest(requestId: string, decisionNotes?: str
       renderCloseRequestDeclinedEmail({
         recipientName: requester.fullName,
         jobNumber: request.jobCard.jobNumber,
-        customerName: request.jobCard.customer.fullName,
+        customerName: customerNameForStaffText(request.jobCard.customer),
         declinedByName: decliner?.fullName ?? 'The manager',
         decisionNotes,
         jobCardUrl: `${portalUrl}/workshop/job-cards/${request.jobCardId}`,
@@ -4707,7 +4710,7 @@ export async function getWorkshopCustodySummary(search?: string): Promise<{
       isService: true,
       status: true,
       readyForCollectionAt: true,
-      customer: { select: { id: true, fullName: true, phone: true, altPhone: true, customerType: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, id: true, fullName: true, phone: true, altPhone: true, customerType: true } },
       vehicle: { select: { id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
       estimate: { select: { customerNotifiedAt: true } },
       // All requests: gives both the latest approval (cancelled entries) and any
@@ -4874,7 +4877,7 @@ export async function sendApprovalReminder(jobCardId: string): Promise<void> {
       status: true,
       jobNumber: true,
       customerId: true,
-      customer: { select: { fullName: true, email: true, customerType: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, customerType: true } },
       vehicle: { select: { make: true, model: true, plateNumber: true } },
       estimate: {
         select: {
@@ -4935,7 +4938,7 @@ export async function sendApprovalReminder(jobCardId: string): Promise<void> {
     jobCard.customer.email,
     `Reminder: your estimate is waiting: job card ${jobCard.jobNumber}`,
     renderCustomerApprovalReminderEmail({
-      customerName: jobCard.customer.fullName,
+      customerName: jobCard.customer.fullName, customerTitle: jobCard.customer.title, customerOrganisation: jobCard.customer.customerType === 'ORGANIZATION',
       jobNumber: jobCard.jobNumber,
       vehicleDescription: [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
       totalEstimate: formatNaira(total),
@@ -5003,7 +5006,7 @@ export async function notifyOverdueCancelledVehicle(jobCardId: string, notes?: s
       branchId: true,
       jobNumber: true,
       customerId: true,
-      customer: { select: { fullName: true, email: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
       vehicle: { select: { make: true, model: true, plateNumber: true } },
       cancellationRequests: {
         where: { status: 'APPROVED' },
@@ -5052,7 +5055,7 @@ export async function notifyOverdueCancelledVehicle(jobCardId: string, notes?: s
     jobCard.customer.email,
     `Please collect your vehicle: job card ${jobCard.jobNumber}`,
     renderCustomerCollectionOverdueEmail({
-      customerName: jobCard.customer.fullName,
+      customerName: jobCard.customer.fullName, customerTitle: jobCard.customer.title, customerOrganisation: jobCard.customer.customerType === 'ORGANIZATION',
       jobNumber: jobCard.jobNumber,
       vehicleDescription: [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
       daysSinceCancellationLabel: pluralize(daysElapsed, 'working day'),
@@ -5079,7 +5082,7 @@ export async function sendReadyForCollectionReminder(jobCardId: string): Promise
       jobNumber: true,
       readyForCollectionAt: true,
       customerId: true,
-      customer: { select: { fullName: true, email: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
       vehicle: { select: { make: true, model: true, plateNumber: true } },
     },
   });
@@ -5118,7 +5121,7 @@ export async function sendReadyForCollectionReminder(jobCardId: string): Promise
     jobCard.customer.email,
     `Reminder: your vehicle is ready for collection: job card ${jobCard.jobNumber}`,
     renderCustomerReadyForCollectionEmail({
-      customerName: jobCard.customer.fullName,
+      customerName: jobCard.customer.fullName, customerTitle: jobCard.customer.title, customerOrganisation: jobCard.customer.customerType === 'ORGANIZATION',
       jobNumber: jobCard.jobNumber,
       vehicleDescription: [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
       dueDate: dueDate.toLocaleDateString('en-NG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Africa/Lagos' }),

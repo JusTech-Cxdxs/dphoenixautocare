@@ -44,7 +44,7 @@ export const draftTools: StaffTool[] = [
       if (plate) {
         const v = await prisma.customerVehicle.findFirst({
           where: { customer: await orgWhere(), OR: [{ plateNumber: { equals: plate.replace(/\s+/g, ' '), mode: 'insensitive' } }, { chassisNumber: { equals: plate.replace(/\s+/g, ''), mode: 'insensitive' } }] },
-          select: { id: true, plateNumber: true, chassisNumber: true, make: true, model: true, year: true, vehicleType: true, customer: { select: { id: true, fullName: true } } },
+          select: { id: true, plateNumber: true, chassisNumber: true, make: true, model: true, year: true, vehicleType: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } },
         });
         if (v) { vehicle = v; customer = v.customer; }
         else if (!who) return nothing(`No registered vehicle has the plate or VIN ${plate}. It must be registered first (Workshop → Vehicles → "Register vehicle"), or give the customer's name.`);

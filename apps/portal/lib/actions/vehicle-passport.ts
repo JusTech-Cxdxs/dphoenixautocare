@@ -70,7 +70,7 @@ export async function getVehiclePassport(raw: string): Promise<VehiclePassport |
   const [vehicle, records] = await Promise.all([
     prisma.customerVehicle.findFirst({
       where: { chassisNumber: { equals: vin, mode: 'insensitive' }, customer: fence },
-      select: { id: true, plateNumber: true, make: true, model: true, year: true, engineNumber: true, colour: true, mileage: true, createdAt: true, customer: { select: { id: true, fullName: true } } },
+      select: { id: true, plateNumber: true, make: true, model: true, year: true, engineNumber: true, colour: true, mileage: true, createdAt: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } },
     }),
     prisma.vehicleHistoryRecord.findMany({
       where: { ...fence, vinKey: vin, voidedAt: null },

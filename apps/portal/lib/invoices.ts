@@ -152,7 +152,7 @@ export const INVOICE_DOCUMENT_SELECT = {
       vehicle: { select: { make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
     },
   },
-  customer: { select: { fullName: true, phone: true, email: true, address: true, customerType: true, customerCompany: { select: { companyName: true } } } },
+  customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, phone: true, email: true, address: true, customerType: true, customerCompany: { select: { companyName: true } } } },
   branch: { select: { id: true, name: true, address: true, hotlines: true, email: true } },
   organisation: { select: { name: true, legalName: true, hqAddress: true, poBox: true, rcNumber: true, hotlines: true, website: true, email: true } },
   // Stage 4: approved credit notes lower what is owed on the invoice (the invoice itself never changes).
@@ -236,7 +236,7 @@ export async function sendInvoiceEmail(invoiceId: string): Promise<boolean> {
       inv.customer.email,
       balance > 0 ? `Your invoice ${inv.invoiceNumber}: job card ${inv.jobCard.jobNumber}` : `Your invoice ${inv.invoiceNumber} (paid): job card ${inv.jobCard.jobNumber}`,
       renderCustomerInvoiceEmail({
-        customerName: inv.customer.fullName,
+        customerName: inv.customer.fullName, customerTitle: inv.customer.title, customerOrganisation: inv.customer.customerType === 'ORGANIZATION',
         invoiceNumber: inv.invoiceNumber,
         jobNumber: inv.jobCard.jobNumber,
         vehicleDescription: [inv.jobCard.vehicle.make, inv.jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
@@ -276,7 +276,7 @@ export async function sendCreditNoteEmail(creditNoteId: string): Promise<boolean
     const websiteUrl = websiteBaseUrl();
     const balance = invoiceBalance(inv);
     const m = renderCustomerCreditNoteEmail({
-      customerName: inv.customer.fullName,
+      customerName: inv.customer.fullName, customerTitle: inv.customer.title, customerOrganisation: inv.customer.customerType === 'ORGANIZATION',
       creditNoteNumber: cn.creditNoteNumber,
       invoiceNumber: inv.invoiceNumber,
       jobNumber: inv.jobCard.jobNumber,

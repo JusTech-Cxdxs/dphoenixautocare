@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, details } from './layout';
 
 export type CustomerJobInProgressEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   jobNumber: string;
   vehicleDescription: string;
   dashboardUrl: string;
@@ -13,7 +15,7 @@ export type CustomerJobInProgressEmailOptions = {
 /** Sent once, when work on a Job Card starts. */
 export function renderCustomerJobInProgressEmail(o: CustomerJobInProgressEmailOptions): string {
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`Work on your ${o.vehicleDescription} has started. We will tell you when it is ready for collection. If we find anything else that needs attention, we will ask you before doing it.`)}
     ${details([
       ['Job card', o.jobNumber],

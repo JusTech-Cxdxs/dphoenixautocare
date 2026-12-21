@@ -20,9 +20,9 @@ export async function notifyGateOfRelease(kind: 'JOB_CARD' | 'VEHICLE_SERVICE', 
   try {
     const rec =
       kind === 'JOB_CARD'
-        ? await prisma.jobCard.findUnique({ where: { id: recordId }, select: { jobNumber: true, status: true, collectedByName: true, vehicle: { select: { make: true, model: true, plateNumber: true, chassisNumber: true } }, customer: { select: { fullName: true } }, branch: { select: { name: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true } } } } } } } })
+        ? await prisma.jobCard.findUnique({ where: { id: recordId }, select: { jobNumber: true, status: true, collectedByName: true, vehicle: { select: { make: true, model: true, plateNumber: true, chassisNumber: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, branch: { select: { name: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true } } } } } } } })
             .then((j) => j && { number: j.jobNumber, handBack: false, collector: j.collectedByName, vehicle: j.vehicle, customer: j.customer.fullName, branch: j.branch })
-        : await prisma.vehicleService.findUnique({ where: { id: recordId }, select: { serviceNumber: true, status: true, collectedByName: true, vehicle: { select: { make: true, model: true, plateNumber: true, chassisNumber: true } }, customer: { select: { fullName: true } }, branch: { select: { name: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true } } } } } } } })
+        : await prisma.vehicleService.findUnique({ where: { id: recordId }, select: { serviceNumber: true, status: true, collectedByName: true, vehicle: { select: { make: true, model: true, plateNumber: true, chassisNumber: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, branch: { select: { name: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true } } } } } } } })
             .then((v) => v && { number: v.serviceNumber, handBack: v.status === 'CANCELLED', collector: v.collectedByName, vehicle: v.vehicle, customer: v.customer.fullName, branch: v.branch });
     if (!rec) return;
     // The gate of THIS record's organisation only.

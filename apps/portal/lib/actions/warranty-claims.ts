@@ -425,7 +425,7 @@ export async function cancelWarrantyClaim(claimId: string, reason: string): Prom
 const CLAIM_LIST_INCLUDE = {
   warranty: { select: { id: true, warrantyNumber: true, subjectDescription: true } },
   provider: { select: { id: true, name: true } },
-  customer: { select: { id: true, fullName: true } },
+  customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } },
   vehicle: { select: { id: true, make: true, model: true, plateNumber: true, chassisNumber: true } },
   jobCard: { select: { id: true, jobNumber: true } },
   vehicleService: { select: { id: true, serviceNumber: true } },
@@ -472,7 +472,7 @@ export async function getWarrantyClaim(claimId: string) {
         },
       },
       provider: { select: { id: true, name: true, type: true, contactName: true, email: true, phone: true, claimSubmissionDays: true, partRetentionDays: true } },
-      customer: { select: { id: true, fullName: true, email: true, phone: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true, email: true, phone: true } },
       vehicle: { select: { id: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true, engineNumber: true, mileage: true } },
       hodApprovedBy: { select: { fullName: true } },
       managerApprovedBy: { select: { fullName: true } },

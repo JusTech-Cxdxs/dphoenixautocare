@@ -1,4 +1,6 @@
 'use server';
+
+import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
 
@@ -63,7 +65,7 @@ export async function recordServicePayment(
       assignedTechnicianId: true,
       workStartedAt: true,
       customerId: true,
-      customer: { select: { fullName: true, email: true, customerType: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, customerType: true } },
       department: { select: { name: true } },
       serviceEstimate: { select: { status: true, customerNotifiedAt: true, lineItems: { select: { amount: true } } } },
       payments: { select: { amount: true } },
@@ -208,7 +210,7 @@ export async function recordServicePayment(
         renderServicePaymentRecordedUpdateEmail({
           recipientName: recipient.fullName,
           serviceNumber: service.serviceNumber,
-          customerName: service.customer.fullName,
+          customerName: customerNameForStaffText(service.customer),
           amountReceived: formatNaira(roundedAmount),
           totalPaidSoFar: formatNaira(newTotal),
           totalEstimate: formatNaira(roundedTotal),
@@ -252,7 +254,7 @@ export async function recordServicePayment(
             renderServicePaymentCompletedInFullEmail({
               recipientName: recipient.fullName,
               serviceNumber: service.serviceNumber,
-              customerName: service.customer.fullName,
+              customerName: customerNameForStaffText(service.customer),
               totalPaid: formatNaira(newTotal),
               serviceUrl: `${portalUrl}/workshop/vehicle-service/${vehicleServiceId}`,
               logoUrl: `${portalUrl}/images/logo/email-logo.png`,
@@ -268,7 +270,7 @@ export async function recordServicePayment(
             renderServicePaymentRequirementMetEmail({
               recipientName: recipient.fullName,
               serviceNumber: service.serviceNumber,
-              customerName: service.customer.fullName,
+              customerName: customerNameForStaffText(service.customer),
               totalPaidSoFar: formatNaira(newTotal),
               totalEstimate: formatNaira(roundedTotal),
               serviceUrl: `${portalUrl}/workshop/vehicle-service/${vehicleServiceId}`,
@@ -294,7 +296,7 @@ export async function recordServicePayment(
       service.customer.email,
       `Payment received: vehicle service ${service.serviceNumber}`,
       renderCustomerServicePaymentReceivedEmail({
-        customerName: service.customer.fullName,
+        customerName: service.customer.fullName, customerTitle: service.customer.title, customerOrganisation: service.customer.customerType === 'ORGANIZATION',
         serviceNumber: service.serviceNumber,
         amountReceived: formatNaira(roundedAmount),
         totalPaidSoFar: formatNaira(newTotal),

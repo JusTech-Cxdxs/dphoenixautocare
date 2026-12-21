@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, details, highlight } from './l
 
 export type CustomerServicePaymentReceivedEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   serviceNumber: string;
   amountReceived: string;
   totalPaidSoFar: string;
@@ -16,7 +18,7 @@ export type CustomerServicePaymentReceivedEmailOptions = {
 /** A receipt-style confirmation each time the branch records a Vehicle Service payment. */
 export function renderCustomerServicePaymentReceivedEmail(o: CustomerServicePaymentReceivedEmailOptions): string {
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`Thank you. We have received your payment towards Vehicle Service ${o.serviceNumber}.`)}
     ${highlight('Amount received', o.amountReceived, o.balanceRemaining ? `Balance still due: ${o.balanceRemaining}` : 'This service is now paid in full.', 'success')}
     ${details([

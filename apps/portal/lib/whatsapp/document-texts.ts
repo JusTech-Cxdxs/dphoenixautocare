@@ -13,8 +13,8 @@ import { invoiceMessage, receiptMessage, type WorkshopContact } from '../whatsap
  *            credit notes approved by then included (receiptMoney).
  */
 
-type Customer = { fullName: string; phone: string | null; altPhone: string | null; customerType: unknown };
-const CUSTOMER_SELECT = { fullName: true, phone: true, altPhone: true, customerType: true } as const;
+type Customer = { fullName: string; title: string | null; phone: string | null; altPhone: string | null; customerType: unknown };
+const CUSTOMER_SELECT = { fullName: true, title: true, phone: true, altPhone: true, customerType: true } as const;
 
 export const INVOICE_WHATSAPP_SELECT = {
   id: true, invoiceNumber: true, organisationId: true, branchId: true, jobCardId: true, total: true, dueDate: true,
@@ -37,7 +37,7 @@ export type InvoiceForWhatsApp = {
 export function invoiceWhatsAppText(inv: InvoiceForWhatsApp, o: { portalUrl: string | null; pdfUrl: string | null; workshop: WorkshopContact }): string {
   const m = invoiceMoney(inv);
   return invoiceMessage({
-    customerName: inv.customer.fullName,
+    customerName: inv.customer.fullName, customerTitle: inv.customer.title, customerOrganisation: inv.customer.customerType === 'ORGANIZATION',
     organisation: String(inv.customer.customerType) === 'ORGANIZATION',
     invoiceNumber: inv.invoiceNumber,
     jobNumber: inv.jobCard.jobNumber,
@@ -82,7 +82,7 @@ export function receiptWhatsAppText(p: ReceiptForWhatsApp, o: { pdfUrl: string |
   const jc = p.jobCard;
   const m = receiptMoney({ ...jc, vat: billingOf(jc) }, new Date(p.recordedAt));
   return receiptMessage({
-    customerName: jc.customer.fullName,
+    customerName: jc.customer.fullName, customerTitle: jc.customer.title, customerOrganisation: jc.customer.customerType === 'ORGANIZATION',
     organisation: String(jc.customer.customerType) === 'ORGANIZATION',
     receiptNumber: p.receiptNumber,
     amount: Number(p.amount ?? 0),

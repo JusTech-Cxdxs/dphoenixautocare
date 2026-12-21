@@ -3,6 +3,8 @@ import { pluralizeWord } from '../utils/pluralize';
 
 export type CustomerEstimateApprovedEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   jobNumber: string;
   vehicleDescription: string;
   plateNumber?: string | null;
@@ -59,7 +61,7 @@ export function renderCustomerEstimate(o: Omit<CustomerEstimateApprovedEmailOpti
   const deposit = o.minimumDepositAmount || null;
 
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(deposit
       ? html`The estimate for your ${vehicle} is ready for you to review. Work starts once you approve it and we have received the deposit shown below.`
       : html`The estimate for your ${vehicle} is ready for you to review. Work starts as soon as you approve it.`)}

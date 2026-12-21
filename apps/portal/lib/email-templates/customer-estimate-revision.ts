@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, details, highlight, moneyTable
 
 export type CustomerEstimateRevisionEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   organisation?: boolean;
   companyName: string;
   jobNumber: string;
@@ -35,7 +37,7 @@ export function renderCustomerEstimateRevisionEmail(o: CustomerEstimateRevisionE
   // The staff's words end the sentence here: no doubled full stop.
   const reason = o.reason.trim().replace(/[.!\s]+$/, '');
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`While working on your ${vehicle}, we found something else that needs attention: ${reason}.`)}
     ${para(o.removed ? 'Please look at the extra work and approve it or decline it. You are approving the new items and the lines taken off below. The rest of the work you approved before is not affected.' : 'Please look at the extra work and approve it or decline it. You are only approving the new items. The work you approved before is not affected.')}
     ${o.items?.length ? html`${sectionTitle('The extra work')}${moneyTable(o.items.map((i) => ({ label: i.description, meta: i.group, amount: i.amount })), [{ label: 'Extra work', amount: o.added, emphasis: true }])}` : ''}

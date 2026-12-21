@@ -1,4 +1,7 @@
 'use server';
+
+import { customerNameForStaffText } from '@ejo/utils/customer-name';
+import type { CustomerNameFields } from '@ejo/utils/customer-name';
 import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
 
@@ -272,7 +275,7 @@ export async function matchServiceEstimateStorePartLine(lineItemId: string, part
               branchId: true,
               supervisorId: true,
               assignedTechnicianId: true,
-              customer: { select: { fullName: true } },
+              customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
               vehicle: { select: { make: true, model: true, engineType: true, year: true } },
             },
           },
@@ -508,7 +511,7 @@ export async function submitServiceEstimate(estimateId: string): Promise<void> {
           supervisorId: true,
           assignedTechnicianId: true,
           department: { select: { name: true } },
-          customer: { select: { fullName: true } },
+          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
           supervisor: { select: { fullName: true, email: true } },
         },
       },
@@ -579,7 +582,7 @@ export async function submitServiceEstimate(estimateId: string): Promise<void> {
       renderServiceEstimateSubmittedEmail({
         recipientName: estimate.vehicleService.supervisor.fullName,
         serviceNumber: estimate.vehicleService.serviceNumber,
-        customerName: estimate.vehicleService.customer.fullName,
+        customerName: customerNameForStaffText(estimate.vehicleService.customer),
         submittedByName: submitter?.fullName ?? 'A team member',
         totalAmount: `₦${total.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
         serviceUrl: `${portalUrl}/workshop/vehicle-service/${estimate.vehicleService.id}`,
@@ -609,7 +612,7 @@ export async function approveServiceEstimate(estimateId: string): Promise<void> 
           serviceNumber: true,
           supervisorId: true,
           branchId: true,
-          customer: { select: { fullName: true } },
+          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
           branch: { select: { name: true, businessUnit: { select: { organisation: { select: { name: true } } } } } },
         },
       },
@@ -661,7 +664,7 @@ export async function approveServiceEstimate(estimateId: string): Promise<void> 
         renderServiceEstimateReadyForManagerEmail({
           managerName: manager.fullName,
           serviceNumber: estimate.vehicleService.serviceNumber,
-          customerName: estimate.vehicleService.customer.fullName,
+          customerName: customerNameForStaffText(estimate.vehicleService.customer),
           approvedByName: approver?.fullName ?? 'The supervisor',
           totalAmount: `₦${total.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
           vehicleServiceUrl: `${portalUrl}/workshop/vehicle-service/${estimate.vehicleService.id}`,
@@ -695,7 +698,7 @@ export async function approveServiceEstimateAsManager(estimateId: string): Promi
           branchId: true,
           createdById: true,
           createdBy: { select: { fullName: true, email: true } },
-          customer: { select: { fullName: true } },
+          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
           branch: { select: { name: true, businessUnit: { select: { organisation: { select: { name: true } } } } } },
         },
       },
@@ -739,7 +742,7 @@ export async function approveServiceEstimateAsManager(estimateId: string): Promi
       renderServiceEstimateReadyForCustomerNotificationEmail({
         recipientName: estimate.vehicleService.createdBy.fullName,
         serviceNumber: estimate.vehicleService.serviceNumber,
-        customerName: estimate.vehicleService.customer.fullName,
+        customerName: customerNameForStaffText(estimate.vehicleService.customer),
         approvedByManagerName: manager?.fullName ?? 'The manager',
         totalAmount: `₦${total.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
         vehicleServiceUrl: `${portalUrl}/workshop/vehicle-service/${estimate.vehicleService.id}`,
@@ -769,7 +772,7 @@ export async function notifyCustomerOfApprovedServiceEstimate(estimateId: string
           id: true,
           serviceNumber: true,
           createdById: true,
-          customer: { select: { fullName: true, email: true, address: true, customerType: true } },
+          customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, address: true, customerType: true } },
           vehicle: { select: { make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
           branch: {
             select: {
@@ -901,7 +904,7 @@ export async function notifyCustomerOfApprovedServiceEstimate(estimateId: string
                 InspectionPdf(inspectionPdfProps({
                   letterhead: head,
                   serviceNumber: estimate.vehicleService.serviceNumber,
-                  customerName: estimate.vehicleService.customer.fullName,
+                  customerName: customerNameForStaffText(estimate.vehicleService.customer),
                   vehicle: estimate.vehicleService.vehicle,
                   inspectedByName: inspection.inspectedBy.fullName,
                   completedOnLabel: inspection.completedAt ? formatDateTime(inspection.completedAt) : formatDateTime(new Date()),
@@ -955,7 +958,7 @@ async function sendServiceEstimateNudge(params: {
 }): Promise<void> {
   const service = await prisma.vehicleService.findUnique({
     where: { id: params.vehicleServiceId },
-    select: { serviceNumber: true, customer: { select: { fullName: true } } },
+    select: { serviceNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
   });
   if (!service) {
     throw new ServiceEstimateActionError('Vehicle Service not found.');
@@ -984,7 +987,7 @@ async function sendServiceEstimateNudge(params: {
         fromName: fromUser?.fullName ?? 'A team member',
         fromRole: params.fromRole,
         serviceNumber: service.serviceNumber,
-        customerName: service.customer.fullName,
+        customerName: customerNameForStaffText(service.customer),
         note: params.note,
         vehicleServiceUrl: `${portalUrl}/workshop/vehicle-service/${params.vehicleServiceId}`,
         logoUrl: `${portalUrl}/images/logo/email-logo.png`,
@@ -1036,7 +1039,7 @@ export async function notifyTechnicianAboutServiceEstimate(vehicleServiceId: str
 }
 
 async function sendServiceStoreMatchingCompleteNotification(
-  service: { id: string; serviceNumber: string; supervisorId: string | null; assignedTechnicianId: string | null; customer: { fullName: string } },
+  service: { id: string; serviceNumber: string; supervisorId: string | null; assignedTechnicianId: string | null; customer: CustomerNameFields },
   userId: string,
   note?: string,
 ): Promise<void> {
@@ -1061,7 +1064,7 @@ async function sendServiceStoreMatchingCompleteNotification(
           recipientName: recipient.fullName,
           kind: 'complete',
           serviceNumber: service.serviceNumber,
-          customerName: service.customer.fullName,
+          customerName: customerNameForStaffText(service.customer),
           note,
           vehicleServiceUrl: `${portalUrl}/workshop/vehicle-service/${service.id}`,
           logoUrl,
@@ -1091,7 +1094,7 @@ export async function requestServiceEstimateStoreMatching(vehicleServiceId: stri
       serviceNumber: true,
       supervisorId: true,
       assignedTechnicianId: true,
-      customer: { select: { fullName: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       serviceEstimate: {
         select: {
           id: true,
@@ -1155,7 +1158,7 @@ export async function requestServiceEstimateStoreMatching(vehicleServiceId: stri
           recipientName: recipient.fullName,
           requestedByName: requestedByUser?.fullName ?? 'A team member',
           serviceNumber: service.serviceNumber,
-          customerName: service.customer.fullName,
+          customerName: customerNameForStaffText(service.customer),
           lines: service.serviceEstimate.lineItems.map((l: { description: string; quantity: unknown; partType: { parts: { baseUnitOfMeasure: string }[] } | null }) => ({
             description: l.description,
             quantity: Number(l.quantity),
@@ -1181,7 +1184,7 @@ export async function requestServiceEstimateStoreMatching(vehicleServiceId: stri
           recipientName: recipient.fullName,
           kind: 'awaiting',
           serviceNumber: service.serviceNumber,
-          customerName: service.customer.fullName,
+          customerName: customerNameForStaffText(service.customer),
           note,
           vehicleServiceUrl: `${portalUrl}/workshop/vehicle-service/${vehicleServiceId}`,
           logoUrl,

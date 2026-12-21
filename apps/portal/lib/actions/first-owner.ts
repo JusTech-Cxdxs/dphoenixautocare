@@ -236,8 +236,8 @@ export async function getOrganisationCheck(): Promise<OrganisationCheck> {
     prisma.invoice.count({ where: { organisationId: id } }),
     prisma.payment.count({ where: { OR: [{ jobCard: inOrgBranch }, { vehicleService: inOrgBranch }] } }),
     prisma.customer.findMany({ where: { organisationId: id }, orderBy: { createdAt: 'desc' }, take: 300, select: { id: true, fullName: true, email: true, createdAt: true } }),
-    prisma.customerVehicle.findMany({ where: { customer: { organisationId: id } }, orderBy: { createdAt: 'desc' }, take: 300, select: { id: true, plateNumber: true, make: true, model: true, createdAt: true, customer: { select: { fullName: true, email: true } } } }),
-    prisma.jobCard.findMany({ where: inOrgBranch, orderBy: { createdAt: 'desc' }, take: 300, select: { id: true, jobNumber: true, status: true, createdAt: true, customer: { select: { fullName: true, email: true } } } }),
+    prisma.customerVehicle.findMany({ where: { customer: { organisationId: id } }, orderBy: { createdAt: 'desc' }, take: 300, select: { id: true, plateNumber: true, make: true, model: true, createdAt: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } } } }),
+    prisma.jobCard.findMany({ where: inOrgBranch, orderBy: { createdAt: 'desc' }, take: 300, select: { id: true, jobNumber: true, status: true, createdAt: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } } } }),
     // Customers with an example.com / example.org address: counted only (a placeholder may stand for a real customer).
     prisma.customer.findMany({ where: { organisationId: id, OR: [{ email: { endsWith: '@example.com', mode: 'insensitive' } }, { email: { endsWith: '@example.org', mode: 'insensitive' } }] }, take: 5000, select: { email: true, fullName: true } }),
   ]);

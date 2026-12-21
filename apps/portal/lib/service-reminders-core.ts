@@ -61,7 +61,7 @@ export async function sendServiceReminder(need: VehicleNeedingReminder, trigger?
       model: true,
       plateNumber: true,
       mileage: true,
-      customer: { select: { id: true, fullName: true, email: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true, email: true } },
       vehicleServices: {
         // Every completed service has an anchor date; the odometer can be
         // missing (date-only anchor), so the date is the reliable key.
@@ -116,7 +116,7 @@ export async function sendServiceReminder(need: VehicleNeedingReminder, trigger?
     serviceReminderSubject(need.nextStage, vehicle.plateNumber ? `${vehicleDescription} (${vehicle.plateNumber})` : vehicleDescription),
     renderServiceReminderEmail({
       stage: need.nextStage,
-      customerName: vehicle.customer.fullName,
+      customerName: vehicle.customer.fullName, customerTitle: vehicle.customer.title, customerOrganisation: vehicle.customer.customerType === 'ORGANIZATION',
       vehicleDescription,
       plateNumber: vehicle.plateNumber,
       currentMileage: vehicle.mileage,

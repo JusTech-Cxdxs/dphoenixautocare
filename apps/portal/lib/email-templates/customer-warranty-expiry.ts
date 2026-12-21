@@ -3,6 +3,8 @@ import { ordinal } from '../utils/ordinal';
 
 export type CustomerWarrantyExpiryEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   warrantyNumber: string;
   subject: string;
   endsOn: string;
@@ -18,7 +20,7 @@ export type CustomerWarrantyExpiryEmailOptions = {
 export function renderCustomerWarrantyExpiryEmail(o: CustomerWarrantyExpiryEmailOptions): string {
   const days = `${o.daysLeft} ${o.daysLeft === 1 ? 'day' : 'days'} left`;
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(html`Your warranty ${strong(o.warrantyNumber)} for ${o.subject} ends soon.`)}
     ${highlight('Warranty ends', o.endsOn, o.distanceEnd ? `or at ${o.distanceEnd}, whichever comes first. ${days}.` : `${days}.`, o.isFinal ? 'danger' : 'warning')}
     ${para(html`If you have noticed anything unusual, now is the time to have it looked at. We recommend a ${strong('final warranty check')} before the end date, so anything that qualifies can still be handled under the warranty.`)}

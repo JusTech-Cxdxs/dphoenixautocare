@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, details } from './layout';
 
 export type CustomerJobCardClosedEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   jobNumber: string;
   vehicleDescription: string;
   dashboardUrl: string;
@@ -12,7 +14,7 @@ export type CustomerJobCardClosedEmailOptions = {
 
 export function renderCustomerJobCardClosedEmail(o: CustomerJobCardClosedEmailOptions): string {
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`Job card ${o.jobNumber} for your ${o.vehicleDescription} is now closed. The work and payment are fully settled, and the full record stays available in your client portal.`)}
     ${details([
       ['Job card', o.jobNumber],

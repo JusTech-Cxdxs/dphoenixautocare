@@ -79,8 +79,9 @@ export type CustomerEmailResult = { sent: boolean; reason?: string };
  * delivery) and written to the customer's activity.
  */
 export async function sendCustomerAccessEmail(customerId: string, kind: 'welcome' | 'access', actorId: string | null): Promise<CustomerEmailResult> {
-  const customer = await prisma.customer.findUnique({ where: { id: customerId }, select: { id: true, fullName: true, email: true, isActive: true, organisationId: true } }).catch(() => null);
+  const customer = await prisma.customer.findUnique({ where: { id: customerId }, select: { id: true, fullName: true, title: true, customerType: true, email: true, isActive: true, isPrivate: true, organisationId: true } }).catch(() => null);
   if (!customer) return { sent: false, reason: 'This customer no longer exists.' };
+  if (customer.isPrivate) return { sent: false, reason: 'A private client has no portal account.' };
   if (!customer.isActive) return { sent: false, reason: 'Their portal access is switched off — switch it on first.' };
   // Portal access needs a real address of the customer's own: none on file means no link is made at all.
   if (!hasEmail(customer.email)) return { sent: false, reason: NO_CUSTOMER_EMAIL };
@@ -96,7 +97,7 @@ export async function sendCustomerAccessEmail(customerId: string, kind: 'welcome
     const companyName = branch?.businessUnit.organisation.name ?? (await prisma.organisation.findUnique({ where: { id: customer.organisationId }, select: { name: true } }))?.name ?? portalConfig.organisationName;
     const rendered = renderCustomerWelcomeEmail({
       kind,
-      customerName: customer.fullName,
+      customerName: customer.fullName, customerTitle: customer.title, customerOrganisation: customer.customerType === 'ORGANIZATION',
       email,
       setPasswordUrl,
       setPasswordHours: CUSTOMER_SET_PASSWORD_HOURS,
@@ -142,8 +143,9 @@ export type CustomerWhatsAppResult = { url: string } | { url: null; reason: stri
  * says why.
  */
 export async function prepareCustomerAccessWhatsApp(customerId: string, kind: 'welcome' | 'access', actorId: string): Promise<CustomerWhatsAppResult> {
-  const customer = await prisma.customer.findUnique({ where: { id: customerId }, select: { id: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true, isActive: true, organisationId: true } }).catch(() => null);
+  const customer = await prisma.customer.findUnique({ where: { id: customerId }, select: { id: true, fullName: true, title: true, email: true, phone: true, altPhone: true, customerType: true, isActive: true, isPrivate: true, organisationId: true } }).catch(() => null);
   if (!customer) return { url: null, reason: 'This customer no longer exists.' };
+  if (customer.isPrivate) return { url: null, reason: 'A private client has no portal account.' };
   if (!customer.isActive) return { url: null, reason: 'Their portal access is switched off — switch it on first.' };
   // Portal sign-in is by email: none on file means there is no account to open.
   if (!hasEmail(customer.email)) return { url: null, reason: NO_CUSTOMER_EMAIL };
@@ -154,7 +156,7 @@ export async function prepareCustomerAccessWhatsApp(customerId: string, kind: 'w
   const workshop = await workshopContactFor(await getWorkshopBranchId().catch(() => null));
   const url = customerWhatsAppUrl(customer, welcomeMessage({
     kind,
-    customerName: customer.fullName,
+    customerName: customer.fullName, customerTitle: customer.title, customerOrganisation: customer.customerType === 'ORGANIZATION',
     organisation: String(customer.customerType) === 'ORGANIZATION',
     email: customer.email,
     signInUrl: `${websiteBaseUrl()}/customer-portal`,

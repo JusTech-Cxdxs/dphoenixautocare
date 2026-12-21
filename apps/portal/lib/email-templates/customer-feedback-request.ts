@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, details } from './layout';
 
 export type CustomerFeedbackRequestEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   jobNumber: string;
   vehicleDescription: string;
   plateNumber: string;
@@ -14,7 +16,7 @@ export type CustomerFeedbackRequestEmailOptions = {
 /** The day after release: how did we do? (1 to 5 stars, with an optional comment, on one page.) */
 export function renderCustomerFeedbackRequestEmail(o: CustomerFeedbackRequestEmailOptions): string {
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`Thank you for bringing your ${o.vehicleDescription} (${o.plateNumber}) to us. How did we do? It takes less than a minute: choose 1 to 5 stars and add a comment if you like.`)}
     ${details([
       ['Job card', o.jobNumber],

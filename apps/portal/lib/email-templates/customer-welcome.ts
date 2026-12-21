@@ -4,6 +4,8 @@ export type CustomerWelcomeEmailOptions = {
   /** welcome: just registered · access: a new set-password link sent from the CRM. */
   kind: 'welcome' | 'access';
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   email: string;
   /** The one-time link to choose their own password (on the website). */
   setPasswordUrl: string;
@@ -39,7 +41,7 @@ export function renderCustomerWelcomeEmail(o: CustomerWelcomeEmailOptions): { su
     ? `Welcome to ${o.companyName}: set up your client portal account`
     : `Your link to set your client portal password`;
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${welcome
       ? para(html`Thank you for choosing ${o.companyName}${o.branchName ? html`, ${o.branchName}` : ''}. We have opened a client portal account for you, so you can follow the work on your vehicle online.`)
       : para(html`Here is a new link to set the password for your ${o.companyName} client portal account. Any earlier link no longer works.`)}

@@ -36,13 +36,13 @@ export default async function RegisterWarrantyPage({ searchParams }: { searchPar
             ],
           },
           take: 20,
-          select: { id: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true, customer: { select: { fullName: true } } },
+          select: { id: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
         })
       : Promise.resolve([]),
     vehicleId
       ? prisma.customerVehicle.findFirst({
           where: { id: vehicleId, customer: mine },
-          select: { id: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true, mileage: true, customer: { select: { fullName: true } } },
+          select: { id: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true, mileage: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
         })
       : Promise.resolve(null),
   ]);

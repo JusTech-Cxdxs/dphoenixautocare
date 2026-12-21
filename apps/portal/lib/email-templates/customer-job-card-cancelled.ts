@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, details } from './layout';
 
 export type CustomerJobCardCancelledEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   jobNumber: string;
   vehicleDescription: string;
   dashboardUrl: string;
@@ -12,7 +14,7 @@ export type CustomerJobCardCancelledEmailOptions = {
 
 export function renderCustomerJobCardCancelledEmail(o: CustomerJobCardCancelledEmailOptions): string {
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`As requested, job card ${o.jobNumber} for your ${o.vehicleDescription} has been cancelled. No further work will be carried out under it.`)}
     ${details([
       ['Job card', o.jobNumber],

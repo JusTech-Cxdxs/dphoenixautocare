@@ -44,7 +44,7 @@ async function jobFor(jobCardId: string) {
     select: {
       id: true, jobNumber: true, status: true, branchId: true, createdById: true, supervisorId: true, assignedTechnicianId: true, customerId: true,
       invoice: { select: { id: true } },
-      customer: { select: { fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
       vehicle: { select: { make: true, model: true, plateNumber: true } },
       branch: { select: { name: true, businessUnit: { select: { organisationId: true } } } },
       estimate: { select: { id: true, status: true, customerApprovedAt: true, version: true, revisions: { select: { id: true, status: true, number: true } } } },
@@ -398,7 +398,7 @@ export async function sendEstimateRevisionToCustomer(revisionId: string): Promis
   if (job.customer.email) {
     try {
       const m = renderCustomerEstimateRevisionEmail({
-        customerName: job.customer.fullName, organisation, companyName: workshop.name, jobNumber: job.jobNumber,
+        customerName: job.customer.fullName, customerTitle: job.customer.title, customerOrganisation: job.customer.customerType === 'ORGANIZATION', organisation, companyName: workshop.name, jobNumber: job.jobNumber,
         vehicleDescription: [job.vehicle.make, job.vehicle.model].filter(Boolean).join(' ') || 'your vehicle', plateNumber: job.vehicle.plateNumber,
         reason: rev.reason, added: nairaText(change.added), removed: change.removed ? nairaText(change.removed) : null,
         removals: change.removals.map((r) => ({ description: r.description, amount: nairaText(r.amount) })),
@@ -413,7 +413,7 @@ export async function sendEstimateRevisionToCustomer(revisionId: string): Promis
     }
   }
   const whatsAppUrl = customerWhatsAppUrl(job.customer, revisionMessage({
-    customerName: job.customer.fullName, organisation, vehicle: job.vehicle, jobNumber: job.jobNumber,
+    customerName: job.customer.fullName, customerTitle: job.customer.title, customerOrganisation: job.customer.customerType === 'ORGANIZATION', organisation, vehicle: job.vehicle, jobNumber: job.jobNumber,
     reason: rev.reason, added: change.added, removed: change.removed, removals: change.removals, approvalUrl: url, workshop: { name: workshop.name, phone: workshop.phone },
   }));
   await writeAuditLog({ userId: user.id, action: 'estimate.revision_sent', entityType: 'JobCard', entityId: job.id, metadata: { revision: rev.number, emailed, whatsApp: Boolean(whatsAppUrl), expiresAt: expiresAt.toISOString() } });

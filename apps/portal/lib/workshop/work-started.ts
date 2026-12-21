@@ -29,7 +29,7 @@ export async function tellCustomerWorkStarted(jobCardId: string): Promise<void> 
     where: { id: jobCardId },
     select: {
       id: true, jobNumber: true, customerId: true,
-      customer: { select: { fullName: true, email: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
       vehicle: { select: { make: true, model: true, plateNumber: true } },
       department: { select: { name: true } },
     },
@@ -46,7 +46,7 @@ export async function tellCustomerWorkStarted(jobCardId: string): Promise<void> 
     jc.customer.email,
     `Work on your vehicle has started: job card ${jc.jobNumber}`,
     renderCustomerJobInProgressEmail({
-      customerName: jc.customer.fullName,
+      customerName: jc.customer.fullName, customerTitle: jc.customer.title, customerOrganisation: jc.customer.customerType === 'ORGANIZATION',
       jobNumber: jc.jobNumber,
       vehicleDescription: [jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
       dashboardUrl,

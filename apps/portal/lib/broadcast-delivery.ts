@@ -17,8 +17,8 @@ const NO_SENDS = { sent: 0, failed: 0, whatsApp: 0 };
 async function emailCustomers(b: { id: string; title: string; message: string; category: string; organisationId: string; audience: string; audienceIds: string[]; organisation: { name: string } }): Promise<{ sent: number; failed: number; whatsApp: number }> {
   const customers = await prisma.customer.findMany({
     // Only customers with an email on file: one imported without an address is not a failed send.
-    where: { organisationId: b.organisationId, isActive: true, notifyByEmail: true, email: { not: null }, ...(b.audience === 'CUSTOMERS_SELECTED' ? { id: { in: b.audienceIds } } : {}) },
-    select: { id: true, fullName: true, email: true },
+    where: { organisationId: b.organisationId, isActive: true, isPrivate: false, notifyByEmail: true, email: { not: null }, ...(b.audience === 'CUSTOMERS_SELECTED' ? { id: { in: b.audienceIds } } : {}) },
+    select: { id: true, fullName: true, title: true, customerType: true, email: true },
   });
   const meta = BROADCAST_CATEGORY[b.category] ?? BROADCAST_CATEGORY.ANNOUNCEMENT!;
   const website = websiteBaseUrl();
@@ -28,7 +28,7 @@ async function emailCustomers(b: { id: string; title: string; message: string; c
     const results = await Promise.allSettled(batch.map((c: (typeof batch)[number]) => {
       const preferencesUrl = `${website}/customer-portal/dashboard/profile`;
       const { subject, html } = renderCustomerBroadcastEmail({
-        customerName: c.fullName, title: b.title, message: b.message, categoryLabel: meta.heading,
+        customerName: c.fullName, customerTitle: c.title, customerOrganisation: c.customerType === 'ORGANIZATION', title: b.title, message: b.message, categoryLabel: meta.heading,
         portalUrl: `${website}/customer-portal`, logoUrl: `${website}/images/logo/email-logo.png`, companyName: b.organisation.name,
         preferencesUrl,
       });
@@ -56,7 +56,7 @@ async function emailCustomers(b: { id: string; title: string; message: string; c
  */
 async function whatsAppCustomers(b: { id: string; title: string; message: string; organisationId: string; audience: string; audienceIds: string[] }): Promise<number> {
   const customers = await prisma.customer.findMany({
-    where: { organisationId: b.organisationId, isActive: true, notifyByEmail: true, whatsappOptIn: true, ...(b.audience === 'CUSTOMERS_SELECTED' ? { id: { in: b.audienceIds } } : {}) },
+    where: { organisationId: b.organisationId, isActive: true, isPrivate: false, notifyByEmail: true, whatsappOptIn: true, ...(b.audience === 'CUSTOMERS_SELECTED' ? { id: { in: b.audienceIds } } : {}) },
     select: { id: true },
     take: 5000,
   }).catch(() => [] as { id: string }[]);

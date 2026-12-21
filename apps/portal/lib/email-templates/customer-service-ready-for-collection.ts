@@ -3,6 +3,8 @@ import { ordinal } from '../utils/ordinal';
 
 export type CustomerServiceReadyForCollectionEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   serviceNumber: string;
   vehicleDescription: string;
   dueDate: string;
@@ -17,7 +19,7 @@ export type CustomerServiceReadyForCollectionEmailOptions = {
 export function renderCustomerServiceReadyForCollectionEmail(o: CustomerServiceReadyForCollectionEmailOptions): string {
   const reminder = o.reminderNumber ? `${ordinal(o.reminderNumber)} reminder` : null;
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`${reminder ? 'A reminder that your' : 'Your'} ${o.vehicleDescription} is ready for collection at ${o.branchName || 'the branch'}. You can collect it any time from now.`)}
     ${highlight('Please collect by', o.dueDate, 'Storage charges may apply if the vehicle stays with us after this date.', 'warning')}
     ${details([

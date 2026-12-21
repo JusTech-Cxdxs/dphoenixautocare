@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, details, highlight, primaryBut
 
 export type CustomerEstimateApprovalLinkEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   jobNumber: string;
   vehicleDescription: string;
   plateNumber?: string | null;
@@ -24,7 +26,7 @@ export function renderCustomerEstimateApprovalLinkEmail(o: CustomerEstimateAppro
   const vehicle = vehicleLabel(o.vehicleDescription, o.plateNumber);
   const deposit = o.minimumDepositAmount || null;
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`Here is a secure link to approve the estimate for your ${vehicle}, or to tell us you do not want the work. ${deposit ? 'Work starts once you approve it and the deposit is received.' : 'Work starts as soon as you approve it.'}`)}
     ${primaryButton('Approve or decline online', o.approvalUrl)}
     ${highlight('Estimate total', o.totalAmount, `The link works once and stops working on ${o.expiresOn}. Any earlier link no longer works.`, 'warning')}

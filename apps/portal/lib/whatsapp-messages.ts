@@ -1,3 +1,4 @@
+import { salutation } from '@ejo/utils/customer-name';
 /**
  * The messages behind "Send on WhatsApp" (pure): a colleague clicks, WhatsApp
  * opens on their own phone or computer with the message written, and they
@@ -30,11 +31,9 @@ export function nairaText(amount: number | string | { toString(): string } | nul
 /** 21 November 2026, in Lagos. */
 const dayText = (d: Date) => d.toLocaleDateString('en-NG', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Lagos' });
 
-/** "Hello Tolani" for a person; "Hello" and the company for an organisation. */
-function greeting(customerName: string, organisation: boolean): string {
-  const name = customerName.trim();
-  if (!name) return 'Hello,';
-  return organisation ? `Hello ${name},` : `Hello ${name.split(/\s+/)[0]},`;
+/** "Dear Chief Okafor," with a title, "Hello Tolani," without; "Hello" and the company for an organisation. */
+function greeting(customerName: string, organisation: boolean, title?: string | null): string {
+  return salutation({ fullName: customerName, title, organisation });
 }
 
 /** "Toyota Hilux (EKY 123 AB)" */
@@ -57,12 +56,12 @@ export type WorkshopContact = { name: string; phone: string | null };
 const signOff = (w: WorkshopContact) => (w.phone ? `${w.name}\nCall or WhatsApp us: ${w.phone}` : w.name);
 
 export function serviceReminderMessage(o: {
-  customerName: string; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
   dueOdometer: number | null; dueDate: Date | null; overdue: boolean; workshop: WorkshopContact;
 }): string {
   const due = [o.dueOdometer !== null ? `${o.dueOdometer.toLocaleString('en-NG')} km` : null, o.dueDate ? dayText(o.dueDate) : null].filter(Boolean).join(' or ');
   return [
-    greeting(o.customerName, Boolean(o.organisation)),
+    greeting(o.customerName, Boolean(o.organisation || o.customerOrganisation), o.customerTitle),
     o.overdue
       ? `Your ${vehicleText(o.vehicle)} is now past its service${due ? ` (it was due at ${due}, whichever came first)` : ''}.`
       : `Your ${vehicleText(o.vehicle)} is due for its service${due ? ` at ${due}, whichever comes first` : ' soon'}.`,
@@ -72,11 +71,11 @@ export function serviceReminderMessage(o: {
 }
 
 export function readyForCollectionMessage(o: {
-  customerName: string; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
   jobNumber: string; balance: number; onCredit?: boolean; workshop: WorkshopContact & { address?: string | null };
 }): string {
   return [
-    greeting(o.customerName, Boolean(o.organisation)),
+    greeting(o.customerName, Boolean(o.organisation || o.customerOrganisation), o.customerTitle),
     `Your ${vehicleText(o.vehicle)} is ready for collection${jobCardAside(vehicleText(o.vehicle), o.jobNumber)}.`,
     o.balance > 0 ? (o.onCredit ? `The invoice of ${nairaText(o.balance)} goes on your account, by your payment terms.` : `The balance to pay on collection is ${nairaText(o.balance)}.`) : 'Everything is paid.',
     o.workshop.address ? `Collect it from ${o.workshop.address}.` : null,
@@ -88,14 +87,14 @@ export function readyForCollectionMessage(o: {
 const pdfLine = (what: string, url: string | null | undefined) => (url ? `Your ${what} (PDF): ${url}\nThe link works for 30 days.` : null);
 
 export function invoiceMessage(o: {
-  customerName: string; organisation?: boolean; invoiceNumber: string; jobNumber: string; total: number; balance: number; dueOn: Date | null; portalUrl: string | null; workshop: WorkshopContact;
+  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; invoiceNumber: string; jobNumber: string; total: number; balance: number; dueOn: Date | null; portalUrl: string | null; workshop: WorkshopContact;
   /** The invoice's PDF (a document link), as the email attaches it. */
   pdfUrl?: string | null;
   /** Stage 4: approved credit notes against the invoice, added up (the balance already takes them off). */
   credited?: number;
 }): string {
   return [
-    greeting(o.customerName, Boolean(o.organisation)),
+    greeting(o.customerName, Boolean(o.organisation || o.customerOrganisation), o.customerTitle),
     `Your invoice ${o.invoiceNumber} for job card ${o.jobNumber} is ${nairaText(o.total)}.`,
     o.credited && o.credited > 0 ? `Credit notes: −${nairaText(o.credited)}.` : null,
     o.balance > 0 ? `Balance to pay: ${nairaText(o.balance)}${o.dueOn ? `, by ${dayText(o.dueOn)}` : ''}.` : 'It is paid in full. Thank you.',
@@ -106,12 +105,12 @@ export function invoiceMessage(o: {
 }
 
 export function receiptMessage(o: {
-  customerName: string; organisation?: boolean; receiptNumber: string; amount: number; jobNumber: string; paidAt: Date; balance: number; workshop: WorkshopContact;
+  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; receiptNumber: string; amount: number; jobNumber: string; paidAt: Date; balance: number; workshop: WorkshopContact;
   /** The receipt's PDF (a document link). */
   pdfUrl?: string | null;
 }): string {
   return [
-    greeting(o.customerName, Boolean(o.organisation)),
+    greeting(o.customerName, Boolean(o.organisation || o.customerOrganisation), o.customerTitle),
     `We have received ${nairaText(o.amount)} on ${dayText(o.paidAt)} for job card ${o.jobNumber}. Your receipt number is ${o.receiptNumber}.`,
     o.balance > 0 ? `Balance still to pay: ${nairaText(o.balance)}.` : 'Nothing more is owed on this job card. Thank you.',
     pdfLine('receipt', o.pdfUrl),
@@ -125,11 +124,11 @@ export function receiptMessage(o: {
  * the date given, and replaces any earlier approval link).
  */
 export function estimateMessage(o: {
-  customerName: string; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
   jobNumber: string; total: number; deposit: number; approvalUrl: string | null; approvalExpiresOn: Date | null; pdfUrl: string | null; portalUrl: string | null; workshop: WorkshopContact;
 }): string {
   return [
-    greeting(o.customerName, Boolean(o.organisation)),
+    greeting(o.customerName, Boolean(o.organisation || o.customerOrganisation), o.customerTitle),
     `The estimate for your ${vehicleText(o.vehicle)} is ready: job card ${o.jobNumber}, total ${nairaText(o.total)}${o.deposit > 0 ? `, deposit to start the work ${nairaText(o.deposit)}` : ''}.`,
     pdfLine('estimate', o.pdfUrl),
     o.approvalUrl ? `Approve or decline it here: ${o.approvalUrl}` : null,
@@ -146,10 +145,10 @@ export function estimateMessage(o: {
  * replaces any earlier one.
  */
 export function welcomeMessage(o: {
-  kind: 'welcome' | 'access'; customerName: string; organisation?: boolean; email: string; signInUrl: string; setPasswordUrl: string; hours: number; workshop: WorkshopContact;
+  kind: 'welcome' | 'access'; customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; email: string; signInUrl: string; setPasswordUrl: string; hours: number; workshop: WorkshopContact;
 }): string {
   return [
-    greeting(o.customerName, Boolean(o.organisation)),
+    greeting(o.customerName, Boolean(o.organisation || o.customerOrganisation), o.customerTitle),
     o.kind === 'welcome'
       ? `Welcome to ${o.workshop.name}. Your client portal account is ready: follow your vehicles, job cards, estimates and payments online.`
       : `Here is a new link to set your password for the ${o.workshop.name} client portal.`,
@@ -162,10 +161,10 @@ export function welcomeMessage(o: {
 
 /** A refund, as the refund-receipt email has it (there is no refund PDF: the printed copy is given at the counter). */
 export function refundMessage(o: {
-  customerName: string; organisation?: boolean; referenceNumber: string; recordLabel: string; recordNumber: string; amount: number; method: string; refundedAt: Date; remaining: number; workshop: WorkshopContact;
+  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; referenceNumber: string; recordLabel: string; recordNumber: string; amount: number; method: string; refundedAt: Date; remaining: number; workshop: WorkshopContact;
 }): string {
   return [
-    greeting(o.customerName, Boolean(o.organisation)),
+    greeting(o.customerName, Boolean(o.organisation || o.customerOrganisation), o.customerTitle),
     `We have refunded ${nairaText(o.amount)} on ${dayText(o.refundedAt)} (${o.method === 'CASH' ? 'cash' : 'bank transfer'}) for ${o.recordLabel} ${o.recordNumber}. Your refund receipt number is ${o.referenceNumber}.`,
     o.remaining > 0 ? `Still to be refunded: ${nairaText(o.remaining)}. You will get a receipt for each payment.` : 'Your refund is complete.',
     signOff(o.workshop),
@@ -184,7 +183,7 @@ export const jobCardNoticesFor = (internalSteps: boolean): readonly JobCardNotic
 
 /** A Job Card's status notice, as its email: checked in, work started, collected, cancelled, closed. */
 export function jobCardNoticeMessage(o: {
-  notice: JobCardNotice; customerName: string; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+  notice: JobCardNotice; customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
   jobNumber: string; collectedByName?: string | null; portalUrl: string | null; workshop: WorkshopContact;
 }): string {
   const v = vehicleText(o.vehicle);
@@ -200,7 +199,7 @@ export function jobCardNoticeMessage(o: {
   };
   const body = BODY[o.notice];
   return [
-    greeting(o.customerName, Boolean(o.organisation)),
+    greeting(o.customerName, Boolean(o.organisation || o.customerOrganisation), o.customerTitle),
     ...body,
     o.portalUrl ? `${o.notice === 'CHECKED_OUT' || o.notice === 'CANCELLED' || o.notice === 'CLOSED' ? 'See it' : 'Follow each step'} in your client portal: ${o.portalUrl}` : null,
     o.notice === 'CHECKED_OUT' || o.notice === 'CLOSED' ? `Thank you for choosing ${o.workshop.name}.` : null,
@@ -210,11 +209,11 @@ export function jobCardNoticeMessage(o: {
 
 /** The feedback request after release, as its email: how did we do, 1 to 5 stars, with the link. */
 export function feedbackRequestMessage(o: {
-  customerName: string; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
   jobNumber: string; feedbackUrl: string; workshop: WorkshopContact;
 }): string {
   return [
-    greeting(o.customerName, Boolean(o.organisation)),
+    greeting(o.customerName, Boolean(o.organisation || o.customerOrganisation), o.customerTitle),
     `Thank you for bringing your ${vehicleText(o.vehicle)} to ${o.workshop.name}. How did we do on job card ${o.jobNumber}?`,
     `Please rate your visit from 1 to 5 stars; it takes less than a minute: ${o.feedbackUrl}`,
     signOff(o.workshop),
@@ -223,7 +222,7 @@ export function feedbackRequestMessage(o: {
 
 /** Extra work found (a revised estimate), as its email: what was found, what it adds, and the link to approve only the new items. */
 export function revisionMessage(o: {
-  customerName: string; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
   jobNumber: string; reason: string; added: number; removed: number; approvalUrl: string; workshop: WorkshopContact;
   /** The approved lines coming off, named. */
   removals?: { description: string }[];
@@ -231,7 +230,7 @@ export function revisionMessage(o: {
   const named = (o.removals ?? []).map((r) => r.description.trim()).filter(Boolean);
   const takenOff = o.removed > 0 ? (named.length ? ` We are also taking ${named.join(', ')} off the estimate (${nairaText(o.removed)}).` : ` We are also taking ${nairaText(o.removed)} off the estimate.`) : '';
   return [
-    greeting(o.customerName, Boolean(o.organisation)),
+    greeting(o.customerName, Boolean(o.organisation || o.customerOrganisation), o.customerTitle),
     `While working on your ${vehicleText(o.vehicle)} for job card ${o.jobNumber}, we found something else that needs attention: ${o.reason.trim().replace(/[.!\s]+$/, '')}.`,
     `The extra work comes to ${nairaText(o.added)}.${takenOff} ${o.removed > 0 ? 'You are approving the new items and what comes off; the rest of the work you approved before is not affected.' : 'You are only approving the new items; the work you approved before is not affected.'}`,
     `Please approve or decline it here: ${o.approvalUrl}`,
@@ -241,11 +240,11 @@ export function revisionMessage(o: {
 
 /** The signed check-in Job Order, as its email: what was recorded, and where the customer's copy is. */
 export function checkInRecordMessage(o: {
-  customerName: string; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
   jobNumber: string; portalUrl: string | null; workshop: WorkshopContact;
 }): string {
   return [
-    greeting(o.customerName, Boolean(o.organisation)),
+    greeting(o.customerName, Boolean(o.organisation || o.customerOrganisation), o.customerTitle),
     `The check-in for your ${vehicleText(o.vehicle)} under job card ${o.jobNumber} is signed. The fuel level, warning lights, the items we noted and the photos are recorded.`,
     o.portalUrl ? `Your copy is in your client portal: ${o.portalUrl}` : null,
     signOff(o.workshop),
@@ -268,12 +267,12 @@ export function customerCanWhatsApp(customer: { phone?: string | null; altPhone?
  * it is still with us (collection notice).
  */
 export function custodyReminderMessage(o: {
-  kind: 'READY' | 'CANCELLED'; customerName: string; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+  kind: 'READY' | 'CANCELLED'; customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
   jobNumber: string; collectBy: Date | null; workshop: WorkshopContact;
 }): string {
   const v = vehicleText(o.vehicle);
   return [
-    greeting(o.customerName, Boolean(o.organisation)),
+    greeting(o.customerName, Boolean(o.organisation || o.customerOrganisation), o.customerTitle),
     o.kind === 'READY'
       ? `A reminder that your ${v} is ready for collection${jobCardAside(v, o.jobNumber)}.${o.collectBy ? ` Please collect it by ${dayText(o.collectBy)}; storage charges may apply after that date.` : ''}`
       : `Job card ${o.jobNumber} for your ${v} was cancelled, and the vehicle is still with us. Please arrange to collect it as soon as you can.`,
@@ -283,9 +282,9 @@ export function custodyReminderMessage(o: {
 }
 
 /** A staff reply on a support request, as the reply email: the request's number and subject, and the reply itself. */
-export function supportReplyMessage(o: { customerName: string; ticketNumber: string; subject: string; reply: string; workshop: WorkshopContact }): string {
+export function supportReplyMessage(o: { customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; ticketNumber: string; subject: string; reply: string; workshop: WorkshopContact }): string {
   return [
-    greeting(o.customerName, false),
+    greeting(o.customerName, false, o.customerTitle),
     `About your request ${o.ticketNumber} (${o.subject}):`,
     o.reply.trim(),
     signOff(o.workshop),

@@ -25,8 +25,8 @@ export async function listPartsFittedToVehicle(vehicleId: string) {
       slip: {
         select: {
           id: true, referenceNumber: true, releasedAt: true,
-          jobCard: { select: { id: true, jobNumber: true, customer: { select: { fullName: true } } } },
-          vehicleService: { select: { id: true, serviceNumber: true, customer: { select: { fullName: true } } } },
+          jobCard: { select: { id: true, jobNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } },
+          vehicleService: { select: { id: true, serviceNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } },
         },
       },
     },

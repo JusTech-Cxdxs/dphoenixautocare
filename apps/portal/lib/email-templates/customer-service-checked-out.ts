@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, details, callout } from './lay
 
 export type CustomerServiceCheckedOutEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   serviceNumber: string;
   vehicleDescription: string;
   collectedByName: string;
@@ -14,7 +16,7 @@ export type CustomerServiceCheckedOutEmailOptions = {
 /** Confirms the vehicle left the branch after a Vehicle Service, and who collected it. */
 export function renderCustomerServiceCheckedOutEmail(o: CustomerServiceCheckedOutEmailOptions): string {
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`This confirms that your ${o.vehicleDescription} has been collected from ${o.branchName || 'the branch'}.`)}
     ${details([
       ['Vehicle Service', o.serviceNumber],

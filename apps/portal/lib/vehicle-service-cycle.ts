@@ -287,7 +287,7 @@ async function historyAnchors(scope: ServiceScope, skip: Set<string>) {
   for (const j of jobs) if (j.vehicleId && !skip.has(j.vehicleId) && !latest.has(j.vehicleId)) latest.set(j.vehicleId, j);
   if (!latest.size) return [];
   const [vehicles, orgs] = await Promise.all([
-    prisma.customerVehicle.findMany({ where: { id: { in: [...latest.keys()] } }, select: { id: true, make: true, model: true, year: true, plateNumber: true, mileage: true, vehicleType: true, serviceIntervalKm: true, serviceIntervalDays: true, customer: { select: { id: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } } } }),
+    prisma.customerVehicle.findMany({ where: { id: { in: [...latest.keys()] } }, select: { id: true, make: true, model: true, year: true, plateNumber: true, mileage: true, vehicleType: true, serviceIntervalKm: true, serviceIntervalDays: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, id: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } } } }),
     prisma.organisation.findMany({ where: { id: { in: [...new Set([...latest.values()].map((j) => j.organisationId))] } }, select: { id: true, primaryServiceIntervalKm: true, primaryServiceIntervalDays: true } }),
   ]);
   const orgOf = new Map(orgs.map((o) => [o.id, o]));
@@ -386,7 +386,7 @@ async function jobCardAnchors(scope: ServiceScope) {
       mileageAtCheckIn: true,
       checkedOutAt: true,
       serviceAttendedAt: true,
-      customer: { select: { id: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, id: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
       vehicle: { select: { make: true, model: true, year: true, plateNumber: true, mileage: true, vehicleType: true, serviceIntervalKm: true, serviceIntervalDays: true } },
       branch: CYCLE_SOURCE_SELECT.branch,
     },
@@ -446,7 +446,7 @@ export async function loadServiceTracking(scope: ServiceScope = {}): Promise<Tra
       primaryServiceMileage: true,
       nextServiceDueOdometer: true,
       nextServiceDueDate: true,
-      customer: { select: { id: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, id: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
       vehicle: { select: { make: true, model: true, year: true, plateNumber: true, mileage: true, vehicleType: true } },
       escalatedToJobCard: { select: { id: true, jobNumber: true } },
     },

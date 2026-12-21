@@ -51,11 +51,11 @@ const vehicleText = (v: { make: string | null; model: string | null; plateNumber
 export async function binRecord(entity: BinEntity, id: string, db: Db = prisma): Promise<BinRecord | null> {
   if (!id) return null;
   if (entity === 'JobCard') {
-    const j = await db.jobCard.findUnique({ where: { id }, select: { jobNumber: true, branchId: true, createdById: true, createdAt: true, branch: { select: { businessUnit: { select: { organisationId: true } } } }, customer: { select: { fullName: true } }, vehicle: { select: { make: true, model: true, plateNumber: true } } } });
+    const j = await db.jobCard.findUnique({ where: { id }, select: { jobNumber: true, branchId: true, createdById: true, createdAt: true, branch: { select: { businessUnit: { select: { organisationId: true } } } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { make: true, model: true, plateNumber: true } } } });
     return j ? { entity, id, organisationId: j.branch.businessUnit.organisationId, branchId: j.branchId, createdById: j.createdById, createdAt: j.createdAt, reference: j.jobNumber, label: binLabel([j.jobNumber, vehicleText(j.vehicle), j.customer.fullName]) } : null;
   }
   if (entity === 'VehicleService') {
-    const s = await db.vehicleService.findUnique({ where: { id }, select: { serviceNumber: true, branchId: true, createdById: true, createdAt: true, branch: { select: { businessUnit: { select: { organisationId: true } } } }, customer: { select: { fullName: true } }, vehicle: { select: { make: true, model: true, plateNumber: true } } } });
+    const s = await db.vehicleService.findUnique({ where: { id }, select: { serviceNumber: true, branchId: true, createdById: true, createdAt: true, branch: { select: { businessUnit: { select: { organisationId: true } } } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { make: true, model: true, plateNumber: true } } } });
     return s ? { entity, id, organisationId: s.branch.businessUnit.organisationId, branchId: s.branchId, createdById: s.createdById, createdAt: s.createdAt, reference: s.serviceNumber, label: binLabel([s.serviceNumber, vehicleText(s.vehicle), s.customer.fullName]) } : null;
   }
   if (entity === 'Customer') {
@@ -63,7 +63,7 @@ export async function binRecord(entity: BinEntity, id: string, db: Db = prisma):
     return c ? { entity, id, organisationId: c.organisationId, branchId: null, createdById: c.createdById, createdAt: c.createdAt, reference: c.fullName, label: binLabel([c.fullName, c.email]) } : null;
   }
   if (entity === 'CustomerVehicle') {
-    const v = await db.customerVehicle.findUnique({ where: { id }, select: { make: true, model: true, plateNumber: true, chassisNumber: true, createdById: true, createdAt: true, customer: { select: { fullName: true, organisationId: true } } } });
+    const v = await db.customerVehicle.findUnique({ where: { id }, select: { make: true, model: true, plateNumber: true, chassisNumber: true, createdById: true, createdAt: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, organisationId: true } } } });
     const ref = v ? v.plateNumber || v.chassisNumber || [v.make, v.model].filter(Boolean).join(' ') || 'Vehicle' : '';
     return v ? { entity, id, organisationId: v.customer.organisationId, branchId: null, createdById: v.createdById, createdAt: v.createdAt, reference: ref, label: binLabel([vehicleText(v), v.chassisNumber, v.customer.fullName]) } : null;
   }
@@ -72,11 +72,11 @@ export async function binRecord(entity: BinEntity, id: string, db: Db = prisma):
     return s ? { entity, id, organisationId: s.organisationId, branchId: null, createdById: s.createdById, createdAt: s.createdAt, reference: s.name, label: binLabel([s.name, s.externalId ? `Supplier ${s.externalId}` : null]) } : null;
   }
   if (entity === 'Warranty') {
-    const w = await db.warranty.findUnique({ where: { id }, select: { warrantyNumber: true, subjectDescription: true, issuedById: true, createdAt: true, externalId: true, customer: { select: { fullName: true, organisationId: true } } } });
+    const w = await db.warranty.findUnique({ where: { id }, select: { warrantyNumber: true, subjectDescription: true, issuedById: true, createdAt: true, externalId: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, organisationId: true } } } });
     return w ? { entity, id, organisationId: w.customer.organisationId, branchId: null, createdById: w.issuedById, createdAt: w.createdAt, reference: w.warrantyNumber, label: binLabel([w.warrantyNumber, w.subjectDescription, w.customer.fullName]) } : null;
   }
   if (entity === 'WarrantyClaim') {
-    const c = await db.warrantyClaim.findUnique({ where: { id }, select: { claimNumber: true, causalPart: true, createdById: true, createdAt: true, warranty: { select: { warrantyNumber: true } }, customer: { select: { fullName: true, organisationId: true } } } });
+    const c = await db.warrantyClaim.findUnique({ where: { id }, select: { claimNumber: true, causalPart: true, createdById: true, createdAt: true, warranty: { select: { warrantyNumber: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, organisationId: true } } } });
     return c ? { entity, id, organisationId: c.customer.organisationId, branchId: null, createdById: c.createdById, createdAt: c.createdAt, reference: c.claimNumber, label: binLabel([c.claimNumber, c.warranty.warrantyNumber, c.causalPart, c.customer.fullName]) } : null;
   }
   if (entity === 'User') {
@@ -617,7 +617,7 @@ export async function moveManyToBinInTx(tx: Tx, entity: 'Customer' | 'CustomerVe
   if (entity === 'CustomerVehicle') {
     const vehicles = await tx.customerVehicle.findMany({
       where: { id: { in: ids }, jobCards: { none: {} }, vehicleServices: { none: {} }, warranties: { none: {} }, warrantyClaims: { none: {} }, gateExits: { none: {} }, roadTestPermits: { none: {} } },
-      include: { customer: { select: { fullName: true, organisationId: true } } },
+      include: { customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, organisationId: true } } },
     });
     if (!vehicles.length) return [];
     const logs = group(await tx.serviceReminderLog.findMany({ where: { vehicleId: { in: vehicles.map((v) => v.id) } }, orderBy: { sentAt: 'asc' } }), 'vehicleId');

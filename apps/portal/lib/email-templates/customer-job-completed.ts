@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, details, callout } from './lay
 
 export type CustomerJobCompletedEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   jobNumber: string;
   vehicleDescription: string;
   dashboardUrl: string;
@@ -19,7 +21,7 @@ export type CustomerJobCompletedEmailOptions = {
  */
 export function renderCustomerJobCompletedEmail(o: CustomerJobCompletedEmailOptions): string {
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`Your ${o.vehicleDescription} has passed our final quality inspection. We are now preparing it for collection and will email you shortly with the collection details.`)}
     ${o.afterRework ? callout('The additional work we told you about is complete.', 'success') : ''}
     ${details([

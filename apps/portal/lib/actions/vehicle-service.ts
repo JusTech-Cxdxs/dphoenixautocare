@@ -1,4 +1,6 @@
 'use server';
+
+import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { NO_CUSTOMER_EMAIL } from '@/lib/customer-email';
 import { highestBinnedReference, highestSequence } from '@/lib/recycle-bin/numbers';
 import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
@@ -138,7 +140,7 @@ export async function createVehicleService(input: CreateVehicleServiceInput): Pr
   try {
     const [supervisor, customer, vehicleFull, complaints] = await Promise.all([
       prisma.user.findUnique({ where: { id: input.supervisorId }, select: { fullName: true, email: true } }),
-      prisma.customer.findUnique({ where: { id: input.customerId }, select: { fullName: true } }),
+      prisma.customer.findUnique({ where: { id: input.customerId }, select: { fullName: true, title: true, isPrivate: true, privateNumber: true } }),
       prisma.customerVehicle.findUnique({ where: { id: input.vehicleId }, select: { make: true, model: true } }),
       prisma.vehicleServiceComplaint.findMany({ where: { vehicleServiceId: service.id }, orderBy: { sequenceNumber: 'asc' }, select: { description: true } }),
     ]);
@@ -152,7 +154,7 @@ export async function createVehicleService(input: CreateVehicleServiceInput): Pr
         renderSupervisorVehicleServiceAssignedEmail({
           supervisorName: supervisor.fullName,
           serviceNumber,
-          customerName: customer.fullName,
+          customerName: customerNameForStaffText(customer),
           vehicleDescription: [vehicleFull?.make, vehicleFull?.model].filter(Boolean).join(' ') || 'Vehicle',
           reasons: complaints.map((c: (typeof complaints)[number]) => c.description),
           serviceUrl: `${portalUrl}/workshop/vehicle-service/${service.id}`,
@@ -213,7 +215,7 @@ export async function approveVehicleService(serviceId: string, notes?: string): 
       approvalStatus: true,
       serviceNumber: true,
       createdById: true,
-      customer: { select: { fullName: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       department: { select: { name: true } },
     },
   });
@@ -235,7 +237,7 @@ export async function approveVehicleService(serviceId: string, notes?: string): 
     serviceId,
     serviceNumber: service.serviceNumber,
     createdById: service.createdById,
-    customerName: service.customer.fullName,
+    customerName: customerNameForStaffText(service.customer),
     departmentName: service.department?.name,
     decision: 'APPROVED',
     approverId: approver.id,
@@ -260,7 +262,7 @@ export async function rejectVehicleService(serviceId: string, reason: string, no
       approvalStatus: true,
       serviceNumber: true,
       createdById: true,
-      customer: { select: { fullName: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       department: { select: { name: true } },
     },
   });
@@ -282,7 +284,7 @@ export async function rejectVehicleService(serviceId: string, reason: string, no
     serviceId,
     serviceNumber: service.serviceNumber,
     createdById: service.createdById,
-    customerName: service.customer.fullName,
+    customerName: customerNameForStaffText(service.customer),
     departmentName: service.department?.name,
     decision: 'REJECTED',
     approverId: approver.id,
@@ -347,7 +349,7 @@ export async function assignTechnicianToVehicleService(serviceId: string, techni
       serviceNumber: true,
       status: true,
       supervisorId: true,
-      customer: { select: { fullName: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       vehicle: { select: { make: true, model: true } },
       supervisor: { select: { fullName: true } },
       department: { select: { name: true } },
@@ -391,7 +393,7 @@ export async function assignTechnicianToVehicleService(serviceId: string, techni
       renderTechnicianVehicleServiceAssignedEmail({
         technicianName: technician.fullName,
         serviceNumber: service.serviceNumber,
-        customerName: service.customer.fullName,
+        customerName: customerNameForStaffText(service.customer),
         vehicleDescription: [service.vehicle.make, service.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
         supervisorName: service.supervisor?.fullName ?? 'Supervisor',
         serviceUrl: `${portalUrl}/workshop/vehicle-service/${serviceId}`,
@@ -430,7 +432,7 @@ async function notifySupervisorOfVehicleServiceTechnicianResponse(params: {
     const service = await prisma.vehicleService.findUnique({
       where: { id: params.serviceId },
       select: {
-        customer: { select: { fullName: true } },
+        customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
         supervisor: { select: { fullName: true, email: true } },
         department: { select: { name: true } },
       },
@@ -450,7 +452,7 @@ async function notifySupervisorOfVehicleServiceTechnicianResponse(params: {
         response: params.response,
         supervisorName: service.supervisor.fullName,
         serviceNumber: params.serviceNumber,
-        customerName: service.customer.fullName,
+        customerName: customerNameForStaffText(service.customer),
         technicianName: technician?.fullName ?? 'Technician',
         rejectionReason: params.rejectionReason,
         serviceUrl: `${portalUrl}/workshop/vehicle-service/${params.serviceId}`,
@@ -951,7 +953,7 @@ async function listCancelledAwaitingHandBack(branchId: string, search?: string):
       id: true,
       serviceNumber: true,
       cancelledAt: true,
-      customer: { select: { id: true, fullName: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } },
       vehicle: { select: { id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
       payments: { select: { amount: true } },
       refunds: { select: { amount: true } },
@@ -1031,7 +1033,7 @@ async function listVehicleServicesByStatuses(branchId: string, statuses: string[
       createdAt: true,
       completedAt: true,
       readyForCollectionAt: true,
-      customer: { select: { id: true, fullName: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } },
       vehicle: { select: { id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
     },
   });
@@ -1121,7 +1123,7 @@ export async function listVehicleServices(branchId: string, search?: string, veh
       bookedFor: true,
       escalatedToJobCard: { select: { id: true, jobNumber: true } },
       customerId: true,
-      customer: { select: { fullName: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       vehicle: { select: { id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
     },
   });
@@ -1199,7 +1201,7 @@ export async function updateVehicleServiceStatus(
       supervisorId: true,
       assignedTechnicianId: true,
       odometerAtService: true,
-      customer: { select: { fullName: true, email: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
       department: { select: { name: true } },
       vehicle: { select: { make: true, model: true, serviceIntervalKm: true, serviceIntervalDays: true } },
       branch: { select: { businessUnit: { select: { organisation: { select: { id: true, primaryServiceIntervalKm: true, primaryServiceIntervalDays: true } } } } } },
@@ -1331,7 +1333,7 @@ export async function updateVehicleServiceStatus(
         service.customer.email,
         `Your vehicle service is complete: ${service.serviceNumber}`,
         renderCustomerServiceCompletedEmail({
-          customerName: service.customer.fullName,
+          customerName: service.customer.fullName, customerTitle: service.customer.title, customerOrganisation: service.customer.customerType === 'ORGANIZATION',
           serviceNumber: service.serviceNumber,
           vehicleDescription,
           nextServiceDueMileage: cycle?.nextServiceDueOdometer != null ? `${cycle.nextServiceDueOdometer.toLocaleString('en-NG')} km` : null,
@@ -1348,7 +1350,7 @@ export async function updateVehicleServiceStatus(
         service.customer.email,
         `Your vehicle is ready for collection: ${service.serviceNumber}`,
         renderCustomerServiceReadyForCollectionEmail({
-          customerName: service.customer.fullName,
+          customerName: service.customer.fullName, customerTitle: service.customer.title, customerOrganisation: service.customer.customerType === 'ORGANIZATION',
           serviceNumber: service.serviceNumber,
           vehicleDescription,
           dueDate: longDate(addWorkingDays(now, READY_FOR_COLLECTION_GRACE_WORKING_DAYS)),
@@ -1365,7 +1367,7 @@ export async function updateVehicleServiceStatus(
         service.customer.email,
         `Your vehicle has been collected: ${service.serviceNumber}`,
         renderCustomerServiceCheckedOutEmail({
-          customerName: service.customer.fullName,
+          customerName: service.customer.fullName, customerTitle: service.customer.title, customerOrganisation: service.customer.customerType === 'ORGANIZATION',
           serviceNumber: service.serviceNumber,
           vehicleDescription,
           collectedByName,
@@ -1384,7 +1386,7 @@ export async function updateVehicleServiceStatus(
           renderVehicleServiceCheckedOutStaffEmail({
             recipientName: recipient.fullName,
             serviceNumber: service.serviceNumber,
-            customerName: service.customer.fullName,
+            customerName: customerNameForStaffText(service.customer),
             collectedByName,
             serviceUrl: `${portalUrl}/workshop/vehicle-service/${serviceId}`,
             logoUrl: `${portalUrl}/images/logo/email-logo.png`,
@@ -1425,7 +1427,7 @@ export async function sendVehicleServiceCollectionReminder(serviceId: string): P
       status: true,
       serviceNumber: true,
       readyForCollectionAt: true,
-      customer: { select: { fullName: true, email: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
       vehicle: { select: { make: true, model: true } },
       department: { select: { name: true } },
     },
@@ -1460,7 +1462,7 @@ export async function sendVehicleServiceCollectionReminder(serviceId: string): P
     service.customer.email,
     `Reminder: your vehicle is ready for collection: ${service.serviceNumber}`,
     renderCustomerServiceReadyForCollectionEmail({
-      customerName: service.customer.fullName,
+      customerName: service.customer.fullName, customerTitle: service.customer.title, customerOrganisation: service.customer.customerType === 'ORGANIZATION',
       serviceNumber: service.serviceNumber,
       vehicleDescription: [service.vehicle.make, service.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
       dueDate: dueDate.toLocaleDateString('en-NG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Africa/Lagos' }),
@@ -1559,7 +1561,7 @@ export async function requestVehicleServiceCancellation(serviceId: string, reaso
   if (!trimmedReason) throw new VehicleServiceActionError('A reason is required to request cancellation.');
   const service = await prisma.vehicleService.findUnique({
     where: { id: serviceId },
-    select: { status: true, branchId: true, serviceNumber: true, createdById: true, supervisorId: true, customer: { select: { fullName: true } }, department: { select: { name: true } } },
+    select: { status: true, branchId: true, serviceNumber: true, createdById: true, supervisorId: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, department: { select: { name: true } } },
   });
   if (!service) throw new VehicleServiceActionError('Vehicle Service record not found.');
   if (!CANCELLABLE_SERVICE_STATUSES.includes(service.status)) {
@@ -1590,7 +1592,7 @@ export async function requestVehicleServiceCancellation(serviceId: string, reaso
         renderServiceCancellationRequestedEmail({
           managerName: manager.fullName,
           serviceNumber: service.serviceNumber,
-          customerName: service.customer.fullName,
+          customerName: customerNameForStaffText(service.customer),
           requestedByName: requester?.fullName ?? 'A team member',
           reason: trimmedReason,
           serviceUrl: `${portalUrl}/workshop/vehicle-service/${serviceId}`,
@@ -1627,7 +1629,7 @@ export async function approveVehicleServiceCancellationRequest(requestId: string
           createdById: true,
           supervisorId: true,
           assignedTechnicianId: true,
-          customer: { select: { fullName: true, email: true } },
+          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
           vehicle: { select: { make: true, model: true } },
           department: { select: { name: true } },
           payments: { select: { amount: true } },
@@ -1698,7 +1700,7 @@ export async function approveVehicleServiceCancellationRequest(requestId: string
         renderVehicleServiceCancelledStaffEmail({
           recipientName: recipient.fullName,
           serviceNumber: service.serviceNumber,
-          customerName: service.customer.fullName,
+          customerName: customerNameForStaffText(service.customer),
           approvedByName: approver?.fullName ?? 'The manager',
           reason: request.reason,
           serviceUrl: `${portalUrl}/workshop/vehicle-service/${request.vehicleServiceId}`,
@@ -1720,7 +1722,7 @@ export async function approveVehicleServiceCancellationRequest(requestId: string
       service.customer.email,
       `Your vehicle service ${service.serviceNumber} has been cancelled`,
       renderCustomerServiceCancelledEmail({
-        customerName: service.customer.fullName,
+        customerName: service.customer.fullName, customerTitle: service.customer.title, customerOrganisation: service.customer.customerType === 'ORGANIZATION',
         serviceNumber: service.serviceNumber,
         vehicleDescription: [service.vehicle.make, service.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
         dashboardUrl: `${customerLinks(websiteUrl).service(request.vehicleServiceId)}`,
@@ -1744,7 +1746,7 @@ export async function declineVehicleServiceCancellationRequest(requestId: string
       status: true,
       requestedById: true,
       vehicleServiceId: true,
-      vehicleService: { select: { branchId: true, serviceNumber: true, customer: { select: { fullName: true } }, department: { select: { name: true } } } },
+      vehicleService: { select: { branchId: true, serviceNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, department: { select: { name: true } } } },
     },
   });
   if (!request) throw new VehicleServiceActionError('Cancellation request not found.');
@@ -1769,7 +1771,7 @@ export async function declineVehicleServiceCancellationRequest(requestId: string
       renderServiceCancellationDeclinedEmail({
         recipientName: requester.fullName,
         serviceNumber: request.vehicleService.serviceNumber,
-        customerName: request.vehicleService.customer.fullName,
+        customerName: customerNameForStaffText(request.vehicleService.customer),
         declinedByName: decliner?.fullName ?? 'The manager',
         decisionNotes,
         serviceUrl: `${portalUrl}/workshop/vehicle-service/${request.vehicleServiceId}`,
@@ -1817,7 +1819,7 @@ export async function handBackCancelledVehicleService(serviceId: string, collect
 export async function sendVehicleServiceCancelledCollectionNotice(serviceId: string, notes?: string): Promise<void> {
   const service = await prisma.vehicleService.findUnique({
     where: { id: serviceId },
-    select: { status: true, branchId: true, serviceNumber: true, cancelledAt: true, collectedAt: true, customer: { select: { fullName: true, email: true } }, vehicle: { select: { make: true, model: true } } },
+    select: { status: true, branchId: true, serviceNumber: true, cancelledAt: true, collectedAt: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } }, vehicle: { select: { make: true, model: true } } },
   });
   if (!service || service.status !== 'CANCELLED' || !service.cancelledAt) {
     throw new VehicleServiceActionError('This Vehicle Service is not currently cancelled.');
@@ -1847,7 +1849,7 @@ export async function sendVehicleServiceCancelledCollectionNotice(serviceId: str
     service.customer.email,
     `Please collect your vehicle: ${service.serviceNumber}`,
     renderCustomerServiceCollectionOverdueEmail({
-      customerName: service.customer.fullName,
+      customerName: service.customer.fullName, customerTitle: service.customer.title, customerOrganisation: service.customer.customerType === 'ORGANIZATION',
       serviceNumber: service.serviceNumber,
       vehicleDescription: [service.vehicle.make, service.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
       daysSinceCancellationLabel: pluralize(daysElapsed, 'working day'),
@@ -1882,7 +1884,7 @@ export async function requestVehicleServiceClose(serviceId: string): Promise<voi
       serviceNumber: true,
       createdById: true,
       supervisorId: true,
-      customer: { select: { fullName: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       department: { select: { name: true } },
       serviceEstimate: { select: { lineItems: { select: { amount: true } } } },
       payments: { select: { amount: true } },
@@ -1931,7 +1933,7 @@ export async function requestVehicleServiceClose(serviceId: string): Promise<voi
         renderServiceCloseRequestedEmail({
           managerName: manager.fullName,
           serviceNumber: service.serviceNumber,
-          customerName: service.customer.fullName,
+          customerName: customerNameForStaffText(service.customer),
           requestedByName: requester?.fullName ?? 'A team member',
           serviceUrl: `${portalUrl}/workshop/vehicle-service/${serviceId}`,
           logoUrl: `${portalUrl}/images/logo/email-logo.png`,
@@ -1963,7 +1965,7 @@ export async function approveVehicleServiceCloseRequest(requestId: string, decis
           createdById: true,
           supervisorId: true,
           assignedTechnicianId: true,
-          customer: { select: { fullName: true, email: true } },
+          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
           vehicle: { select: { make: true, model: true } },
           department: { select: { name: true } },
           serviceEstimate: { select: { lineItems: { select: { amount: true } } } },
@@ -2027,7 +2029,7 @@ export async function approveVehicleServiceCloseRequest(requestId: string, decis
       service.customer.email,
       `Your vehicle service ${service.serviceNumber} is closed`,
       renderCustomerServiceClosedEmail({
-        customerName: service.customer.fullName,
+        customerName: service.customer.fullName, customerTitle: service.customer.title, customerOrganisation: service.customer.customerType === 'ORGANIZATION',
         serviceNumber: service.serviceNumber,
         vehicleDescription,
         dashboardUrl: `${customerLinks(websiteUrl).service(request.vehicleServiceId)}`,
@@ -2044,7 +2046,7 @@ export async function approveVehicleServiceCloseRequest(requestId: string, decis
         renderVehicleServiceClosedStaffEmail({
           recipientName: recipient.fullName,
           serviceNumber: service.serviceNumber,
-          customerName: service.customer.fullName,
+          customerName: customerNameForStaffText(service.customer),
           closedByName: approver?.fullName ?? 'The manager',
           serviceUrl: `${portalUrl}/workshop/vehicle-service/${request.vehicleServiceId}`,
           logoUrl: `${portalUrl}/images/logo/email-logo.png`,
@@ -2069,7 +2071,7 @@ export async function declineVehicleServiceCloseRequest(requestId: string, decis
       status: true,
       requestedById: true,
       vehicleServiceId: true,
-      vehicleService: { select: { branchId: true, serviceNumber: true, customer: { select: { fullName: true } }, department: { select: { name: true } } } },
+      vehicleService: { select: { branchId: true, serviceNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, department: { select: { name: true } } } },
     },
   });
   if (!request) {
@@ -2104,7 +2106,7 @@ export async function declineVehicleServiceCloseRequest(requestId: string, decis
       renderServiceCloseRequestDeclinedEmail({
         recipientName: requester.fullName,
         serviceNumber: request.vehicleService.serviceNumber,
-        customerName: request.vehicleService.customer.fullName,
+        customerName: customerNameForStaffText(request.vehicleService.customer),
         declinedByName: decliner?.fullName ?? 'The manager',
         serviceUrl: `${portalUrl}/workshop/vehicle-service/${request.vehicleServiceId}`,
         logoUrl: `${portalUrl}/images/logo/email-logo.png`,
@@ -2262,7 +2264,7 @@ export async function escalateVehicleServiceToJobCard(
   try {
     const people = await prisma.vehicleService.findUnique({
       where: { id: serviceId },
-      select: { createdById: true, supervisorId: true, assignedTechnicianId: true, customer: { select: { fullName: true } } },
+      select: { createdById: true, supervisorId: true, assignedTechnicianId: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
     });
     const ids = new Set<string>([people?.createdById, people?.supervisorId, people?.assignedTechnicianId].filter((x): x is string => Boolean(x)));
     ids.delete(supervisorId);
@@ -2282,7 +2284,7 @@ export async function escalateVehicleServiceToJobCard(
             recipientName: r.fullName,
             serviceNumber: service.serviceNumber,
             jobNumber: jobCard.jobNumber,
-            customerName: people?.customer.fullName ?? 'the customer',
+            customerName: people?.customer ? customerNameForStaffText(people.customer) : 'the customer',
             escalatedByName: escalator?.fullName ?? 'A team member',
             jobCardUrl: `${portalUrl}/workshop/job-cards/${jobCard.id}`,
             logoUrl: `${portalUrl}/images/logo/email-logo.png`,

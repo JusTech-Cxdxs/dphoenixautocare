@@ -28,7 +28,7 @@ export type CheckInView = {
   jobCardId: string;
   jobNumber: string;
   status: string;
-  customer: { id: string; fullName: string; address: string | null; email: string | null; phone: string | null; altPhone: string | null };
+  customer: { id: string; fullName: string; title: string | null; isPrivate: boolean; privateNumber: number | null; customerType: string; address: string | null; email: string | null; phone: string | null; altPhone: string | null };
   vehicle: { id: string; plateNumber: string | null; make: string | null; model: string | null; year: number | null; chassisNumber: string | null; colour: string | null; engineCapacity: string | null };
   mileageAtCheckIn: number | null;
   complaints: string[];
@@ -59,7 +59,7 @@ export async function getCheckIn(jobCardId: string): Promise<CheckInView | null>
     where: { id: jobCardId },
     select: {
       id: true, jobNumber: true, status: true, mileageAtCheckIn: true,
-      customer: { select: { id: true, fullName: true, address: true, email: true, phone: true, altPhone: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true, address: true, email: true, phone: true, altPhone: true } },
       vehicle: { select: { id: true, plateNumber: true, make: true, model: true, year: true, chassisNumber: true, colour: true, engineCapacity: true } },
       complaints: { orderBy: { sequenceNumber: 'asc' }, select: { description: true } },
       checkIn: { select: { fuelLevel: true, warningLights: true, warningOther: true, serviceRequested: true, observations: true, customerSignedName: true, customerSignedAt: true, consultantSignedAt: true, completedAt: true, summarySentAt: true, consultant: { select: { id: true, fullName: true } } } },

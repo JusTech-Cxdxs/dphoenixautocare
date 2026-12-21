@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, details } from './layout';
 
 export type CustomerQualityCheckEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   jobNumber: string;
   vehicleDescription: string;
   dashboardUrl: string;
@@ -18,7 +20,7 @@ export type CustomerQualityCheckEmailOptions = {
  */
 export function renderCustomerQualityCheckEmail(o: CustomerQualityCheckEmailOptions): string {
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`The work on your ${o.vehicleDescription} is finished. Our quality team is now carrying out final checks, including a road test, before the vehicle is handed back to you.`)}
     ${details([
       ['Job card', o.jobNumber],

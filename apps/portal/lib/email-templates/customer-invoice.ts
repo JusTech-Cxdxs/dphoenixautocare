@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, details, highlight, sectionTit
 
 export type CustomerInvoiceEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   invoiceNumber: string;
   jobNumber: string;
   vehicleDescription: string;
@@ -38,7 +40,7 @@ export function whenToPay(o: { dueOn?: string | null; organisation?: boolean }):
 /** The customer's invoice, sent when the work on their Job Card is completed (the PDF is attached). */
 export function renderCustomerInvoiceEmail(o: CustomerInvoiceEmailOptions): string {
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`Here is your invoice for the work on your ${o.vehicleDescription} (job card ${o.jobNumber}). The invoice is attached to this email as a PDF.`)}
     ${highlight(o.balanceDue ? 'Balance due' : 'Invoice total', o.balanceDue ?? o.totalAmount, o.balanceDue ? whenToPay(o) : 'Thank you. This invoice is paid in full.', o.balanceDue ? 'warning' : 'success')}
     ${details([
@@ -75,6 +77,8 @@ export function renderCustomerInvoiceEmail(o: CustomerInvoiceEmailOptions): stri
 
 export type CustomerCreditNoteEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   creditNoteNumber: string;
   invoiceNumber: string;
   jobNumber: string;
@@ -95,7 +99,7 @@ export type CustomerCreditNoteEmailOptions = {
  */
 export function renderCustomerCreditNoteEmail(o: CustomerCreditNoteEmailOptions): { subject: string; html: string } {
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`We have taken ${o.amount} off your invoice ${o.invoiceNumber} (job card ${o.jobNumber}) with credit note ${o.creditNoteNumber}.`)}
     ${details([
       ['Credit note', o.creditNoteNumber],

@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, details, list, sectionTitle, c
 
 export type CustomerJobCardAcknowledgmentEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   jobNumber: string;
   vehicleDescription: string;
   complaints: string[];
@@ -19,7 +21,7 @@ export function renderCustomerJobCardAcknowledgmentEmail(o: CustomerJobCardAckno
   const team = 'our team';
   const escalated = Boolean(o.escalatedFromServiceNumber);
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${escalated
       ? para(`During the routine service on your ${o.vehicleDescription} (Vehicle Service ${o.escalatedFromServiceNumber}), we found work that goes beyond routine maintenance. Your visit now continues as repair job card ${o.jobNumber}.`)
       : para(`Thank you for bringing your ${o.vehicleDescription} to ${o.companyName}. We have checked it in at ${o.branchName || 'the branch'}. Our team will look at it shortly and prepare an estimate for you.`)}

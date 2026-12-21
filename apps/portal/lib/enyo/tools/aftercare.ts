@@ -40,14 +40,14 @@ export const aftercareTools: StaffTool[] = [
           where: { customer, status: 'ACTIVE', endsAt: { gte: now, lte: new Date(now.getTime() + days * DAY) } },
           orderBy: { endsAt: 'asc' },
           take: 15,
-          select: { id: true, warrantyNumber: true, subjectDescription: true, endsAt: true, customer: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } } },
+          select: { id: true, warrantyNumber: true, subjectDescription: true, endsAt: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { plateNumber: true } } },
         }),
         prisma.warranty.count({ where: { customer, status: 'PENDING_VERIFICATION' } }),
         prisma.warrantyClaim.findMany({
           where: { customer, status: { in: [...OPEN_CLAIMS] } },
           orderBy: [{ deadlineAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
           take: 30,
-          select: { id: true, claimNumber: true, status: true, causalPart: true, deadlineAt: true, claimedAmount: true, provider: { select: { name: true } }, customer: { select: { fullName: true } } },
+          select: { id: true, claimNumber: true, status: true, causalPart: true, deadlineAt: true, claimedAmount: true, provider: { select: { name: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
         }),
       ]);
       const left = (d: Date | null) => (d ? Math.ceil((new Date(d).getTime() - now.getTime()) / DAY) : null);

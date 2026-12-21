@@ -41,7 +41,7 @@ export async function checkServiceVehiclePrefill(vehicleId: string | undefined):
   if (!(await allows('workshop.job_card.create'))) return null;
   const vehicle = await prisma.customerVehicle.findFirst({
     where: { id: vehicleId, customer: await orgWhere() },
-    select: { id: true, customer: { select: { id: true, fullName: true } } },
+    select: { id: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } },
   });
   if (!vehicle) return null;
   return { customer: { id: vehicle.customer.id, label: vehicle.customer.fullName }, vehicleId: vehicle.id, complaints: ['Routine service'], mileage: null };

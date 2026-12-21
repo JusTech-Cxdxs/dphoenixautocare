@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, details } from './layout';
 
 export type CustomerServiceCancelledEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   serviceNumber: string;
   vehicleDescription: string;
   dashboardUrl: string;
@@ -12,7 +14,7 @@ export type CustomerServiceCancelledEmailOptions = {
 
 export function renderCustomerServiceCancelledEmail(o: CustomerServiceCancelledEmailOptions): string {
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`As requested, Vehicle Service ${o.serviceNumber} for your ${o.vehicleDescription} has been cancelled. No further work will be carried out under it.`)}
     ${details([
       ['Vehicle Service', o.serviceNumber],
