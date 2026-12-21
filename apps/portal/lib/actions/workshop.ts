@@ -355,26 +355,39 @@ export async function listEligibleSupervisorsForJobCard(jobCardId: string): Prom
 // CUSTOMERS
 // ---------------------------------------------------------------------------
 
+/** Customer names, contact details and vehicle ownership are CRM data. A job assignment alone does not grant CRM access. */
+async function authorizeCustomerLookup(where: string): Promise<void> {
+  if (await allows('crm.view') || await allows('crm.manage') || await allows('workshop.customer.manage')) return;
+  await authorize('crm.view', undefined, where, 'Customer records are not part of your role.');
+}
+
 export async function listCustomers(search?: string) {
   await requireUser();
-  // A technician lists only the customers on the jobs assigned to them.
-  const mine = (await onMyJobsOnly()) ?? {};
+  await authorizeCustomerLookup('listCustomers');
+  // A technician lists only customers and related counts for their assigned work.
+  const mine = await onMyJobsOnly();
+  const assignedJobs = mine ? await jobReach({ lens: false }) : null;
   return prisma.customer.findMany({
     where: search
       ? {
           ...(await orgWhere()),
-          ...mine,
+          ...(mine ?? {}),
           OR: [
             { fullName: { contains: search, mode: 'insensitive' } },
             { email: { contains: search, mode: 'insensitive' } },
             { phone: { contains: search, mode: 'insensitive' } },
           ],
         }
-      : { ...(await orgWhere()), ...mine },
+      : { ...(await orgWhere()), ...(mine ?? {}) },
     orderBy: { createdAt: 'desc' },
     take: 100,
     include: {
-      _count: { select: { vehicles: true, jobCards: true } },
+      _count: {
+        select: {
+          vehicles: mine ? { where: mine } : true,
+          jobCards: assignedJobs ? { where: assignedJobs } : true,
+        },
+      },
       createdBy: { select: { fullName: true } },
     },
   });
@@ -396,11 +409,14 @@ const PICKER_RESULT_LIMIT = 20;
  */
 export async function searchCustomers(query: string): Promise<CustomerSearchResult[]> {
   await requireUser();
+  await authorizeCustomerLookup('searchCustomers');
   const q = query.trim();
   if (!q) return [];
+  const mine = (await onMyJobsOnly()) ?? {};
   return prisma.customer.findMany({
     where: {
       ...(await orgWhere()),
+      ...mine,
       OR: [
         { fullName: { contains: q, mode: 'insensitive' } },
         { email: { contains: q, mode: 'insensitive' } },
@@ -416,8 +432,10 @@ export async function searchCustomers(query: string): Promise<CustomerSearchResu
 /** Default picker suggestions before anything is typed: most recently registered customers. */
 export async function listRecentCustomers(): Promise<CustomerSearchResult[]> {
   await requireUser();
+  await authorizeCustomerLookup('listRecentCustomers');
+  const mine = (await onMyJobsOnly()) ?? {};
   return prisma.customer.findMany({
-    where: await orgWhere(),
+    where: { ...(await orgWhere()), ...mine },
     orderBy: { createdAt: 'desc' },
     take: 8,
     select: { id: true, fullName: true, email: true, phone: true },
@@ -521,9 +539,11 @@ export type VehicleSearchResult = {
  */
 export async function listVehiclesForCustomer(customerId: string): Promise<VehicleSearchResult[]> {
   await requireUser();
+  await authorizeCustomerLookup('listVehiclesForCustomer');
   if (!customerId) return [];
+  const mine = (await onMyJobsOnly()) ?? {};
   return prisma.customerVehicle.findMany({
-    where: { customerId, customer: await orgWhere() },
+    where: { customerId, customer: await orgWhere(), ...mine },
     orderBy: { createdAt: 'desc' },
     take: 50,
     select: { id: true, plateNumber: true, chassisNumber: true, make: true, model: true, year: true, vehicleType: true },
@@ -532,6 +552,7 @@ export async function listVehiclesForCustomer(customerId: string): Promise<Vehic
 
 export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', origin: Partial<Record<(typeof SOURCE_PARAMS)[number], string>> = {}) {
   await requireUser();
+  await authorizeCustomerLookup('listAllVehicles');
   const q = search?.trim();
   const fence = await orgWhere();
   // Where each vehicle came from (created here or imported, which import) and when it entered EJO.
@@ -569,9 +590,11 @@ export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER'
 
 export async function getVehicle(id: string) {
   await requireUser();
-  // Another organisation's vehicle behaves as "not found".
+  await authorizeCustomerLookup('getVehicle');
+  // Another organisation's or another technician's vehicle behaves as "not found".
+  const mine = (await onMyJobsOnly()) ?? {};
   return prisma.customerVehicle.findFirst({
-    where: { id, customer: await orgWhere() },
+    where: { id, customer: await orgWhere(), ...mine },
     include: {
       customer: { select: { fullName: true, organisationId: true } },
       createdBy: { select: { fullName: true } },
@@ -581,10 +604,11 @@ export async function getVehicle(id: string) {
 
 /** Colour suggestions for the vehicle forms: the colours already recorded in this organisation (most used first), then the common ones. */
 export async function getVehicleColourSuggestions(): Promise<string[]> {
-  await authorize('workshop.view', undefined, 'getVehicleColourSuggestions');
+  await authorizeCustomerLookup('getVehicleColourSuggestions');
+  const mine = (await onMyJobsOnly()) ?? {};
   const rows = await prisma.customerVehicle.groupBy({
     by: ['colour'],
-    where: { colour: { not: null }, customer: await orgWhere() },
+    where: { colour: { not: null }, customer: await orgWhere(), ...mine },
     _count: { _all: true },
     orderBy: { _count: { colour: 'desc' } },
     take: 30,
@@ -2188,19 +2212,36 @@ export async function listTechnicianCandidates() {
 // ---------------------------------------------------------------------------
 
 export async function getWorkshopDashboardCounts() {
-  await requireUser();
-  // Uses the shared definitions in lib/custody.ts (the same "active" and
-  // "still inside" as the custody pages and Security dashboard) and the same
-  // reach (a branch-scoped person counts their branch).
-  const reach = await jobReach();
-  const [activeJobCards, totalCustomers, totalVehicles, inWorkshop, servicesInWorkshop] = await Promise.all([
-    prisma.jobCard.count({ where: { ...reach, ...jobCardActive() } }),
-    prisma.customer.count({ where: await orgWhere() }),
-    prisma.customerVehicle.count({ where: { customer: await orgWhere() } }),
-    prisma.jobCard.count({ where: { ...reach, ...jobCardInside() } }),
-    prisma.vehicleService.count({ where: { ...reach, ...serviceInside() } }),
+  const [canViewJobs, canSeeCustomerRecords] = await Promise.all([
+    allows('workshop.job_card.view'),
+    Promise.all([allows('crm.view'), allows('crm.manage'), allows('workshop.customer.manage')]).then((xs) => xs.some(Boolean)),
   ]);
-  return { activeJobCards, totalCustomers, totalVehicles, inWorkshop, servicesInWorkshop };
+  if (!canViewJobs && !canSeeCustomerRecords) {
+    await authorize('workshop.job_card.view', undefined, 'getWorkshopDashboardCounts');
+  }
+
+  const jobStats = canViewJobs
+    ? await (async () => {
+        const reach = await jobReach();
+        const [activeJobCards, inWorkshop, servicesInWorkshop] = await Promise.all([
+          prisma.jobCard.count({ where: { ...reach, ...jobCardActive() } }),
+          prisma.jobCard.count({ where: { ...reach, ...jobCardInside() } }),
+          prisma.vehicleService.count({ where: { ...reach, ...serviceInside() } }),
+        ]);
+        return { activeJobCards, inWorkshop, servicesInWorkshop };
+      })()
+    : { activeJobCards: null, inWorkshop: null, servicesInWorkshop: null };
+
+  if (!canSeeCustomerRecords) {
+    return { ...jobStats, totalCustomers: null, totalVehicles: null };
+  }
+  const customerFence = await orgWhere();
+  const mine = (await onMyJobsOnly()) ?? {};
+  const [totalCustomers, totalVehicles] = await Promise.all([
+    prisma.customer.count({ where: { ...customerFence, ...mine } }),
+    prisma.customerVehicle.count({ where: { customer: { ...customerFence, ...mine } } }),
+  ]);
+  return { ...jobStats, totalCustomers, totalVehicles };
 }
 
 // ---------------------------------------------------------------------------

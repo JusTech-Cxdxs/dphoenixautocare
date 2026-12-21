@@ -31,6 +31,8 @@ const NO_STRUCTURE = L('change the organisation’s structure', '/structure');
 const NO_IMPORTS = L('bring records in (Data Exchange)', '/data-exchange');
 const NO_ORGANISATION = L('change billing & tax and the organisation’s details', '/organisation');
 const NO_REFUNDS = L('see refunds', '/workshop/refunds');
+const NO_CUSTOMERS = L('open the customer register', '/workshop/customers');
+const NO_VEHICLES = L('open the vehicle register', '/workshop/vehicles');
 
 export const TOUR: Record<string, TourStop> = {
   // ── Headquarters ──
@@ -44,13 +46,13 @@ export const TOUR: Record<string, TourStop> = {
 
   // ── Victoria Island Workshop ──
   manager: { firstView: 'Approvals waiting: estimates (and a discount above 10%), closings, cancellations, exit passes.', clicks: [L('Approvals', '/approvals'), L('Job Cards: every status today', '/workshop/job-cards'), L('The Service Tracker: due and overdue', '/workshop/service-tracker')], mustNot: [NO_USERS, NO_SETTINGS] },
-  'supervisor.cars': { firstView: 'The cars and SUVs bay: job cards to accept, assign and check.', clicks: [L('Job Cards', '/workshop/job-cards'), L('Vehicles', '/workshop/vehicles'), L('Road tests', '/security/road-tests')], mustNot: [NO_USERS, NO_IMPORTS, NO_STRUCTURE] },
+  'supervisor.cars': { firstView: 'The cars and SUVs bay: job cards to accept, assign and check.', clicks: [L('Job Cards', '/workshop/job-cards'), L('Vehicles in custody', '/workshop/custody'), L('Road tests', '/security/road-tests')], mustNot: [NO_USERS, NO_IMPORTS, NO_STRUCTURE] },
   'supervisor.fleet': { firstView: 'The fleet bays: the companies’ pickups, buses and vans.', clicks: [L('Job Cards', '/workshop/job-cards'), L('Customers and fleet accounts', '/workshop/customers'), L('The Service Tracker', '/workshop/service-tracker')], mustNot: [NO_USERS, NO_IMPORTS, NO_STRUCTURE] },
-  'tech.1': { firstView: 'Their own jobs only, with what to do next on each.', clicks: [L('My job cards', '/workshop/job-cards'), L('Vehicles', '/workshop/vehicles'), L('My profile', '/profile')], mustNot: [NO_USERS, NO_AUDIT, NO_IMPORTS] },
-  'tech.2': { firstView: 'A diagnostics job in rework after the road test; an estimate to write.', clicks: [L('My job cards', '/workshop/job-cards'), L('Road tests', '/security/road-tests'), L('My profile', '/profile')], mustNot: [NO_USERS, NO_AUDIT, NO_IMPORTS] },
-  'tech.3': { firstView: 'Fleet maintenance: a service in progress, a repair waiting for parts.', clicks: [L('My job cards', '/workshop/job-cards'), L('Exit passes', '/security/exit-passes'), L('My profile', '/profile')], mustNot: [NO_USERS, NO_AUDIT, NO_IMPORTS] },
+  'tech.1': { firstView: 'Their own jobs only, with what to do next on each.', clicks: [L('My job cards', '/workshop/job-cards'), L('Vehicles in custody', '/workshop/custody'), L('My profile', '/profile')], mustNot: [NO_USERS, NO_AUDIT, NO_IMPORTS, NO_CUSTOMERS, NO_VEHICLES] },
+  'tech.2': { firstView: 'A diagnostics job in rework after the road test; an estimate to write.', clicks: [L('My job cards', '/workshop/job-cards'), L('Road tests', '/security/road-tests'), L('My profile', '/profile')], mustNot: [NO_USERS, NO_AUDIT, NO_IMPORTS, NO_CUSTOMERS, NO_VEHICLES] },
+  'tech.3': { firstView: 'Fleet maintenance: a service in progress, a repair waiting for parts.', clicks: [L('My job cards', '/workshop/job-cards'), L('Exit passes', '/security/exit-passes'), L('My profile', '/profile')], mustNot: [NO_USERS, NO_AUDIT, NO_IMPORTS, NO_CUSTOMERS, NO_VEHICLES] },
   frontdesk: { firstView: 'Today’s check-ins, estimates to send, vehicles ready for collection, visitors expected.', clicks: [L('Job Cards: open one, write the estimate and send it', '/workshop/job-cards'), L('Fleet: the report and the service reminder for a client company', '/fleet'), L('Data Exchange: moving from Zoho, and the Excel exports', '/data-exchange')], mustNot: [] },
-  finance: { firstView: 'Money: deposits and balances, invoices and receipts, the fleet accounts on credit.', clicks: [L('Job Cards and their invoices', '/workshop/job-cards'), L('Refunds', '/workshop/refunds'), L('Customers and their balances', '/workshop/customers')], mustNot: [NO_USERS, NO_SETTINGS, NO_ANALYTICS] },
+  finance: { firstView: 'Money: deposits and balances, invoices and receipts, the fleet accounts on credit.', clicks: [L('Job Cards and their invoices', '/workshop/job-cards'), L('Refunds', '/workshop/refunds'), L('Workshop: job cards and refund register', '/workshop')], mustNot: [NO_USERS, NO_SETTINGS, NO_ANALYTICS, NO_CUSTOMERS] },
   cso: { firstView: 'The Security desk: overdue items first.', clicks: [L('Overdue', '/security/overdue'), L('Incidents', '/security/incidents'), L('On the premises', '/security/on-premises')], mustNot: [NO_USERS, NO_REFUNDS, NO_IMPORTS] },
   gate: { firstView: 'The gate: who is expected, who is in, what is going out.', clicks: [L('The register', '/security/register'), L('Visitors', '/security/visitors'), L('Vehicles inside', '/security/vehicles-inside')], mustNot: [NO_USERS, NO_REFUNDS, NO_IMPORTS] },
   care: { firstView: 'The workshop’s Support centre: the complaint about a scratch, a question about an estimate.', clicks: [L('Support centre', '/crm/support'), L('Customers', '/crm'), L('New request', '/crm/support/new')], mustNot: [NO_USERS, NO_IMPORTS] },

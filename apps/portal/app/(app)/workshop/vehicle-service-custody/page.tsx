@@ -112,7 +112,8 @@ export default async function VehicleServiceCustodyPage({
 }: {
   searchParams: Promise<{ filter?: string; q?: string; status?: string; error?: string; type?: string }>;
 }) {
-  await guardAnyPage(['workshop.view'], '/workshop');
+  await guardAnyPage(['workshop.job_card.view'], '/workshop/vehicle-service-custody');
+  await guardAnyPage(['crm.view', 'crm.manage', 'workshop.customer.manage'], '/workshop/vehicle-service-custody');
   const { filter, q, status, error, type: rawType } = await searchParams;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');

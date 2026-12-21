@@ -98,8 +98,13 @@ export default async function DashboardPage() {
   // like the layout does, instead of a render error.
   const me = await requireUser().catch(() => redirect('/signed-out'));
   // Shortcuts and approval steps of areas switched off in this edition (Store, Warranty, the plant) are left out (lib/edition.ts).
-  const [seesWorkshop, seesMoney, quickAllowed, approverFlags, worksJobs] = await Promise.all([
-    allows('workshop.view'), allows('analytics.business.view'), Promise.all(QUICK.map((q) => (EVERYONE_HREFS.includes(q.href) ? true : isOffPermission(q.key) ? false : allows(q.key)))), Promise.all(APPROVAL_PERMISSIONS.filter(permissionShown).map((k) => allows(k))),
+  const [seesWorkshop, seesJobCards, seesCustomerRecords, seesMoney, quickAllowed, approverFlags, worksJobs] = await Promise.all([
+    allows('workshop.view'),
+    allows('workshop.job_card.view'),
+    Promise.all([allows('crm.view'), allows('crm.manage'), allows('workshop.customer.manage')]).then((xs) => xs.some(Boolean)),
+    allows('analytics.business.view'),
+    Promise.all(QUICK.map((q) => (EVERYONE_HREFS.includes(q.href) ? true : isOffPermission(q.key) ? false : allows(q.key)))),
+    Promise.all(APPROVAL_PERMISSIONS.filter(permissionShown).map((k) => allows(k))),
     Promise.all([allows('workshop.job.work'), allows('workshop.job.supervise')]).then((xs) => xs.some(Boolean)),
   ]);
   const approver = approverFlags.some(Boolean);
@@ -114,9 +119,10 @@ export default async function DashboardPage() {
   const view = await getBranchView().catch(() => ({}));
   const inView = (href: string) => hrefInView(principal, href, view);
   const overviews = await overviewsFor();
+  const emptyWorkshopCounts = { activeJobCards: null, totalCustomers: null, totalVehicles: null, inWorkshop: null, servicesInWorkshop: null };
   const [counts, trend, notifications, myBroadcasts, broadcaster, glance, person, myNumbers, myJobs, waiting] = await Promise.all([
-    getWorkshopDashboardCounts(),
-    getDashboardTrend(),
+    seesJobCards || seesCustomerRecords ? getWorkshopDashboardCounts().catch(() => emptyWorkshopCounts) : Promise.resolve(emptyWorkshopCounts),
+    seesJobCards ? getDashboardTrend().catch(() => []) : Promise.resolve([]),
     getDashboardNotifications(),
     getMyBroadcasts(),
     canBroadcast(),
@@ -138,12 +144,17 @@ export default async function DashboardPage() {
 
   const canCrm = await allows('crm.view');
   const stats: { label: string; value: number; href: string; icon: IconName }[] = [
-    { label: 'Active Job Cards', value: counts.activeJobCards, href: '/workshop/job-cards?state=active', icon: 'clipboard' },
-    { label: 'Job Cards in custody', value: counts.inWorkshop, href: '/workshop/custody', icon: 'garage' },
-    // Only while old Vehicle Services are still in the workshop when the separate Vehicle Service is off.
-    ...(separateVehicleServiceOn() || counts.servicesInWorkshop > 0 ? [{ label: 'Vehicle Services in custody', value: counts.servicesInWorkshop, href: '/workshop/vehicle-service-custody', icon: 'droplet' as IconName }] : []),
-    { label: 'Total Customers', value: counts.totalCustomers, href: canCrm ? '/crm' : '/workshop/customers', icon: 'users' },
-    { label: 'Vehicles registered', value: counts.totalVehicles, href: '/workshop/vehicles', icon: 'car' },
+    ...(seesJobCards && typeof counts.activeJobCards === 'number'
+      ? [{ label: 'Active Job Cards', value: counts.activeJobCards, href: '/workshop/job-cards?state=active', icon: 'clipboard' as IconName }]
+      : []),
+    ...(seesJobCards && typeof counts.inWorkshop === 'number'
+      ? [{ label: 'Job Cards in custody', value: counts.inWorkshop, href: '/workshop/custody', icon: 'garage' as IconName }]
+      : []),
+    ...(seesJobCards && seesCustomerRecords && typeof counts.servicesInWorkshop === 'number' && (separateVehicleServiceOn() || counts.servicesInWorkshop > 0)
+      ? [{ label: 'Vehicle Services in custody', value: counts.servicesInWorkshop, href: '/workshop/vehicle-service-custody', icon: 'droplet' as IconName }]
+      : []),
+    ...(seesCustomerRecords && typeof counts.totalCustomers === 'number' ? [{ label: 'Total Customers', value: counts.totalCustomers, href: canCrm ? '/crm' : '/workshop/customers', icon: 'users' as IconName }] : []),
+    ...(seesCustomerRecords && typeof counts.totalVehicles === 'number' ? [{ label: 'Vehicles registered', value: counts.totalVehicles, href: '/workshop/vehicles', icon: 'car' as IconName }] : []),
   ];
 
   return (
@@ -173,7 +184,7 @@ export default async function DashboardPage() {
       {overviews.leadership ? <Suspense fallback={<OverviewSkeleton label="The business at a glance" />}><LeadershipOverview /></Suspense> : null}
       {overviews.it ? <Suspense fallback={<OverviewSkeleton label="Systems and access" />}><ItOverview /></Suspense> : null}
 
-      {seesWorkshop && inView('/workshop') ? (
+      {seesWorkshop && stats.length > 0 && inView('/workshop') ? (
         <div className="ejo-stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-5">
           {stats.filter((s) => pageOpens(s.href, (key) => decide(principal, key).allowed, principal)).map((s) => <StatTile key={s.label} icon={s.icon} label={s.label} value={s.value} href={s.href} />)}
         </div>
@@ -294,7 +305,7 @@ export default async function DashboardPage() {
       ) : null}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-        {seesWorkshop && inView('/workshop') ? (
+        {seesJobCards && inView('/workshop') ? (
           <SectionCard icon="chart" title={<>{seesMoney ? 'Work opened and money collected' : 'Work opened'} — last 14 working days</>}>
             <DashboardTrendChart data={trend} showRevenue={seesMoney} />
           </SectionCard>

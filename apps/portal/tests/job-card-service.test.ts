@@ -211,7 +211,7 @@ test('Vehicle Service entry points are hidden and creation refused; old records 
   const dash = read('app/(app)/dashboard/page.tsx');
   assert.match(dash, /separateVehicleServiceOn\(\)\s*\? \{ key: 'workshop\.job_card\.create', label: 'Book a service', href: '\/workshop\/vehicle-service\/book'/);
   assert.match(dash, /separateVehicleServiceOn\(\) \|\| counts\.servicesInWorkshop > 0/);
-  assert.match(read('lib/actions/dashboard.ts'), /'\/workshop\/vehicle-service-custody': cw && \(separateVehicleServiceOn\(\) \|\| svActive > 0\)/);
+  assert.match(read('lib/actions/dashboard.ts'), /'\/workshop\/vehicle-service-custody': cw && canSeeCustomerRecords && \(separateVehicleServiceOn\(\) \|\| svActive > 0\)/);
   assert.match(read('components/dashboard/LeadershipOverview.tsx'), /separateVehicleServiceOn\(\) \|\| p\.workshop\.servicesIn > 0/);
   for (const f of ['app/(app)/crm/customers/[id]/page.tsx', 'app/(app)/workshop/vehicle-service-custody/page.tsx', 'app/(app)/workshop/service-tracker/page.tsx', 'app/(app)/workshop/vehicles/[id]/edit/page.tsx']) {
     const src = read(f);
@@ -220,8 +220,8 @@ test('Vehicle Service entry points are hidden and creation refused; old records 
   }
   assert.match(read('app/(app)/workshop/vehicle-service/book/page.tsx'), /if \(!separateVehicleServiceOn\(\)\) notFound\(\);/);
   const list = read('app/(app)/workshop/vehicle-service/page.tsx');
-  assert.match(list, /\{separateVehicleServiceOn\(\) \? \(\s*<FormJumpLink target="open-vehicle-service"[ >]/);
-  assert.match(list, /\{separateVehicleServiceOn\(\) \? \(\s*<div id="open-vehicle-service"[ >]/);
+  assert.match(list, /\{separateVehicleServiceOn\(\) && canCreateVisit \? \(\s*<FormJumpLink target="open-vehicle-service"[ >]/);
+  assert.match(list, /\{separateVehicleServiceOn\(\) && canCreateVisit \? \(\s*<div id="open-vehicle-service"[ >]/);
   const vs = read('lib/actions/vehicle-service.ts');
   const create = vs.slice(vs.indexOf('export async function createVehicleService('));
   assert.ok(create.indexOf('if (!separateVehicleServiceOn()) throw new VehicleServiceActionError(VEHICLE_SERVICE_OFF_MESSAGE);') > -1);

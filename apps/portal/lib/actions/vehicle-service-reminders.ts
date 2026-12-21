@@ -1,7 +1,7 @@
 'use server';
 import { logFailure } from '@/lib/log';
 
-import { seeVehicle } from '@/lib/authz/server';
+import { authorize, seeVehicle } from '@/lib/authz/server';
 import { prisma } from '@ejo/database';
 import { requireUser, currentUserIsMasterAdmin, listEligibleManagersForBranch } from './workshop';
 import { writeAuditLog, getWorkshopBranchId } from '@/lib/workshop-core';
@@ -25,6 +25,8 @@ export async function getVehicleReminderHistory(vehicleId: string) {
  * the vehicle is back in the workshop. Logged (trigger MANUAL) and audited.
  */
 export async function sendManualServiceReminder(vehicleId: string): Promise<void> {
+  await authorize('workshop.customer.notify', undefined, 'sendManualServiceReminder');
+  await seeVehicle(vehicleId, 'sendManualServiceReminder');
   const user = await requireUser();
   const [t] = await loadServiceTracking({ vehicleId });
   if (!t) throw new Error('This vehicle has no completed service to remind about yet.');

@@ -1,4 +1,5 @@
 import { guardAnyPage } from '@/lib/authz/server';
+import { notFound } from 'next/navigation';
 import { listQcQueue } from '@/lib/actions/quality-check';
 import { PageTitle } from '@/components/ui';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -9,17 +10,14 @@ const stamp = (d: Date) => d.toLocaleString('en-GB', { day: 'numeric', month: 's
 export default async function QcQueuePage() {
   await guardAnyPage(['workshop.view'], '/workshop');
   const { rows, qcBy, mayDo } = await listQcQueue();
+  if (!mayDo) notFound();
   return (
     <div className="mx-auto max-w-4xl px-4 py-6 sm:px-8">
       <PageTitle icon="shield-check">QC queue</PageTitle>
       <p className="mb-5 mt-1 text-sm text-[var(--ejo-text-muted)]">
         Jobs with the work done, waiting for the quality check by {qcBy === 'FRONT_DESK' ? 'Front Desk or the MD' : 'the MD'}.
       </p>
-      {!mayDo ? (
-        <p className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 text-sm text-[var(--ejo-text-muted)]" data-testid="qc-queue-not-yours">
-          The quality check is done by {qcBy === 'FRONT_DESK' ? 'Front Desk or the MD' : 'the MD'}.
-        </p>
-      ) : rows.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 text-sm text-[var(--ejo-text-muted)]" data-testid="qc-queue-empty">Nothing is waiting for QC.</p>
       ) : (
         <ul className="space-y-3" data-testid="qc-queue">

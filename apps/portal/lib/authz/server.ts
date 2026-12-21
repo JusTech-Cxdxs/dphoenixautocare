@@ -509,13 +509,24 @@ export async function jobsAssignedOnly(): Promise<boolean> {
 }
 
 /**
- * For a person who sees only their own jobs (a technician): the vehicles and
- * customers on those jobs, as a filter for the Vehicles and Customers lists
- * and the search. Null for everyone else (no extra filter).
+ * For a person whose work is assignment-scoped (a technician): only customers
+ * and vehicles attached to their assigned Job Cards OR Vehicle Services.
+ * Null for everyone else (no extra filter).
  */
-export async function onMyJobsOnly(): Promise<{ jobCards: { some: JobReach } } | null> {
+export async function onMyJobsOnly(): Promise<{
+  OR: [
+    { jobCards: { some: JobReach } },
+    { vehicleServices: { some: JobReach } },
+  ];
+} | null> {
   if (!(await jobsAssignedOnly())) return null;
-  return { jobCards: { some: await jobReach({ lens: false }) } };
+  const reach = await jobReach({ lens: false });
+  return {
+    OR: [
+      { jobCards: { some: reach } },
+      { vehicleServices: { some: reach } },
+    ],
+  };
 }
 
 export type JobReach = { branchId?: string | { in: string[] }; AND?: { OR: ({ assignedTechnicianId: string } | { supervisorId: string } | { createdById: string })[] }[] };
@@ -539,11 +550,19 @@ export async function jobOrServiceReach(key: PermissionKey = 'workshop.job_card.
   return { OR: [{ jobCard: reach }, { vehicleService: reach }] };
 }
 
-/** A customer's vehicle: the customer must belong to the person's organisation. */
+/** A customer's vehicle: it must belong to the organisation and, for a technician,
+ * be attached to one of their assigned Job Cards or Vehicle Services. */
 export async function seeVehicle(vehicleId: string, where: string): Promise<void> {
+  const principal = await getPrincipal();
   const v = vehicleId ? await prisma.customerVehicle.findUnique({ where: { id: vehicleId }, select: { customer: { select: { organisationId: true } } } }) : null;
   if (!v || !(await inMyOrganisation(v.customer.organisationId))) {
-    if (v) await logDenied((await getPrincipal()).userId, 'workshop.view', where, 'outside organisation');
+    if (v) await logDenied(principal.userId, 'workshop.view', where, 'outside organisation');
+    throw new Error(NOT_AVAILABLE);
+  }
+
+  const mine = await onMyJobsOnly();
+  if (mine && !(await prisma.customerVehicle.count({ where: { id: vehicleId, ...mine } }))) {
+    await logDenied(principal.userId, 'workshop.job_card.view', where, 'outside assigned jobs');
     throw new Error(NOT_AVAILABLE);
   }
 }
