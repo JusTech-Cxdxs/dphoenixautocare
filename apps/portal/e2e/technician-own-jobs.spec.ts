@@ -43,9 +43,15 @@ test('the technician sees only the job assigned to them, and cannot open the oth
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(MINE.number);
 
   // The other job: as if it did not exist, by its address and its steps.
-  for (const path of [OTHER.url, `${OTHER.url}/check-in`, `${OTHER.url}/examination`, `${OTHER.url}/qc`]) {
+  for (const path of [OTHER.url, `${OTHER.url}/examination`, `${OTHER.url}/qc`]) {
     await open(page, path);
     await expect(page.getByRole('heading', { name: 'Page not found' }), path).toBeVisible();
+    await expect(page.getByText(OTHER.number)).toHaveCount(0);
+  }
+  // Check-in is the front desk's: a technician is refused it in plain words, on any job.
+  for (const path of [`${OTHER.url}/check-in`, `${MINE.url}/check-in`]) {
+    await open(page, path);
+    await expect(page.getByRole('heading', { name: "You don't have access to this page" }), path).toBeVisible();
     await expect(page.getByText(OTHER.number)).toHaveCount(0);
   }
 

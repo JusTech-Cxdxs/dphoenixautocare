@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import { notFound } from 'next/navigation';
 import { normaliseVin, isChassisLike, vehiclePagePath } from '@/lib/vin';
 
 export const dynamic = 'force-dynamic';
@@ -20,7 +19,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ vin
   let raw = vin;
   try { raw = decodeURIComponent(vin); } catch { /* a malformed escape: taken as it came */ }
   const v = normaliseVin(raw);
-  if (!isChassisLike(v)) notFound();
+  // Not a chassis number: the vehicle's page still answers, with its own "Page not found" (a bare empty 404 here looked broken).
+  const to = isChassisLike(v) ? vehiclePagePath(v) : `/vehicles/${encodeURIComponent(raw.trim().slice(0, 64) || 'unknown')}`;
   // A relative Location: the server may sit behind a proxy that rewrites the host.
-  return new NextResponse(null, { status: 307, headers: { Location: vehiclePagePath(v), 'Cache-Control': 'private, no-store' } });
+  return new NextResponse(null, { status: 307, headers: { Location: to, 'Cache-Control': 'private, no-store' } });
 }

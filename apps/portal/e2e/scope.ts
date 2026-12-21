@@ -38,6 +38,8 @@ export async function seedScopeJob(page: Page, tag: string, opts: { assignTo?: '
     await db().jobCard.update({ where: { id }, data: { assignedTechnicianId: tech.id, technicianAcceptanceStatus: 'PENDING' } });
   }
   const sup = await db().user.findUniqueOrThrow({ where: { email: who('workshop-supervisor').email }, select: { id: true } });
+  // Approved by the supervisor, so the job card shows its estimate.
+  await db().jobCard.update({ where: { id }, data: { approvalStatus: 'APPROVED', approvedById: sup.id } });
   const estimate = await db().estimate.upsert({ where: { jobCardId: id }, update: {}, create: { jobCardId: id, createdById: sup.id } });
   await db().estimateLineItem.create({ data: { estimateId: estimate.id, type: 'LABOUR', description: `E2E scope labour ${tag}`, quantity: 1, unitPrice: PRICE, amount: PRICE, enteredById: sup.id } });
   const job = await db().jobCard.findUniqueOrThrow({ where: { id }, select: { customerId: true } });

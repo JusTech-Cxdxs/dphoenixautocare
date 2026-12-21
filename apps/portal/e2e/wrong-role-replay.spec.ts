@@ -25,10 +25,10 @@ const addresses = () => [
   `/vehicles/${job.vin}`, `/v/${job.vin}`, `/crm/customers/${job.customerId}`,
 ];
 
-/** A technician and a supervisor who are not on this job, and Accounts (who has money but no lists): the job is not theirs to open this way. */
+/** People who have no way to this job: a technician who is not on it, and a department head (no jobs at all). */
 const OUTSIDERS = [
-  { role: 'technician', label: 'a technician not on the job', hidesJob: true },
-  { role: 'workshop-supervisor', label: 'a supervisor not on the job', hidesJob: true },
+  { role: 'technician', label: 'a technician not on the job' },
+  { role: 'department-head', label: 'a department head' },
 ] as const;
 
 for (const o of OUTSIDERS) {
