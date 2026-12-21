@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { FormJumpLink } from '@/components/ui/FormJumpLink';
@@ -164,8 +165,8 @@ export default async function WorkshopJobCardsPage({
                     <td data-label="Customer" className="px-4 py-3 text-[var(--ejo-text-muted)]"><CustomerLink id={jc.customerId} name={customerName(jc.customer, reveal)} canView={canSeeCustomers} /></td>
                     <td data-label="Vehicle" className="px-4 py-3 text-[var(--ejo-text-muted)]">
                       {canOpenVehicle ? <LoadingLink href={`/workshop/vehicles/${jc.vehicle.id}/edit`} className="hover:underline hover:text-[var(--ejo-text)]">
-                        {jc.vehicle.plateNumber || [jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ') || '—'}
-                      </LoadingLink> : <span>{jc.vehicle.plateNumber || [jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ') || '—'}</span>}
+                        {vehicleTag(jc.vehicle, reveal) || [jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ') || '—'}
+                      </LoadingLink> : <span>{vehicleTag(jc.vehicle, reveal) || [jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ') || '—'}</span>}
                     </td>
                     <td data-label="Technician" className="px-4 py-3 text-[var(--ejo-text-muted)]">
                       {jc.assignedTechnician?.fullName ?? 'Unassigned'}

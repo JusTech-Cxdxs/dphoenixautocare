@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { allows, guardAnyPage } from '@/lib/authz/server';
@@ -34,7 +35,7 @@ export default async function VehicleExitPage({ params, searchParams }: { params
       {status === 'vehicle_out' ? <div className="mb-6 max-w-2xl"><FormFeedbackBanner kind="success" message="Exit recorded — print the gate pass (Customer copy for the collector, Organisation copy for the gate file)." /></div> : null}
       <dl className="mb-6 max-w-2xl rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
         <Row k="Vehicle" val={[x.vehicle.make, x.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'} />
-        <Row k="Plate" val={x.vehicle.plateNumber} />
+        <Row k="Plate" val={vehicleTag(x.vehicle, reveal)} />
         <Row k="VIN" val={x.vehicle.chassisNumber} />
         <Row k="Record" val={rec?.number} />
         <Row k="Customer" val={rec?.customer} />

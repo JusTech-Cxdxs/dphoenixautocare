@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
@@ -59,7 +60,7 @@ export default async function PrintRefundPage({ params, searchParams }: { params
         <Field label="CUSTOMER" value={customerName(record.customer, reveal)} />
         <Field label={recordLabel.toUpperCase()} value={recordNumber} />
         <Field label="VEHICLE" value={vehicle} />
-        <Field label="PLATE NO." value={record.vehicle.plateNumber ?? '—'} />
+        <Field label="PLATE NO." value={vehicleTag(record.vehicle, reveal) ?? '—'} />
         <Field label="AMOUNT REFUNDED" value={naira(Number(refund.amount))} />
         <Field label="PAID BY" value={refund.method === 'CASH' ? 'Cash' : 'Bank Transfer'} />
         <Field label="RECEIVED BY" value={refund.paidToName} />

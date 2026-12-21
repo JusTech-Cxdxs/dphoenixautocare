@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { guardAnyPage } from '@/lib/authz/server';
 import { JobRef } from '@/components/JobRef';
 import { listRoadTests, getSecurityRoles } from '@/lib/actions/security';
@@ -12,6 +14,7 @@ import { PageHeader, StatusChip } from '@/components/ui';
 const TABS = [['out', 'Out now'], ['approved', 'Approved — ready to go'], ['to_decide', 'To approve'], ['all', 'All']] as const;
 
 export default async function RoadTestsPage({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string }> }) {
+  const reveal = await canRevealPrivate();
   await guardAnyPage(['security.view', 'workshop.job_card.view'], '/security/road-tests');
   const { tab, q } = await searchParams;
   const roles = await getSecurityRoles();
@@ -44,7 +47,7 @@ export default async function RoadTestsPage({ searchParams }: { searchParams: Pr
             <tr key={r.id}>
               <td><LoadingLink href={`/security/road-tests/${r.id}`} className={`font-medium ${link}`}>{r.permitNumber}</LoadingLink></td>
               <td>{r.jobCard ? <JobRef kind="JOB_CARD" id={r.jobCard.id} number={r.jobCard.jobNumber} className={link} /> : r.vehicleService ? <JobRef kind="VEHICLE_SERVICE" id={r.vehicleService.id} number={r.vehicleService.serviceNumber} className={link} /> : '—'}</td>
-              <td>{[r.vehicle.make, r.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}<span className="block text-xs font-medium">{r.vehicle.plateNumber}</span></td>
+              <td>{[r.vehicle.make, r.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}<span className="block text-xs font-medium">{vehicleTag(r.vehicle, reveal)}</span></td>
               <td>{r.driver.fullName}</td>
               <td className="text-xs">{r.purpose}{r.route ? <span className="block text-[var(--ejo-text-muted)]">{r.route}</span> : null}</td>
               <td className="text-xs">{r.gateOutAt ? formatDateTimeCompact(r.gateOutAt) : `Planned ${durationText(r.expectedDurationMinutes)}`}{r.gateInAt ? <span className="block">back {formatDateTimeCompact(r.gateInAt)}</span> : null}</td>

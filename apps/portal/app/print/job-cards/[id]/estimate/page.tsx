@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
@@ -69,7 +70,7 @@ export default async function PrintJobCardEstimatePage({
       customer={{ name: customerName(jobCard.customer, reveal), address: jobCard.customer.address, phone: jobCard.customer.phone, email: jobCard.customer.email }}
       vehicle={{
         summary: [jobCard.vehicle.year, jobCard.vehicle.make, jobCard.vehicle.model, jobCard.vehicle.engineType].filter(Boolean).join(' ') || 'No vehicle details on file',
-        plateNumber: jobCard.vehicle.plateNumber,
+        plateNumber: vehicleTag(jobCard.vehicle, reveal),
         chassisNumber: jobCard.vehicle.chassisNumber,
         mileageKm: jobCard.mileageAtCheckIn,
       }}
@@ -118,7 +119,7 @@ export default async function PrintJobCardEstimatePage({
         .sort((a: (typeof auditTrail)[number], b: (typeof auditTrail)[number]) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())}
       bank={await bankDetailsFor(jobCard.branchId)}
       minimumDepositFraction={depositFractionFor(billingOf(jobCard), jobCard.customer.customerType)}
-      paymentReference={[jobCard.jobNumber, vehicleDescription, jobCard.vehicle.plateNumber].filter(Boolean).join(' — ')}
+      paymentReference={[jobCard.jobNumber, vehicleDescription, vehicleTag(jobCard.vehicle, reveal)].filter(Boolean).join(' — ')}
     />
   );
 }

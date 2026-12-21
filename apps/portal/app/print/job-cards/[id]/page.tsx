@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
@@ -124,7 +125,7 @@ export default async function PrintJobCardPage({
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 24px', marginTop: '20px' }}>
         <Field label="CUSTOMER" value={customerName(jobCard.customer, reveal)} />
         <Field label="VEHICLE" value={vehicleSummary} />
-        <Field label="PLATE NO." value={jobCard.vehicle.plateNumber ?? '—'} />
+        <Field label="PLATE NO." value={vehicleTag(jobCard.vehicle, reveal) ?? '—'} />
         <Field label="VIN / CHASSIS" value={jobCard.vehicle.chassisNumber ?? '—'} />
         <Field label="CHECKED IN" value={formatDateTime(new Date(jobCard.createdAt))} />
         <Field label="CHECKED OUT" value={jobCard.checkedOutAt ? formatDateTime(new Date(jobCard.checkedOutAt)) : '—'} />

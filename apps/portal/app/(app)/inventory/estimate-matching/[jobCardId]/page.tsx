@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
@@ -73,7 +74,7 @@ export default async function JobCardMatchingPage({
         <LoadingLink href={`/workshop/vehicles/${jobCard.vehicle.id}/edit`} className="hover:underline">
           {vehicleLine}
         </LoadingLink>
-        {jobCard.vehicle.plateNumber ? ` — ${jobCard.vehicle.plateNumber}` : ''}
+        {vehicleTag(jobCard.vehicle, reveal) ? ` — ${vehicleTag(jobCard.vehicle, reveal)}` : ''}
       </p>
 
       {error ? (

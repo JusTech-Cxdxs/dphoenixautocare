@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
@@ -140,7 +141,7 @@ export default async function WarrantyRegisterPage({ searchParams }: { searchPar
                     ) : null}
                     {w.vehicle ? (
                       <LoadingLink href={`/workshop/vehicles/${w.vehicle.id}/edit`} className="block text-[var(--ejo-primary)] hover:underline">
-                        {w.vehicle.plateNumber ?? 'Vehicle'}
+                        {vehicleTag(w.vehicle, reveal) ?? 'Vehicle'}
                       </LoadingLink>
                     ) : null}
                   </td>

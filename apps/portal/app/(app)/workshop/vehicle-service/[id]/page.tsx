@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { actorLabel } from '@/lib/assist/rules';
@@ -662,7 +663,7 @@ export default async function VehicleServiceDetailPage({
               </div>
               <div>
                 <dt className="text-[var(--ejo-text-muted)]">Plate</dt>
-                <dd className="mt-0.5 font-medium text-[var(--ejo-text)]">{service.vehicle.plateNumber || '—'}</dd>
+                <dd className="mt-0.5 font-medium text-[var(--ejo-text)]">{vehicleTag(service.vehicle, reveal) || '—'}</dd>
               </div>
               <div>
                 <dt className="text-[var(--ejo-text-muted)]">Chassis / VIN</dt>

@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { FormJumpLink } from '@/components/ui/FormJumpLink';
@@ -252,7 +253,7 @@ export default async function VehicleServicePage({
                     <td data-label="Vehicle" className="px-4 py-3 text-[var(--ejo-text-muted)]">
                       <LoadingLink href={`/workshop/vehicles/${s.vehicle.id}/edit`} className="hover:underline hover:text-[var(--ejo-text)]">
                         {[s.vehicle.make, s.vehicle.model].filter(Boolean).join(' ') || '—'}
-                        {s.vehicle.plateNumber ? ` — ${s.vehicle.plateNumber}` : ''}
+                        {vehicleTag(s.vehicle, reveal) ? ` — ${vehicleTag(s.vehicle, reveal)}` : ''}
                       </LoadingLink>
                     </td>
                     <td data-label="Status" className="px-4 py-3">

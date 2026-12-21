@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { actorLabel } from '@/lib/assist/rules';
@@ -643,7 +644,7 @@ export default async function JobCardDetailPage({
   // "Send on WhatsApp" next to the emails: the message is written here, the colleague sends it from their own phone.
   const workshopContact = await workshopContactFor(jobCard.branchId);
   const asOrganisation = jobCard.customer.customerType === 'ORGANIZATION';
-  const waVehicle = { make: jobCard.vehicle.make, model: jobCard.vehicle.model, plateNumber: jobCard.vehicle.plateNumber };
+  const waVehicle = { make: jobCard.vehicle.make, model: jobCard.vehicle.model, plateNumber: vehicleTag(jobCard.vehicle, reveal) };
   const readyWhatsApp = jobCard.status === 'READY_FOR_COLLECTION'
     ? customerWhatsAppUrl(jobCard.customer, readyForCollectionMessage({ customerName: jobCard.customer.fullName, customerTitle: jobCard.customer.title, customerOrganisation: jobCard.customer.customerType === 'ORGANIZATION', organisation: asOrganisation, vehicle: waVehicle, jobNumber: jobCard.jobNumber, balance: outstanding, onCredit: Boolean(credit?.onCredit), workshop: workshopContact }))
     : null;
@@ -954,7 +955,7 @@ export default async function JobCardDetailPage({
               <div>
                 <dt className="text-[var(--ejo-text-muted)]">Plate</dt>
                 <dd className="mt-0.5 font-medium text-[var(--ejo-text)]">
-                  {jobCard.vehicle.plateNumber || '—'}
+                  {vehicleTag(jobCard.vehicle, reveal) || '—'}
                 </dd>
               </div>
               <div>

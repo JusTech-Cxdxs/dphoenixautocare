@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { allows, guardAnyPage } from '@/lib/authz/server';
@@ -29,13 +30,13 @@ export default async function ReleaseVehiclePage({ params, searchParams }: { par
   return (
     <div className="p-4 sm:p-8">
       <BackLink href="/security/vehicles" label="Back to Vehicles cleared to leave" className="mb-4" />
-      <PageTitle icon="car">{[v.vehicle.make, v.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}{v.vehicle.plateNumber ? ` — ${v.vehicle.plateNumber}` : ''}</PageTitle>
+      <PageTitle icon="car">{[v.vehicle.make, v.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}{vehicleTag(v.vehicle, reveal) ? ` — ${vehicleTag(v.vehicle, reveal)}` : ''}</PageTitle>
       <p className="mb-4 mt-1 text-sm text-[var(--ejo-text-muted)]">Released with {v.number}</p>
       <SecurityNav active="/security/vehicles" />
       {error ? <div className="mb-6 max-w-2xl"><FormFeedbackBanner kind="error" message={error} /></div> : null}
       <div className="grid gap-6 lg:grid-cols-2">
         <dl className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
-          <Row k="Plate" val={v.vehicle.plateNumber} />
+          <Row k="Plate" val={vehicleTag(v.vehicle, reveal)} />
           <Row k="VIN" val={v.vehicle.chassisNumber} />
           <Row k="Odometer" val={v.vehicle.mileage !== null && v.vehicle.mileage !== undefined ? `${v.vehicle.mileage.toLocaleString('en-NG')} km` : null} />
           <Row k="Record" val={`${v.number}${v.cancelled ? ' (handed back)' : ''}`} />

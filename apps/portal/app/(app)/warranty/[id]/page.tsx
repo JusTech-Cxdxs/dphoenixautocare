@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { requireUser } from '@/lib/actions/workshop';
@@ -146,7 +147,7 @@ export default async function WarrantyDetailPage({ params, searchParams }: { par
                     {[w.vehicle.year, w.vehicle.make, w.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}
                   </LoadingLink>
                   <span className="block text-xs text-[var(--ejo-text-muted)]">
-                    {[w.vehicle.plateNumber, w.vehicle.chassisNumber ? `VIN ${w.vehicle.chassisNumber}` : null, w.vehicle.mileage !== null ? `${w.vehicle.mileage.toLocaleString('en-NG')} km last recorded` : null].filter(Boolean).join(' · ')}
+                    {[vehicleTag(w.vehicle, reveal), w.vehicle.chassisNumber ? `VIN ${w.vehicle.chassisNumber}` : null, w.vehicle.mileage !== null ? `${w.vehicle.mileage.toLocaleString('en-NG')} km last recorded` : null].filter(Boolean).join(' · ')}
                   </span>
                 </Field>
               ) : null}

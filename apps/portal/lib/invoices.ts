@@ -149,7 +149,7 @@ export const INVOICE_DOCUMENT_SELECT = {
       id: true, jobNumber: true, branchId: true, mileageAtCheckIn: true,
       payments: { select: { amount: true } },
       refunds: { select: { amount: true } },
-      vehicle: { select: { make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
     },
   },
   customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, phone: true, email: true, address: true, customerType: true, customerCompany: { select: { companyName: true } } } },

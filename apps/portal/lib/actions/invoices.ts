@@ -88,7 +88,7 @@ export async function getReceipt(paymentId: string) {
           estimate: { select: ESTIMATE_RECEIPT_SELECT },
           invoice: { select: INVOICE_RECEIPT_SELECT },
           customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, phone: true, customerType: true, customerCompany: { select: { companyName: true } } } },
-          vehicle: { select: { make: true, model: true, plateNumber: true } },
+          vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
           payments: { select: { id: true, amount: true, recordedAt: true } },
           refunds: { select: { amount: true, recordedAt: true } },
         },

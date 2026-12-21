@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
@@ -59,7 +60,7 @@ export default async function PrintReceiptPage({ params }: { params: Promise<{ i
         <Field label="DATE" value={formatDateTime(new Date(payment.recordedAt))} />
         <Field label="RECEIVED FROM" value={payerName} />
         <Field label="JOB CARD" value={jc.jobNumber} />
-        <Field label="VEHICLE" value={[vehicle, jc.vehicle.plateNumber].filter(Boolean).join(' · ')} />
+        <Field label="VEHICLE" value={[vehicle, vehicleTag(jc.vehicle, reveal)].filter(Boolean).join(' · ')} />
         <Field label="PAID BY" value={payment.method === 'CASH' ? 'Cash' : 'Bank Transfer'} />
         {payment.notes ? <Field label="REFERENCE / NOTE" value={payment.notes} /> : null}
         <Field label="RECEIVED BY" value={payment.recordedBy.fullName} />

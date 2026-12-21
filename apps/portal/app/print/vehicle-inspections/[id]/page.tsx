@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
@@ -146,7 +147,7 @@ export default async function PrintVehicleInspectionPage({
         <Field label="CUSTOMER" value={customerName(service.customer, reveal)} />
         {service.customer.address ? <Field label="CUSTOMER ADDRESS" value={service.customer.address} /> : null}
         <Field label="VEHICLE" value={vehicleSummary} />
-        <Field label="PLATE NO." value={service.vehicle.plateNumber ?? '—'} />
+        <Field label="PLATE NO." value={vehicleTag(service.vehicle, reveal) ?? '—'} />
         <Field label="VIN / CHASSIS" value={service.vehicle.chassisNumber ?? '—'} />
         <Field label="MILEAGE AT CHECK-IN" value={service.odometerAtService != null ? `${service.odometerAtService.toLocaleString('en-NG')} km` : '—'} />
         <Field label="DEPARTMENT" value={service.department?.name ?? '—'} />

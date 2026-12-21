@@ -87,7 +87,7 @@ export async function sendToQc(jobCardId: string): Promise<void> {
   const user = await requireUser();
   const j = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
-    select: { id: true, jobNumber: true, status: true, branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true, vehicle: { select: { make: true, model: true, plateNumber: true } }, branch: { select: { businessUnit: { select: { organisationId: true } } } } },
+    select: { id: true, jobNumber: true, status: true, branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } }, branch: { select: { businessUnit: { select: { organisationId: true } } } } },
   });
   if (!j) throw new QcError(NOT_AVAILABLE);
   const rec = { branchId: j.branchId, assigneeIds: [j.supervisorId, j.assignedTechnicianId], ownerIds: [j.createdById] };
@@ -325,7 +325,7 @@ export async function listQcQueue(): Promise<{ rows: QcQueueRow[]; qcBy: QcBy; m
     where: { branchId: { in: branchIds }, status: 'QUALITY_CHECK' },
     orderBy: { updatedAt: 'asc' },
     take: 100,
-    select: { id: true, jobNumber: true, status: true, updatedAt: true, vehicle: { select: { make: true, model: true, plateNumber: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, qualityCheck: { select: { answers: true, passedAt: true } } },
+    select: { id: true, jobNumber: true, status: true, updatedAt: true, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, qualityCheck: { select: { answers: true, passedAt: true } } },
   });
   return {
     qcBy, mayDo: true,

@@ -9,6 +9,7 @@
  * never the internal line types. On a Job Card, lines covered by warranty,
  * goodwill or the business are never charged, and show what covers them.
  */
+import { titledName } from '@ejo/utils/customer-name';
 import { customerGroupLabel, customerSubtotalRows } from '../estimate-line-types';
 import { invoiceFigures, lineQuantity } from '@ejo/utils/billing';
 import { groupBySection, hasSections } from '@ejo/utils/estimate-sections';
@@ -36,7 +37,7 @@ export const nairaForPdf = (value: number) => `₦${value.toLocaleString('en-NG'
 export const minimumDepositOf = (total: number, depositFraction = 0) => depositOf(total, depositFraction);
 
 type Vehicle = { make: string | null; model: string | null; year?: number | null; plateNumber: string | null; chassisNumber: string | null };
-type Customer = { fullName: string; address: string | null };
+type Customer = { fullName: string; title?: string | null; address: string | null };
 
 const JOB_SERVICES = new Set(['STORE_PART', 'EXTERNAL_PART', 'EXTERNAL_JOB', 'INTERNAL_JOB']);
 export type JobEstimateLine = { type: string; description: string; quantity: unknown; exactQuantity?: unknown; amount: unknown; unitOfMeasure: string | null; billTo?: string | null; discountAmount?: unknown; coveringWarranty?: { warrantyNumber: string } | null; section?: string | null };
@@ -127,7 +128,7 @@ export function jobEstimatePdfProps(p: {
   return {
     ...p.letterhead,
     jobNumber: p.jobNumber,
-    customerName: p.customer.fullName,
+    customerName: titledName(p.customer),
     customerAddress: p.customer.address,
     vehicleDescription,
     plateNumber: p.vehicle.plateNumber,
@@ -195,7 +196,7 @@ export function serviceEstimatePdfProps(p: { letterhead: Letterhead; bank: Bank;
     ...p.letterhead,
     jobNumber: p.serviceNumber,
     referenceLabel: 'VEHICLE SERVICE',
-    customerName: p.customer.fullName,
+    customerName: titledName(p.customer),
     customerAddress: p.customer.address,
     vehicleDescription: serviceVehicle(p.vehicle),
     plateNumber: p.vehicle.plateNumber,

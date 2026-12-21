@@ -429,7 +429,7 @@ export default async function PartDetailPage({
                                   ) : (
                                     <span className="font-medium">no Goods Receipt on record</span>
                                   )}{' '}
-                                  — {owner ? <CustomerLink id={owner.id} name={owner.fullName} canView={canSeeCustomers} /> : '—'}
+                                  — {owner ? <CustomerLink id={owner.id} name={customerName(owner, reveal)} canView={canSeeCustomers} /> : '—'}
                                 </span>
                                 <span className="shrink-0"><IssuedToLinks slip={slip} /></span>
                               </div>

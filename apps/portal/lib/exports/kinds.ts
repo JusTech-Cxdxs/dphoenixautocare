@@ -325,7 +325,7 @@ const jobCards: ExportKind = {
     const type = p.type === 'PASSENGER' || p.type === 'COMMERCIAL' ? p.type : undefined;
     const outcome = parseOutcomeFilter(p.outcome);
     const where: Prisma.JobCardWhereInput = { AND: [reach as Prisma.JobCardWhereInput, jobSearch(p.q?.trim()), type ? { vehicle: { vehicleType: type } } : {}] };
-    for await (const { rows: b, next } of blocks((c) => prisma.jobCard.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], ...page(c), include: { branch: { select: { name: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, externalId: true } }, vehicle: { select: { plateNumber: true, chassisNumber: true, make: true, model: true } }, assignedTechnician: { select: { fullName: true } } } }), from)) {
+    for await (const { rows: b, next } of blocks((c) => prisma.jobCard.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], ...page(c), include: { branch: { select: { name: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, externalId: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, chassisNumber: true, make: true, model: true } }, assignedTechnician: { select: { fullName: true } } } }), from)) {
       const out = await getJobCardOutcomes(b.map((r) => r.id));
       const rows = b.map((r) => ({ ...r, outcome: out[r.id] ? words(out[r.id]!.outcome) : null, _o: out[r.id] }));
       yield { next, rows: outcome ? rows.filter((r) => r._o && matchesOutcomeFilter(outcome, r._o.outcome, r._o.refund)) : rows };
@@ -375,7 +375,7 @@ const estimates: ExportKind = {
         id: true, jobNumber: true, createdAt: true, mileageAtCheckIn: true,
         branch: JOB_CARD_BILLING_SELECT.branch,
         customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, customerCompany: { select: { companyName: true } } } },
-        vehicle: { select: { plateNumber: true, make: true, model: true } },
+        vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, make: true, model: true } },
         estimate: { select: { status: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerDeclinedAt: true, lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, billTo: true, discountAmount: true } } } },
       },
     }), from)) {
@@ -421,7 +421,7 @@ const services: ExportKind = {
     const q = p.q?.trim();
     const outcome = parseOutcomeFilter(p.outcome);
     const where: Prisma.VehicleServiceWhereInput = { AND: [reach as Prisma.VehicleServiceWhereInput, type ? { vehicle: { vehicleType: type } } : {}, q ? { OR: [{ serviceNumber: { contains: q, mode: 'insensitive' } }, { customer: { fullName: { contains: q, mode: 'insensitive' } } }, { vehicle: { plateNumber: { contains: q, mode: 'insensitive' } } }, { vehicle: { chassisNumber: { contains: q, mode: 'insensitive' } } }, { assignedTechnician: { fullName: { contains: q, mode: 'insensitive' } } }] } : {}] };
-    for await (const { rows: b, next } of blocks((c) => prisma.vehicleService.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], ...page(c), include: { branch: { select: { name: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, externalId: true } }, vehicle: { select: { plateNumber: true, chassisNumber: true } }, escalatedToJobCard: { select: { jobNumber: true } } } }), from)) {
+    for await (const { rows: b, next } of blocks((c) => prisma.vehicleService.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], ...page(c), include: { branch: { select: { name: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, externalId: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, chassisNumber: true } }, escalatedToJobCard: { select: { jobNumber: true } } } }), from)) {
       const out = await getVehicleServiceOutcomes(b.map((r) => r.id));
       const rows = b.map((r) => ({ ...r, outcome: out[r.id] ? words(out[r.id]!.outcome) : null, _o: out[r.id] }));
       yield { next, rows: outcome ? rows.filter((r) => r._o && matchesOutcomeFilter(outcome, r._o.outcome, r._o.refund)) : rows };
@@ -453,7 +453,7 @@ const warranties: ExportKind = {
     const fence = await orgWhere();
     const reminderDue = filter === 'reminder' ? new Set(await listWarrantyIdsWithReminderDue()) : null;
     const where: Prisma.WarrantyWhereInput = { customer: fence, ...(q ? { OR: [{ warrantyNumber: { contains: q, mode: 'insensitive' } }, { subjectDescription: { contains: q, mode: 'insensitive' } }, { customer: { fullName: { contains: q, mode: 'insensitive' } } }, { vehicle: { plateNumber: { contains: q, mode: 'insensitive' } } }, { vehicle: { chassisNumber: { contains: q, mode: 'insensitive' } } }] } : {}) };
-    for await (const { rows: b, next } of blocks((c) => prisma.warranty.findMany({ where, orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }], ...page(c), include: { customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { plateNumber: true, chassisNumber: true, mileage: true } } } }), from)) {
+    for await (const { rows: b, next } of blocks((c) => prisma.warranty.findMany({ where, orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }], ...page(c), include: { customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, chassisNumber: true, mileage: true } } } }), from)) {
       const rows = b.map((w) => ({ ...w, cov: warrantyCoverage(w as never, w.vehicle?.mileage ?? null) }));
       yield { next, rows: rows.filter((r) => warrantyMatchesFilter(filter, { kind: r.kind, state: r.cov.state, reminderDue: reminderDue?.has(r.id) ?? false })) };
     }
@@ -539,7 +539,7 @@ const invoices: ExportKind = {
       include: {
         branch: { select: { name: true } }, issuedBy: { select: { fullName: true } },
         customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, externalId: true, customerCompany: { select: { companyName: true } } } },
-        jobCard: { select: { jobNumber: true, vehicle: { select: { plateNumber: true, chassisNumber: true, make: true, model: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } },
+        jobCard: { select: { jobNumber: true, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, chassisNumber: true, make: true, model: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } },
       },
     }), from)) {
       const rows = b.map((r) => {

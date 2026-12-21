@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
@@ -56,7 +57,7 @@ export default async function PrintReleasePage({ params }: { params: Promise<{ i
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px 18px', marginTop: '14px' }}>
         <Field label="CUSTOMER (OWNER)" value={customerName(v.customer, reveal)} />
         <Field label="VEHICLE" value={v.vehicle.description} />
-        <Field label="REGISTRATION NO." value={v.vehicle.plateNumber ?? ''} />
+        <Field label="REGISTRATION NO." value={vehicleTag(v.vehicle, reveal) ?? ''} />
         <Field label="VIN" value={v.vehicle.chassisNumber ?? ''} />
         <Field label="MILEAGE IN / OUT (KM)" value={`${v.mileageIn != null ? v.mileageIn.toLocaleString('en-NG') : '—'} / ${v.mileageOut != null ? v.mileageOut.toLocaleString('en-NG') : '—'}`} />
         <Field label="TECHNICIAN" value={v.technician ?? ''} />

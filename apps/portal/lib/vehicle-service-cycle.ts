@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { prisma, type Prisma } from '@ejo/database';
@@ -289,7 +290,7 @@ async function historyAnchors(scope: ServiceScope, skip: Set<string>) {
   for (const j of jobs) if (j.vehicleId && !skip.has(j.vehicleId) && !latest.has(j.vehicleId)) latest.set(j.vehicleId, j);
   if (!latest.size) return [];
   const [vehicles, orgs] = await Promise.all([
-    prisma.customerVehicle.findMany({ where: { id: { in: [...latest.keys()] } }, select: { id: true, make: true, model: true, year: true, plateNumber: true, mileage: true, vehicleType: true, serviceIntervalKm: true, serviceIntervalDays: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, id: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } } } }),
+    prisma.customerVehicle.findMany({ where: { id: { in: [...latest.keys()] } }, select: { id: true, workshopNumber: true, isPrivate: true, make: true, model: true, year: true, plateNumber: true, mileage: true, vehicleType: true, serviceIntervalKm: true, serviceIntervalDays: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, id: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } } } }),
     prisma.organisation.findMany({ where: { id: { in: [...new Set([...latest.values()].map((j) => j.organisationId))] } }, select: { id: true, primaryServiceIntervalKm: true, primaryServiceIntervalDays: true } }),
   ]);
   const orgOf = new Map(orgs.map((o) => [o.id, o]));
@@ -304,7 +305,7 @@ async function historyAnchors(scope: ServiceScope, skip: Set<string>) {
     out.push({
       id: `hist:${j.id}`, vehicleId, serviceNumber: `${j.jobNumber} (${featureOn('sap') ? 'SAP, ' : ''}before EJO)`, attendedAt: j.attendedAt,
       primaryServiceDate: cycle.primaryServiceDate, primaryServiceMileage: cycle.primaryServiceMileage, nextServiceDueOdometer: cycle.nextServiceDueOdometer, nextServiceDueDate: cycle.nextServiceDueDate,
-      customer: v.customer, vehicle: { make: v.make, model: v.model, year: v.year, plateNumber: v.plateNumber, mileage: v.mileage, vehicleType: v.vehicleType }, escalatedToJobCard: null,
+      customer: v.customer, vehicle: { make: v.make, model: v.model, year: v.year, plateNumber: v.plateNumber, workshopNumber: v.workshopNumber, isPrivate: v.isPrivate, mileage: v.mileage, vehicleType: v.vehicleType }, escalatedToJobCard: null,
     });
   }
   return out;
@@ -389,7 +390,7 @@ async function jobCardAnchors(scope: ServiceScope) {
       checkedOutAt: true,
       serviceAttendedAt: true,
       customer: { select: { title: true, isPrivate: true, privateNumber: true, id: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
-      vehicle: { select: { make: true, model: true, year: true, plateNumber: true, mileage: true, vehicleType: true, serviceIntervalKm: true, serviceIntervalDays: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, plateNumber: true, mileage: true, vehicleType: true, serviceIntervalKm: true, serviceIntervalDays: true } },
       branch: CYCLE_SOURCE_SELECT.branch,
     },
   });
@@ -407,7 +408,7 @@ async function jobCardAnchors(scope: ServiceScope) {
     out.push({
       id: `jc:${j.id}`, vehicleId: j.vehicleId, serviceNumber: j.jobNumber, attendedAt: j.serviceAttendedAt,
       primaryServiceDate: cycle.primaryServiceDate as Date | null, primaryServiceMileage: cycle.primaryServiceMileage, nextServiceDueOdometer: cycle.nextServiceDueOdometer, nextServiceDueDate: cycle.nextServiceDueDate,
-      customer: j.customer, vehicle: { make: v.make, model: v.model, year: v.year, plateNumber: v.plateNumber, mileage: v.mileage, vehicleType: v.vehicleType }, escalatedToJobCard: null,
+      customer: j.customer, vehicle: { make: v.make, model: v.model, year: v.year, plateNumber: v.plateNumber, workshopNumber: v.workshopNumber, isPrivate: v.isPrivate, mileage: v.mileage, vehicleType: v.vehicleType }, escalatedToJobCard: null,
     });
   }
   return out;
@@ -450,7 +451,7 @@ export async function loadServiceTracking(scope: ServiceScope = {}): Promise<Tra
       nextServiceDueOdometer: true,
       nextServiceDueDate: true,
       customer: { select: { title: true, isPrivate: true, privateNumber: true, id: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
-      vehicle: { select: { make: true, model: true, year: true, plateNumber: true, mileage: true, vehicleType: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, plateNumber: true, mileage: true, vehicleType: true } },
       escalatedToJobCard: { select: { id: true, jobNumber: true } },
     },
   });
@@ -495,7 +496,7 @@ export async function loadServiceTracking(scope: ServiceScope = {}): Promise<Tra
       vehicleType: (s.vehicle.vehicleType as 'PASSENGER' | 'COMMERCIAL' | null) ?? null,
       lapsed,
       vehicleDescription: [s.vehicle.year, s.vehicle.make, s.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
-      plateNumber: s.vehicle.plateNumber,
+      plateNumber: vehicleTag(s.vehicle, reveal),
       currentMileage: s.vehicle.mileage,
       customerId: s.customer.id,
       customerName: customerName(s.customer, reveal),

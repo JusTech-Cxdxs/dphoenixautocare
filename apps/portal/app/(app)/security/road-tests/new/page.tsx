@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
@@ -31,9 +32,9 @@ export default async function NewRoadTestPage({ searchParams }: { searchParams: 
     notFound();
   }
   const rec = jobCardId
-    ? await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { jobNumber: true, vehicle: { select: { make: true, model: true, plateNumber: true, mileage: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } }).then((j) => j && { number: j.jobNumber, vehicle: j.vehicle, customer: customerName(j.customer, reveal), back: `/workshop/job-cards/${jobCardId}` })
+    ? await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { jobNumber: true, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true, mileage: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } }).then((j) => j && { number: j.jobNumber, vehicle: j.vehicle, customer: customerName(j.customer, reveal), back: `/workshop/job-cards/${jobCardId}` })
     : vehicleServiceId
-      ? await prisma.vehicleService.findUnique({ where: { id: vehicleServiceId }, select: { serviceNumber: true, vehicle: { select: { make: true, model: true, plateNumber: true, mileage: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } }).then((v) => v && { number: v.serviceNumber, vehicle: v.vehicle, customer: customerName(v.customer, reveal), back: `/workshop/vehicle-service/${vehicleServiceId}` })
+      ? await prisma.vehicleService.findUnique({ where: { id: vehicleServiceId }, select: { serviceNumber: true, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true, mileage: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } }).then((v) => v && { number: v.serviceNumber, vehicle: v.vehicle, customer: customerName(v.customer, reveal), back: `/workshop/vehicle-service/${vehicleServiceId}` })
       : null;
   if (!rec) notFound();
   const input = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
@@ -44,7 +45,7 @@ export default async function NewRoadTestPage({ searchParams }: { searchParams: 
         icon="road"
         back={{ href: rec.back, label: <>Back to {rec.number}</> }}
         title="Request a road test"
-        description={<>{rec.number} · {[rec.vehicle.make, rec.vehicle.model].filter(Boolean).join(' ')}{rec.vehicle.plateNumber ? ` — ${rec.vehicle.plateNumber}` : ''} · {rec.customer}{rec.vehicle.mileage !== null ? ` · last odometer ${rec.vehicle.mileage.toLocaleString('en-NG')} km` : ''}</>}
+        description={<>{rec.number} · {[rec.vehicle.make, rec.vehicle.model].filter(Boolean).join(' ')}{vehicleTag(rec.vehicle, reveal) ? ` — ${vehicleTag(rec.vehicle, reveal)}` : ''} · {rec.customer}{rec.vehicle.mileage !== null ? ` · last odometer ${rec.vehicle.mileage.toLocaleString('en-NG')} km` : ''}</>}
       />
       <SecurityNav active="/security/road-tests" />
       {error ? <div className="mb-6 max-w-2xl"><FormFeedbackBanner kind="error" message={error} /></div> : null}

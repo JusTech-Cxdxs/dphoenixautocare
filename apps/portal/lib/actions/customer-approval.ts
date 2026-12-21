@@ -1,5 +1,6 @@
 'use server';
 
+import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { prisma, JobCardStatus } from '@ejo/database';
 import { allows, authorizeOnJobCard, refuse, refuseDuringAssist } from '@/lib/authz/server';
 import { claimed, lockExisting } from '@/lib/integrity';
@@ -44,7 +45,7 @@ async function waitingJobCard(jobCardId: string) {
       id: true, branchId: true, status: true, jobNumber: true, createdById: true, supervisorId: true, assignedTechnicianId: true, customerId: true,
       branch: { select: { businessUnit: { select: { organisationId: true, organisation: { select: BILLING_SETTINGS_SELECT } } } } },
       customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       estimate: { select: { id: true, status: true, customerNotifiedAt: true, customerApprovedAt: true, customerApprovedVia: true, customerApprovedByStaffId: true, ...ESTIMATE_TOTALS_SELECT } },
     },
   });
@@ -136,7 +137,7 @@ export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith
     notice: {
       subject: `Customer approved the estimate — Job Card ${jc.jobNumber}`,
       heading: 'The customer approved the estimate',
-      intro: `${jc.customer.fullName} approved the estimate on Job Card ${jc.jobNumber} ${how}.`,
+      intro: `${customerNameForStaffText(jc.customer)} approved the estimate on Job Card ${jc.jobNumber} ${how}.`,
       facts: [['Job Card', jc.jobNumber], ['Spoke with', who]],
       next: workStarted ? 'The Job Card is In Progress: the work can start.' : 'The work starts once the deposit is recorded under Payments.',
       status: { label: 'Approved', tone: 'success' },

@@ -1,5 +1,6 @@
 'use server';
 
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
@@ -957,7 +958,7 @@ async function listCancelledAwaitingHandBack(branchId: string, search?: string):
       serviceNumber: true,
       cancelledAt: true,
       customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } },
-      vehicle: { select: { id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
       payments: { select: { amount: true } },
       refunds: { select: { amount: true } },
     },
@@ -989,7 +990,7 @@ async function listCancelledAwaitingHandBack(branchId: string, search?: string):
       customerId: x.customer.id,
       customerName: customerName(x.customer, reveal),
       vehicleDescription: [x.vehicle.make, x.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
-      plateNumber: x.vehicle.plateNumber,
+      plateNumber: vehicleTag(x.vehicle, reveal),
       cancelledAt,
       daysElapsed,
       graceWorkingDays: CANCELLED_HAND_BACK_GRACE_WORKING_DAYS,
@@ -1038,7 +1039,7 @@ async function listVehicleServicesByStatuses(branchId: string, statuses: string[
       completedAt: true,
       readyForCollectionAt: true,
       customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } },
-      vehicle: { select: { id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
     },
   });
   // Ready-for-Collection deadline in working days (as for Job Cards), plus
@@ -1088,7 +1089,7 @@ async function listVehicleServicesByStatuses(branchId: string, statuses: string[
         : undefined,
     customerId: s.customer.id,
     customerName: customerName(s.customer, reveal),
-    vehicleDescription: [s.vehicle.make, s.vehicle.model].filter(Boolean).join(' ') || s.vehicle.plateNumber || 'Vehicle',
+    vehicleDescription: [s.vehicle.make, s.vehicle.model].filter(Boolean).join(' ') || vehicleTag(s.vehicle, reveal) || 'Vehicle',
   }));
 }
 
@@ -1128,7 +1129,7 @@ export async function listVehicleServices(branchId: string, search?: string, veh
       escalatedToJobCard: { select: { id: true, jobNumber: true } },
       customerId: true,
       customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
-      vehicle: { select: { id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
     },
   });
 }

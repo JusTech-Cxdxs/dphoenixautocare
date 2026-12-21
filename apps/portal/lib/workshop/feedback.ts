@@ -27,7 +27,7 @@ export async function sendDueFeedbackRequests(now = new Date()): Promise<{ sent:
     take: 50,
     select: {
       id: true, feedbackToken: true,
-      jobCard: { select: { id: true, jobNumber: true, customerId: true, branch: { select: { name: true, businessUnit: { select: { organisation: { select: { name: true } } } } } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } }, vehicle: { select: { make: true, model: true, plateNumber: true } } } },
+      jobCard: { select: { id: true, jobNumber: true, customerId: true, branch: { select: { name: true, businessUnit: { select: { organisation: { select: { name: true } } } } } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } } } },
     },
   });
   let sent = 0;

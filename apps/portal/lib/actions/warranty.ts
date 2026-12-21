@@ -593,7 +593,7 @@ export async function issuePartWarrantiesForSlip(slipId: string): Promise<{ issu
 
 const LIST_INCLUDE = {
   customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } },
-  vehicle: { select: { id: true, make: true, model: true, plateNumber: true, chassisNumber: true, mileage: true, vehicleType: true } },
+  vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, chassisNumber: true, mileage: true, vehicleType: true } },
   policy: { select: { id: true, code: true, name: true, isSample: true } },
   provider: { select: { id: true, name: true } },
   jobCard: { select: { id: true, jobNumber: true } },
@@ -653,7 +653,7 @@ export async function getWarranty(id: string) {
     include: {
       ...LIST_INCLUDE,
       customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true, email: true, phone: true, address: true } },
-      vehicle: { select: { id: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true, engineNumber: true, mileage: true, vehicleType: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true, engineNumber: true, mileage: true, vehicleType: true } },
       policy: { select: { id: true, code: true, name: true, isSample: true, durationMonths: true, durationUnit: true, distanceLimit: true, coversParts: true, coversLabour: true, defaultRemedy: true } },
       provider: { select: { id: true, name: true, type: true, contactName: true, email: true, phone: true, claimSubmissionDays: true, partRetentionDays: true } },
       jobCard: { select: { id: true, jobNumber: true, branch: true } },
@@ -1416,7 +1416,7 @@ export async function getPartWarrantyTrace(partId: string) {
     select: {
       id: true, warrantyNumber: true, status: true, startsAt: true, endsAt: true, startReading: true, distanceLimit: true, statusReason: true, quantity: true, issuedAt: true,
       customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } },
-      vehicle: { select: { id: true, make: true, model: true, plateNumber: true, mileage: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, mileage: true } },
       jobCard: { select: { id: true, jobNumber: true } },
       vehicleService: { select: { id: true, serviceNumber: true } },
       partSerial: { select: { serialNumber: true, goodsReceiptLine: { select: { goodsReceipt: { select: { id: true, referenceNumber: true } } } } } },

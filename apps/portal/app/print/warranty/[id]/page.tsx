@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
@@ -76,7 +77,7 @@ export default async function PrintWarrantyPage({ params, searchParams }: { para
         <Field label="WARRANTY TYPE" value={w.kind === 'ASSET' ? 'Vehicle warranty' : 'Part warranty'} />
         <Field label="COVERS" value={w.subjectDescription} />
         <Field label="PROVIDER" value={w.provider.name} />
-        {vehicle ? <Field label="VEHICLE" value={`${vehicle}${w.vehicle?.plateNumber ? ` — ${w.vehicle.plateNumber}` : ''}`} /> : null}
+        {vehicle ? <Field label="VEHICLE" value={`${vehicle}${vehicleTag(w.vehicle, reveal) ? ` — ${vehicleTag(w.vehicle, reveal)}` : ''}`} /> : null}
         {w.vehicle?.chassisNumber ? <Field label="VIN" value={w.vehicle.chassisNumber} /> : null}
         {w.partSerial ? <Field label="SERIAL NUMBER" value={w.partSerial.serialNumber} /> : null}
         <Field label="POLICY" value={`${w.policy.name} (${w.policy.code})`} />

@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { portalConfig } from '@/lib/site-config';
 import { notFound } from 'next/navigation';
 import { getRoadTest } from '@/lib/actions/security';
@@ -11,6 +13,7 @@ import { orNotFound } from '@/lib/or-not-found';
 /** Road Test Permit — Organisation copy (gate file) or Driver copy (kept in
  * the vehicle while out). */
 export default async function RoadTestPrint({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ variant?: string }> }) {
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrg = variant !== 'client';
@@ -24,7 +27,7 @@ export default async function RoadTestPrint({ params, searchParams }: { params: 
       <PassSheet copyLabel={isOrg ? 'Organisation copy' : 'Driver copy'} orgName={org?.name ?? portalConfig.organisationName} subName={r.branch.name} title="ROAD TEST PERMIT" note={isOrg ? undefined : 'Keep this permit in the vehicle during the road test and return through the gate by the expected time.'}>
         <div style={{ textAlign: 'center', fontWeight: 700, fontSize: '1.2em', marginBottom: '4px' }}>{r.permitNumber}{valid ? '' : ` — NOT VALID (${ROAD_TEST_STATUS_LABEL[r.status]})`}</div>
         <PassLine label="Vehicle" value={[r.vehicle.make, r.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'} />
-        <PassLine label="Plate" value={r.vehicle.plateNumber} />
+        <PassLine label="Plate" value={vehicleTag(r.vehicle, reveal)} />
         <PassLine label="Record" value={r.jobCard?.jobNumber ?? r.vehicleService?.serviceNumber ?? null} />
         <PassLine label="Driver" value={r.driver.fullName} />
         <PassLine label="Checking" value={r.purpose} />

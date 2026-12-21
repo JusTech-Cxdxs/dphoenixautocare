@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
@@ -58,7 +59,7 @@ export default async function CheckInPage({ params, searchParams }: { params: Pr
       emailLocked: hasEmail(checkIn.customer.email), phone: checkIn.customer.phone ?? '', altPhone: checkIn.customer.altPhone ?? '',
     },
     vehicle: {
-      plateNumber: checkIn.vehicle.plateNumber ?? '', makeModel: [checkIn.vehicle.make, checkIn.vehicle.model].filter(Boolean).join(' '),
+      plateNumber: vehicleTag(checkIn.vehicle, reveal) ?? '', makeModel: [checkIn.vehicle.make, checkIn.vehicle.model].filter(Boolean).join(' '),
       year: checkIn.vehicle.year ? String(checkIn.vehicle.year) : '', chassisNumber: checkIn.vehicle.chassisNumber ?? '',
       odometer: checkIn.mileageAtCheckIn != null ? String(checkIn.mileageAtCheckIn) : '', colour: checkIn.vehicle.colour ?? '', engineCapacity: checkIn.vehicle.engineCapacity ?? '',
     },
@@ -88,7 +89,7 @@ export default async function CheckInPage({ params, searchParams }: { params: Pr
         </div>
       </div>
       <p className="mb-5 text-sm text-[var(--ejo-text-muted)]">
-        Job Card {jobCard.jobNumber} · {checkIn.vehicle.plateNumber || 'No plate'} · {customerName(checkIn.customer, reveal)}
+        Job Card {jobCard.jobNumber} · {vehicleTag(checkIn.vehicle, reveal) || 'No plate'} · {customerName(checkIn.customer, reveal)}
       </p>
 
       {error ? <div className="mb-4"><FormFeedbackBanner kind="error" message={error} /></div> : null}

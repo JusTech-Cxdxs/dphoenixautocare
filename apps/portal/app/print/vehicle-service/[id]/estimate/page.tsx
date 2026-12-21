@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
@@ -60,7 +61,7 @@ export default async function PrintVehicleServiceEstimatePage({
       customer={{ name: customerName(service.customer, reveal), address: service.customer.address, phone: service.customer.phone, email: service.customer.email }}
       vehicle={{
         summary: [service.vehicle.year, service.vehicle.make, service.vehicle.model, service.vehicle.engineType].filter(Boolean).join(' ') || 'No vehicle details on file',
-        plateNumber: service.vehicle.plateNumber,
+        plateNumber: vehicleTag(service.vehicle, reveal),
         chassisNumber: service.vehicle.chassisNumber,
         mileageKm: service.odometerAtService,
       }}
@@ -106,7 +107,7 @@ export default async function PrintVehicleServiceEstimatePage({
         .sort((a: (typeof auditTrail)[number], b: (typeof auditTrail)[number]) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())}
       bank={await bankDetailsFor(service.branchId)}
       minimumDepositFraction={depositFractionFor(organisation, service.customer.customerType)}
-      paymentReference={[service.serviceNumber, vehicleDescription, service.vehicle.plateNumber].filter(Boolean).join(' — ')}
+      paymentReference={[service.serviceNumber, vehicleDescription, vehicleTag(service.vehicle, reveal)].filter(Boolean).join(' — ')}
     />
   );
 }

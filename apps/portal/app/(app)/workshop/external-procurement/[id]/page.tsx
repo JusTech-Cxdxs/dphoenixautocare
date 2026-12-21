@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
@@ -162,7 +163,7 @@ export default async function ExternalProcurementDetailPage({
           </div>
           <div>
             <dt className="text-xs text-[var(--ejo-text-muted)]">Plate No.</dt>
-            <dd className="text-sm font-medium text-[var(--ejo-text)]">{request.jobCard.vehicle.plateNumber ?? '—'}</dd>
+            <dd className="text-sm font-medium text-[var(--ejo-text)]">{vehicleTag(request.jobCard.vehicle, reveal) ?? '—'}</dd>
           </div>
           <div>
             <dt className="text-xs text-[var(--ejo-text-muted)]">VIN / Chassis</dt>

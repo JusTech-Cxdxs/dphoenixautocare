@@ -55,7 +55,7 @@ const MORE_PAGES: (SearchHit & { needs?: PermissionKey[]; module?: string; featu
 
 type Text = { startsWith?: string; contains?: string; mode?: 'insensitive' };
 type Where = Record<string, unknown>;
-/** "customerName(customer, reveal)" + filter → { customer: { fullName: filter } }; "people.some.name" works the same way. */
+/** "customer.fullName" + filter → { customer: { fullName: filter } }; "people.some.name" works the same way. */
 const at = (path: string, f: Text): Where => path.split('.').reduceRight<unknown>((inner, key) => ({ [key]: inner }), f) as Where;
 
 /** What one table can be searched by. */
@@ -183,10 +183,10 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
   const newest = { createdAt: 'desc' } as const;
 
   const [jcs, svs, prs, eprs, grns, refunds, invoices, receipts, creditNotes, warranties, claims, visits, passes, exits, tests, incidents, deliveries, contractors, appts, broadcasts, tickets, imports, exportJobs, dataRequests, pdis, kits, shipments, defects, audits, vehicles, customers, parts, policies, providers, rooms, branches, departments, staff] = await Promise.all([
-    find(jobReach, { numbers: [['JC', 'jobNumber']], text: ['customerName(customer, reveal)'], codes: ['vehicle.plateNumber'], phones: ['customer.phone'] },
-      (w) => prisma.jobCard.findMany({ where: W<Prisma.JobCardWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, jobNumber: true, status: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { plateNumber: true } } } })),
-    find(jobReach, { numbers: [['SV', 'serviceNumber']], text: ['customerName(customer, reveal)'], codes: ['vehicle.plateNumber'], phones: ['customer.phone'] },
-      (w) => prisma.vehicleService.findMany({ where: W<Prisma.VehicleServiceWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, serviceNumber: true, status: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { plateNumber: true } } } })),
+    find(jobReach, { numbers: [['JC', 'jobNumber']], text: ['customer.fullName'], codes: ['vehicle.plateNumber'], phones: ['customer.phone'] },
+      (w) => prisma.jobCard.findMany({ where: W<Prisma.JobCardWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, jobNumber: true, status: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true } } } })),
+    find(jobReach, { numbers: [['SV', 'serviceNumber']], text: ['customer.fullName'], codes: ['vehicle.plateNumber'], phones: ['customer.phone'] },
+      (w) => prisma.vehicleService.findMany({ where: W<Prisma.VehicleServiceWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, serviceNumber: true, status: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true } } } })),
     find(prsReach, { numbers: [['PRS', 'referenceNumber']] },
       (w) => prisma.partRequestSlip.findMany({ where: W<Prisma.PartRequestSlipWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, referenceNumber: true, status: true, jobCard: { select: { jobNumber: true } }, vehicleService: { select: { serviceNumber: true } } } })),
     find(eprReach, { numbers: [['EPR', 'referenceNumber']], text: ['description'] },
@@ -203,18 +203,18 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
     // Stage 4: credit notes, within reach of their invoice's Job Card.
     find(jobReach && { invoice: { jobCard: jobReach } }, { numbers: [['CN', 'creditNoteNumber']] },
       (w) => prisma.creditNote.findMany({ where: W<Prisma.CreditNoteWhereInput>(w), take, orderBy: { requestedAt: 'desc' }, select: { creditNoteNumber: true, amount: true, invoice: { select: { invoiceNumber: true, branchId: true, jobCard: { select: { id: true, jobNumber: true } } } } } })),
-    find(canWarranty && { customer: mineOrg }, { numbers: [['WR', 'warrantyNumber']], text: ['subjectDescription', 'customerName(customer, reveal)'], codes: ['vehicle.plateNumber'] },
+    find(canWarranty && { customer: mineOrg }, { numbers: [['WR', 'warrantyNumber']], text: ['subjectDescription', 'customer.fullName'], codes: ['vehicle.plateNumber'] },
       (w) => prisma.warranty.findMany({ where: W<Prisma.WarrantyWhereInput>(w), take, orderBy: newest, select: { id: true, warrantyNumber: true, subjectDescription: true } })),
-    find(canWarranty && { customer: mineOrg }, { numbers: [['WC', 'claimNumber']], text: ['customerName(customer, reveal)', 'causalPart'], codes: ['causalPartNumber', 'providerReference'] },
+    find(canWarranty && { customer: mineOrg }, { numbers: [['WC', 'claimNumber']], text: ['customer.fullName', 'causalPart'], codes: ['causalPartNumber', 'providerReference'] },
       (w) => prisma.warrantyClaim.findMany({ where: W<Prisma.WarrantyClaimWhereInput>(w), take, orderBy: newest, select: { id: true, claimNumber: true, status: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } })),
     find(visitReach, { numbers: [['VIS', 'visitNumber'], ['VP', 'passNumber']], text: ['visitorName', 'company'], codes: ['vehiclePlate'], phones: ['phone'] },
       (w) => prisma.visit.findMany({ where: W<Prisma.VisitWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, hostUserId: true, visitNumber: true, passNumber: true, visitorName: true, company: true } })),
     find(passReach, { numbers: [['EP', 'passNumber']], text: ['reason', 'people.some.name'] },
       (w) => prisma.exitPass.findMany({ where: W<Prisma.ExitPassWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, requestedById: true, people: { select: { userId: true } }, passNumber: true, status: true, requestedBy: { select: { fullName: true } } } })),
     find(securityReach, { numbers: [['VX', 'exitNumber']], text: ['driverName'], codes: ['vehicle.plateNumber'] },
-      (w) => prisma.vehicleGateExit.findMany({ where: W<Prisma.VehicleGateExitWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, exitNumber: true, vehicle: { select: { make: true, model: true, plateNumber: true } } } })),
+      (w) => prisma.vehicleGateExit.findMany({ where: W<Prisma.VehicleGateExitWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, exitNumber: true, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } } } })),
     find(roadTestReach, { numbers: [['RT', 'permitNumber']], text: ['purpose'], codes: ['vehicle.plateNumber'] },
-      (w) => prisma.roadTestPermit.findMany({ where: W<Prisma.RoadTestPermitWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, permitNumber: true, status: true, vehicle: { select: { plateNumber: true } } } })),
+      (w) => prisma.roadTestPermit.findMany({ where: W<Prisma.RoadTestPermitWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, permitNumber: true, status: true, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true } } } })),
     find(securityReach, { numbers: [['INC', 'incidentNumber']], text: ['type', 'location'], codes: ['vehiclePlate'] },
       (w) => prisma.securityIncident.findMany({ where: W<Prisma.SecurityIncidentWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, incidentNumber: true, type: true } })),
     find(deliveryReach, { numbers: [['DLV', 'deliveryNumber']], text: ['supplierName', 'driverName'], codes: ['reference', 'vehiclePlate'], phones: ['driverPhone'] },
@@ -403,7 +403,7 @@ async function sapNumberHits(q: string, ctx: { mineOrg: Where; sameOrg: Where; c
     ctx.canWorkshop ? prisma.jobCard.findMany({
       where: { customer: ctx.mineOrg as Prisma.CustomerWhereInput, externalId: ext },
       orderBy: { createdAt: 'desc' }, take: 10,
-      select: { id: true, jobNumber: true, externalId: true, externalSource: true, status: true, branchId: true, vehicle: { select: { plateNumber: true, make: true, model: true } } },
+      select: { id: true, jobNumber: true, externalId: true, externalSource: true, status: true, branchId: true, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, make: true, model: true } } },
     }).catch(() => []) : [],
     // Warranties and open claims brought in at the cut-over (P6), by the number they had before EJO.
     ctx.canWarranty ? prisma.warranty.findMany({
@@ -417,7 +417,7 @@ async function sapNumberHits(q: string, ctx: { mineOrg: Where; sameOrg: Where; c
     // Services and bookings brought in at the cut-over (P6b), by their old number.
     ctx.canWorkshop ? prisma.vehicleService.findMany({
       where: { customer: ctx.mineOrg as Prisma.CustomerWhereInput, externalId: ext }, orderBy: { createdAt: 'desc' }, take,
-      select: { id: true, serviceNumber: true, externalId: true, externalSource: true, status: true, branchId: true, bookedFor: true, vehicle: { select: { plateNumber: true, make: true, model: true } } },
+      select: { id: true, serviceNumber: true, externalId: true, externalSource: true, status: true, branchId: true, bookedFor: true, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, make: true, model: true } } },
     }).catch(() => []) : [],
     // Colleagues brought in from SAP HR (P7), by their personnel number — for those who manage people.
     ctx.canUsers ? prisma.user.findMany({ where: { ...(ctx.sameOrg as Prisma.UserWhereInput), externalId: ext }, take, select: { id: true, fullName: true, email: true, employeeId: true, externalId: true, externalSource: true } }).catch(() => []) : [],

@@ -45,7 +45,7 @@ const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDi
 export type ReleaseView = {
   jobCardId: string; jobNumber: string; status: string;
   customer: CustomerNameFields & { phone: string | null };
-  vehicle: { description: string; plateNumber: string | null; chassisNumber: string | null };
+  vehicle: { description: string; plateNumber: string | null; workshopNumber: string | null; isPrivate: boolean; chassisNumber: string | null };
   technician: string | null; examinedBy: string | null;
   mileageIn: number | null; mileageOut: number | null; roadTestKm: number | null; roadTestPerformed: boolean | null; roadTestNotPerformedReason: string | null;
   complaints: string[];
@@ -73,7 +73,7 @@ export async function getReleaseView(jobCardId: string): Promise<ReleaseView | n
       inspectedByName: true, technicianName: true,
       assignedTechnician: { select: { fullName: true } },
       customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, phone: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true, chassisNumber: true, serviceIntervalKm: true, serviceIntervalDays: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true, chassisNumber: true, serviceIntervalKm: true, serviceIntervalDays: true } },
       complaints: { select: { description: true } },
       repairs: { orderBy: { createdAt: 'asc' }, select: { description: true, oldPart: true, oldPartDisposition: true } },
       qualityCheck: true,
@@ -110,7 +110,7 @@ export async function getReleaseView(jobCardId: string): Promise<ReleaseView | n
   return {
     jobCardId: j.id, jobNumber: j.jobNumber, status: j.status,
     customer: { fullName: j.customer.fullName, title: j.customer.title, isPrivate: j.customer.isPrivate, privateNumber: j.customer.privateNumber, phone: j.customer.phone },
-    vehicle: { description: [j.vehicle.make, j.vehicle.model].filter(Boolean).join(' ') || 'Vehicle', plateNumber: j.vehicle.plateNumber, chassisNumber: j.vehicle.chassisNumber },
+    vehicle: { description: [j.vehicle.make, j.vehicle.model].filter(Boolean).join(' ') || 'Vehicle', plateNumber: j.vehicle.plateNumber, workshopNumber: j.vehicle.workshopNumber, isPrivate: j.vehicle.isPrivate, chassisNumber: j.vehicle.chassisNumber },
     technician: j.assignedTechnician?.fullName ?? j.technicianName ?? null, examinedBy: j.inspectedByName,
     mileageIn: j.mileageAtCheckIn, mileageOut, roadTestKm: q?.roadTestKm ?? null,
     roadTestPerformed: typeof (q?.finalAnswers as Record<string, unknown> | null)?.roadTestPerformed === 'boolean' ? Boolean((q?.finalAnswers as Record<string, unknown>).roadTestPerformed) : q?.roadTestKm != null ? true : null,
@@ -225,7 +225,7 @@ export async function feedbackWhatsApp(jobCardId: string): Promise<string | null
   await seeJobCard(jobCardId, 'feedbackWhatsApp');
   const j = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
-    select: { jobNumber: true, branchId: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, phone: true, altPhone: true, customerType: true } }, vehicle: { select: { make: true, model: true, plateNumber: true } }, release: { select: { feedbackToken: true, feedbackAt: true } } },
+    select: { jobNumber: true, branchId: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, phone: true, altPhone: true, customerType: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } }, release: { select: { feedbackToken: true, feedbackAt: true } } },
   });
   if (!j?.release?.feedbackToken || j.release.feedbackAt) return null;
   if (!(await allows('workshop.vehicle.release', { branchId: j.branchId }))) return null;

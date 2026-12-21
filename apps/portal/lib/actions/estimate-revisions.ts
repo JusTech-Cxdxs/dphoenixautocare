@@ -1,5 +1,6 @@
 'use server';
 
+import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { revalidatePath } from 'next/cache';
@@ -47,7 +48,7 @@ async function jobFor(jobCardId: string) {
       id: true, jobNumber: true, status: true, branchId: true, createdById: true, supervisorId: true, assignedTechnicianId: true, customerId: true,
       invoice: { select: { id: true } },
       customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       branch: { select: { name: true, businessUnit: { select: { organisationId: true } } } },
       estimate: { select: { id: true, status: true, customerApprovedAt: true, version: true, revisions: { select: { id: true, status: true, number: true } } } },
     },
@@ -428,7 +429,6 @@ export async function sendEstimateRevisionToCustomer(revisionId: string): Promis
  * it down, with who they spoke with. Yes adds the new lines to the estimate.
  */
 export async function recordEstimateRevisionAnswer(revisionId: string, answer: 'approve' | 'decline', viaRaw: string, spokeWithRaw: string, noteRaw?: string): Promise<void> {
-  const reveal = await canRevealPrivate();
   await refuseDuringAssist('recordEstimateRevisionAnswer');
   const { rev, job } = await revisionWithJob(revisionId);
   const user = await revisionDesk(job, 'recordEstimateRevisionAnswer');
@@ -459,7 +459,7 @@ export async function recordEstimateRevisionAnswer(revisionId: string, answer: '
     notice: {
       subject: `Customer ${answer === 'approve' ? 'approved' : 'declined'} the extra work: Job Card ${job.jobNumber}`,
       heading: answer === 'approve' ? 'The customer approved the extra work' : 'The customer declined the extra work',
-      intro: `${customerName(job.customer, reveal)} ${answer === 'approve' ? 'approved' : 'declined'} ${revisionName(rev.number)} on Job Card ${job.jobNumber} (${via === 'WHATSAPP' ? 'on WhatsApp' : 'by phone'}).`,
+      intro: `${customerNameForStaffText(job.customer)} ${answer === 'approve' ? 'approved' : 'declined'} ${revisionName(rev.number)} on Job Card ${job.jobNumber} (${via === 'WHATSAPP' ? 'on WhatsApp' : 'by phone'}).`,
       facts: [['Job Card', job.jobNumber], ['Spoke with', who]],
       next: answer === 'approve' ? 'The new lines are on the estimate: the work can go ahead.' : 'Do only the work already approved.',
       status: answer === 'approve' ? { label: 'Approved', tone: 'success' } : { label: 'Declined', tone: 'warning' },

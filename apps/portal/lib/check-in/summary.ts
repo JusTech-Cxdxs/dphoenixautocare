@@ -25,7 +25,7 @@ export async function sendCheckInSummary(jobCardId: string): Promise<boolean> {
     select: {
       id: true, jobNumber: true, mileageAtCheckIn: true, customerId: true,
       customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
-      vehicle: { select: { plateNumber: true, make: true, model: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, make: true, model: true } },
       complaints: { orderBy: { sequenceNumber: 'asc' }, select: { description: true } },
       checkIn: { select: { fuelLevel: true, warningLights: true, warningOther: true, serviceRequested: true, observations: true, customerSignedName: true, summarySentAt: true } },
       inventoryItems: { where: { phase: 'CHECK_IN' }, select: { code: true, state: true, note: true } },

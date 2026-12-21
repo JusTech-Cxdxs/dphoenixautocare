@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
@@ -143,7 +144,7 @@ export default async function WarrantyClaimsPage({ searchParams }: { searchParam
                     </td>
                     <td data-label="Customer / vehicle" className="px-3 py-2 text-xs text-[var(--ejo-text)]">
                       <CustomerLink id={c.customerId} name={customerName(c.customer, reveal)} canView={canSeeCustomers} />
-                      <div className="text-[var(--ejo-text-muted)]">{c.vehicle ? [c.vehicle.make, c.vehicle.model, c.vehicle.plateNumber].filter(Boolean).join(' ') : ''}</div>
+                      <div className="text-[var(--ejo-text-muted)]">{c.vehicle ? [c.vehicle.make, c.vehicle.model, vehicleTag(c.vehicle, reveal)].filter(Boolean).join(' ') : ''}</div>
                     </td>
                     <td data-label="Provider" className="px-3 py-2 text-xs text-[var(--ejo-text)]">
                       {c.provider.name}

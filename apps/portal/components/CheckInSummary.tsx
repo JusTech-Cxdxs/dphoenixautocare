@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { customerName } from '@ejo/utils/customer-name';
 import type { CheckInView } from '@/lib/actions/check-in';
 import {
@@ -24,7 +25,7 @@ export function CheckInSummary({ view, reveal }: { view: CheckInView; reveal: bo
           {row('Email', view.customer.email?.endsWith('.invalid') ? null : view.customer.email)}
           {row('Phone (work)', view.customer.phone)}
           {row('Phone (home)', view.customer.altPhone)}
-          {row('Registration', view.vehicle.plateNumber)}
+          {row('Registration', vehicleTag(view.vehicle, reveal))}
           {row('Make / model', [view.vehicle.make, view.vehicle.model].filter(Boolean).join(' '))}
           {row('Year', view.vehicle.year ? String(view.vehicle.year) : null)}
           {row('VIN', view.vehicle.chassisNumber)}

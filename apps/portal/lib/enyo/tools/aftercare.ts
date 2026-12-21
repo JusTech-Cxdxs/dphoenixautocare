@@ -42,7 +42,7 @@ export const aftercareTools: StaffTool[] = [
           where: { customer, status: 'ACTIVE', endsAt: { gte: now, lte: new Date(now.getTime() + days * DAY) } },
           orderBy: { endsAt: 'asc' },
           take: 15,
-          select: { id: true, warrantyNumber: true, subjectDescription: true, endsAt: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { plateNumber: true } } },
+          select: { id: true, warrantyNumber: true, subjectDescription: true, endsAt: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true } } },
         }),
         prisma.warranty.count({ where: { customer, status: 'PENDING_VERIFICATION' } }),
         prisma.warrantyClaim.findMany({

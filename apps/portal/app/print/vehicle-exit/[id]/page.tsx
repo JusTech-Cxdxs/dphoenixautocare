@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { portalConfig } from '@/lib/site-config';
@@ -29,7 +30,7 @@ export default async function VehicleExitSlip({ params, searchParams }: { params
       <PassSheet copyLabel={isOrg ? 'Organisation copy' : 'Customer copy'} orgName={org?.name ?? portalConfig.organisationName} subName={x.branch.name} title="VEHICLE GATE PASS" note="This vehicle was released by the Workshop and checked out through the gate by Security.">
         <div style={{ textAlign: 'center', fontWeight: 700, fontSize: '1.2em', marginBottom: '4px' }}>{x.exitNumber}</div>
         <PassLine label="Vehicle" value={[x.vehicle.make, x.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'} />
-        <PassLine label="Plate" value={x.vehicle.plateNumber} />
+        <PassLine label="Plate" value={vehicleTag(x.vehicle, reveal)} />
         <PassLine label="VIN" value={x.vehicle.chassisNumber} />
         <PassLine label="Record" value={rec?.number ?? null} />
         <PassLine label="Customer" value={rec?.customer ?? null} />

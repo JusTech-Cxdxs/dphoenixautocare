@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
@@ -55,7 +56,7 @@ export default async function QcPage({ params }: { params: Promise<{ id: string 
         <span data-testid="qc-state" className={`rounded-full px-3 py-1 text-xs font-semibold ${passed ? 'bg-[var(--ejo-success)]/15 text-[var(--ejo-success)]' : qc.result.notOk.length ? 'bg-[var(--ejo-error)]/15 text-[var(--ejo-error)]' : 'bg-[var(--ejo-warning,#b45309)]/15 text-[var(--ejo-warning,#b45309)]'}`}>{state}</span>
       </div>
       <p className="mb-5 text-sm text-[var(--ejo-text-muted)]">
-        Job Card {jobCard.jobNumber} · {jobCard.vehicle.plateNumber ?? 'no plate'} · {customerName(jobCard.customer, reveal)} · QC by {qc.qcBy === 'FRONT_DESK' ? 'Front Desk or the MD' : 'the MD'}
+        Job Card {jobCard.jobNumber} · {vehicleTag(jobCard.vehicle, reveal) ?? 'no plate'} · {customerName(jobCard.customer, reveal)} · QC by {qc.qcBy === 'FRONT_DESK' ? 'Front Desk or the MD' : 'the MD'}
       </p>
 
       {qc.mayDo ? (

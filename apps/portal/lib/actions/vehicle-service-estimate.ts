@@ -1,7 +1,5 @@
 'use server';
 
-import { canRevealPrivate } from '@/lib/private-customers';
-import { customerName } from '@ejo/utils/customer-name';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import type { CustomerNameFields } from '@ejo/utils/customer-name';
 import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
@@ -762,7 +760,6 @@ export async function approveServiceEstimateAsManager(estimateId: string): Promi
  * PDF (and the inspection PDF when there is one). Only the service's
  * creator or a Master Admin, and only after Manager approval. */
 export async function notifyCustomerOfApprovedServiceEstimate(estimateId: string): Promise<void> {
-  const reveal = await canRevealPrivate();
   await assertServiceNotEscalated({ estimateId });
   const estimate = await prisma.serviceEstimate.findUnique({
     where: { id: estimateId },
@@ -776,7 +773,7 @@ export async function notifyCustomerOfApprovedServiceEstimate(estimateId: string
           serviceNumber: true,
           createdById: true,
           customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, address: true, customerType: true } },
-          vehicle: { select: { make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
+          vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
           branch: {
             select: {
               name: true,
@@ -853,7 +850,7 @@ export async function notifyCustomerOfApprovedServiceEstimate(estimateId: string
       estimate.vehicleService.customer.email,
       `Your estimate is ready: ${estimate.vehicleService.serviceNumber}, ${[vehicleDescription, estimate.vehicleService.vehicle.plateNumber ? `(${estimate.vehicleService.vehicle.plateNumber})` : ''].filter(Boolean).join(' ')}`,
       renderCustomerServiceEstimateApprovedEmail({
-        customerName: customerName(estimate.vehicleService.customer, reveal),
+        customerName: estimate.vehicleService.customer.fullName,
         serviceNumber: estimate.vehicleService.serviceNumber,
         vehicleDescription,
         plateNumber: estimate.vehicleService.vehicle.plateNumber,

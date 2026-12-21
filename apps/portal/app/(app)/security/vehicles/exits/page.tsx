@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { guardAnyPage, allows } from '@/lib/authz/server';
 import { JobRef } from '@/components/JobRef';
 import { listVehicleExits } from '@/lib/actions/security';
@@ -10,6 +12,7 @@ import { PageHeader } from '@/components/ui';
 import { CustomerLink } from '@/components/CustomerLink';
 
 export default async function VehicleExitsPage({ searchParams }: { searchParams: Promise<{ q?: string; kind?: string }> }) {
+  const reveal = await canRevealPrivate();
   await guardAnyPage(['security.view'], '/security/vehicles');
   const { q, kind } = await searchParams;
   // Customer names link to their Customers (CRM) page for those who may open it.
@@ -41,7 +44,7 @@ export default async function VehicleExitsPage({ searchParams }: { searchParams:
             <td className="font-medium">{x.exitNumber}</td>
             <td className="text-xs">{formatDateTimeCompact(x.exitedAt)}</td>
             <td><LoadingLink href={`/workshop/vehicles/${x.vehicle.id}/edit`} className={link}>{[x.vehicle.make, x.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}</LoadingLink></td>
-            <td className="font-medium">{x.vehicle.plateNumber ?? '—'}</td>
+            <td className="font-medium">{vehicleTag(x.vehicle, reveal) ?? '—'}</td>
             <td>{x.jobCard ? <JobRef kind="JOB_CARD" id={x.jobCard.id} number={x.jobCard.jobNumber} className={link} /> : x.vehicleService ? <JobRef kind="VEHICLE_SERVICE" id={x.vehicleService.id} number={x.vehicleService.serviceNumber} className={link} /> : '—'}</td>
             <td>{(() => { const c = x.jobCard?.customer ?? x.vehicleService?.customer; return c ? <CustomerLink id={c.id} name={c.fullName} canView={canSeeCustomers} /> : '—'; })()}</td>
             <td className="text-xs">{x.driverName ?? '—'}</td>

@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { allows, guardAnyPage } from '@/lib/authz/server';
@@ -53,7 +54,7 @@ export default async function RoadTestPage({ params, searchParams }: { params: P
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <PageTitle icon="road">Road test {r.permitNumber}</PageTitle>
-          <p className="mt-1 text-sm text-[var(--ejo-text-muted)]">{[r.vehicle.make, r.vehicle.model].filter(Boolean).join(' ')}{r.vehicle.plateNumber ? ` — ${r.vehicle.plateNumber}` : ''} · requested by {r.requestedBy.fullName} on {formatDateTime(r.createdAt)}</p>
+          <p className="mt-1 text-sm text-[var(--ejo-text-muted)]">{[r.vehicle.make, r.vehicle.model].filter(Boolean).join(' ')}{vehicleTag(r.vehicle, reveal) ? ` — ${vehicleTag(r.vehicle, reveal)}` : ''} · requested by {r.requestedBy.fullName} on {formatDateTime(r.createdAt)}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {['APPROVED', 'OUT', 'RETURNED'].includes(r.status) ? <PrintMenu orgHref={`/print/road-test/${r.id}`} clientHref={`/print/road-test/${r.id}?variant=client`} clientLabel="Driver Copy" align="right" /> : null}
@@ -68,7 +69,7 @@ export default async function RoadTestPage({ params, searchParams }: { params: P
         <dl className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
           <Row k="Record" val={rec?.number} />
           {rec?.customer ? <div className="flex justify-between gap-3 py-1 text-sm"><dt className="text-[var(--ejo-text-muted)]">Customer</dt><dd className="text-right text-[var(--ejo-text)]"><CustomerLink id={rec.customerId} name={rec.customer} canView={canSeeCustomers} /></dd></div> : null}
-          <Row k="Plate / VIN" val={[r.vehicle.plateNumber, r.vehicle.chassisNumber].filter(Boolean).join(' · ') || null} />
+          <Row k="Plate / VIN" val={[vehicleTag(r.vehicle, reveal), r.vehicle.chassisNumber].filter(Boolean).join(' · ') || null} />
           <Row k="Driver" val={`${r.driver.fullName}${r.driver.phone ? ` · ${r.driver.phone}` : ''}`} />
           {r.people.length ? <Row k="Going along" val={r.people.map((x: { name: string; employeeId: string | null }) => `${x.name}${x.employeeId ? ` (${x.employeeId})` : ''}`).join(', ')} /> : null}
           <Row k="Checking" val={r.purpose} />

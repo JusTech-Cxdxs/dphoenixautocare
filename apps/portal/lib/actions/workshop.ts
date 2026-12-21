@@ -793,7 +793,7 @@ export async function listJobCards(status?: JobCardStatus, search?: string, vehi
     take: statuses ? 2000 : 100,
     include: {
       customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, phone: true } },
-      vehicle: { select: { id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
       assignedTechnician: { select: { fullName: true } },
       escalatedFromVehicleService: { select: { id: true, serviceNumber: true } },
     },
@@ -1180,7 +1180,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
       customerId: true,
       department: { select: { name: true } },
       customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       estimate: { select: ESTIMATE_TOTALS_SELECT },
       ...JOB_CARD_BILLING_SELECT,
       payments: { select: { amount: true } },
@@ -1394,7 +1394,9 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
       const dashboardUrl = `${customerLinks(websiteUrl).jobCard(id)}`;
       const logoUrl = `${websiteUrl}/images/logo/email-logo.png`;
       const shared = {
-        customerName: customerName(jobCard.customer, reveal),
+        customerName: jobCard.customer.fullName,
+        customerTitle: jobCard.customer.title,
+        customerOrganisation: jobCard.customer.customerType === 'ORGANIZATION',
         jobNumber: jobCard.jobNumber,
         vehicleDescription,
         dashboardUrl,
@@ -1755,7 +1757,7 @@ export async function reassignSupervisor(jobCardId: string, newSupervisorId: str
       notice: {
         subject: `Job Card ${jobCard.jobNumber} has a new supervisor`,
         heading: 'A Job Card was given to another supervisor',
-        intro: `Job Card ${jobCard.jobNumber} (${customerName(jobCard.customer, reveal)}) now has another supervisor. You no longer need to approve or supervise it.`,
+        intro: `Job Card ${jobCard.jobNumber} (${customerNameForStaffText(jobCard.customer)}) now has another supervisor. You no longer need to approve or supervise it.`,
         status: { label: 'Reassigned', tone: 'neutral' },
         ctaLabel: 'Open the Job Card',
       },
@@ -3353,7 +3355,7 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
           branchId: true,
           customerId: true,
           jobNumber: true,
-          vehicle: { select: { make: true, model: true, plateNumber: true, chassisNumber: true } },
+          vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true, chassisNumber: true } },
           customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, phone: true, altPhone: true, address: true, customerType: true } },
           branch: { select: { id: true, name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, ...BILLING_SETTINGS_SELECT } } } } } },
         },
@@ -4074,7 +4076,7 @@ export async function approveCancellationRequest(requestId: string, decisionNote
           assignedTechnicianId: true,
           customerId: true,
           customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
-          vehicle: { select: { make: true, model: true, plateNumber: true } },
+          vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
           department: { select: { name: true } },
         },
       },
@@ -4415,7 +4417,7 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
           assignedTechnicianId: true,
           customerId: true,
           customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
-          vehicle: { select: { make: true, model: true, plateNumber: true } },
+          vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
           department: { select: { name: true } },
         },
       },
@@ -4715,7 +4717,7 @@ export async function getWorkshopCustodySummary(search?: string): Promise<{
       status: true,
       readyForCollectionAt: true,
       customer: { select: { title: true, isPrivate: true, privateNumber: true, id: true, fullName: true, phone: true, altPhone: true, customerType: true } },
-      vehicle: { select: { id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
       estimate: { select: { customerNotifiedAt: true } },
       // All requests: gives both the latest approval (cancelled entries) and any
       // pending request (awaiting-approval entries) from one query.
@@ -4882,7 +4884,7 @@ export async function sendApprovalReminder(jobCardId: string): Promise<void> {
       jobNumber: true,
       customerId: true,
       customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, customerType: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       estimate: {
         select: {
           id: true,
@@ -5011,7 +5013,7 @@ export async function notifyOverdueCancelledVehicle(jobCardId: string, notes?: s
       jobNumber: true,
       customerId: true,
       customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       cancellationRequests: {
         where: { status: 'APPROVED' },
         orderBy: { decidedAt: 'desc' },
@@ -5087,7 +5089,7 @@ export async function sendReadyForCollectionReminder(jobCardId: string): Promise
       readyForCollectionAt: true,
       customerId: true,
       customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
     },
   });
   if (!jobCard || jobCard.status !== JobCardStatus.READY_FOR_COLLECTION || !jobCard.readyForCollectionAt) {

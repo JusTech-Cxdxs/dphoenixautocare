@@ -83,14 +83,14 @@ async function customerFacts(organisationId: string, c: { id: string; fullName: 
     prisma.jobCard.findMany({
       where: { customerId: c.id, customer: { organisationId }, OR: [{ status: { notIn: ['CHECKED_OUT', 'CANCELLED'] } }, { updatedAt: { gte: recent } }] },
       orderBy: { updatedAt: 'desc' }, take: 5,
-      select: { id: true, jobNumber: true, status: true, updatedAt: true, vehicle: { select: { make: true, model: true, plateNumber: true } } },
+      select: { id: true, jobNumber: true, status: true, updatedAt: true, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } } },
     }),
     prisma.vehicleService.findMany({
       where: { customerId: c.id, customer: { organisationId }, OR: [{ status: { notIn: ['COLLECTED', 'CANCELLED', 'ESCALATED'] } }, { createdAt: { gte: recent } }] },
       orderBy: { createdAt: 'desc' }, take: 5,
       select: {
         id: true, serviceNumber: true, status: true, createdAt: true, checkedInAt: true, completedAt: true, readyForCollectionAt: true, closedAt: true, collectedAt: true, cancelledAt: true, escalatedAt: true,
-        vehicle: { select: { make: true, model: true, plateNumber: true } },
+        vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       },
     }),
     prisma.warranty.findMany({ where: { customerId: c.id, customer: { organisationId }, endsAt: { gte: new Date(Date.now() - 30 * 86_400_000) } }, orderBy: { endsAt: 'asc' }, take: 5, select: { id: true, warrantyNumber: true, status: true, subjectDescription: true, endsAt: true } }),

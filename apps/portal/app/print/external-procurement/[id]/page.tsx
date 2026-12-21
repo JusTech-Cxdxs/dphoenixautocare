@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
@@ -85,7 +86,7 @@ export default async function PrintExternalProcurementRequestPage({
         <Field label="JOB CARD" value={request.jobCard.jobNumber} />
         <Field label="CUSTOMER" value={customerName(request.jobCard.customer, reveal)} />
         <Field label="VEHICLE" value={vehicleSummary} />
-        <Field label="PLATE NO." value={request.jobCard.vehicle.plateNumber ?? '—'} />
+        <Field label="PLATE NO." value={vehicleTag(request.jobCard.vehicle, reveal) ?? '—'} />
         <Field label="VIN / CHASSIS" value={request.jobCard.vehicle.chassisNumber ?? '—'} />
         <Field label="DATE OF REQUEST" value={formatDateTime(new Date(request.createdAt))} />
         {request.jobCard.customer.address ? <Field label="CUSTOMER ADDRESS" value={request.jobCard.customer.address} /> : null}

@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { redirect } from 'next/navigation';
 import { allows } from '@/lib/authz/server';
 import type { ReactNode } from 'react';
@@ -38,6 +40,7 @@ function Act({ action, idName, id, label, form }: { action: string; idName: stri
 }
 
 export default async function SecurityDashboardPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+  const reveal = await canRevealPrivate();
   // Employees who are not on the Security desk use Security only for their own exit passes.
   if (!(await allows('security.view'))) redirect('/security/exit-passes');
   const { error } = await searchParams;
@@ -96,7 +99,7 @@ export default async function SecurityDashboardPage({ searchParams }: { searchPa
               <li key={v.id}><LoadingLink href={`/security/visitors/${v.id}`} className="text-[var(--ejo-primary)] hover:underline">{v.visitorName}</LoadingLink> — visiting {v.host.fullName}, over by {durationText(visitOverdueMinutes(v, now))}</li>
             ))}
             {overdueTests.map((r) => (
-              <li key={r.id}><LoadingLink href={`/security/road-tests/${r.id}`} className="text-[var(--ejo-primary)] hover:underline">{r.permitNumber}</LoadingLink> — {r.vehicle.plateNumber ?? 'vehicle'} on road test with {r.driver.fullName}, late by {durationText(roadTestOverdueMinutes(r, now))}</li>
+              <li key={r.id}><LoadingLink href={`/security/road-tests/${r.id}`} className="text-[var(--ejo-primary)] hover:underline">{r.permitNumber}</LoadingLink> — {vehicleTag(r.vehicle, reveal) ?? 'vehicle'} on road test with {r.driver.fullName}, late by {durationText(roadTestOverdueMinutes(r, now))}</li>
             ))}
             {overduePasses.map((p) => (
               <li key={p.id}><LoadingLink href={`/security/exit-passes/${p.id}`} className="text-[var(--ejo-primary)] hover:underline">{p.passNumber}</LoadingLink> — {p.people.map((x) => x.name).join(', ')}, not back; over by {durationText(exitPassOverdueMinutes(p, now))}</li>
@@ -168,7 +171,7 @@ export default async function SecurityDashboardPage({ searchParams }: { searchPa
             <div key={r.id} className={row}>
               <span className="min-w-0">
                 <LoadingLink href={`/security/road-tests/${r.id}`} className="font-medium text-[var(--ejo-primary)] hover:underline">{r.permitNumber}</LoadingLink>
-                <span className="block text-xs text-[var(--ejo-text-muted)]">{r.vehicle.plateNumber ?? 'Vehicle'} · driver {r.driver.fullName} · {durationText(r.expectedDurationMinutes)}</span>
+                <span className="block text-xs text-[var(--ejo-text-muted)]">{vehicleTag(r.vehicle, reveal) ?? 'Vehicle'} · driver {r.driver.fullName} · {durationText(r.expectedDurationMinutes)}</span>
               </span>
               {roles.isGate ? <LoadingLink href={`/security/road-tests/${r.id}`} className={btn}>Time out</LoadingLink> : null}
             </div>
@@ -179,7 +182,7 @@ export default async function SecurityDashboardPage({ searchParams }: { searchPa
             <div key={r.id} className={row}>
               <span className="min-w-0">
                 <LoadingLink href={`/security/road-tests/${r.id}`} className="font-medium text-[var(--ejo-primary)] hover:underline">{r.permitNumber}</LoadingLink>
-                <span className={`block text-xs ${roadTestOverdueMinutes(r, now) > 0 ? 'text-[var(--ejo-error)]' : 'text-[var(--ejo-text-muted)]'}`}>{r.vehicle.plateNumber ?? 'Vehicle'} · {r.driver.fullName} · out {r.gateOutAt ? formatDateTimeCompact(r.gateOutAt) : '—'}</span>
+                <span className={`block text-xs ${roadTestOverdueMinutes(r, now) > 0 ? 'text-[var(--ejo-error)]' : 'text-[var(--ejo-text-muted)]'}`}>{vehicleTag(r.vehicle, reveal) ?? 'Vehicle'} · {r.driver.fullName} · out {r.gateOutAt ? formatDateTimeCompact(r.gateOutAt) : '—'}</span>
               </span>
               {roles.isGate ? <LoadingLink href={`/security/road-tests/${r.id}`} className={btn}>Time in</LoadingLink> : null}
             </div>
@@ -189,7 +192,7 @@ export default async function SecurityDashboardPage({ searchParams }: { searchPa
           {d.vehicles.slice(0, 6).map((v) => (
             <div key={`${v.kind}-${v.id}`} className={row}>
               <span className="min-w-0 text-sm">
-                {[v.vehicle.make, v.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'} {v.vehicle.plateNumber ? `— ${v.vehicle.plateNumber}` : ''}
+                {[v.vehicle.make, v.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'} {vehicleTag(v.vehicle, reveal) ? `— ${vehicleTag(v.vehicle, reveal)}` : ''}
                 <span className="block text-xs text-[var(--ejo-text-muted)]">{v.number} · {v.customer}</span>
               </span>
               <LoadingLink href={`/security/vehicles/release/${v.kind === 'JOB_CARD' ? 'job-card' : 'vehicle-service'}/${v.id}`} className="text-xs text-[var(--ejo-primary)] hover:underline">Confirm exit →</LoadingLink>

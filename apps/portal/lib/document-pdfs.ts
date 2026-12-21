@@ -1,3 +1,4 @@
+import { titledName } from '@ejo/utils/customer-name';
 import { renderToBuffer } from '@react-pdf/renderer';
 import { prisma } from '@ejo/database';
 import { EstimatePdf } from '@/lib/pdf/estimate-pdf';
@@ -36,7 +37,7 @@ export type DocumentPdf = { pdf: Buffer; fileName: string; number: string };
 
 const ESTIMATE_PDF_SELECT = {
   id: true, jobNumber: true,
-  vehicle: { select: { make: true, model: true, plateNumber: true, chassisNumber: true } },
+  vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true, chassisNumber: true } },
   customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, address: true, customerType: true } },
   branch: {
     select: {
@@ -130,7 +131,7 @@ export async function receiptPdfFor(paymentId: string, organisationId?: string):
           estimate: { select: ESTIMATE_RECEIPT_SELECT },
           invoice: { select: INVOICE_RECEIPT_SELECT },
           customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, customerType: true, customerCompany: { select: { companyName: true } } } },
-          vehicle: { select: { make: true, model: true, plateNumber: true } },
+          vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
           payments: { select: { amount: true, recordedAt: true } },
           refunds: { select: { amount: true, recordedAt: true } },
         },
@@ -142,7 +143,7 @@ export async function receiptPdfFor(paymentId: string, organisationId?: string):
   if (organisationId && jc.branch.businessUnit.organisationId !== organisationId) return null;
   // As it stood when this payment was recorded, credit notes approved by then included (lib/receipt-money).
   const m = receiptMoney({ ...jc, vat: billingOf(jc) }, new Date(p.recordedAt));
-  const customerName = jc.customer.customerType === 'ORGANIZATION' && jc.customer.customerCompany?.companyName ? jc.customer.customerCompany.companyName : jc.customer.fullName;
+  const customerName = jc.customer.customerType === 'ORGANIZATION' && jc.customer.customerCompany?.companyName ? jc.customer.customerCompany.companyName : titledName(jc.customer);
   const pdf = await renderToBuffer(
     ReceiptPdf(receiptPdfProps({
       letterhead: letterhead(jc.branch.businessUnit.organisation, jc.branch, portalBaseUrl()),
@@ -175,7 +176,7 @@ export async function serviceEstimatePdfFor(vehicleServiceId: string, organisati
     select: {
       serviceNumber: true, branchId: true,
       customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, address: true, customerType: true } },
-      vehicle: { select: { make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
       branch: { select: { name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, legalName: true, hqAddress: true, poBox: true, rcNumber: true, hotlines: true, website: true, email: true, depositRequired: true, depositPercent: true } } } } } },
       serviceEstimate: { select: { status: true, lineItems: { orderBy: { createdAt: 'asc' as const }, select: { type: true, description: true, quantity: true, amount: true, unitOfMeasure: true } } } },
     },

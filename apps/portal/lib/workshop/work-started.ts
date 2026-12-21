@@ -30,7 +30,7 @@ export async function tellCustomerWorkStarted(jobCardId: string): Promise<void> 
     select: {
       id: true, jobNumber: true, customerId: true,
       customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       department: { select: { name: true } },
     },
   });

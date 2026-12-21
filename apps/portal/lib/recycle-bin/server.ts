@@ -10,6 +10,7 @@
  * keys stay honest. Restoring re-inserts the snapshot rows in order, in one
  * transaction, under the record's original id (so its audit trail joins up).
  */
+import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { prisma, Prisma } from '@ejo/database';
@@ -51,15 +52,14 @@ const vehicleText = (v: { make: string | null; model: string | null; plateNumber
 // ── Reading a record: who it belongs to, how it is named ──────────────
 
 export async function binRecord(entity: BinEntity, id: string, db: Db = prisma): Promise<BinRecord | null> {
-  const reveal = await canRevealPrivate();
   if (!id) return null;
   if (entity === 'JobCard') {
-    const j = await db.jobCard.findUnique({ where: { id }, select: { jobNumber: true, branchId: true, createdById: true, createdAt: true, branch: { select: { businessUnit: { select: { organisationId: true } } } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { make: true, model: true, plateNumber: true } } } });
-    return j ? { entity, id, organisationId: j.branch.businessUnit.organisationId, branchId: j.branchId, createdById: j.createdById, createdAt: j.createdAt, reference: j.jobNumber, label: binLabel([j.jobNumber, vehicleText(j.vehicle), customerName(j.customer, reveal)]) } : null;
+    const j = await db.jobCard.findUnique({ where: { id }, select: { jobNumber: true, branchId: true, createdById: true, createdAt: true, branch: { select: { businessUnit: { select: { organisationId: true } } } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } } } });
+    return j ? { entity, id, organisationId: j.branch.businessUnit.organisationId, branchId: j.branchId, createdById: j.createdById, createdAt: j.createdAt, reference: j.jobNumber, label: binLabel([j.jobNumber, vehicleText(j.vehicle), customerNameForStaffText(j.customer)]) } : null;
   }
   if (entity === 'VehicleService') {
-    const s = await db.vehicleService.findUnique({ where: { id }, select: { serviceNumber: true, branchId: true, createdById: true, createdAt: true, branch: { select: { businessUnit: { select: { organisationId: true } } } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { make: true, model: true, plateNumber: true } } } });
-    return s ? { entity, id, organisationId: s.branch.businessUnit.organisationId, branchId: s.branchId, createdById: s.createdById, createdAt: s.createdAt, reference: s.serviceNumber, label: binLabel([s.serviceNumber, vehicleText(s.vehicle), customerName(s.customer, reveal)]) } : null;
+    const s = await db.vehicleService.findUnique({ where: { id }, select: { serviceNumber: true, branchId: true, createdById: true, createdAt: true, branch: { select: { businessUnit: { select: { organisationId: true } } } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } } } });
+    return s ? { entity, id, organisationId: s.branch.businessUnit.organisationId, branchId: s.branchId, createdById: s.createdById, createdAt: s.createdAt, reference: s.serviceNumber, label: binLabel([s.serviceNumber, vehicleText(s.vehicle), customerNameForStaffText(s.customer)]) } : null;
   }
   if (entity === 'Customer') {
     const c = await db.customer.findUnique({ where: { id }, select: { fullName: true, email: true, organisationId: true, createdById: true, createdAt: true } });
@@ -68,7 +68,7 @@ export async function binRecord(entity: BinEntity, id: string, db: Db = prisma):
   if (entity === 'CustomerVehicle') {
     const v = await db.customerVehicle.findUnique({ where: { id }, select: { make: true, model: true, plateNumber: true, chassisNumber: true, createdById: true, createdAt: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, organisationId: true } } } });
     const ref = v ? v.plateNumber || v.chassisNumber || [v.make, v.model].filter(Boolean).join(' ') || 'Vehicle' : '';
-    return v ? { entity, id, organisationId: v.customer.organisationId, branchId: null, createdById: v.createdById, createdAt: v.createdAt, reference: ref, label: binLabel([vehicleText(v), v.chassisNumber, customerName(v.customer, reveal)]) } : null;
+    return v ? { entity, id, organisationId: v.customer.organisationId, branchId: null, createdById: v.createdById, createdAt: v.createdAt, reference: ref, label: binLabel([vehicleText(v), v.chassisNumber, customerNameForStaffText(v.customer)]) } : null;
   }
   if (entity === 'Supplier') {
     const s = await db.supplier.findUnique({ where: { id }, select: { name: true, externalId: true, organisationId: true, createdById: true, createdAt: true } });
@@ -76,11 +76,11 @@ export async function binRecord(entity: BinEntity, id: string, db: Db = prisma):
   }
   if (entity === 'Warranty') {
     const w = await db.warranty.findUnique({ where: { id }, select: { warrantyNumber: true, subjectDescription: true, issuedById: true, createdAt: true, externalId: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, organisationId: true } } } });
-    return w ? { entity, id, organisationId: w.customer.organisationId, branchId: null, createdById: w.issuedById, createdAt: w.createdAt, reference: w.warrantyNumber, label: binLabel([w.warrantyNumber, w.subjectDescription, customerName(w.customer, reveal)]) } : null;
+    return w ? { entity, id, organisationId: w.customer.organisationId, branchId: null, createdById: w.issuedById, createdAt: w.createdAt, reference: w.warrantyNumber, label: binLabel([w.warrantyNumber, w.subjectDescription, customerNameForStaffText(w.customer)]) } : null;
   }
   if (entity === 'WarrantyClaim') {
     const c = await db.warrantyClaim.findUnique({ where: { id }, select: { claimNumber: true, causalPart: true, createdById: true, createdAt: true, warranty: { select: { warrantyNumber: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, organisationId: true } } } });
-    return c ? { entity, id, organisationId: c.customer.organisationId, branchId: null, createdById: c.createdById, createdAt: c.createdAt, reference: c.claimNumber, label: binLabel([c.claimNumber, c.warranty.warrantyNumber, c.causalPart, customerName(c.customer, reveal)]) } : null;
+    return c ? { entity, id, organisationId: c.customer.organisationId, branchId: null, createdById: c.createdById, createdAt: c.createdAt, reference: c.claimNumber, label: binLabel([c.claimNumber, c.warranty.warrantyNumber, c.causalPart, customerNameForStaffText(c.customer)]) } : null;
   }
   if (entity === 'User') {
     const u = await db.user.findUnique({ where: { id }, select: { fullName: true, email: true, employeeId: true, organisationId: true, branchId: true, createdAt: true, importJobId: true } });
@@ -578,7 +578,6 @@ const group = <T extends Record<string, unknown>>(rows: T[], key: keyof T) => {
  * left untouched for the caller to report.
  */
 export async function moveManyToBinInTx(tx: Tx, entity: 'Customer' | 'CustomerVehicle' | 'Part' | 'Supplier', ids: string[], reason: string, actorId: string, now: Date = new Date()): Promise<string[]> {
-  const reveal = await canRevealPrivate();
   if (!ids.length) return [];
   await lockExisting(tx, LOCK[entity], ids).catch(() => undefined);
   const purgeAfter = purgeAfterFrom(now, RETENTION_DAYS());
@@ -631,7 +630,7 @@ export async function moveManyToBinInTx(tx: Tx, entity: 'Customer' | 'CustomerVe
         return {
           organisationId: customer.organisationId, branchId: null, entityType: 'CustomerVehicle', entityId: v.id,
           reference: v.plateNumber || v.chassisNumber || [v.make, v.model].filter(Boolean).join(' ') || 'Vehicle',
-          label: binLabel([vehicleText(v), v.chassisNumber, customerName(customer, reveal)]), reason,
+          label: binLabel([vehicleText(v), v.chassisNumber, customerNameForStaffText(customer)]), reason,
           snapshot: snapshot as unknown as Prisma.InputJsonValue, deletedById: actorId, deletedAt: now, purgeAfter,
         };
       }),

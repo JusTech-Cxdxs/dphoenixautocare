@@ -1,3 +1,4 @@
+import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { cleanForLog } from '@/lib/errors';
@@ -19,14 +20,13 @@ import { VERIFIED_STAFF_WHERE } from '@/lib/staff-status';
  * the checkout itself.
  */
 export async function notifyGateOfRelease(kind: 'JOB_CARD' | 'VEHICLE_SERVICE', recordId: string, actorId: string | null) {
-  const reveal = await canRevealPrivate();
   try {
     const rec =
       kind === 'JOB_CARD'
-        ? await prisma.jobCard.findUnique({ where: { id: recordId }, select: { jobNumber: true, status: true, collectedByName: true, vehicle: { select: { make: true, model: true, plateNumber: true, chassisNumber: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, branch: { select: { name: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true } } } } } } } })
-            .then((j) => j && { number: j.jobNumber, handBack: false, collector: j.collectedByName, vehicle: j.vehicle, customer: customerName(j.customer, reveal), branch: j.branch })
-        : await prisma.vehicleService.findUnique({ where: { id: recordId }, select: { serviceNumber: true, status: true, collectedByName: true, vehicle: { select: { make: true, model: true, plateNumber: true, chassisNumber: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, branch: { select: { name: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true } } } } } } } })
-            .then((v) => v && { number: v.serviceNumber, handBack: v.status === 'CANCELLED', collector: v.collectedByName, vehicle: v.vehicle, customer: customerName(v.customer, reveal), branch: v.branch });
+        ? await prisma.jobCard.findUnique({ where: { id: recordId }, select: { jobNumber: true, status: true, collectedByName: true, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true, chassisNumber: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, branch: { select: { name: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true } } } } } } } })
+            .then((j) => j && { number: j.jobNumber, handBack: false, collector: j.collectedByName, vehicle: j.vehicle, customer: customerNameForStaffText(j.customer), branch: j.branch })
+        : await prisma.vehicleService.findUnique({ where: { id: recordId }, select: { serviceNumber: true, status: true, collectedByName: true, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true, chassisNumber: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, branch: { select: { name: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true } } } } } } } })
+            .then((v) => v && { number: v.serviceNumber, handBack: v.status === 'CANCELLED', collector: v.collectedByName, vehicle: v.vehicle, customer: customerNameForStaffText(v.customer), branch: v.branch });
     if (!rec) return;
     // The gate of THIS record's organisation only.
     const officers = await prisma.user.findMany({ where: { isActive: true, ...VERIFIED_STAFF_WHERE, organisationId: rec.branch.businessUnit.organisationId, roles: { some: { role: { slug: { in: ['security-officer', 'chief-security-officer'] } } } } }, select: { fullName: true, email: true } });

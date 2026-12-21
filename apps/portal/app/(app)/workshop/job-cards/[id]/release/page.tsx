@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
@@ -55,7 +56,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
         <PageTitle icon="car">Release the vehicle</PageTitle>
         <a href={`/print/job-cards/${id}/release`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center rounded-full border border-[var(--ejo-border)] px-4 text-sm font-medium text-[var(--ejo-text)]" data-testid="release-print">Print the Authority to Release</a>
       </div>
-      <p className="mb-5 text-sm text-[var(--ejo-text-muted)]">Job Card {v.jobNumber} · {v.vehicle.description}{v.vehicle.plateNumber ? ` · ${v.vehicle.plateNumber}` : ''} · {customerName(v.customer, reveal)}</p>
+      <p className="mb-5 text-sm text-[var(--ejo-text-muted)]">Job Card {v.jobNumber} · {v.vehicle.description}{vehicleTag(v.vehicle, reveal) ? ` · ${vehicleTag(v.vehicle, reveal)}` : ''} · {customerName(v.customer, reveal)}</p>
 
       {sp.error ? <div className="mb-4"><FormFeedbackBanner kind="error" message={sp.error} /></div> : null}
       {sp.status === 'release-signed' ? <div className="mb-4"><FormFeedbackBanner kind="success" message="Signature saved." /></div> : null}

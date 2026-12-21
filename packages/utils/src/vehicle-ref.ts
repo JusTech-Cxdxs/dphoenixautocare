@@ -53,3 +53,22 @@ export function vinOf(v: VehicleRefParts, reveal: boolean): string | null {
   if (v.isPrivate && !reveal) return null;
   return (v.chassisNumber ?? '').trim() || null;
 }
+
+/**
+ * The same as vehicleRef, but null when there is nothing to show (no plate and no number), so a screen can
+ * keep its own wording for "none" ("—") and its own "— PLATE" joins. A hidden private plate shows the workshop number.
+ */
+export function vehicleTag(v: VehicleRefParts | null | undefined, reveal: boolean): string | null {
+  if (!v) return null;
+  const hidden = v.isPrivate && !reveal;
+  const plate = (v.plateNumber ?? '').trim();
+  if (!hidden && plate) return plate;
+  const num = (v.workshopNumber ?? '').trim();
+  if (num) return num;
+  return hidden ? 'Private vehicle' : null;
+}
+
+/** A vehicle as staff-facing text (notifications, history): the plate becomes the workshop number for a private customer's vehicle, always. */
+export function staffVehicle<T extends VehicleRefParts>(v: T): T & { plateNumber: string | null } {
+  return { ...v, plateNumber: vehicleTag(v, false) };
+}

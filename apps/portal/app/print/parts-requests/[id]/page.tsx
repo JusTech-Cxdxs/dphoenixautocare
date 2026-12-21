@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
@@ -83,7 +84,7 @@ export default async function PrintPartRequestSlipPage({
         <Field label={sourceLabel} value={sourceNumber ?? '—'} />
         <Field label="CUSTOMER" value={customerName(source!.customer, reveal)} />
         <Field label="VEHICLE" value={vehicleSummary} />
-        <Field label="PLATE NO." value={source!.vehicle.plateNumber ?? '—'} />
+        <Field label="PLATE NO." value={vehicleTag(source!.vehicle, reveal) ?? '—'} />
         <Field label="VIN / CHASSIS" value={source!.vehicle.chassisNumber ?? '—'} />
         <Field label="DATE OF REQUEST" value={formatDateTime(new Date(slip.createdAt))} />
         {source!.customer.address ? <Field label="CUSTOMER ADDRESS" value={source!.customer.address} /> : null}

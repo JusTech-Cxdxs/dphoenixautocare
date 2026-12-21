@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { customerName, type CustomerNameFields } from '@ejo/utils/customer-name';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -19,7 +20,7 @@ type Row = {
   statusReason: string | null;
   quantity: unknown;
   customer: { id?: string } & CustomerNameFields;
-  vehicle: { id: string; make: string | null; model: string | null; plateNumber: string | null; mileage: number | null } | null;
+  vehicle: { id: string; make: string | null; model: string | null; plateNumber: string | null; workshopNumber: string | null; isPrivate: boolean; mileage: number | null } | null;
   jobCard: { id: string; jobNumber: string } | null;
   vehicleService: { id: string; serviceNumber: string } | null;
   partSerial: { serialNumber: string } | null;
@@ -80,7 +81,7 @@ export function PartWarrantyTraceTable({ rows, canSeeCustomers = false, reveal =
                       <CustomerLink id={w.customer.id} name={customerName(w.customer, reveal)} canView={canSeeCustomers} />
                       {w.vehicle ? (
                         <LoadingLink href={`/workshop/vehicles/${w.vehicle.id}/edit`} className={`block ${link}`}>
-                          {[w.vehicle.make, w.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}{w.vehicle.plateNumber ? ` — ${w.vehicle.plateNumber}` : ''}
+                          {[w.vehicle.make, w.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}{vehicleTag(w.vehicle, reveal) ? ` — ${vehicleTag(w.vehicle, reveal)}` : ''}
                         </LoadingLink>
                       ) : null}
                     </td>
