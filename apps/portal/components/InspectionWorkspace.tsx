@@ -48,7 +48,7 @@ const Dot = ({ className }: { className: string }) => <span className={`inline-b
 
 export function InspectionWorkspace({
   vehicleServiceId,
-  vehicleId,
+  vehicleLink,
   serviceNumber,
   vehicleDescription,
   vehicleType,
@@ -56,7 +56,8 @@ export function InspectionWorkspace({
   inspection,
 }: {
   vehicleServiceId: string;
-  vehicleId: string;
+  /** Where this person may open the vehicle (by their access), or null: the name is then plain text. */
+  vehicleLink: string | null;
   serviceNumber: string;
   vehicleDescription: string;
   vehicleType: 'PASSENGER' | 'COMMERCIAL';
@@ -129,9 +130,11 @@ export function InspectionWorkspace({
               {serviceNumber}
             </LoadingLink>
             {' — '}
-            <LoadingLink href={`/workshop/vehicles/${vehicleId}/edit`} className="text-[var(--ejo-primary)] hover:underline">
-              {vehicleDescription}
-            </LoadingLink>
+            {vehicleLink ? (
+              <LoadingLink href={vehicleLink} className="text-[var(--ejo-primary)] hover:underline">
+                {vehicleDescription}
+              </LoadingLink>
+            ) : vehicleDescription}
           </p>
           <div className="mt-3 inline-block rounded-[var(--ejo-radius-md)] bg-[var(--ejo-info)]/10 px-3 py-2 text-sm text-[var(--ejo-text)]">
             <span className="font-medium">{vehicleType === 'COMMERCIAL' ? 'Commercial Vehicle' : 'Passenger Vehicle'}</span>{' '}

@@ -1,6 +1,6 @@
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { notFound } from 'next/navigation';
-import { serviceVisible } from '@/lib/authz/server';
+import { serviceVisible, vehicleHref } from '@/lib/authz/server';
 import { getVehicleInspection } from '@/lib/actions/vehicle-inspection';
 import { getVehicleService } from '@/lib/actions/vehicle-service';
 import { InspectionWorkspace } from '@/components/InspectionWorkspace';
@@ -69,7 +69,7 @@ export default async function VehicleInspectionPage({
       ) : (
         <InspectionWorkspace
           vehicleServiceId={vehicleServiceId}
-          vehicleId={service.vehicle.id}
+          vehicleLink={await vehicleHref(service.vehicle)}
           serviceNumber={service.serviceNumber}
           vehicleDescription={[service.vehicle.year, service.vehicle.make, service.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}
           vehicleType={vehicleType}
