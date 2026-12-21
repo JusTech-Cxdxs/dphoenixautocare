@@ -24,7 +24,7 @@ export default async function QcPage({ params }: { params: Promise<{ id: string 
   const { id } = await params;
   const jobCard = await getJobCard(id);
   if (!jobCard) notFound();
-  const [qc, staff, photoData, me] = await Promise.all([getQualityCheck(id), listJobStaffFor(id), listJobCardPhotos(id), getPrincipal()]);
+  const [qc, staff, photoData, me] = await Promise.all([getQualityCheck(id), listJobStaffFor(id, 'qc'), listJobCardPhotos(id), getPrincipal()]);
   if (!qc) notFound();
   const photoCounts: Record<string, number> = {};
   for (const p of photoData.photos) if (p.stage === 'QUALITY' && p.slot) photoCounts[p.slot] = (photoCounts[p.slot] ?? 0) + 1;

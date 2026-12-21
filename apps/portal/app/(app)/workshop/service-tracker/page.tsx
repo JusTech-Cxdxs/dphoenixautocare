@@ -41,6 +41,7 @@ export default async function ServiceTrackerPage({
   const { filter: rawFilter, q, type: rawType, status, error, sent, evaluated, failed, editInterval } = await searchParams;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
+  const mayNotify = await allows('workshop.customer.notify');
   const vehicleType = rawType === 'PASSENGER' || rawType === 'COMMERCIAL' ? rawType : null;
   const filter: Filter = (['overdue', 'due_soon', 'on_track', 'in_workshop', 'attended', 'lapsed'] as const).includes(rawFilter as never) ? (rawFilter as Filter) : 'all';
   const branchId = await getWorkshopBranchId();
@@ -117,7 +118,7 @@ export default async function ServiceTrackerPage({
           </p>
         </div>
         {intervalOrg ? <ServiceIntervalForm organisation={intervalOrg} editing={editInterval === 'true'} path="/workshop/service-tracker" /> : null}
-        {canRunReminders && dueNow > 0 ? (
+        {mayNotify && canRunReminders && dueNow > 0 ? (
           <form action={runServiceRemindersNowFormAction}>
             <FormPendingOverlay />
             <SubmitButton
@@ -308,7 +309,7 @@ export default async function ServiceTrackerPage({
                     </td>
                     <td data-actions className="px-3 py-2">
                       <div className="flex flex-wrap justify-end gap-2">
-                        {v.reminderDue ? (
+                        {mayNotify && v.reminderDue ? (
                           <form action={sendManualServiceReminderFormAction}>
                             <FormPendingOverlay />
                             <input type="hidden" name="vehicleId" value={v.vehicleId} />
@@ -320,7 +321,7 @@ export default async function ServiceTrackerPage({
                             />
                           </form>
                         ) : null}
-                        {v.status !== 'ON_TRACK' && !v.inWorkshop && !v.attendedAt ? (
+                        {mayNotify && v.status !== 'ON_TRACK' && !v.inWorkshop && !v.attendedAt ? (
                           // The same reminder on WhatsApp: the colleague sends it from their own phone; nothing is sent from here.
                           <WhatsAppLink
                             href={customerWhatsAppUrl({ phone: v.customerPhone, altPhone: v.customerAltPhone }, serviceReminderMessage({ customerName: v.customerName, organisation: v.customerIsOrganisation, vehicle: { make: v.vehicleDescription, plateNumber: v.plateNumber }, dueOdometer: v.nextServiceDueOdometer, dueDate: v.nextServiceDueDate, overdue: v.status === 'OVERDUE', workshop }))}

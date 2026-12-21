@@ -8,7 +8,8 @@ import { countOpenIntegrityAlerts } from './integrity';
 import { prisma } from '@ejo/database';
 import { jobCardActive, serviceInside } from '@/lib/custody';
 import { allows, authorize, getPrincipal, myOrganisationId, orgWhere, jobReach, reachWhere } from '@/lib/authz/server';
-import { STORE_COST_PERMISSIONS } from '@/lib/authz/catalogue';
+import { decide, STORE_COST_PERMISSIONS } from '@/lib/authz/catalogue';
+import { pageOpens } from '@/lib/authz/page-areas';
 import { reaches } from '@/lib/notification-rules';
 import { getWarrantyDashboardItems } from './warranty';
 import { getSecurityDashboardItems } from './security';
@@ -39,7 +40,10 @@ export type DashboardNotification = {
  */
 export async function getDashboardNotifications(): Promise<DashboardNotification[]> {
   try {
-    return await getDashboardNotificationsInner();
+    const list = await getDashboardNotificationsInner();
+    // A notice is shown only when the page it leads to opens for this person (the same rule as the page's own guard).
+    const principal = await getPrincipal();
+    return list.filter((n) => pageOpens(n.url, (key) => decide(principal, key).allowed, principal));
   } catch (err) {
     // Every page's layout loads this, so a failure (a pending migration, a
     // database hiccup) shows no notifications instead of breaking navigation.

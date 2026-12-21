@@ -3663,7 +3663,7 @@ export async function listEligibleFinanceOfficersForBranch(branchId: string): Pr
 
 export async function requireEligibleFinanceOfficer(branchId: string, key: 'workshop.payment.record' | 'workshop.refund.record' = 'workshop.payment.record'): Promise<{ id: string }> {
   const user = await requireUser();
-  await authorize(key, { branchId, homeBranch: true }, `finance:${key}`, 'Only a Finance Officer for this branch can do this.');
+  await authorize(key, { branchId, homeBranch: true }, `finance:${key}`, key === 'workshop.refund.record' ? 'You are not allowed to record refunds. Accounts, the Administrator or the MD can.' : 'You are not allowed to record payments. Accounts, the Administrator or the MD can.');
   return user;
 }
 

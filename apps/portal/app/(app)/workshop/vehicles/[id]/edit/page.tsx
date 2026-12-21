@@ -98,6 +98,7 @@ export default async function VehiclePage({
   if (refused) return refused;
   // The vehicle's history lists its other jobs: a technician sees only the jobs assigned to them.
   if (await jobsAssignedOnly()) notFound();
+  const mayNotify = await allows('workshop.customer.notify');
   const { id } = await params;
   const { error, edit, status } = await searchParams;
   // Everything on this page needs only the vehicle's id — one round, all at once.
@@ -463,7 +464,7 @@ export default async function VehiclePage({
                     ? ` · Next from ${formatDateOnly(serviceHealth.nextReminderFrom)}`
                     : ''}
               </p>
-              {serviceHealth.reminderDue ? (
+              {mayNotify && serviceHealth.reminderDue ? (
                 <form action={sendManualServiceReminderFormAction} className="mt-3">
                   <FormPendingOverlay />
                   <input type="hidden" name="vehicleId" value={vehicle.id} />
@@ -475,7 +476,7 @@ export default async function VehiclePage({
                   />
                 </form>
               ) : null}
-              {(serviceHealth.status === 'DUE_SOON' || serviceHealth.status === 'OVERDUE') && !serviceHealth.inWorkshop && !serviceHealth.attendedAt ? (
+              {mayNotify && (serviceHealth.status === 'DUE_SOON' || serviceHealth.status === 'OVERDUE') && !serviceHealth.inWorkshop && !serviceHealth.attendedAt ? (
                 // The same reminder on WhatsApp, sent by the colleague from their own phone.
                 <div className="mt-2">
                   <WhatsAppLink
