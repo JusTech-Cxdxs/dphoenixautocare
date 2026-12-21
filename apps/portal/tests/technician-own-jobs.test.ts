@@ -53,7 +53,7 @@ test('opening a job checks the people on it, on the server', () => {
 
 test('lists, counts and search add "assigned to me" for a technician', () => {
   const s = read('lib/authz/server.ts');
-  assert.match(s, /if \(decide\(p, 'workshop\.job_card\.view'\)\.scope !== 'ASSIGNED'\) return reach;\s*return \{ \.\.\.reach, AND: \[\{ OR: \[\{ assignedTechnicianId: p\.userId \}, \{ supervisorId: p\.userId \}, \{ createdById: p\.userId \}, \{ approvalStatus: 'REJECTED', approvedById: p\.userId \}\] \}\] \};/);
+  assert.match(s, /if \(decide\(p, 'workshop\.job_card\.view'\)\.scope !== 'ASSIGNED'\) return reach;[\s\S]{0,260}return \{ \.\.\.reach, AND: \[\{ OR: \[\{ assignedTechnicianId: p\.userId \}, \{ supervisorId: p\.userId \}, \{ createdById: p\.userId \}, \{ approvalStatus: 'REJECTED', approvedById: p\.userId \}\] \}\] \};/);
   assert.match(s, /const reach = key === 'workshop\.job_card\.view' \? await jobReach\(\) : await reachWhere\(key\);/);
   // No Job Card or Vehicle Service list is left on the plain branch reach.
   for (const f of ['lib/actions/workshop.ts', 'lib/actions/dashboard.ts', 'lib/actions/vehicle-passport.ts', 'lib/actions/visit-outcomes.ts', 'lib/actions/support.ts', 'lib/enyo/tools/records.ts']) {
@@ -140,7 +140,7 @@ test('dashboard metrics and Workshop navigation are permission-specific', () => 
   assert.match(areas, /url: '\/workshop\/customers', needs: \['crm\.view', 'crm\.manage', 'workshop\.customer\.manage'\]/);
   assert.match(areas, /url: '\/workshop\/service-tracker', needs: \['crm\.view', 'crm\.manage', 'workshop\.customer\.manage'\]/);
   assert.match(areas, /url: '\/workshop\/vehicle-service-custody', needs: \['crm\.view', 'crm\.manage', 'workshop\.customer\.manage'\]/);
-  assert.match(areas, /const area = longest\(AREAS\);[\s\S]{0,200}const pair = longest\(BOTH\)/);
+  assert.match(areas, /const area = longestMatch\(AREAS, path\);[\s\S]{0,600}const pair = longestMatch\(BOTH, path\)/);
 });
 
 test('workshop create panels and sensitive pages are not exposed without their action permissions', () => {

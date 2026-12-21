@@ -195,7 +195,8 @@ test('the invitation from the Front Desk gives the Technician role only when it 
 
 test('Staff records: its own page, guarded, offered on Workshop and in search only to those who may', () => {
   assert.match(read('app/(app)/workshop/staff/page.tsx'), /layoutGuardRoute\('\/workshop\/staff'\)/);
-  assert.match(read('app/(app)/workshop/page.tsx'), /name: 'Staff records'[\s\S]{0,220}needs: \['staff\.records\.manage'\]/);
+  assert.match(read('app/(app)/workshop/page.tsx'), /name: 'Staff records', href: '\/workshop\/staff'/);
+  assert.match(read('app/(app)/workshop/page.tsx'), /pageOpens\(s\.href, allowed, principal\)/);
   assert.match(read('lib/authz/page-areas.ts'), /url: '\/workshop\/staff', needs: \['staff\.records\.manage'\]/);
   assert.match(read('lib/actions/search.ts'), /href: '\/workshop\/staff', needs: \['staff\.records\.manage'\]/);
 });
