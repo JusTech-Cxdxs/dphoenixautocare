@@ -1,4 +1,4 @@
-import { guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { getSecurityRoles, searchStaffOptions, loadStaffOptions } from '@/lib/actions/security';
 import { requestContractorFormAction } from '@/lib/actions/security-form-handlers';
 import { SecurityNav } from '@/components/SecurityNav';
@@ -9,7 +9,8 @@ import { PageHeader } from '@/components/ui';
 export default async function NewContractorPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   // The list and new passes: the Security desk and the heads / manager who approve them.
   // A single pass stays open to its host and requester (see getContractorPass).
-  await guardAnyPage(['security.view', 'security.pass.approve'], '/security/contractors');
+  const refused = await layoutGuardAny(['security.view', 'security.pass.approve'], '/security/contractors');
+  if (refused) return refused;
   const { error } = await searchParams;
   const roles = await getSecurityRoles();
   return (

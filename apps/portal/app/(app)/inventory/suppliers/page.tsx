@@ -1,4 +1,4 @@
-import { guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { SOURCE_PARAMS } from '@/lib/source-filter';
 import { SourceFilterBar } from '@/components/SourceFilterBar';
 import { listSuppliersPage } from '@/lib/actions/suppliers';
@@ -13,7 +13,8 @@ export const dynamic = 'force-dynamic';
 
 /** The organisation's suppliers (SAP vendors), shared by every branch: who they are and how often the Store receives from them. */
 export default async function SuppliersPage({ searchParams }: { searchParams: Promise<{ q?: string; page?: string } & Partial<Record<(typeof SOURCE_PARAMS)[number], string>>> }) {
-  await guardAnyPage(['store.view'], '/inventory/suppliers');
+  const refused = await layoutGuardAny(['store.view'], '/inventory/suppliers');
+  if (refused) return refused;
   const sp = await searchParams;
   const { q, page } = sp;
   const origin = Object.fromEntries(SOURCE_PARAMS.map((k) => [k, sp[k]]).filter((e) => e[1])) as Record<string, string>;

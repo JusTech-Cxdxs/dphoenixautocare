@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { AccessDeniedRedirect } from '@/components/AccessDeniedRedirect';
-import { anyPageRefusal, pageRefusal } from './server';
+import { anyPageRefusal, organisationWideRefusal, pageRefusal } from './server';
 import type { PermissionKey } from './catalogue';
 
 /**
@@ -25,5 +25,11 @@ export async function layoutGuard(key: PermissionKey, where: string): Promise<Re
 /** layoutGuard for sections open to people with ANY of several permissions. */
 export async function layoutGuardAny(keys: PermissionKey[], where: string): Promise<ReactNode | null> {
   const to = await anyPageRefusal(keys, where);
+  return to ? <AccessDeniedRedirect href={to} /> : null;
+}
+
+/** layoutGuard for pages about the whole organisation (Headquarters): holding the permission for one's own branch is not enough. */
+export async function layoutGuardOrganisationWide(key: PermissionKey, where: string): Promise<ReactNode | null> {
+  const to = await organisationWideRefusal(key, where);
   return to ? <AccessDeniedRedirect href={to} /> : null;
 }

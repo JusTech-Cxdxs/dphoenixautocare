@@ -1,4 +1,5 @@
-import { guardAnyPage, allows } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { allows } from '@/lib/authz/server';
 import { notFound } from 'next/navigation';
 import { getVehicle, listEligibleSupervisorsForVehicleType } from '@/lib/actions/workshop';
 import { getVehicleServiceHealth } from '@/lib/actions/vehicle-service';
@@ -20,7 +21,8 @@ import { separateVehicleServiceOn } from '@/lib/service-entry';
  * Submits to the normal Vehicle Service creation, nothing separate.
  */
 export default async function BookVehicleServicePage({ searchParams }: { searchParams: Promise<{ vehicleId?: string }> }) {
-  await guardAnyPage(['workshop.view'], '/workshop');
+  const refused = await layoutGuardAny(['workshop.view'], '/workshop');
+  if (refused) return refused;
   // No separate Vehicle Service for new work in this edition: a service is opened as a Job Card.
   if (!separateVehicleServiceOn()) notFound();
   const { vehicleId } = await searchParams;

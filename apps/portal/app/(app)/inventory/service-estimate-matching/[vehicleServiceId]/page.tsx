@@ -1,5 +1,6 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { notFound } from 'next/navigation';
-import { serviceVisible, guardAnyPage, allows } from '@/lib/authz/server';
+import { serviceVisible, allows } from '@/lib/authz/server';
 import { listUnmatchedServiceEstimateStorePartLinesForVehicleService } from '@/lib/actions/vehicle-service-estimate';
 import { getFittingPartsForVehicle, getStoreBranchId } from '@/lib/actions/store';
 import { getVehicleService } from '@/lib/actions/vehicle-service';
@@ -31,7 +32,8 @@ export default async function VehicleServiceMatchingPage({
   params: Promise<{ vehicleServiceId: string }>;
   searchParams: Promise<{ error?: string; status?: string }>;
 }) {
-  await guardAnyPage(['store.view'], '/inventory');
+  const refused = await layoutGuardAny(['store.view'], '/inventory');
+  if (refused) return refused;
   const { vehicleServiceId } = await params;
   // An id the viewer can't see is a 404.
   if (!(await serviceVisible(vehicleServiceId, 'page'))) notFound();

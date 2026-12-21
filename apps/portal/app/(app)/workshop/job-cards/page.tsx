@@ -1,6 +1,7 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { FormJumpLink } from '@/components/ui/FormJumpLink';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
-import { guardAnyPage, allows, jobsAssignedOnly } from '@/lib/authz/server';
+import { allows, jobsAssignedOnly } from '@/lib/authz/server';
 import { OrgTrail } from '@/components/OrgTrail';
 import { LoadingLink } from '@/components/LoadingLink';
 import { getJobCardOutcomes } from '@/lib/actions/visit-outcomes';
@@ -49,7 +50,8 @@ export default async function WorkshopJobCardsPage({
 }: {
   searchParams: Promise<{ q?: string; type?: string; state?: string; status?: string; error?: string; outcome?: string; binned?: string; prefill?: string; customerId?: string; vehicleId?: string; complaint?: string | string[]; mileage?: string; service?: string; vehicle?: string }>;
 }) {
-  await guardAnyPage(['workshop.job_card.view'], '/workshop/job-cards');
+  const refused = await layoutGuardAny(['workshop.job_card.view'], '/workshop/job-cards');
+  if (refused) return refused;
   const sp = await searchParams;
   const { q, type, error, outcome: rawOutcome, binned } = sp;
   const canCreateJobCard = await allows('workshop.job_card.create');

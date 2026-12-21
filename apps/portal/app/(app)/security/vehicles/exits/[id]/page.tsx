@@ -1,4 +1,5 @@
-import { allows, guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { allows } from '@/lib/authz/server';
 import { notFound } from 'next/navigation';
 import { getVehicleGateExit, getVehicleExitHistory } from '@/lib/actions/security';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -10,7 +11,8 @@ import { formatDateTime } from '@/lib/utils/format-date';
 import { BackLink, PageTitle } from '@/components/ui';
 
 export default async function VehicleExitPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ status?: string }> }) {
-  await guardAnyPage(['security.view'], '/security/vehicles');
+  const refused = await layoutGuardAny(['security.view'], '/security/vehicles');
+  if (refused) return refused;
   const { id } = await params;
   const { status } = await searchParams;
   const [x, history] = await Promise.all([getVehicleGateExit(id), getVehicleExitHistory(id)]);

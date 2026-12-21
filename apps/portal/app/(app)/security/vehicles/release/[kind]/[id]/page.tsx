@@ -1,4 +1,5 @@
-import { allows, guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { allows } from '@/lib/authz/server';
 import { notFound } from 'next/navigation';
 import { getClearedVehicle, getSecurityRoles } from '@/lib/actions/security';
 import { confirmVehicleExitFormAction } from '@/lib/actions/security-form-handlers';
@@ -13,7 +14,8 @@ import { BackLink, PageTitle } from '@/components/ui';
 /** One released vehicle — check it against what is at the gate, then
  * confirm the exit. */
 export default async function ReleaseVehiclePage({ params, searchParams }: { params: Promise<{ kind: string; id: string }>; searchParams: Promise<{ error?: string }> }) {
-  await guardAnyPage(['security.view'], '/security/vehicles');
+  const refused = await layoutGuardAny(['security.view'], '/security/vehicles');
+  if (refused) return refused;
   const { kind: slug, id } = await params;
   const { error } = await searchParams;
   const kind = slug === 'job-card' ? 'JOB_CARD' : slug === 'vehicle-service' ? 'VEHICLE_SERVICE' : null;

@@ -1,6 +1,6 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
-import { guardPage } from '@/lib/authz/server';
 import { getSupportAnalytics } from '@/lib/actions/support-analytics';
 import { PageHeader, SectionCard, StatTile, BarRow, EmptyState, CHART } from '@/components/ui';
 import { minutesLabel } from '@/lib/support/core';
@@ -19,7 +19,8 @@ const PERIODS = [7, 30, 90, 365];
  * Counts and times only; within the person's reach.
  */
 export default async function SupportAnalyticsPage({ searchParams }: { searchParams: Promise<{ days?: string; queue?: string }> }) {
-  await guardPage('support.tickets.manage', '/crm/support/analytics');
+  const refused = await layoutGuard('support.tickets.manage', '/crm/support/analytics');
+  if (refused) return refused;
   const sp = await searchParams;
   const a = await getSupportAnalytics({ days: Number(sp.days), queueId: sp.queue });
   const m = a.m;

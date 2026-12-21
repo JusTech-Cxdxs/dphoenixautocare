@@ -1,4 +1,4 @@
-import { guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { listUnmatchedStorePartLines, getStoreBranchId } from '@/lib/actions/store';
 import { listUnmatchedServiceEstimateStorePartLines } from '@/lib/actions/vehicle-service-estimate';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -31,7 +31,8 @@ type MatchingGroup = {
  * itself happens on each record's own page.
  */
 export default async function EstimateMatchingPage({ searchParams }: { searchParams: Promise<{ type?: string; q?: string }> }) {
-  await guardAnyPage(['store.view'], '/inventory');
+  const refused = await layoutGuardAny(['store.view'], '/inventory');
+  if (refused) return refused;
   const { type, q } = await searchParams;
   const branchId = await getStoreBranchId();
   const [jcLines, svLines] = await Promise.all([listUnmatchedStorePartLines(branchId), listUnmatchedServiceEstimateStorePartLines(branchId)]);

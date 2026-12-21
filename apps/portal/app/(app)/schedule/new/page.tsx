@@ -1,4 +1,4 @@
-import { guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { getSchedulingAccess, listRooms } from '@/lib/actions/scheduling';
 import { searchStaffOptions, loadStaffOptions } from '@/lib/actions/security';
 import { createAppointmentFormAction } from '@/lib/actions/scheduling-form-handlers';
@@ -9,7 +9,8 @@ import { PageHeader } from '@/components/ui';
 
 export default async function NewAppointmentPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   // Calendars are for people who keep one (an appointment itself stays open to the people in it).
-  await guardAnyPage(['schedule.view', 'schedule.manage'], '/schedule');
+  const refused = await layoutGuardAny(['schedule.view', 'schedule.manage'], '/schedule');
+  if (refused) return refused;
   const { error } = await searchParams;
   const [access, rooms] = await Promise.all([getSchedulingAccess(), listRooms()]);
   return (

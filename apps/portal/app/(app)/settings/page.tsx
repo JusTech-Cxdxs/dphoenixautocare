@@ -1,7 +1,8 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
 import { jobIsLate, jobStatuses } from '@/lib/job-runs';
 import { schemaHealth } from '@/lib/schema-health';
-import { getPrincipal, guardPage } from '@/lib/authz/server';
+import { getPrincipal } from '@/lib/authz/server';
 import { decide, type PermissionKey } from '@/lib/authz/catalogue';
 import { formatDateTime, formatRelative } from '@/lib/utils/format-date';
 import { Icon, PageHeader, type IconName } from '@/components/ui';
@@ -68,7 +69,8 @@ const GROUPS: Group[] = [
 
 /** Settings — one place for every administration area, then the health of what runs on its own. */
 export default async function SettingsPage() {
-  await guardPage('admin.settings.manage', '/settings');
+  const refused = await layoutGuard('admin.settings.manage', '/settings');
+  if (refused) return refused;
   const [{ jobs, emails7d }, p, schema] = await Promise.all([jobStatuses(), getPrincipal(), schemaHealth()]);
   const groups = GROUPS.map((g) => ({ ...g, areas: g.areas.filter((a) => decide(p, a.needs).allowed) })).filter((g) => g.areas.length);
   const late = jobs.filter((j) => jobIsLate(j));

@@ -1,4 +1,4 @@
-import { guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { moduleIsOn } from '@/lib/modules';
 import { getSchedulingOverview } from '@/lib/actions/scheduling';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -14,7 +14,8 @@ const pct = (n: number | null) => (n === null ? '—' : `${n}%`);
 
 export default async function SchedulingDashboard() {
   // Calendars are for people who keep one (an appointment itself stays open to the people in it).
-  await guardAnyPage(['schedule.view', 'schedule.manage'], '/schedule');
+  const refused = await layoutGuardAny(['schedule.view', 'schedule.manage'], '/schedule');
+  if (refused) return refused;
   const o = await getSchedulingOverview();
   if (!o.access.canUse) {
     return (

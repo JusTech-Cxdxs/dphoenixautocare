@@ -1,7 +1,8 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { FormJumpLink } from '@/components/ui/FormJumpLink';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { signedInSession } from '@/lib/assist/server';
-import { guardAnyPage, allows } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
 import { headers } from 'next/headers';
 import { getVehicleServiceOutcomes } from '@/lib/actions/visit-outcomes';
 import { OutcomeFilterTabs } from '@/components/OutcomeFilterTabs';
@@ -50,7 +51,8 @@ export default async function VehicleServicePage({
 }: {
   searchParams: Promise<{ q?: string; type?: string; error?: string; status?: string; editInterval?: string; outcome?: string; binned?: string }>;
 }) {
-  await guardAnyPage(['workshop.job_card.view'], '/workshop/vehicle-service');
+  const refused = await layoutGuardAny(['workshop.job_card.view'], '/workshop/vehicle-service');
+  if (refused) return refused;
   const canCreateVisit = await allows('workshop.job_card.create');
   const canSeeCustomerRecords = (await allows('crm.view')) || (await allows('crm.manage')) || (await allows('workshop.customer.manage'));
   const { q, type, error, status, editInterval, outcome: rawOutcome, binned } = await searchParams;

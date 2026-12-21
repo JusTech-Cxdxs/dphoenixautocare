@@ -1,5 +1,5 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { notFound } from 'next/navigation';
-import { guardPage } from '@/lib/authz/server';
 import { getNews, listNews } from '@/lib/actions/news';
 import { deleteNewsFormAction, newsStatusFormAction, publishNewsFormAction, saveNewsFormAction } from '@/lib/actions/news-form-handlers';
 import { NewsEditor } from '@/components/news/NewsEditor';
@@ -20,7 +20,8 @@ const line = 'inline-flex min-h-10 items-center rounded-[var(--ejo-radius-md)] b
 
 export default async function EditNewsPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ status?: string; error?: string }> }) {
   const { id } = await params;
-  await guardPage('website.news.manage', `/news/${id}`);
+  const refused = await layoutGuard('website.news.manage', `/news/${id}`);
+  if (refused) return refused;
   const { status, error } = await searchParams;
   const [row, { areas, websiteUrl }] = await Promise.all([getNews(id), listNews()]);
   if (!row) notFound();

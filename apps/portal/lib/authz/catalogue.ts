@@ -56,6 +56,8 @@ export const PERMISSIONS = {
   'plant.route.manage': { module: 'Assembly plant', label: 'Edit the line’s routes: stations, checks and standard times (a new version each time)' },
   'vehicles.label.print': { module: 'Workshop', label: 'Print a vehicle’s label (QR code and VIN barcode), traveller sheet and PDI certificate' },
   'workshop.job_card.view': { module: 'Workshop', label: 'View Job Cards and Vehicle Services' },
+  'workshop.customer.contact': { module: 'Workshop', label: 'See customers’ phone numbers, emails and addresses on jobs, documents and messages' },
+  'workshop.job_card.money': { module: 'Workshop', label: 'See prices, totals, payments and balances on Job Cards, estimates, invoices and receipts' },
   'workshop.job_card.create': { module: 'Workshop', label: 'Open Job Cards and Vehicle Services (front desk)' },
   'workshop.customer.manage': { module: 'Workshop', label: 'Register customers and vehicles (front desk)' },
   'workshop.job.run_alone': { module: 'Workshop', label: 'Run a job alone: do any step of a Job Card that normally waits for a supervisor, a technician or a manager, or skip it with a short reason (recorded in the job’s history)' },
@@ -139,6 +141,12 @@ const A = 'ALL' as const;
 const MINE = 'ASSIGNED' as const;
 /** Read-only view of a module, in their branch. */
 const VIEW_WORKSHOP = { 'workshop.view': B, 'workshop.job_card.view': B } as const;
+/**
+ * The workshop as every role but the technician sees it: the jobs, and on them the
+ * customer's contact details and the money. The technician's own grants (below) hold
+ * neither: a technician never sees a phone number, an email, a price total or a payment.
+ */
+const WORKSHOP_WITH_CONTACT_AND_MONEY = { ...VIEW_WORKSHOP, 'workshop.customer.contact': B, 'workshop.job_card.money': B } as const;
 
 /**
  * Default grants per role — modelled on how a dealership workshop actually
@@ -154,7 +162,7 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
   administrator: {
     'admin.organisation.manage': A, 'admin.structure.manage': A, 'admin.users.manage': A, 'admin.roles.manage': A, 'admin.settings.manage': A, 'website.news.manage': A,
     'audit.view': A, 'analytics.business.view': A, 'analytics.inventory.view': A, 'analytics.warranty.view': A, 'notifications.broadcast.send': A,
-    'workshop.view': A, 'workshop.job_card.view': A, 'store.view': A, 'warranty.view': A, 'security.view': A, 'schedule.view': 'OWN', 'vehicles.label.print': A,
+    'workshop.view': A, 'workshop.job_card.view': A, 'workshop.customer.contact': A, 'workshop.job_card.money': A, 'store.view': A, 'warranty.view': A, 'security.view': A, 'schedule.view': 'OWN', 'vehicles.label.print': A,
     'plant.view': A, 'plant.vehicle.register': A,
     'crm.view': A, 'crm.manage': A, 'admin.recycle_bin.manage': A, 'enyo.manage': A, 'support.tickets.manage': A, 'support.manage': A, 'integrity.review': A, 'privacy.requests.manage': A,
     // Bringing existing records in (SAP, old spreadsheets): prepares and approves — never both on the same import.
@@ -163,7 +171,7 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
   },
   // One branch: its people and their roles, and oversight of that branch.
   'branch-administrator': {
-    'admin.users.manage': B, ...VIEW_WORKSHOP, 'store.view': B, 'warranty.view': B, 'security.view': B, 'vehicles.label.print': B, 'plant.view': B,
+    'admin.users.manage': B, ...WORKSHOP_WITH_CONTACT_AND_MONEY, 'store.view': B, 'warranty.view': B, 'security.view': B, 'vehicles.label.print': B, 'plant.view': B,
     'analytics.business.view': B, 'analytics.inventory.view': B, 'analytics.warranty.view': B, 'schedule.view': 'OWN',
     'crm.view': B, 'crm.manage': B, 'admin.recycle_bin.manage': B, 'support.tickets.manage': B,
     'dataexchange.import.run': B, 'dataexchange.export.run': B,
@@ -172,13 +180,14 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
   // Front desk: the customer relationship — customers, vehicles, opening
   // Job Cards and Vehicle Services, telling customers, receiving visitors.
   receptionist: {
-    ...VIEW_WORKSHOP, 'workshop.job_card.create': B, 'workshop.customer.manage': B, 'workshop.customer.notify': B, 'workshop.close.request': MINE, 'vehicles.label.print': B,
+    ...WORKSHOP_WITH_CONTACT_AND_MONEY, 'workshop.job_card.create': B, 'workshop.customer.manage': B, 'workshop.customer.notify': B, 'workshop.close.request': MINE, 'vehicles.label.print': B,
     'crm.view': B, 'crm.manage': B, 'support.tickets.manage': B,
     'security.view': B, 'security.reception.operate': B, 'schedule.view': 'OWN',
   },
   // Accepts the job, assigns the technician, prepares and APPROVES the estimate.
   'workshop-supervisor': {
-    ...VIEW_WORKSHOP, 'store.view': B, 'crm.view': B, 'vehicles.label.print': B,
+    // Only the jobs they supervise (the list, the search, the counts, the pages), and no customer or vehicle lists.
+    ...WORKSHOP_WITH_CONTACT_AND_MONEY, 'workshop.job_card.view': MINE, 'store.view': B, 'vehicles.label.print': B,
     'workshop.job.supervise': MINE, 'workshop.technician.assign': MINE, 'workshop.estimate.edit': MINE, 'workshop.estimate.approve': MINE,
     'workshop.inspection.perform': MINE, 'workshop.job.work': MINE, 'workshop.close.request': MINE, 'sourcing.request': MINE,
   },
@@ -192,7 +201,7 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
   // Approves for the branch (passes, road tests, contractors included) but does
   // not run the gate: no Security desk registers.
   'workshop-manager': {
-    ...VIEW_WORKSHOP, 'store.view': B, 'warranty.view': B, 'vehicles.label.print': B,
+    ...WORKSHOP_WITH_CONTACT_AND_MONEY, 'store.view': B, 'warranty.view': B, 'vehicles.label.print': B,
     'workshop.estimate.final_approve': B, 'workshop.close.approve': B, 'store.prs.approve_hod': B, 'procurement.epr.approve': B,
     // The Manager does the quality check where the role is used. Releasing the vehicle, approving a
     // revised estimate and approving a credit note stay the MD's (D'Phoenix): an organisation can add
@@ -210,26 +219,26 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
   // Analytics (revenue, profit, spend, cash) is the MD's, or whoever the MD
   // grants it to (ACCESS_GRANTS.analytics): not part of Accounts' own work.
   'finance-officer': {
-    ...VIEW_WORKSHOP, 'store.view': B,
+    ...WORKSHOP_WITH_CONTACT_AND_MONEY, 'store.view': B,
     'workshop.payment.record': B, 'workshop.refund.record': B, 'procurement.epr.review': B, 'procurement.epr.disburse': B,
     'analytics.inventory.view': B,
     'dataexchange.export.run': B, 'dataexchange.export.sensitive': B,
   },
   // ── Store ────────────────────────────────────────────────────────
   'store-manager': {
-    'store.view': B, ...VIEW_WORKSHOP, 'store.matching': B, 'store.parts.manage': B, 'store.grn.record': B, 'store.prs.release': B,
+    'store.view': B, ...WORKSHOP_WITH_CONTACT_AND_MONEY, 'store.matching': B, 'store.parts.manage': B, 'store.grn.record': B, 'store.prs.release': B,
     'analytics.inventory.view': B, 'security.pass.approve': 'DEPARTMENT',
     // The branch's parts, opening stock and suppliers coming in from SAP are the Store Manager's to approve.
     'dataexchange.import.approve': B,
     'dataexchange.export.run': B,
   },
-  'store-officer': { 'store.view': B, ...VIEW_WORKSHOP, 'store.matching': B, 'store.parts.manage': B, 'store.grn.record': B, 'store.prs.release': B, 'analytics.inventory.view': B },
+  'store-officer': { 'store.view': B, ...WORKSHOP_WITH_CONTACT_AND_MONEY, 'store.matching': B, 'store.parts.manage': B, 'store.grn.record': B, 'store.prs.release': B, 'analytics.inventory.view': B },
   // ── Warranty ─────────────────────────────────────────────────────
   // Warranty sets part warranties and follows parts back to their receipts — read-only Store.
   // The Warranty HOD approves the warranties and open claims brought in from SAP at the cut-over (P6): the only imports
   // whose department right (warranty.claim.approve) the HOD holds, so no other import can be approved with it.
-  'warranty-hod': { 'warranty.view': B, ...VIEW_WORKSHOP, 'store.view': B, 'warranty.manage': B, 'warranty.claim.approve': B, 'analytics.warranty.view': B, 'security.pass.approve': 'DEPARTMENT', 'dataexchange.export.run': B, 'dataexchange.import.approve': B, 'vehicles.label.print': B, 'plant.view': B },
-  'warranty-officer': { 'warranty.view': B, ...VIEW_WORKSHOP, 'store.view': B, 'warranty.manage': B, 'analytics.warranty.view': B, 'vehicles.label.print': B },
+  'warranty-hod': { 'warranty.view': B, ...WORKSHOP_WITH_CONTACT_AND_MONEY, 'store.view': B, 'warranty.manage': B, 'warranty.claim.approve': B, 'analytics.warranty.view': B, 'security.pass.approve': 'DEPARTMENT', 'dataexchange.export.run': B, 'dataexchange.import.approve': B, 'vehicles.label.print': B, 'plant.view': B },
+  'warranty-officer': { 'warranty.view': B, ...WORKSHOP_WITH_CONTACT_AND_MONEY, 'store.view': B, 'warranty.manage': B, 'analytics.warranty.view': B, 'vehicles.label.print': B },
   // ── Assembly plant ───────────────────────────────────────────────
   // Runs the plant: every vehicle in it, registers vehicles, approves PDI results (never their own).
   'plant-manager': {
@@ -272,11 +281,11 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
   // and colleague requests, complaints, chat hand-overs) for their branch and
   // looks up what an answer needs (customers, jobs, warranties) — read-only
   // outside the Support centre, and never its set-up.
-  'customer-care': { 'support.tickets.manage': B, 'crm.view': B, ...VIEW_WORKSHOP, 'warranty.view': B, 'schedule.view': 'OWN' },
+  'customer-care': { 'support.tickets.manage': B, 'crm.view': B, ...WORKSHOP_WITH_CONTACT_AND_MONEY, 'warranty.view': B, 'schedule.view': 'OWN' },
   // Heads customer care for the whole organisation: every branch's requests,
   // and keeping customer records right. Still not the Support centre's set-up.
   'customer-care-lead': {
-    'support.tickets.manage': A, 'crm.view': A, 'crm.manage': A, 'workshop.view': A, 'workshop.job_card.view': A, 'warranty.view': A,
+    'support.tickets.manage': A, 'crm.view': A, 'crm.manage': A, 'workshop.view': A, 'workshop.job_card.view': A, 'workshop.customer.contact': A, 'workshop.job_card.money': A, 'warranty.view': A,
     'analytics.warranty.view': A, 'schedule.view': 'OWN', 'security.pass.approve': 'DEPARTMENT',
     // Keeping customer records right includes approving customer imports.
     'dataexchange.import.approve': A,
@@ -290,7 +299,7 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
   // approves nothing (decisions stay with the managers who own them).
   executive: {
     'analytics.business.view': A, 'analytics.inventory.view': A, 'analytics.warranty.view': A,
-    'workshop.view': A, 'workshop.job_card.view': A, 'store.view': A, 'warranty.view': A, 'security.view': A, 'crm.view': A, 'plant.view': A,
+    'workshop.view': A, 'workshop.job_card.view': A, 'workshop.customer.contact': A, 'workshop.job_card.money': A, 'store.view': A, 'warranty.view': A, 'security.view': A, 'crm.view': A, 'plant.view': A,
     'schedule.view': 'OWN', 'security.pass.approve': 'DEPARTMENT', 'website.news.manage': A,
     // Leadership speaks to the organisation: notices to staff (and customers).
     'notifications.broadcast.send': A,

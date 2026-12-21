@@ -1,5 +1,5 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { notFound } from 'next/navigation';
-import { guardAnyPage } from '@/lib/authz/server';
 import { getJobCard } from '@/lib/actions/workshop';
 import { getEstimateRevisions, type RevisionView } from '@/lib/actions/estimate-revisions';
 import {
@@ -60,7 +60,8 @@ const VIA: Record<string, string> = { LINK: 'by the link', PORTAL: 'in the clien
  * version is listed here for the staff.
  */
 export default async function RevisionsPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; status?: string }> }) {
-  await guardAnyPage(['workshop.view'], '/workshop');
+  const refused = await layoutGuardAny(['workshop.view'], '/workshop');
+  if (refused) return refused;
   const { id } = await params;
   const sp = await searchParams;
   const jobCard = await getJobCard(id);

@@ -9,6 +9,7 @@ import { isOffPermission } from '@/lib/edition';
 import { featureOn } from '@/lib/modules';
 import { signedInContext, type ActiveAssist } from '@/lib/assist/server';
 import { AREA_VIEW, moduleInView } from './navigation';
+import { vehicleAccessFor, vehicleHrefFor, type VehicleAccess, type VehicleLinkRef } from './vehicle-link';
 
 /**
  * Every server-side check in this file goes through here: a permission that
@@ -243,11 +244,16 @@ export async function guardPage(key: PermissionKey, where: string): Promise<void
  * the same rule as the menu, so typing the address never opens what the menu
  * does not offer.
  */
-export async function guardOrganisationWide(key: PermissionKey, where: string): Promise<void> {
+export async function organisationWideRefusal(key: PermissionKey, where: string): Promise<string | null> {
   const p = await getPrincipal();
-  if (!isOffPermission(key) && (p.isSuperAdmin || scopeFor(p, key) === 'ALL')) return;
+  if (!isOffPermission(key) && (p.isSuperAdmin || scopeFor(p, key) === 'ALL')) return null;
   await logDenied(p.userId, key, where, 'This page is for people who see the whole organisation');
-  redirect(`/access-denied?area=${encodeURIComponent('Headquarters (the whole organisation)')}`);
+  return `/access-denied?area=${encodeURIComponent('Headquarters (the whole organisation)')}`;
+}
+
+export async function guardOrganisationWide(key: PermissionKey, where: string): Promise<void> {
+  const to = await organisationWideRefusal(key, where);
+  if (to) redirect(to);
 }
 
 /** pageRefusal for pages open to people with ANY of several permissions. */
@@ -448,21 +454,21 @@ export async function branchWithinReach(key: PermissionKey, branchId: string): P
 
 /** The parent record's branch and people — read once per request, however
  * many panels of a page check it (a Job Card page asks ~10 times). */
-const jobCardParent = cache(async (id: string) => prisma.jobCard.findUnique({ where: { id }, select: { branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true } }));
-const serviceParent = cache(async (id: string) => prisma.vehicleService.findUnique({ where: { id }, select: { branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true } }));
+const jobCardParent = cache(async (id: string) => prisma.jobCard.findUnique({ where: { id }, select: { branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true, approvalStatus: true, approvedById: true } }));
+const serviceParent = cache(async (id: string) => prisma.vehicleService.findUnique({ where: { id }, select: { branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true, approvalStatus: true, approvedById: true } }));
 
 /** Assignment-aware check on a Vehicle Service, using the record itself (never the browser's word). */
 export async function authorizeOnService(key: PermissionKey, serviceId: string, where: string): Promise<void> {
   const v = await serviceParent(serviceId);
   if (!v) throw new Error('This record no longer exists — refresh the page.');
-  await authorize(key, { branchId: v.branchId, assigneeIds: [v.supervisorId, v.assignedTechnicianId], ownerIds: [v.createdById] }, where);
+  await authorize(key, onTheJob(v, key !== 'workshop.job_card.view'), where);
 }
 
 /** Assignment-aware check on a Job Card, using the record itself. */
 export async function authorizeOnJobCard(key: PermissionKey, jobCardId: string, where: string): Promise<void> {
   const j = await jobCardParent(jobCardId);
   if (!j) throw new Error('This record no longer exists — refresh the page.');
-  await authorize(key, { branchId: j.branchId, assigneeIds: [j.supervisorId, j.assignedTechnicianId], ownerIds: [j.createdById] }, where);
+  await authorize(key, onTheJob(j, key !== 'workshop.job_card.view'), where);
 }
 
 /** The message for a record the person may not see. Deliberately the same
@@ -486,8 +492,10 @@ export async function seeService(serviceId: string, where: string, key: Permissi
 }
 
 /** A job's branch and the people on it: the supervisor and technician (assigned), and whoever opened it. */
-function onTheJob(j: { branchId: string | null; supervisorId: string | null; assignedTechnicianId: string | null; createdById: string | null }): RecordContext {
-  return { branchId: j.branchId, assigneeIds: [j.supervisorId, j.assignedTechnicianId], ownerIds: [j.createdById] };
+function onTheJob(j: { branchId: string | null; supervisorId: string | null; assignedTechnicianId: string | null; createdById: string | null; approvalStatus?: string | null; approvedById?: string | null }, actingOnly = false): RecordContext {
+  // The supervisor who turned the job down still SEES it while the approval stays REJECTED (same rule as jobReach); it gives no right to act on it.
+  const turnedDown = !actingOnly && j.approvalStatus === 'REJECTED' ? j.approvedById : null;
+  return { branchId: j.branchId, assigneeIds: [j.supervisorId, j.assignedTechnicianId, turnedDown], ownerIds: [j.createdById] };
 }
 
 /** The same check for a Job Card by id (pages call it before loading the record's parts). */
@@ -514,27 +522,34 @@ export async function jobsAssignedOnly(): Promise<boolean> {
  * Null for everyone else (no extra filter).
  */
 export async function onMyJobsOnly(): Promise<{
-  OR: [
-    { jobCards: { some: JobReach } },
-    { vehicleServices: { some: JobReach } },
-  ];
+  AND: [{
+    OR: [
+      { jobCards: { some: JobReach } },
+      { vehicleServices: { some: JobReach } },
+    ];
+  }];
 } | null> {
   if (!(await jobsAssignedOnly())) return null;
   const reach = await jobReach({ lens: false });
+  // Wrapped in AND so that a query's own OR (a search box) can never overwrite it.
   return {
-    OR: [
-      { jobCards: { some: reach } },
-      { vehicleServices: { some: reach } },
-    ],
+    AND: [{
+      OR: [
+        { jobCards: { some: reach } },
+        { vehicleServices: { some: reach } },
+      ],
+    }],
   };
 }
 
-export type JobReach = { branchId?: string | { in: string[] }; AND?: { OR: ({ assignedTechnicianId: string } | { supervisorId: string } | { createdById: string })[] }[] };
+export type JobReach = { branchId?: string | { in: string[] }; AND?: { OR: ({ assignedTechnicianId: string } | { supervisorId: string } | { createdById: string } | { approvalStatus: 'REJECTED'; approvedById: string })[] }[] };
 export async function jobReach(opts: { lens?: boolean } = {}): Promise<JobReach> {
   const p = await getPrincipal();
   const reach = await reachWhere('workshop.job_card.view', opts);
   if (decide(p, 'workshop.job_card.view').scope !== 'ASSIGNED') return reach;
-  return { ...reach, AND: [{ OR: [{ assignedTechnicianId: p.userId }, { supervisorId: p.userId }, { createdById: p.userId }] }] };
+  // Their own jobs: assigned to them, supervised by them, or opened by them. A supervisor who turned a job
+  // down keeps seeing it, with the reason, while its approval stays REJECTED (until the Front Desk routes it on).
+  return { ...reach, AND: [{ OR: [{ assignedTechnicianId: p.userId }, { supervisorId: p.userId }, { createdById: p.userId }, { approvalStatus: 'REJECTED', approvedById: p.userId }] }] };
 }
 
 /** Records that belong to a branch directly (parts, goods receipts, slips …). */
@@ -565,6 +580,18 @@ export async function seeVehicle(vehicleId: string, where: string): Promise<void
     await logDenied(principal.userId, 'workshop.job_card.view', where, 'outside assigned jobs');
     throw new Error(NOT_AVAILABLE);
   }
+}
+
+/** How the signed-in person reaches vehicles (lib/authz/vehicle-link): their workshop record, a vehicle's page by VIN, only vehicles on their own jobs, or none. */
+export const vehicleAccess = cache(async (): Promise<VehicleAccess> => {
+  const p = await getPrincipal();
+  const allowed = (k: PermissionKey) => decide(p, k).allowed;
+  return vehicleAccessFor(allowed, decide(p, 'workshop.job_card.view').scope === 'ASSIGNED');
+});
+
+/** The address of a vehicle for the signed-in person, or null when they may not open it (so no link is drawn). */
+export async function vehicleHref(v: VehicleLinkRef): Promise<string | null> {
+  return vehicleHrefFor(await vehicleAccess(), v);
 }
 
 /** A Store part: its branch must be within reach for viewing the Store. */

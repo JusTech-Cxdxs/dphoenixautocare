@@ -1,6 +1,6 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { guardPage } from '@/lib/authz/server';
 import { getShipment } from '@/lib/actions/plant-kits';
 import { PageHeader, SectionCard } from '@/components/ui';
 import { AddKits } from '@/components/plant/ShipmentForm';
@@ -12,7 +12,8 @@ export const dynamic = 'force-dynamic';
 /** One shipment: where it came from, the SAP numbers it is received against, and its kits. */
 export default async function ShipmentPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await guardPage('plant.view', `/plant/shipments/${id}`);
+  const refused = await layoutGuard('plant.view', `/plant/shipments/${id}`);
+  if (refused) return refused;
   const s = await getShipment(id);
   if (!s) notFound();
   const facts = [

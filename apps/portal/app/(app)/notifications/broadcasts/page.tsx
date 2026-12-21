@@ -1,4 +1,4 @@
-import { guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { listBroadcasts, canBroadcast, canMessageStaff } from '@/lib/actions/notifications';
 import { LoadingLink } from '@/components/LoadingLink';
 import { SecurityTable } from '@/components/SecurityTable';
@@ -12,7 +12,8 @@ const TABS: [string, string][] = [['live', 'Live'], ['scheduled', 'Scheduled'], 
 const AUDIENCE = AUDIENCE_LABEL;
 
 export default async function BroadcastsPage({ searchParams }: { searchParams: Promise<{ q?: string; tab?: string; category?: string; status?: string }> }) {
-  await guardPage('notifications.broadcast.send', '/notifications/broadcasts');
+  const refused = await layoutGuard('notifications.broadcast.send', '/notifications/broadcasts');
+  if (refused) return refused;
   const { q, tab, category, status } = await searchParams;
   const [{ tab: current, counts, rows }, allowed, staffAllowed] = await Promise.all([listBroadcasts(q, tab, category), canBroadcast(), canMessageStaff()]);
   const keep = (k: string) => `/notifications/broadcasts?tab=${k}${q ? `&q=${encodeURIComponent(q)}` : ''}${category ? `&category=${category}` : ''}`;

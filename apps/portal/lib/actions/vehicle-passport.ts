@@ -19,14 +19,11 @@
  */
 import { modelByCode } from '@/lib/plant/pdi';
 import { prisma } from '@ejo/database';
-import { allows, authorize, getPrincipal, myOrganisationId, onMyJobsOnly, orgWhere, jobReach, reachWhere, refuseDuringAssist } from '@/lib/authz/server';
+import { allows, authorize, getPrincipal, myOrganisationId, onMyJobsOnly, orgWhere, jobReach, reachWhere, refuseDuringAssist, vehicleAccess } from '@/lib/authz/server';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { requireUser } from '@/lib/actions/workshop';
 import { buildLife, currentStage, type LifeStage } from '@/lib/vehicle-life';
 import { isChassisLike, normaliseVin, vinCheckDigitOk } from '@/lib/vin';
-
-/** Who may open a vehicle's page: anyone whose work touches vehicles. */
-const VIEWERS = ['workshop.view', 'warranty.view', 'security.view', 'crm.view', 'plant.view'] as const;
 
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
 const words = (s: string) => s.toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
@@ -61,9 +58,10 @@ export type VehiclePassport = {
 /** The vehicle with this VIN (or chassis number), for this person — null when EJO has nothing for it. */
 export async function getVehiclePassport(raw: string): Promise<VehiclePassport | null> {
   await requireUser();
-  let allowedAny = false;
-  for (const k of VIEWERS) if (await allows(k)) { allowedAny = true; break; }
-  if (!allowedAny) await authorize('workshop.view', undefined, 'getVehiclePassport', 'Vehicle pages are for the people who work on vehicles.');
+  // Who may open a vehicle's page (lib/authz/vehicle-link): the customer and vehicle lists, Warranty, Security, the plant, and
+  // a person who works only their own jobs (for a vehicle on one of them). Accounts and the Store open none.
+  const access = await vehicleAccess();
+  if (access === 'none') await authorize('crm.view', undefined, 'getVehiclePassport', 'Vehicle pages are for the people who work on vehicles.');
   const vin = normaliseVin(raw);
   if (!isChassisLike(vin)) return null;
   const fence = await orgWhere();
@@ -79,10 +77,10 @@ export async function getVehiclePassport(raw: string): Promise<VehiclePassport |
       select: { id: true, kind: true, eventDate: true, stage: true, result: true, inspector: true, reference: true, notes: true, model: true },
     }),
   ]);
-  // A technician (their own jobs only, and no other way in) opens only a vehicle on one of their jobs.
-  const onMine = await onMyJobsOnly();
-  if (onMine && !(await Promise.all(VIEWERS.filter((k) => k !== 'workshop.view').map((k) => allows(k)))).some(Boolean)) {
-    if (!vehicle || !(await prisma.customerVehicle.count({ where: { id: vehicle.id, ...onMine } }))) return null;
+  // A person who works only their own jobs (and has no other way in) opens only a vehicle on one of their jobs.
+  if (access === 'own-jobs') {
+    const onMine = await onMyJobsOnly();
+    if (!onMine || !vehicle || !(await prisma.customerVehicle.count({ where: { id: vehicle.id, ...onMine } }))) return null;
   }
   const plantVehicle = await prisma.plantVehicle.findFirst({
     where: { ...fence, vinKey: vin },
@@ -92,9 +90,11 @@ export async function getVehiclePassport(raw: string): Promise<VehiclePassport |
   const kits = await prisma.plantKit.findMany({ where: { ...fence, vinKey: vin, status: { not: 'CANCELLED' } }, orderBy: { createdAt: 'asc' }, take: 5, include: { shipment: { select: { number: true, arrivedAt: true } }, issues: { select: { status: true } } } });
   if (!vehicle && records.length === 0 && !plantVehicle && !kits.length) return null;
 
-  const [canJobs, canWarranty, canSecurity, canCustomers, canPrint, canEdit, canPlant] = await Promise.all([
-    allows('workshop.job_card.view'), allows('warranty.view'), allows('security.view'), allows('crm.view'), allows('vehicles.label.print'), allows('workshop.view'), allows('plant.view'),
+  const [canJobs, canWarranty, canSecurity, canCustomers, canPrint, canPlant, canMoney] = await Promise.all([
+    allows('workshop.job_card.view'), allows('warranty.view'), allows('security.view'), allows('crm.view'), allows('vehicles.label.print'), allows('plant.view'), allows('workshop.job_card.money'),
   ]);
+  // The workshop record (edit page) is for the people who hold the customer and vehicle lists.
+  const canEdit = access === 'record';
   const vid = vehicle?.id ?? '__none__';
   const [jobCards, services, warranties, claims, roadTests, beforeEjo, gateExits] = await Promise.all([
     canJobs ? prisma.jobCard.findMany({ where: { ...(await jobReach()), vehicleId: vid }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, jobNumber: true, status: true, createdAt: true, complaint: true, branch: { select: { name: true } } } }) : null,
@@ -102,7 +102,7 @@ export async function getVehiclePassport(raw: string): Promise<VehiclePassport |
     canWarranty ? prisma.warranty.findMany({ where: { customer: fence, vehicleId: vid }, orderBy: { startsAt: 'asc' }, take: 200, select: { id: true, warrantyNumber: true, kind: true, status: true, startsAt: true, endsAt: true, subjectDescription: true } }) : null,
     canWarranty ? prisma.warrantyClaim.findMany({ where: { customer: fence, vehicleId: vid }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, claimNumber: true, status: true, createdAt: true, complaint: true } }) : null,
     canSecurity || canJobs ? prisma.roadTestPermit.findMany({ where: { ...(await reachWhere(canSecurity ? 'security.view' : 'workshop.job_card.view')), vehicleId: vid }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, permitNumber: true, status: true, createdAt: true } }) : null,
-    canJobs ? prisma.historicalJob.findMany({ where: { ...fence, voidedAt: null, OR: [{ vehicleId: vid }, { vinKey: vin }] }, orderBy: { openedAt: 'desc' }, take: 200, select: { id: true, jobNumber: true, kind: true, status: true, openedAt: true, completedAt: true, mileage: true, description: true, workDone: true, totalAmount: true } }) : null,
+    canJobs && access !== 'own-jobs' ? prisma.historicalJob.findMany({ where: { ...fence, voidedAt: null, OR: [{ vehicleId: vid }, { vinKey: vin }] }, orderBy: { openedAt: 'desc' }, take: 200, select: { id: true, jobNumber: true, kind: true, status: true, openedAt: true, completedAt: true, mileage: true, description: true, workDone: true, totalAmount: true } }) : null,
     canSecurity || canJobs ? prisma.vehicleGateExit.findMany({ where: { ...(await reachWhere(canSecurity ? 'security.view' : 'workshop.job_card.view')), vehicleId: vid }, orderBy: { exitedAt: 'desc' }, take: 200, select: { id: true, exitNumber: true, exitedAt: true, branch: { select: { name: true } } } }) : null,
   ]);
 
@@ -163,7 +163,7 @@ export async function getVehiclePassport(raw: string): Promise<VehiclePassport |
       claims: claims?.map((c) => ({ id: c.id, number: c.claimNumber, status: words(c.status), at: c.createdAt, complaint: c.complaint })) ?? null,
       roadTests: roadTests?.map((t) => ({ id: t.id, number: t.permitNumber, status: words(t.status), at: t.createdAt })) ?? null,
       gateExits: gateExits?.map((x) => ({ id: x.id, number: x.exitNumber, at: x.exitedAt, branch: x.branch.name })) ?? null,
-      beforeEjo: beforeEjo?.map((j) => ({ id: j.id, number: j.jobNumber, kind: j.kind === 'SERVICE' ? 'Job card · service' : 'Job card', status: j.status === 'CANCELLED' ? 'Cancelled' : 'Closed', at: j.openedAt, completedAt: j.completedAt, mileage: j.mileage, summary: j.description ?? j.workDone, total: j.totalAmount === null ? null : Number(j.totalAmount) })) ?? null,
+      beforeEjo: beforeEjo?.map((j) => ({ id: j.id, number: j.jobNumber, kind: j.kind === 'SERVICE' ? 'Job card · service' : 'Job card', status: j.status === 'CANCELLED' ? 'Cancelled' : 'Closed', at: j.openedAt, completedAt: j.completedAt, mileage: j.mileage, summary: j.description ?? j.workDone, total: !canMoney || j.totalAmount === null ? null : Number(j.totalAmount) })) ?? null,
     },
     labels: { printed, lastAt: prints[0]?.createdAt ?? null, mayPrint: canPrint },
     plant: plantVehicle ? { id: plantVehicle.id, stage: plantVehicle.stage, modelCode: plantVehicle.modelCode, modelName: plantVehicle.modelName, engineNumber: plantVehicle.engineNumber, colour: plantVehicle.colour, branch: plantVehicle.branch.name, sapPlant: plantVehicle.sapPlant, sapMaterial: plantVehicle.sapMaterial, sapProductionOrder: plantVehicle.sapProductionOrder, sapEquipment: plantVehicle.sapEquipment } : null,

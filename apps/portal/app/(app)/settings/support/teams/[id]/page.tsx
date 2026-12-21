@@ -1,5 +1,5 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { notFound } from 'next/navigation';
-import { guardPage } from '@/lib/authz/server';
 import { getSupportSetup } from '@/lib/actions/support-admin';
 import { changeSupportMailboxAction, connectSupportMailboxAction, saveSupportQueueAction, setSupportQueueMembersAction } from '@/lib/actions/support-form-handlers';
 import { mailAllowInsecure } from '@/lib/mail/config';
@@ -21,7 +21,8 @@ export const dynamic = 'force-dynamic';
  * setting.
  */
 export default async function SupportTeamPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ status?: string; error?: string; edit?: string }> }) {
-  await guardPage('support.manage', '/settings/support');
+  const refused = await layoutGuard('support.manage', '/settings/support');
+  if (refused) return refused;
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const s = await getSupportSetup();
   const q = s.queues.find((x) => x.id === id);

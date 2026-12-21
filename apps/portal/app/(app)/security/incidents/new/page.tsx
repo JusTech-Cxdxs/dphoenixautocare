@@ -1,4 +1,4 @@
-import { guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { reportIncidentFormAction } from '@/lib/actions/security-form-handlers';
 import { SecurityNav } from '@/components/SecurityNav';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
@@ -9,7 +9,8 @@ import { PageHeader } from '@/components/ui';
 import { RefineTextButton } from '@/components/enyo/RefineTextButton';
 
 export default async function ReportIncidentPage({ searchParams }: { searchParams: Promise<{ error?: string; related?: string }> }) {
-  await guardAnyPage(['security.view'], '/security/incidents');
+  const refused = await layoutGuardAny(['security.view'], '/security/incidents');
+  if (refused) return refused;
   const { error, related } = await searchParams;
   const input = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2.5 text-sm text-[var(--ejo-text)]';
   const label = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]';

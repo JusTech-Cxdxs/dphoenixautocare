@@ -1,5 +1,5 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { redirect } from 'next/navigation';
-import { guardAnyPage } from '@/lib/authz/server';
 import { ENTITIES, entityInEdition, isEntityKey } from '@/lib/data-exchange/fields';
 import { featureOn } from '@/lib/modules';
 import { ImportUploader } from '@/components/data-exchange/ImportUploader';
@@ -10,7 +10,8 @@ export const dynamic = 'force-dynamic';
 
 /** Step 1: choose the file. It is read in the browser and staged; nothing live changes. */
 export default async function NewImportPage({ searchParams }: { searchParams: Promise<{ entity?: string }> }) {
-  await guardAnyPage(['dataexchange.import.run'], '/data-exchange/new');
+  const refused = await layoutGuardAny(['dataexchange.import.run'], '/data-exchange/new');
+  if (refused) return refused;
   const { entity } = await searchParams;
   // A kind of record whose module is switched off in this edition (lib/modules.ts) is not offered.
   if (!isEntityKey(entity) || !entityInEdition(entity)) redirect('/data-exchange');

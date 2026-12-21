@@ -1,4 +1,4 @@
-import { guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { getSchedulingAccess, listCalendar } from '@/lib/actions/scheduling';
 import { LoadingLink } from '@/components/LoadingLink';
 import { ScheduleNav } from '@/components/ScheduleNav';
@@ -19,7 +19,8 @@ const time = (d: Date) => new Date(d).toLocaleTimeString('en-NG', { timeZone: 'A
 
 export default async function CalendarPage({ searchParams }: { searchParams: Promise<{ date?: string; view?: string; owner?: string }> }) {
   // Calendars are for people who keep one (an appointment itself stays open to the people in it).
-  await guardAnyPage(['schedule.view', 'schedule.manage'], '/schedule');
+  const refused = await layoutGuardAny(['schedule.view', 'schedule.manage'], '/schedule');
+  if (refused) return refused;
   const { date, view, owner } = await searchParams;
   const access = await getSchedulingAccess();
   if (!access.canUse) {

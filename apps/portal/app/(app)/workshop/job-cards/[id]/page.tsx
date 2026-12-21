@@ -1,8 +1,9 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { actorLabel } from '@/lib/assist/rules';
 import { readPaymentError } from '@/lib/payment-flash';
 import { lineQuantity } from '@ejo/utils/billing';
 import { canRequestRoadTestOn } from '@/lib/actions/security';
-import { jobCardVisible, guardAnyPage, can, allows, getPrincipal } from '@/lib/authz/server';
+import { jobCardVisible, can, allows, getPrincipal } from '@/lib/authz/server';
 import { organisationOfBranch, priceWarnings, shownDuration } from '@/lib/enyo/ml/models';
 import { getEnyoSettings } from '@/lib/enyo/settings';
 import { ReadyEstimate, UnusualPrice } from '@/components/enyo/EnyoInsights';
@@ -467,7 +468,8 @@ export default async function JobCardDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ status?: string; error?: string; paymentError?: string; editLineId?: string; editStatus?: string; technician?: string }>;
 }) {
-  await guardAnyPage(['workshop.view'], '/workshop');
+  const refused = await layoutGuardAny(['workshop.view'], '/workshop');
+  if (refused) return refused;
   const { id } = await params;
   const { status, error, paymentError: paymentErrorFlag, editLineId, editStatus, technician: technicianParam } = await searchParams;
   // Why a payment was refused: the address only says "yes"; the words come from this browser's own short-lived cookie.

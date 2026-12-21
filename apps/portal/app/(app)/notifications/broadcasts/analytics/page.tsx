@@ -1,4 +1,4 @@
-import { guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { getBroadcastAnalytics } from '@/lib/actions/notifications';
 import { LoadingLink } from '@/components/LoadingLink';
 import { AUDIENCE_LABEL, BROADCAST_CATEGORY } from '@/lib/notification-rules';
@@ -11,7 +11,8 @@ const AUDIENCE = AUDIENCE_LABEL;
 const pct = (n: number | null) => (n === null ? '—' : `${n}%`);
 
 export default async function BroadcastAnalyticsPage() {
-  await guardPage('notifications.broadcast.send', '/notifications/broadcasts/analytics');
+  const refused = await layoutGuard('notifications.broadcast.send', '/notifications/broadcasts/analytics');
+  if (refused) return refused;
   const a = await getBroadcastAnalytics();
   const t = a.totals;
   const maxCat = Math.max(1, ...a.byCategory.map((c) => c.count));

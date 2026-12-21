@@ -1,5 +1,6 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { notFound } from 'next/navigation';
-import { serviceVisible, guardAnyPage } from '@/lib/authz/server';
+import { serviceVisible } from '@/lib/authz/server';
 import { getVehicleInspection } from '@/lib/actions/vehicle-inspection';
 import { getVehicleService } from '@/lib/actions/vehicle-service';
 import { InspectionWorkspace } from '@/components/InspectionWorkspace';
@@ -15,7 +16,8 @@ export default async function VehicleInspectionPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ error?: string; status?: string }>;
 }) {
-  await guardAnyPage(['workshop.view'], '/workshop');
+  const refused = await layoutGuardAny(['workshop.view'], '/workshop');
+  if (refused) return refused;
   const { id: vehicleServiceId } = await params;
   // An id the viewer can't see is a 404.
   if (!(await serviceVisible(vehicleServiceId, 'page'))) notFound();

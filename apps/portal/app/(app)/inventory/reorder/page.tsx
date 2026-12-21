@@ -1,4 +1,5 @@
-import { getPrincipal, guardPage, myOrganisationId, reachWhere } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
+import { getPrincipal, myOrganisationId, reachWhere } from '@/lib/authz/server';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { reorderList } from '@/lib/enyo/ml/models';
 import { getEnyoSettings } from '@/lib/enyo/settings';
@@ -18,7 +19,8 @@ const qty = (n: number) => n.toLocaleString('en-NG', { maximumFractionDigits: 2 
  * ordered or changed here. Within the person's own branches.
  */
 export default async function ReorderSuggestionsPage() {
-  await guardPage('analytics.inventory.view', '/inventory/reorder');
+  const refused = await layoutGuard('analytics.inventory.view', '/inventory/reorder');
+  if (refused) return refused;
   const p = await getPrincipal();
   const orgId = p.organisationId ?? (await myOrganisationId());
   const reach = await reachWhere('analytics.inventory.view');

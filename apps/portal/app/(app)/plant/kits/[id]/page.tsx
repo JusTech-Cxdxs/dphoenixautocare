@@ -1,6 +1,6 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { guardPage } from '@/lib/authz/server';
 import { getKit } from '@/lib/actions/plant-kits';
 import { Icon, PageHeader, SectionCard, StatusChip } from '@/components/ui';
 import { KitInspection } from '@/components/plant/KitInspection';
@@ -13,7 +13,8 @@ export const dynamic = 'force-dynamic';
 /** One kit: what the packing list says, its arrival checks, shortages and damage, and the release. */
 export default async function KitPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await guardPage('plant.view', `/plant/kits/${id}`);
+  const refused = await layoutGuard('plant.view', `/plant/kits/${id}`);
+  if (refused) return refused;
   const k = await getKit(id);
   if (!k) notFound();
   const facts = [['Engine number', k.engineNumber], ['Model', k.modelName], ['Kit type', KIT_TYPE_WORDS[k.kitType]], ['Lot', k.lotNumber], ['Plant', k.branch], ['Arrived', formatDateOnly(k.shipment.arrivedAt)], ['Bill of lading', k.shipment.billOfLading], ['Checklist', k.templateName]] as const;

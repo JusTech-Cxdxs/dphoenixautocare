@@ -1,4 +1,4 @@
-import { guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { listRecycleBin, type RecycleBinRow } from '@/lib/actions/recycle-bin';
 import { deleteStaffPermanentlyFormAction, purgeExpiredFormAction, purgeSelectedFormAction, restoreFromRecycleBinFormAction } from '@/lib/actions/recycle-bin-form-handlers';
 import { BIN_ENTITIES, BIN_KIND, binHref, isBinEntity } from '@/lib/recycle-bin/rules';
@@ -135,7 +135,8 @@ function Row({ r, canPurge, isMd, selectable, index }: { r: RecycleBinRow; canPu
  * team sees every organisation and removes expired items for good.
  */
 export default async function RecycleBinPage({ searchParams }: { searchParams: Promise<SP> }) {
-  await guardPage('admin.recycle_bin.manage', '/recycle-bin');
+  const refused = await layoutGuard('admin.recycle_bin.manage', '/recycle-bin');
+  if (refused) return refused;
   const sp = await searchParams;
   const data = await listRecycleBin(sp);
   const state = STATES.some(([k]) => k === sp.state) ? sp.state! : 'in_bin';

@@ -1,4 +1,4 @@
-import { guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { listNews } from '@/lib/actions/news';
 import { LoadingLink } from '@/components/LoadingLink';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
@@ -19,7 +19,8 @@ const TONE: Record<NewsStatusKey, 'success' | 'neutral' | 'warning'> = { PUBLISH
  * at once; archived ones come off it but stay on record.
  */
 export default async function NewsListPage({ searchParams }: { searchParams: Promise<{ status?: string; error?: string }> }) {
-  await guardPage('website.news.manage', '/news');
+  const refused = await layoutGuard('website.news.manage', '/news');
+  if (refused) return refused;
   const { status, error } = await searchParams;
   const { rows, websiteUrl } = await listNews();
   const groups: { key: NewsStatusKey; title: string; hint: string }[] = [

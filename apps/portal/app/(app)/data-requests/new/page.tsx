@@ -1,5 +1,6 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { prisma } from '@ejo/database';
-import { getPrincipal, guardPage, myOrganisationId } from '@/lib/authz/server';
+import { getPrincipal, myOrganisationId } from '@/lib/authz/server';
 import { lagosToday } from '@/lib/data-exchange/dates';
 import { PageHeader, SectionCard } from '@/components/ui';
 import { NewRequestForm } from '@/components/privacy/DataRequestActions';
@@ -8,7 +9,8 @@ export const dynamic = 'force-dynamic';
 
 /** Record a customer's data request as received (from the list, or from the customer's page). */
 export default async function NewDataRequestPage({ searchParams }: { searchParams: Promise<{ customer?: string }> }) {
-  await guardPage('privacy.requests.manage', '/data-requests/new');
+  const refused = await layoutGuard('privacy.requests.manage', '/data-requests/new');
+  if (refused) return refused;
   const { customer: customerId } = await searchParams;
   let preset: { id: string; name: string } | null = null;
   if (customerId) {

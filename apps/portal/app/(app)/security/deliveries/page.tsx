@@ -1,4 +1,5 @@
-import { allows, guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { allows } from '@/lib/authz/server';
 import { STORE_COST_PERMISSIONS } from '@/lib/authz/catalogue';
 import { GrnRef } from '@/components/GrnRef';
 import { listDeliveries } from '@/lib/actions/security';
@@ -14,7 +15,8 @@ import { HeaderAction, PageHeader, StatusChip } from '@/components/ui';
 const TABS: [string, string][] = [['at_gate', 'At the gate'], ['expected', 'Expected'], ['received', 'Received'], ['left', 'Left'], ['cancelled', 'Cancelled'], ['all', 'All']];
 
 export default async function DeliveriesPage({ searchParams }: { searchParams: Promise<{ q?: string; tab?: string }> }) {
-  await guardAnyPage(['security.view', 'store.grn.record'], '/security/deliveries');
+  const refused = await layoutGuardAny(['security.view', 'store.grn.record'], '/security/deliveries');
+  if (refused) return refused;
   const { q, tab } = await searchParams;
   const [{ tab: current, counts, rows }, canSeeGrn] = await Promise.all([listDeliveries(q, tab), Promise.all(STORE_COST_PERMISSIONS.map((k) => allows(k))).then((xs) => xs.some(Boolean))]);
   return (

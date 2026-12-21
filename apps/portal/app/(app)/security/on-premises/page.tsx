@@ -1,4 +1,4 @@
-import { guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { listOnPremises } from '@/lib/actions/security';
 import { LoadingLink } from '@/components/LoadingLink';
 import { SecurityNav } from '@/components/SecurityNav';
@@ -9,7 +9,8 @@ import { pluralize } from '@/lib/utils/pluralize';
 import { PageHeader } from '@/components/ui';
 
 export default async function OnPremisesPage() {
-  await guardAnyPage(['security.view'], '/security/on-premises');
+  const refused = await layoutGuardAny(['security.view'], '/security/on-premises');
+  if (refused) return refused;
   const rows = await listOnPremises();
   const now = new Date();
   const link = 'text-[var(--ejo-primary)] hover:underline';

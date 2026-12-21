@@ -1,5 +1,6 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
-import { guardAnyPage, allows, getPrincipal } from '@/lib/authz/server';
+import { allows, getPrincipal } from '@/lib/authz/server';
 import { prisma } from '@ejo/database';
 import { ServiceIntervalForm } from '@/components/ServiceIntervalForm';
 import { getServiceTracker } from '@/lib/actions/vehicle-service';
@@ -35,8 +36,10 @@ export default async function ServiceTrackerPage({
 }: {
   searchParams: Promise<{ filter?: string; q?: string; type?: string; status?: string; error?: string; sent?: string; evaluated?: string; failed?: string; editInterval?: string }>;
 }) {
-  await guardAnyPage(['workshop.job_card.view'], '/workshop/service-tracker');
-  await guardAnyPage(['crm.view', 'crm.manage', 'workshop.customer.manage'], '/workshop/service-tracker');
+  const refused = await layoutGuardAny(['workshop.job_card.view'], '/workshop/service-tracker');
+  if (refused) return refused;
+  const refused2 = await layoutGuardAny(['crm.view', 'crm.manage', 'workshop.customer.manage'], '/workshop/service-tracker');
+  if (refused2) return refused2;
   const { filter: rawFilter, q, type: rawType, status, error, sent, evaluated, failed, editInterval } = await searchParams;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');

@@ -1,6 +1,7 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { actorLabel } from '@/lib/assist/rules';
 import { canRequestRoadTestOn } from '@/lib/actions/security';
-import { serviceVisible, guardAnyPage, can, allows } from '@/lib/authz/server';
+import { serviceVisible, can, allows } from '@/lib/authz/server';
 import { organisationOfBranch, priceWarnings, shownDuration } from '@/lib/enyo/ml/models';
 import { getEnyoSettings } from '@/lib/enyo/settings';
 import { ReadyEstimate, UnusualPrice } from '@/components/enyo/EnyoInsights';
@@ -319,7 +320,8 @@ export default async function VehicleServiceDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ editMileage?: string; editLineId?: string; error?: string; status?: string }>;
 }) {
-  await guardAnyPage(['workshop.view'], '/workshop');
+  const refused = await layoutGuardAny(['workshop.view'], '/workshop');
+  if (refused) return refused;
   const { editMileage, editLineId, error, status } = await searchParams;
   const { id } = await params;
   // Round 1: everything that needs only the id, in parallel (each database

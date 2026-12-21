@@ -1,6 +1,6 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
-import { guardAnyPage } from '@/lib/authz/server';
 import { getSapPostings } from '@/lib/actions/sap-postings';
 import { KINDS } from '@/lib/sap/postings';
 import { formatDateTimeCompact } from '@/lib/utils/format-date';
@@ -15,7 +15,8 @@ const dayBefore = (d: string) => new Date(new Date(`${d}T00:00:00.000Z`).getTime
 
 /** C1a/C1b — the daily postings for SAP, branch by branch (workshops, warehouses, the plant): what is not sent yet, sent, posted and rejected since the cut-over, and the files. */
 export default async function SapPostingsPage() {
-  await guardAnyPage(['dataexchange.export.run', 'dataexchange.import.approve'], '/data-exchange/sap');
+  const refused = await layoutGuardAny(['dataexchange.export.run', 'dataexchange.import.approve'], '/data-exchange/sap');
+  if (refused) return refused;
   const { scopes, today } = await getSapPostings();
   return (
     <div className="w-full space-y-6 p-4 sm:p-8">
