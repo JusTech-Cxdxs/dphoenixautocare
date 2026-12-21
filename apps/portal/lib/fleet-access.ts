@@ -18,10 +18,10 @@ export type Reach = { branchId?: string | { in: string[] } };
 const COMPANY_SELECT = {
   id: true, fullName: true, email: true, phone: true, altPhone: true, organisationId: true, isActive: true,
   customerCompany: { select: { companyName: true, paymentTermsDays: true, creditLimit: true } },
-  contacts: { orderBy: { createdAt: 'asc' as const }, select: { id: true, name: true, email: true, phone: true, role: true } },
+  contacts: { orderBy: { createdAt: 'asc' as const }, select: { id: true, title: true, name: true, email: true, phone: true, role: true } },
 } as const;
 
-type Company = { id: string; fullName: string; email: string | null; phone: string | null; altPhone: string | null; organisationId: string; isActive: boolean; customerCompany: { companyName: string; paymentTermsDays: number | null; creditLimit: unknown } | null; contacts: { id: string; name: string; email: string | null; phone: string | null; role: string | null }[] };
+type Company = { id: string; fullName: string; email: string | null; phone: string | null; altPhone: string | null; organisationId: string; isActive: boolean; customerCompany: { companyName: string; paymentTermsDays: number | null; creditLimit: unknown } | null; contacts: { id: string; title?: string | null; name: string; email: string | null; phone: string | null; role: string | null }[] };
 
 export type FleetSummary = { id: string; name: string; contact: FleetContact; rows: FleetVehicleRow[]; totals: FleetTotals; active: boolean };
 

@@ -215,13 +215,13 @@ export async function sendFleetServiceReminder(customerId: string): Promise<Flee
     const branchId = typeof reach.branchId === 'string' ? reach.branchId : await getWorkshopBranchId().catch(() => null);
     const workshop = await workshopContactFor(branchId);
     const contact = fleet.contact;
-    const whatsAppUrl = whatsAppShareUrlFor([contact.phone, fleet.company.phone, fleet.company.altPhone], fleetReminderMessage({ contactName: contact.name, fleetName: fleet.name, lines, workshop }));
+    const whatsAppUrl = whatsAppShareUrlFor([contact.phone, fleet.company.phone, fleet.company.altPhone], fleetReminderMessage({ contactName: contact.name, contactTitle: contact.title, organisation: contact.organisation, fleetName: fleet.name, lines, workshop }));
     if (!contact.email && !whatsAppUrl) throw new FleetError('This fleet has no email address or mobile number on file. Add a fleet contact on the customer’s page first.');
 
     let emailed = false;
     if (contact.email) {
       try {
-        const mail = renderFleetReminderEmail({ contactName: contact.name, fleetName: fleet.name, companyName: workshop.name, logoUrl: `${websiteBaseUrl()}/images/logo/email-logo.png`, workshopPhone: workshop.phone, lines, overdue });
+        const mail = renderFleetReminderEmail({ contactName: contact.name, contactTitle: contact.title, organisation: contact.organisation, fleetName: fleet.name, companyName: workshop.name, logoUrl: `${websiteBaseUrl()}/images/logo/email-logo.png`, workshopPhone: workshop.phone, lines, overdue });
         await sendEmail(contact.email, mail.subject, mail.html);
         emailed = true;
       } catch (err) {
@@ -279,7 +279,7 @@ export async function emailFleetReport(customerId: string, input: { preset?: str
     const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     const t = report.totals;
     const mail = renderFleetReportEmail({
-      contactName: contact.name, fleetName: fleet.name, companyName: workshop.name, logoUrl: `${websiteBaseUrl()}/images/logo/email-logo.png`, workshopPhone: workshop.phone, periodLabel: period.label,
+      contactName: contact.name, contactTitle: contact.title, organisation: contact.organisation, fleetName: fleet.name, companyName: workshop.name, logoUrl: `${websiteBaseUrl()}/images/logo/email-logo.png`, workshopPhone: workshop.phone, periodLabel: period.label,
       figures: [
         `${t.vehicles} ${t.vehicles === 1 ? 'vehicle' : 'vehicles'}: ${t.overdue} overdue for service, ${t.dueSoon} due soon, ${t.inWorkshop} in the workshop now.`,
         `${t.jobs} ${t.jobs === 1 ? 'job' : 'jobs'} in the period, billed ${naira(t.billed)}; paid in the period ${naira(t.spent)}.`,

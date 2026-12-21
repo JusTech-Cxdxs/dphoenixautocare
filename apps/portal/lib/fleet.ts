@@ -1,3 +1,4 @@
+import { salutation } from '@ejo/utils/customer-name';
 /**
  * Fleet: a client company and its vehicles in one view. The plain rules,
  * with nothing from the database, so the figures are tested as they are and
@@ -326,18 +327,18 @@ export function lastServiceText(r: Pick<FleetVehicleRow, 'lastService'>): string
 
 // ── The fleet contact ─────────────────────────────────────────────────
 
-export type FleetContact = { name: string; email: string | null; phone: string | null; role: string | null };
+export type FleetContact = { name: string; email: string | null; phone: string | null; role: string | null; title?: string | null; /** The company itself, not a person: greeted by its name. */ organisation?: boolean };
 
 /**
  * Who the report and the reminders go to: the contact whose role says
  * fleet (or transport, logistics), else the first contact that can be
  * reached, else the company's own email and phone.
  */
-export function fleetContactOf(company: { fullName: string; email: string | null; phone: string | null }, contacts: { name: string; email: string | null; phone: string | null; role: string | null }[]): FleetContact {
+export function fleetContactOf(company: { fullName: string; email: string | null; phone: string | null }, contacts: { name: string; title?: string | null; email: string | null; phone: string | null; role: string | null }[]): FleetContact {
   const reachable = contacts.filter((c) => c.email?.trim() || c.phone?.trim());
   const pick = reachable.find((c) => /fleet|transport|logistic/i.test(c.role ?? '')) ?? reachable[0];
-  if (pick) return { name: pick.name, email: pick.email?.trim() || company.email, phone: pick.phone?.trim() || company.phone, role: pick.role };
-  return { name: company.fullName, email: company.email, phone: company.phone, role: null };
+  if (pick) return { name: pick.name, email: pick.email?.trim() || company.email, phone: pick.phone?.trim() || company.phone, role: pick.role, ...(pick.title ? { title: pick.title } : {}) };
+  return { name: company.fullName, email: company.email, phone: company.phone, role: null, organisation: true };
 }
 
 // ── The report for a chosen period ────────────────────────────────────
@@ -483,10 +484,10 @@ export function reminderLines(rows: FleetVehicleRow[]): string[] {
 }
 
 /** The reminder as a WhatsApp message (the email says the same). */
-export function fleetReminderMessage(o: { contactName: string; fleetName: string; lines: string[]; workshop: { name: string; phone: string | null } }): string {
+export function fleetReminderMessage(o: { contactName: string; contactTitle?: string | null; organisation?: boolean; fleetName: string; lines: string[]; workshop: { name: string; phone: string | null } }): string {
   const n = o.lines.length;
   return [
-    `Hello ${o.contactName},`,
+    salutation({ fullName: o.contactName, title: o.contactTitle, organisation: o.organisation }),
     `${n === 1 ? 'One vehicle' : `${n} vehicles`} of ${o.fleetName} ${n === 1 ? 'is' : 'are'} due for service:`,
     ...o.lines.map((l) => `• ${l}`),
     `Reply to this message${o.workshop.phone ? ` or call ${o.workshop.phone}` : ''} to book ${n === 1 ? 'it' : 'them'} in.`,
