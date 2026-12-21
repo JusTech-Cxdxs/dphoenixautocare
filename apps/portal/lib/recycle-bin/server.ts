@@ -11,8 +11,6 @@
  * transaction, under the record's original id (so its audit trail joins up).
  */
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
-import { canRevealPrivate } from '@/lib/private-customers';
-import { customerName } from '@ejo/utils/customer-name';
 import { prisma, Prisma } from '@ejo/database';
 import { hashPassword } from 'better-auth/crypto';
 import { randomBytes } from 'node:crypto';

@@ -141,7 +141,7 @@ test('profile gaps, open jobs and the hub filters, sort and pages', () => {
   const row = (o: Partial<CrmRow> & Pick<CrmRow, 'id' | 'fullName'>): CrmRow => ({ customerType: 'INDIVIDUAL', tags: [], isActive: true, createdAt: at('2026-01-01T09:00:00'), address: 'Lagos', phone: '0803', hasPortalAccount: true, lastLoginAt: null, vehicles: 0, openJobs: 0, netPaid: 0, lastVisit: null, ...o });
   const rows = [
     row({ id: '1', fullName: 'Zed Motors', customerType: 'ORGANIZATION', tags: ['Fleet'], netPaid: 500, openJobs: 1, createdAt: at('2026-03-01T09:00:00') }),
-    row({ id: '2', fullName: 'ada', isActive: false, netPaid: 900, address: null, lastVisit: at('2026-09-01T09:00:00') }),
+    row({ id: '2', fullName: 'ada', isActive: false, netPaid: 900, phone: null, lastVisit: at('2026-09-01T09:00:00') }),
     row({ id: '3', fullName: 'Bola', lastLoginAt: at('2026-10-01T09:00:00'), createdAt: at('2026-02-01T09:00:00') }),
   ];
   assert.deepEqual(applyCrmFilters(rows, { type: 'ORGANIZATION' }).map((r) => r.id), ['1']);

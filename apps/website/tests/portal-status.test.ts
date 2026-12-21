@@ -15,7 +15,7 @@ test('approved and waiting for the deposit: the heading says so', () => {
   assert.deepEqual(jobCardStatusFor('IN_PROGRESS', true), jobCardStatus('IN_PROGRESS'));
 });
 
-test('a fleet company is greeted by its name, an individual by their first name', () => {
+test('a fleet company is greeted by its name, an individual by their title and surname (or their first name without a title)', () => {
   const src = readFileSync(join(__dirname, '..', '..', 'app', 'customer-portal', 'dashboard', 'page.tsx'), 'utf8');
-  assert.match(src, /me\.customerType === 'ORGANIZATION' \? \(me\.companyName \|\| me\.fullName\) : firstName\(me\.fullName\)/);
+  assert.match(src, /me\.customerType === 'ORGANIZATION' \? \(me\.companyName \|\| me\.fullName\) : addressedAs\(me\.fullName, me\.title\)/);
 });

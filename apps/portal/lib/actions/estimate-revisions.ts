@@ -1,8 +1,6 @@
 'use server';
 
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
-import { canRevealPrivate } from '@/lib/private-customers';
-import { customerName } from '@ejo/utils/customer-name';
 import { revalidatePath } from 'next/cache';
 import { prisma, answerEstimateRevision, RevisionAnswerRefused, type Prisma } from '@ejo/database';
 import { APPROVAL_LINK_MS, approvalLinkUrl, newApprovalToken } from '@ejo/utils/approval-link';

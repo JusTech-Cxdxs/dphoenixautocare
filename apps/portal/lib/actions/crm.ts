@@ -8,7 +8,7 @@ import { allows, authorize, getPrincipal, orgWhere, reachWhere, myOrganisationId
 import { owedOnInvoices } from '@/lib/credit';
 import { creditLimitOf, isOnCredit } from '@/lib/credit-core';
 import { writeAuditLog } from '@/lib/workshop-core';
-import { canFindPrivate, canRevealPrivate, nextPrivateNumber, presentPrivate, withoutPrivateCustomers } from '@/lib/private-customers';
+import { canFindPrivate, canRevealPrivate, nextPrivateNumber, withoutPrivateCustomers } from '@/lib/private-customers';
 import { cleanTitle } from '@ejo/utils/customer-name';
 import { vehicleRef } from '@ejo/utils/vehicle-ref';
 import { billingOf, jobCardTotals, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT } from '@/lib/estimate-billing';

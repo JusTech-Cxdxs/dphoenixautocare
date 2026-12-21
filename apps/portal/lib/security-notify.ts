@@ -1,6 +1,4 @@
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
-import { canRevealPrivate } from '@/lib/private-customers';
-import { customerName } from '@ejo/utils/customer-name';
 import { cleanForLog } from '@/lib/errors';
 import { orMasterAdmins } from '@/lib/master-fallback';
 import { portalBaseUrl } from '@/lib/portal-url';

@@ -1,3 +1,4 @@
+import { salutation } from '@ejo/utils/customer-name';
 /**
  * The one email layout every message from EJO 100 is built on. The website
  * keeps a byte-for-byte copy (apps/website/lib/email-templates/layout.ts); a
@@ -132,10 +133,12 @@ export function vehicleLabel(description?: string | null, plate?: string | null)
 
 const P = `margin: 0 0 16px 0; font-family: ${EMAIL_FONT}; font-size: 15px; line-height: 1.6; color: ${C.body};`;
 
-/** "Hello Ada," — or "Hello," when the name is missing. */
-export function greeting(name?: string | null): SafeHtml {
-  const n = (name ?? '').trim();
-  return html`<p class="ejo-body" style="${raw(P)}">${n ? `Hello ${n},` : 'Hello,'}</p>`;
+/**
+ * How an email opens: "Dear Chief Okafor," with a title, "Hello Tolani," without (the first name), "Hello Dangote Transport,"
+ * for an organisation, and "Hello," when the name is missing.
+ */
+export function greeting(name?: string | null, title?: string | null, organisation?: boolean | null): SafeHtml {
+  return html`<p class="ejo-body" style="${raw(P)}">${salutation({ fullName: name, title, organisation })}</p>`;
 }
 
 /** A body paragraph. Pass a string (escaped) or `html\`...\``. */

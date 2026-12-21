@@ -195,6 +195,37 @@ this edition the person who prepared an import may approve it themselves
 `separation_of_duties.waived`. Customers, vehicles, Job Cards, estimates and
 invoices export to Excel from the same page.
 
+### Private customers (VIPs) and vehicles with no plate
+
+A customer can be marked **private**. The tick appears only for people who hold
+`customer.private.view` (the MD and the Administrator). A private customer is
+numbered in their organisation, with no gaps: **P-0007**.
+
+| Who | What they see of a private customer |
+| --- | --- |
+| MD (`customer.private.view` and `customer.private.find`) | Everything: name, phone, address, plate and VIN; finds them in search, exports, analytics lists, bulk documents and the mail record picker; switches private reminders on or off. |
+| Administrator (`customer.private.view`) | Name, phone, address, plate and VIN when opening the customer or one of their records; does not find them in search, exports, analytics lists, bulk documents or the mail record picker. |
+| Everyone else | "Private client P-0007" instead of the name, the workshop number instead of the plate. Phone, email, address and VIN are not shown anywhere: no screen, print page, link, export, search result, notification, audit line or assistant answer. |
+
+- The masking is done where each screen gets its data (the display getters), and it fails closed: a record that does not say whether it is private is not shown.
+- Staff-facing stored text (notifications, history, audit labels) always uses the private label, whoever reads it later. Messages to the customer use their real name.
+- A private customer has no Client Portal account, no welcome email and is never in a broadcast. Service reminders go to them only when the MD switches private reminders on for that customer.
+- Marking a customer private switches their portal access off, ends their sessions and marks their vehicles private.
+
+**Vehicles with no plate** get the organisation's own number, from 1 and with no
+gap, such as **DPX-V-0012**. The prefix is a setting of the MD (Organisation, Vehicle
+numbers). A private customer's vehicles always get a number. The plate can be added
+later; the number stays. Every screen, print page, export and the Client Portal
+write a vehicle's plate through one helper, `vehicleRef`, which shows the plate, or
+the workshop number when there is no plate (or the vehicle is private to the viewer).
+Exports keep the "Plate" column and add "Workshop number".
+
+**Quick check-in** (`/workshop/walk-in`) takes the customer (Individual or Fleet), the
+vehicle (or "no plate") and the complaints on one screen and opens the Job Card. It needs
+`workshop.customer.manage` and `workshop.job_card.create` (the MD, the Administrator and
+the receptionist; a technician does not see it). If the Job Card step fails, the customer
+and the vehicle stay saved and the message says so.
+
 ## Branches have a kind, and the plant is its own branch
 
 Every branch is one kind of place (`apps/portal/lib/branch-types.ts`):

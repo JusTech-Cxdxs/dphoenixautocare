@@ -1,4 +1,5 @@
 'use server';
+import { presentPrivate } from '@/lib/private-customers';
 import { highestSequence } from '@/lib/recycle-bin/numbers';
 import { masterAdminsFor } from '@/lib/master-fallback';
 import { actorLabel } from '@/lib/assist/rules';
@@ -646,7 +647,12 @@ export async function listWarrantiesFor(
   return prisma.warranty.findMany({ where: { AND: [where, { customer: await orgWhere() }] }, orderBy: { issuedAt: 'asc' }, include: LIST_INCLUDE });
 }
 
+/** getWarranty: a private customer's contact details and a private vehicle's plate and VIN are blank for a person who may not see them. */
 export async function getWarranty(id: string) {
+  return presentPrivate(await getWarrantyRaw(id));
+}
+
+async function getWarrantyRaw(id: string) {
   await requireUser();
   return prisma.warranty.findFirst({
     where: { customer: await orgWhere(), id },

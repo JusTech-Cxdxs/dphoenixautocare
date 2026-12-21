@@ -701,7 +701,7 @@ model Customer {
 
   customerType  CustomerType @default(INDIVIDUAL)
   // Phase 2: an optional title before the name (Mr, Chief, Dr ...; any text).
-  // For a fleet it is the contact person's title (CustomerContact.title).
+  // A fleet (company) has no title: its contact persons have theirs (CustomerContact.title).
   title         String?
   fullName      String
   // Phase 2: a private (VIP) customer. Only people holding customer.private.view

@@ -7,6 +7,7 @@ import { requireUser } from './workshop';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { checkInventory, cleanWarningLights, isFuelLevel, type InventoryAnswer, type InventoryState } from '@/lib/check-in/job-order';
 import { cleanColour } from '@/lib/vehicle-colours';
+import { canRevealPrivate, presentPrivate } from '@/lib/private-customers';
 import { hasEmail } from '@/lib/customer-email';
 
 /**
@@ -72,9 +73,11 @@ export async function getCheckIn(jobCardId: string): Promise<CheckInView | null>
     select: { customerSignature: true, consultantSignature: true },
   });
   const c = j.checkIn;
+  // A private customer's phone, email, address and the vehicle's VIN are blank for a person who may not see them.
+  const { customer, vehicle } = await presentPrivate({ customer: j.customer, vehicle: j.vehicle });
   return {
     jobCardId: j.id, jobNumber: j.jobNumber, status: j.status,
-    customer: j.customer, vehicle: j.vehicle, mileageAtCheckIn: j.mileageAtCheckIn,
+    customer, vehicle, mileageAtCheckIn: j.mileageAtCheckIn,
     complaints: j.complaints.map((x) => x.description).filter((d) => !d.startsWith('[Inspection:')),
     fuelLevel: c?.fuelLevel ?? null, warningLights: c?.warningLights ?? [], warningOther: c?.warningOther ?? null,
     serviceRequested: c?.serviceRequested ?? null, observations: c?.observations ?? null,
@@ -118,7 +121,11 @@ export async function saveCheckIn(jobCardId: string, input: CheckInInput): Promi
   const yearRaw = clean(input.vehicle.year, 4);
   const year = yearRaw ? Number(yearRaw) : null;
   if (yearRaw && (!Number.isInteger(year) || year! < 1950 || year! > new Date().getFullYear() + 1)) throw new CheckInError('Enter the year of manufacture as four digits, e.g. 2018.');
-  const vin = clean(input.vehicle.chassisNumber, 40)?.toUpperCase().replace(/\s+/g, '') ?? null;
+  // What a person may not see they cannot change from this form either: a private customer's contact details and the VIN come
+  // back blank, so they are left as they are (not blanked) when saved.
+  const [mayReveal, owner] = await Promise.all([canRevealPrivate(), prisma.customerVehicle.findUnique({ where: { id: job.vehicleId }, select: { isPrivate: true, customer: { select: { isPrivate: true } } } })]);
+  const hidden = !mayReveal && Boolean(owner?.isPrivate || owner?.customer.isPrivate);
+  const vin = hidden ? null : clean(input.vehicle.chassisNumber, 40)?.toUpperCase().replace(/\s+/g, '') ?? null;
   if (vin) {
     const clash = await prisma.customerVehicle.findFirst({ where: { chassisNumber: vin, NOT: { id: job.vehicleId } }, select: { id: true } });
     if (clash) throw new CheckInError('Another vehicle already has that VIN. Check the number on the plate.');
@@ -128,7 +135,7 @@ export async function saveCheckIn(jobCardId: string, input: CheckInInput): Promi
   const odometer = odoRaw ? Number(odoRaw) : null;
   if (odoRaw && (!Number.isInteger(odometer) || odometer! < 0 || odometer! > 2_000_000)) throw new CheckInError('Enter the odometer reading in kilometres, digits only.');
   // The customer's details: a missing email can be added here; an existing one is changed on the customer's page.
-  const email = clean(input.customer.email, 200)?.toLowerCase() ?? null;
+  const email = hidden ? null : clean(input.customer.email, 200)?.toLowerCase() ?? null;
   const current = await prisma.customer.findUniqueOrThrow({ where: { id: job.customerId }, select: { email: true } });
   let setEmail: string | undefined;
   if (email && !hasEmail(current.email)) {
@@ -139,7 +146,7 @@ export async function saveCheckIn(jobCardId: string, input: CheckInInput): Promi
   }
 
   await prisma.$transaction(async (tx) => {
-    await tx.customer.update({
+    if (!hidden) await tx.customer.update({
       where: { id: job.customerId },
       data: {
         address: clean(input.customer.address, 80),
@@ -152,7 +159,7 @@ export async function saveCheckIn(jobCardId: string, input: CheckInInput): Promi
       where: { id: job.vehicleId },
       data: {
         year,
-        chassisNumber: vin,
+        ...(hidden ? {} : { chassisNumber: vin }),
         colour: input.vehicle.colour ? cleanColour(input.vehicle.colour) : null,
         engineCapacity: clean(input.vehicle.engineCapacity, 20),
         ...(odometer !== null ? { mileage: odometer } : {}),

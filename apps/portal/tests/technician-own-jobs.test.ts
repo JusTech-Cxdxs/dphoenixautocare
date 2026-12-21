@@ -71,6 +71,6 @@ test('a technician finds only the vehicles and customers on their jobs (lists, v
   assert.match(w, /export async function listCustomers[\s\S]{0,200}const mine = \(await onMyJobsOnly\(\)\) \?\? \{\};[\s\S]{0,150}\.\.\.mine,[\s\S]{0,400}: \{ \.\.\.\(await orgWhere\(\)\), \.\.\.mine \},/);
   assert.match(read('lib/actions/vehicle-passport.ts'), /const onMine = await onMyJobsOnly\(\);[\s\S]{0,250}customerVehicle\.count\(\{ where: \{ id: vehicle\.id, \.\.\.onMine \} \}\)\)\) return null;/);
   const search = read('lib/actions/search.ts');
-  assert.match(search, /find\(canWorkshop && \{ customer: mineOrg, \.\.\.\(onMine \?\? \{\}\) \}, \{ text: \['make', 'model'\]/);
-  assert.match(search, /find\(canCustomers && mineOrg && \{ \.\.\.mineOrg, \.\.\.\(onMine && !allowed\('crm\.view'\) \? onMine : \{\}\) \}/);
+  assert.match(search, /find\(canWorkshop && \{ customer: mineOrg, \.\.\.\(hidePrivate \? \{ isPrivate: false \} : \{\}\), \.\.\.\(onMine \?\? \{\}\) \}, \{ text: \['make', 'model'\]/);
+  assert.match(search, /find\(canCustomers && mineOrg && \{ \.\.\.mineOrg, \.\.\.\(hidePrivate \? \{ isPrivate: false \} : \{\}\), \.\.\.\(onMine && !allowed\('crm\.view'\) \? onMine : \{\}\) \}/);
 });

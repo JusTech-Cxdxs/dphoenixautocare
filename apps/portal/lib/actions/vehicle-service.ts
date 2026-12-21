@@ -1,7 +1,7 @@
 'use server';
 
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
-import { canRevealPrivate } from '@/lib/private-customers';
+import { canRevealPrivate, presentPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { NO_CUSTOMER_EMAIL } from '@/lib/customer-email';
@@ -2340,5 +2340,5 @@ export async function getVehicleService(serviceId: string) {
   if (!rec) return rec;
   // The people on the job count: a technician opens only the services assigned to them.
   const allowed = await serviceVisible(serviceId, `VehicleService:${serviceId}`);
-  return allowed ? rec : null;
+  return allowed ? presentPrivate(rec) : null;
 }

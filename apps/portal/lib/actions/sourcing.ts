@@ -1,5 +1,6 @@
 'use server';
 
+import { presentPrivate } from '@/lib/private-customers';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { actorLabel } from '@/lib/assist/rules';
 import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
@@ -405,7 +406,12 @@ async function syncJobCardSourcingStatus(jobCardId: string): Promise<void> {
   }
 }
 
+/** getPartRequestSlip: a private customer's contact details and a private vehicle's plate and VIN are blank for a person who may not see them. */
 export async function getPartRequestSlip(id: string) {
+  return presentPrivate(await getPartRequestSlipRaw(id));
+}
+
+async function getPartRequestSlipRaw(id: string) {
   await requireUser();
   const owner = await prisma.partRequestSlip.findUnique({ where: { id }, select: { branchId: true } });
   if (!owner) return null;
@@ -536,7 +542,12 @@ export async function listPartRequestSlips(branchId: string, search?: string) {
   });
 }
 
+/** getExternalProcurementRequest: a private customer's contact details and a private vehicle's plate and VIN are blank for a person who may not see them. */
 export async function getExternalProcurementRequest(id: string) {
+  return presentPrivate(await getExternalProcurementRequestRaw(id));
+}
+
+async function getExternalProcurementRequestRaw(id: string) {
   await requireUser();
   const owner = await prisma.externalProcurementRequest.findUnique({ where: { id }, select: { branchId: true } });
   if (!owner) return null;

@@ -1,6 +1,6 @@
 'use server';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
-import { canRevealPrivate } from '@/lib/private-customers';
+import { canRevealPrivate, presentPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { masterAdminsFor, orMasterAdmins } from '@/lib/master-fallback';
 import { cleanForLog } from '@/lib/errors';
@@ -1170,7 +1170,12 @@ function netPaid(payments: { amount: unknown }[], refunds: { amount: unknown }[]
 }
 
 /** One released vehicle, for its release (confirm exit) page. */
+/** getClearedVehicle: a private customer's contact details and a private vehicle's plate and VIN are blank for a person who may not see them. */
 export async function getClearedVehicle(kind: 'JOB_CARD' | 'VEHICLE_SERVICE', id: string) {
+  return presentPrivate(await getClearedVehicleRaw(kind, id));
+}
+
+async function getClearedVehicleRaw(kind: 'JOB_CARD' | 'VEHICLE_SERVICE', id: string) {
   await requireUser();
   const reach = await reachWhere('security.view', { lens: false });
   if (kind === 'JOB_CARD') {

@@ -1,5 +1,6 @@
 'use server';
 
+import { presentPrivate } from '@/lib/private-customers';
 import { prisma } from '@ejo/database';
 import { allows, authorize, seeJobCard } from '@/lib/authz/server';
 import { ensureInvoice, sendInvoiceEmail, INVOICEABLE_STATUSES, INVOICE_DOCUMENT_SELECT } from '@/lib/invoices';
@@ -65,7 +66,12 @@ export async function getJobCardInvoice(jobCardId: string) {
 }
 
 /** One invoice, everything its print page shows. Whoever can see its Job Card. */
+/** getInvoice: a private customer's contact details and a private vehicle's plate and VIN are blank for a person who may not see them. */
 export async function getInvoice(invoiceId: string) {
+  return presentPrivate(await getInvoiceRaw(invoiceId));
+}
+
+async function getInvoiceRaw(invoiceId: string) {
   await requireUser();
   const inv = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: INVOICE_DOCUMENT_SELECT });
   if (!inv) return null;
@@ -74,7 +80,12 @@ export async function getInvoice(invoiceId: string) {
 }
 
 /** One payment's receipt: the payment, its Job Card and what was paid up to and including it. */
+/** getReceipt: a private customer's contact details and a private vehicle's plate and VIN are blank for a person who may not see them. */
 export async function getReceipt(paymentId: string) {
+  return presentPrivate(await getReceiptRaw(paymentId));
+}
+
+async function getReceiptRaw(paymentId: string) {
   await requireUser();
   const p = await prisma.payment.findUnique({
     where: { id: paymentId },

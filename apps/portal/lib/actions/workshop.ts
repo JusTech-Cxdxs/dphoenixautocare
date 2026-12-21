@@ -1161,7 +1161,6 @@ async function qcPassedNow(jobCardId: string): Promise<boolean> {
  * keeps the release record. A plain move to CHECKED_OUT is refused.
  */
 export async function updateJobCardStatus(id: string, status: JobCardStatus, collectedByName?: string, reworkReason?: string, skipReason?: string, releasing = false) {
-  const reveal = await canRevealPrivate();
   const user = await requireUser();
   const jobCard = await prisma.jobCard.findUnique({
     where: { id },
@@ -1697,7 +1696,6 @@ export async function rejectJobCard(jobCardId: string, reason: string, notes?: s
  * Resets approval to PENDING and clears the previous decision, as
  * assignTechnician() does for acceptance. */
 export async function reassignSupervisor(jobCardId: string, newSupervisorId: string): Promise<void> {
-  const reveal = await canRevealPrivate();
   const user = await requireUser();
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
@@ -5161,5 +5159,5 @@ export async function getJobCard(id: string) {
   if (!rec) return rec;
   // The people on the job count: a technician opens only the jobs assigned to them.
   const allowed = await mayOpenJobCard(id, `JobCard:${id}`);
-  return allowed ? rec : null;
+  return allowed ? presentPrivate(rec) : null;
 }

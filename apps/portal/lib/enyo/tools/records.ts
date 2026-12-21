@@ -32,7 +32,6 @@ type Resolved = { id: string } | { candidates: { label: string; sub?: string; hr
 
 /** A reference typed by a person ("JC-2026-000412", "412", an id) → the record id, through the fenced search. */
 async function resolve(input: string, prefix: 'JC' | 'SV', group: string, base: string): Promise<Resolved> {
-  const reveal = await canRevealPrivate();
   const q = input.trim().toUpperCase();
   if (CUID.test(input.trim())) return { id: input.trim() };
   if (new RegExp(`^${prefix}-\\d{4}-\\d{6}$`).test(q)) {
