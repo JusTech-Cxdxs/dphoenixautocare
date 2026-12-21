@@ -26,6 +26,7 @@ export const AREAS: { url: string; needs: PermissionKey[] }[] = [
   { url: '/workshop/job-cards', needs: ['workshop.view'] },
   { url: '/workshop/vehicle-service', needs: ['workshop.view'] },
   { url: '/workshop/customers', needs: ['workshop.view'] },
+  { url: '/workshop/walk-in', needs: ['workshop.customer.manage'] },
   { url: '/workshop/custody', needs: ['workshop.view'] },
   { url: '/workshop/refunds', needs: ['workshop.view'] },
   { url: '/workshop/parts-requests', needs: ['workshop.view'] },
@@ -81,6 +82,7 @@ export const AREAS: { url: string; needs: PermissionKey[] }[] = [
 ];
 /** Pages whose guard is a pair (a layout's permission AND the page's own): both are needed. */
 export const BOTH: { url: string; needs: PermissionKey[] }[] = [
+  { url: '/workshop/walk-in', needs: ['workshop.customer.manage', 'workshop.job_card.create'] },
   { url: '/settings/support', needs: ['admin.settings.manage', 'support.manage'] },
   { url: '/settings/enyo', needs: ['admin.settings.manage', 'enyo.manage'] },
   { url: '/crm/support', needs: ['crm.view', 'support.tickets.manage'] },

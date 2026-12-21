@@ -11,7 +11,8 @@ import { emailColleaguesLater } from '@/lib/workflow-notify';
 
 import { allows, authorize, authorizeOnJobCard, getPrincipal, authorizeOnService, canSeeRecord, inMyOrganisation, jobReach, mayOpenJobCard, onMyJobsOnly, myOrganisationId, orgWhere, reachWhere, refuse, seeJobCard, seeVehicle, seePart, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
 import { givesFinalEstimateWord } from '@/lib/authz/catalogue';
-import { cleanEmail, cleanName, cleanPhone, cleanPrimaryAddress, normaliseTags } from '@/lib/crm';
+import { registerCustomerCore, registerVehicleCore, checkVehicleFields, normalizePlate } from '@/lib/register-customer';
+import { canRevealPrivate, nextWorkshopNumber, presentPrivate, withoutPrivateCustomers, withoutPrivateVehicles } from '@/lib/private-customers';
 import { sendCustomerAccessEmail } from '@/lib/customer-access';
 import { withdrawOpenSourcing } from '@/lib/sourcing-lifecycle';
 import { ESCALATION_CLAIM_MS } from '@/lib/vehicle-service-cycle';
@@ -359,11 +360,13 @@ export async function listCustomers(search?: string) {
   await requireUser();
   // A technician lists only the customers on the jobs assigned to them.
   const mine = (await onMyJobsOnly()) ?? {};
-  return prisma.customer.findMany({
+  const rows = await prisma.customer.findMany({
     where: search
       ? {
           ...(await orgWhere()),
           ...mine,
+          // A private customer is found by name or phone only by someone who may find them.
+          ...(await withoutPrivateCustomers()),
           OR: [
             { fullName: { contains: search, mode: 'insensitive' } },
             { email: { contains: search, mode: 'insensitive' } },
@@ -378,21 +381,28 @@ export async function listCustomers(search?: string) {
       createdBy: { select: { fullName: true } },
     },
   });
+  return presentPrivate(rows);
 }
 
 export type CustomerSearchResult = {
   id: string;
+  title: string | null;
   fullName: string;
-  email: string | null; // null: no email on file (an imported customer)
+  isPrivate: boolean;
+  privateNumber: number | null;
+  email: string | null; // null: no email on file
   phone: string | null;
 };
 
 const PICKER_RESULT_LIMIT = 20;
+const PICKER_SELECT = { id: true, title: true, fullName: true, isPrivate: true, privateNumber: true, email: true, phone: true } as const;
 
 /**
  * Typeahead search for SearchableSelect. Separate from listCustomers(),
- * which serves the full table page. Queries the whole customer table and
- * returns the top 20 matches; a blank query returns nothing.
+ * which serves the full table page. Queries the customers of the person's
+ * own organisation and returns the top 20 matches; a blank query returns
+ * nothing. A private customer is offered only to someone who may see them
+ * (the MD and the Administrator), so a Job Card can still be opened for them.
  */
 export async function searchCustomers(query: string): Promise<CustomerSearchResult[]> {
   await requireUser();
@@ -401,6 +411,7 @@ export async function searchCustomers(query: string): Promise<CustomerSearchResu
   return prisma.customer.findMany({
     where: {
       ...(await orgWhere()),
+      ...((await canRevealPrivate()) ? {} : { isPrivate: false }),
       OR: [
         { fullName: { contains: q, mode: 'insensitive' } },
         { email: { contains: q, mode: 'insensitive' } },
@@ -409,7 +420,7 @@ export async function searchCustomers(query: string): Promise<CustomerSearchResu
     },
     orderBy: { fullName: 'asc' },
     take: PICKER_RESULT_LIMIT,
-    select: { id: true, fullName: true, email: true, phone: true },
+    select: PICKER_SELECT,
   });
 }
 
@@ -417,87 +428,49 @@ export async function searchCustomers(query: string): Promise<CustomerSearchResu
 export async function listRecentCustomers(): Promise<CustomerSearchResult[]> {
   await requireUser();
   return prisma.customer.findMany({
-    where: await orgWhere(),
+    where: { ...(await orgWhere()), ...((await canRevealPrivate()) ? {} : { isPrivate: false }) },
     orderBy: { createdAt: 'desc' },
     take: 8,
-    select: { id: true, fullName: true, email: true, phone: true },
+    select: PICKER_SELECT,
   });
 }
 
 export type CreateCustomerInput = {
   customerType: 'INDIVIDUAL' | 'ORGANIZATION';
+  title?: string;
+  /** The person's name, or the company's name for a fleet. */
   fullName: string;
-  /** Primary address, required from v28 (one short line, max 80 characters). */
-  address: string;
-  email: string;
-  /** Primary phone, required from v28. */
+  /** Optional from Phase 2 (one short line, max 80 characters). */
+  address?: string;
+  /** Optional: with none there is no Client Portal account and no welcome email. */
+  email?: string;
+  /** Primary phone: the one contact a customer needs. */
   phone: string;
   altPhone?: string;
   tags?: string[];
   /** The customer agrees to receive updates on WhatsApp (the registration tick box; recorded with who and when). */
   whatsappOptIn?: boolean;
+  /** Private (VIP) customer: only the MD and the Administrator may tick it. */
+  isPrivate?: boolean;
+  /** A fleet's contact person (title, name, phone). */
+  contact?: { title?: string; name?: string; phone?: string };
 };
 
-/** Returns the existing customer with this email, or creates one, so a
- * returning customer never gets a duplicate record. New customers need a
- * primary address and phone, and receive a welcome email with a one-time
- * set-password link (never a password). Front desk registers customers;
- * CRM managers and administrators may too. */
+/** Returns the existing customer with this email (or, with no email, this name and phone), or
+ * creates one, so a returning customer never gets a duplicate record. New customers need a
+ * phone; a new customer WITH an email receives a welcome email with a one-time set-password
+ * link (never a password); one without an email, and a private customer, get no portal and no
+ * welcome. Front desk registers customers; CRM managers and administrators may too. */
 export async function findOrCreateCustomer(input: CreateCustomerInput) {
   if (!(await allows('workshop.customer.manage'))) await authorize('crm.manage', undefined, 'findOrCreateCustomer', 'Only front desk, managers and administrators can register customers.');
   const currentUser = await requireUser();
-  const email = cleanEmail(input.email);
-  const fullName = cleanName(input.fullName, input.customerType === 'ORGANIZATION' ? 'Organisation name' : 'Customer name');
-
-  const existing = await prisma.customer.findUnique({ where: { email } });
-  if (existing) {
-    // Never hand back (or attach work to) another organisation's customer.
-    if (!(await inMyOrganisation(existing.organisationId))) {
-      throw new WorkshopActionError('That email address is already registered on the platform — use a different email for this customer.');
-    }
-    return { customer: existing, wasExisting: true, welcomeEmailSent: false };
-  }
-
-  // Required for new customers (older records may lack them).
-  const address = cleanPrimaryAddress(input.address);
-  const phone = cleanPhone(input.phone, { required: true, label: 'Phone number' })!;
-  const altPhone = cleanPhone(input.altPhone, { required: false, label: 'Second phone number' });
-  const tags = normaliseTags(input.tags ?? []);
-
-  const branchId = await getWorkshopBranchId();
-  const branch = await prisma.branch.findUniqueOrThrow({
-    where: { id: branchId },
-    select: { businessUnit: { select: { organisationId: true } } },
-  });
-
-  const customer = await prisma.customer.create({
-    data: {
-      organisationId: branch.businessUnit.organisationId,
-      customerType: input.customerType,
-      fullName,
-      address,
-      email,
-      phone,
-      altPhone,
-      tags,
-      createdById: currentUser.id,
-      // WhatsApp agreement, as the colleague recorded it on the form (off unless ticked).
-      ...(input.whatsappOptIn === true ? { whatsappOptIn: true, whatsappOptInAt: new Date(), whatsappOptInById: currentUser.id } : {}),
-    },
-  });
-
-  await writeAuditLog({
-    userId: currentUser.id,
-    organisationId: customer.organisationId,
-    action: 'customer.created',
-    entityType: 'Customer',
-    entityId: customer.id,
-    metadata: { actor: 'staff', fullName: customer.fullName, email: customer.email, customerType: customer.customerType, phone, address, whatsappOptIn: input.whatsappOptIn === true },
-  });
-
-  const welcome = await sendCustomerAccessEmail(customer.id, 'welcome', currentUser.id);
-
-  return { customer, wasExisting: false, welcomeEmailSent: welcome.sent };
+  if (input.isPrivate && !(await canRevealPrivate())) throw new WorkshopActionError('Only the MD and the Administrator can mark a customer as private.');
+  const organisationId = (await myOrganisationId()) ?? (await prisma.branch.findUniqueOrThrow({ where: { id: await getWorkshopBranchId() }, select: { businessUnit: { select: { organisationId: true } } } })).businessUnit.organisationId;
+  const { customer, wasExisting, portal } = await registerCustomerCore(currentUser.id, { ...input, organisationId });
+  if (wasExisting && !(await inMyOrganisation(customer.organisationId))) throw new WorkshopActionError('That email address is already registered on the platform — use a different email for this customer.');
+  // The welcome email only when there is an address of the customer's own and the customer is not private.
+  const welcome = !wasExisting && portal === 'welcome' ? await sendCustomerAccessEmail(customer.id, 'welcome', currentUser.id) : null;
+  return { customer, wasExisting, portal, welcomeEmailSent: Boolean(welcome?.sent) };
 }
 
 // ---------------------------------------------------------------------------
@@ -507,6 +480,8 @@ export async function findOrCreateCustomer(input: CreateCustomerInput) {
 export type VehicleSearchResult = {
   id: string;
   plateNumber: string | null;
+  workshopNumber: string | null;
+  isPrivate: boolean;
   chassisNumber: string | null;
   make: string | null;
   model: string | null;
@@ -522,12 +497,13 @@ export type VehicleSearchResult = {
 export async function listVehiclesForCustomer(customerId: string): Promise<VehicleSearchResult[]> {
   await requireUser();
   if (!customerId) return [];
-  return prisma.customerVehicle.findMany({
+  const rows = await prisma.customerVehicle.findMany({
     where: { customerId, customer: await orgWhere() },
     orderBy: { createdAt: 'desc' },
     take: 50,
-    select: { id: true, plateNumber: true, chassisNumber: true, make: true, model: true, year: true, vehicleType: true },
+    select: { id: true, plateNumber: true, workshopNumber: true, isPrivate: true, chassisNumber: true, make: true, model: true, year: true, vehicleType: true },
   });
+  return presentPrivate(rows);
 }
 
 export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', origin: Partial<Record<(typeof SOURCE_PARAMS)[number], string>> = {}) {
@@ -539,7 +515,7 @@ export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER'
   const byOrigin = sourceWhere(sf, await importIdsFor(fence.organisationId ?? (await myOrganisationId()), sf)) as Prisma.CustomerVehicleWhereInput;
   // A technician lists only the vehicles on the jobs assigned to them.
   const mine = (await onMyJobsOnly()) ?? {};
-  return prisma.customerVehicle.findMany({
+  const rows = await prisma.customerVehicle.findMany({
     where: {
       customer: fence,
       ...mine,
@@ -547,8 +523,11 @@ export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER'
       ...(vehicleType ? { vehicleType } : {}),
       ...(q
         ? {
+            // Searching never finds a private customer's vehicle unless the person may find them.
+            ...(await withoutPrivateVehicles()),
             OR: [
               { plateNumber: { contains: q, mode: 'insensitive' } },
+              { workshopNumber: { contains: q, mode: 'insensitive' } },
               { chassisNumber: { contains: q, mode: 'insensitive' } },
               { make: { contains: q, mode: 'insensitive' } },
               { model: { contains: q, mode: 'insensitive' } },
@@ -561,22 +540,26 @@ export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER'
     orderBy: { createdAt: 'desc' },
     take: 100,
     include: {
-      customer: { select: { fullName: true, email: true } },
+      customer: { select: { title: true, fullName: true, email: true, isPrivate: true, privateNumber: true } },
       createdBy: { select: { fullName: true } },
     },
   });
+  return presentPrivate(rows);
 }
 
 export async function getVehicle(id: string) {
   await requireUser();
   // Another organisation's vehicle behaves as "not found".
-  return prisma.customerVehicle.findFirst({
+  const vehicle = await prisma.customerVehicle.findFirst({
     where: { id, customer: await orgWhere() },
     include: {
-      customer: { select: { fullName: true, organisationId: true } },
+      customer: { select: { title: true, fullName: true, organisationId: true, isPrivate: true, privateNumber: true } },
       createdBy: { select: { fullName: true } },
     },
   });
+  // A private customer's vehicle page is for the MD and the Administrator: anyone else gets "not found".
+  if (vehicle?.isPrivate && !(await canRevealPrivate())) return null;
+  return vehicle;
 }
 
 /** Colour suggestions for the vehicle forms: the colours already recorded in this organisation (most used first), then the common ones. */
@@ -606,80 +589,19 @@ export type CreateVehicleInput = {
   mileage?: number;
 };
 
-/** Nigerian plates are written like "LAG 123 AA". Stored uppercased with
- * single spaces so "lag 123  aa" and "LAG 123 AA" count as the same plate. */
-function normalizePlate(value: string): string {
-  return value.trim().toUpperCase().replace(/\s+/g, ' ');
-}
-
-/** VINs are 17 characters with no spaces. Stored uppercased for duplicate matching. */
-function normalizeChassis(value: string): string {
-  return value.trim().toUpperCase().replace(/\s+/g, '');
-}
-
 export async function createVehicle(input: CreateVehicleInput) {
   await authorize('workshop.customer.manage', undefined, 'createVehicle');
   const currentUser = await requireUser();
   if (!input.customerId) {
     throw new WorkshopActionError('A vehicle must belong to a customer.');
   }
-  const owner = await prisma.customer.findFirst({ where: { id: input.customerId, ...(await orgWhere()) }, select: { id: true } });
+  const owner = await prisma.customer.findFirst({ where: { id: input.customerId, ...(await orgWhere()) }, select: { id: true, isPrivate: true } });
   if (!owner) throw new WorkshopActionError('That customer could not be found.');
-
-  // Enforced server-side; the form's `required` attributes can be bypassed.
-  // Mileage and engine number stay optional (mileage is captured at Job Card
-  // check-in; engine numbers are sometimes unavailable).
-  const make = input.make?.trim();
-  const model = input.model?.trim();
-  const plateNumberRaw = input.plateNumber?.trim();
-  const chassisNumberRaw = input.chassisNumber?.trim();
-  if (!make || !model || !input.year || !plateNumberRaw || !chassisNumberRaw || !input.vehicleType) {
-    throw new WorkshopActionError('Vehicle type, make, model, year, plate number, and chassis/VIN are all required to register a vehicle.');
-  }
-
-  const plateNumber = normalizePlate(plateNumberRaw);
-  const chassisNumber = normalizeChassis(chassisNumberRaw);
-
-  if (chassisNumber.length !== 17) {
-    throw new WorkshopActionError('Chassis / VIN must be exactly 17 characters.');
-  }
-
-  // Friendly error before the unique constraint, which still catches two
-  // submissions racing past this check.
-  const existingByPlate = await prisma.customerVehicle.findUnique({ where: { plateNumber } });
-  if (existingByPlate) {
-    throw new WorkshopActionError(`A vehicle with plate number "${plateNumber}" is already registered.`);
-  }
-  const existingByChassis = await prisma.customerVehicle.findUnique({ where: { chassisNumber } });
-  if (existingByChassis) {
-    throw new WorkshopActionError(`A vehicle with chassis/VIN "${chassisNumber}" is already registered.`);
-  }
-
-  const vehicle = await prisma.customerVehicle.create({
-    data: {
-      customerId: input.customerId,
-      make,
-      model,
-      vehicleType: input.vehicleType,
-      year: input.year,
-      plateNumber,
-      chassisNumber,
-      engineNumber: input.engineNumber?.trim() || null,
-      engineType: input.engineType?.trim() || null,
-      colour: cleanColour(input.colour),
-      mileage: input.mileage ?? null,
-      createdById: currentUser.id,
-    },
-  });
-  // "Vehicle registered": the first entry on the vehicle's trail.
-  await writeAuditLog({
-    userId: currentUser.id,
-    action: 'vehicle.created',
-    entityType: 'CustomerVehicle',
-    entityId: vehicle.id,
-    metadata: { plateNumber: vehicle.plateNumber, chassisNumber: vehicle.chassisNumber, make: vehicle.make, model: vehicle.model, year: vehicle.year, colour: vehicle.colour, customerId: vehicle.customerId },
-  });
-  return vehicle;
+  // A private customer's vehicles are registered only by someone who may see that customer.
+  if (owner.isPrivate && !(await canRevealPrivate())) throw new WorkshopActionError('That customer could not be found.');
+  // Make and model are enough to start; the plate, the chassis number (VIN) and the year are optional.
+  // With no plate (and for every private customer) the vehicle gets the workshop's own number.
+  return registerVehicleCore(currentUser.id, { ...input, make: input.make ?? '', model: input.model ?? '' }, cleanColour(input.colour));
 }
 
 export type UpdateVehicleInput = {
@@ -698,55 +620,53 @@ export type UpdateVehicleInput = {
   serviceIntervalDays?: number;
 };
 
-/** Same validation as createVehicle(); duplicate checks exclude this vehicle's own row. */
+/** Same validation as createVehicle(); duplicate checks exclude this vehicle's own row. A plate added
+ * now never removes the workshop number the vehicle already has; a vehicle that still has neither is given one. */
 export async function updateVehicle(input: UpdateVehicleInput): Promise<void> {
   await authorize('workshop.customer.manage', undefined, 'updateVehicle');
   const currentUser = await requireUser();
-  const existing = await prisma.customerVehicle.findFirst({ where: { id: input.id, customer: await orgWhere() } });
-  if (!existing) {
+  const existing = await prisma.customerVehicle.findFirst({ where: { id: input.id, customer: await orgWhere() }, include: { customer: { select: { organisationId: true, isPrivate: true } } } });
+  if (!existing || (existing.customer.isPrivate && !(await canRevealPrivate()))) {
     throw new WorkshopActionError('Vehicle not found.');
   }
 
-  const make = input.make?.trim();
-  const model = input.model?.trim();
-  const plateNumberRaw = input.plateNumber?.trim();
-  const chassisNumberRaw = input.chassisNumber?.trim();
-  if (!make || !model || !input.year || !plateNumberRaw || !chassisNumberRaw || !input.vehicleType) {
-    throw new WorkshopActionError('Vehicle type, make, model, year, plate number, and chassis/VIN are all required.');
+  const { make, model, chassisNumber, year } = checkVehicleFields(input);
+  const plateRaw = input.plateNumber?.trim();
+  const plateNumber = plateRaw ? normalizePlate(plateRaw) : null;
+
+  if (plateNumber) {
+    const existingByPlate = await prisma.customerVehicle.findUnique({ where: { plateNumber } });
+    if (existingByPlate && existingByPlate.id !== input.id) {
+      throw new WorkshopActionError(`A vehicle with plate number "${plateNumber}" is already registered.`);
+    }
+  }
+  if (chassisNumber) {
+    const existingByChassis = await prisma.customerVehicle.findUnique({ where: { chassisNumber } });
+    if (existingByChassis && existingByChassis.id !== input.id) {
+      throw new WorkshopActionError(`A vehicle with chassis/VIN "${chassisNumber}" is already registered.`);
+    }
   }
 
-  const plateNumber = normalizePlate(plateNumberRaw);
-  const chassisNumber = normalizeChassis(chassisNumberRaw);
-
-  if (chassisNumber.length !== 17) {
-    throw new WorkshopActionError('Chassis / VIN must be exactly 17 characters.');
-  }
-
-  const existingByPlate = await prisma.customerVehicle.findUnique({ where: { plateNumber } });
-  if (existingByPlate && existingByPlate.id !== input.id) {
-    throw new WorkshopActionError(`A vehicle with plate number "${plateNumber}" is already registered.`);
-  }
-  const existingByChassis = await prisma.customerVehicle.findUnique({ where: { chassisNumber } });
-  if (existingByChassis && existingByChassis.id !== input.id) {
-    throw new WorkshopActionError(`A vehicle with chassis/VIN "${chassisNumber}" is already registered.`);
-  }
-
-  await prisma.customerVehicle.update({
-    where: { id: input.id },
-    data: {
-      make,
-      model,
-      vehicleType: input.vehicleType,
-      year: input.year,
-      plateNumber,
-      chassisNumber,
-      engineNumber: input.engineNumber?.trim() || null,
-      engineType: input.engineType?.trim() || null,
-      colour: cleanColour(input.colour),
-      mileage: input.mileage ?? null,
-      serviceIntervalKm: input.serviceIntervalKm ?? null,
-      serviceIntervalDays: input.serviceIntervalDays ?? null,
-    },
+  await prisma.$transaction(async (tx) => {
+    const number = !plateNumber && !existing.workshopNumber ? await nextWorkshopNumber(tx, existing.customer.organisationId) : null;
+    await tx.customerVehicle.update({
+      where: { id: input.id },
+      data: {
+        make,
+        model,
+        vehicleType: input.vehicleType ?? existing.vehicleType,
+        year,
+        plateNumber,
+        chassisNumber,
+        engineNumber: input.engineNumber?.trim() || null,
+        engineType: input.engineType?.trim() || null,
+        colour: cleanColour(input.colour),
+        mileage: input.mileage ?? null,
+        serviceIntervalKm: input.serviceIntervalKm ?? null,
+        serviceIntervalDays: input.serviceIntervalDays ?? null,
+        ...(number ?? {}),
+      },
+    });
   });
 
   await writeAuditLog({
@@ -754,7 +674,7 @@ export async function updateVehicle(input: UpdateVehicleInput): Promise<void> {
     action: 'vehicle.updated',
     entityType: 'CustomerVehicle',
     entityId: input.id,
-    metadata: { plateNumber, make, model },
+    metadata: existing.customer.isPrivate ? { workshopNumber: existing.workshopNumber, make, model, private: true } : { plateNumber, workshopNumber: existing.workshopNumber, make, model },
   });
 }
 

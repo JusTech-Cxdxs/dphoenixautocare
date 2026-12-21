@@ -25,12 +25,22 @@ export function cleanTitle(raw: string | null | undefined): string | null {
   return t ? t : null;
 }
 
-/** What the customer record holds about a name. Anything else on the record is ignored. */
+/** What a name is written from, loosely: for the real name, as the customer would write it. */
 export type CustomerNameParts = {
   title?: string | null;
   fullName?: string | null;
-  isPrivate?: boolean | null;
-  privateNumber?: number | null;
+};
+
+/**
+ * What a screen needs to write a customer's name: all four fields, so a query that leaves one out
+ * (the privacy flag above all) does not compile, and a private customer's name can never be
+ * written from a record that did not say whether the customer is private.
+ */
+export type CustomerNameFields = {
+  title: string | null;
+  fullName: string;
+  isPrivate: boolean;
+  privateNumber: number | null;
 };
 
 /** "P-0007": the private customer's number, four digits at least. */
@@ -55,17 +65,17 @@ export function titledName(c: CustomerNameParts): string {
 }
 
 /** Whether this customer is to be hidden from a viewer who may not see private customers. */
-export function isHidden(c: { isPrivate?: boolean | null }, reveal: boolean): boolean {
-  return Boolean(c.isPrivate) && !reveal;
+export function isHidden(c: { isPrivate: boolean }, reveal: boolean): boolean {
+  return c.isPrivate && !reveal;
 }
 
 /** The customer's name for a screen or a printed page. `reveal`: the viewer may see private customers. */
-export function customerName(c: CustomerNameParts, reveal: boolean): string {
+export function customerName(c: CustomerNameFields, reveal: boolean): string {
   return isHidden(c, reveal) ? privateLabel(c.privateNumber) : titledName(c);
 }
 
 /** The customer's name for text kept for staff (notifications, history, audit labels): the private label always, whoever reads it later. */
-export function customerNameForStaffText(c: CustomerNameParts): string {
+export function customerNameForStaffText(c: CustomerNameFields): string {
   return customerName(c, false);
 }
 

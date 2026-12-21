@@ -8,11 +8,15 @@
  * Every place that writes "the plate" goes through vehicleRef.
  */
 
+/**
+ * What a screen needs to write a vehicle's reference: the plate, the workshop number and the privacy
+ * flag, all of them (a query that leaves one out does not compile). The VIN is optional here.
+ */
 export type VehicleRefParts = {
-  plateNumber?: string | null;
-  workshopNumber?: string | null;
+  plateNumber: string | null;
+  workshopNumber: string | null;
+  isPrivate: boolean;
   chassisNumber?: string | null;
-  isPrivate?: boolean | null;
 };
 
 /** "DPX-V-0012": prefix, "V" for vehicle, and the running number (four digits at least). */
@@ -28,7 +32,7 @@ export function cleanVehiclePrefix(raw: string | null | undefined): string | nul
 
 /** What shows where the plate would: the plate, else the workshop number. `reveal`: the viewer may see private customers. */
 export function vehicleRef(v: VehicleRefParts, reveal: boolean): string {
-  const hidden = Boolean(v.isPrivate) && !reveal;
+  const hidden = v.isPrivate && !reveal;
   const plate = (v.plateNumber ?? '').trim();
   if (!hidden && plate) return plate;
   const num = (v.workshopNumber ?? '').trim();
@@ -40,12 +44,12 @@ export function vehicleRef(v: VehicleRefParts, reveal: boolean): string {
 
 /** The plate itself, or null: for the "Plate" column of an export, which stays beside "Workshop number". */
 export function plateOf(v: VehicleRefParts, reveal: boolean): string | null {
-  if (Boolean(v.isPrivate) && !reveal) return null;
+  if (v.isPrivate && !reveal) return null;
   return (v.plateNumber ?? '').trim() || null;
 }
 
 /** The chassis number (VIN) for a viewer: hidden from anyone who may not see the private customer's vehicle. */
 export function vinOf(v: VehicleRefParts, reveal: boolean): string | null {
-  if (Boolean(v.isPrivate) && !reveal) return null;
+  if (v.isPrivate && !reveal) return null;
   return (v.chassisNumber ?? '').trim() || null;
 }

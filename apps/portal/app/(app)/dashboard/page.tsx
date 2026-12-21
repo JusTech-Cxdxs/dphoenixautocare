@@ -49,6 +49,7 @@ const QUICK: { key: PermissionKey; label: string; href: string; icon: IconName }
   { key: 'admin.users.manage', label: 'People & access', href: '/users', icon: 'users' },
   { key: 'audit.view', label: 'Error log', href: '/audit-logs/errors', icon: 'alert' },
   { key: 'admin.settings.manage', label: 'System health', href: '/settings#health', icon: 'activity' },
+  { key: 'workshop.customer.manage', label: 'Quick check-in', href: '/workshop/walk-in', icon: 'bolt' },
   { key: 'workshop.job_card.create', label: 'Open a Job Card', href: '/workshop/job-cards', icon: 'clipboard' },
   // No separate Vehicle Service in this edition: a service is a Job Card with Service chosen.
   separateVehicleServiceOn()

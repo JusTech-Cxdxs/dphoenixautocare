@@ -4,6 +4,7 @@ import { useActionState, useState } from 'react';
 import { updateCustomerAction, type CustomerFormState } from '@/lib/actions/crm-form-handlers';
 import { SubmitButton } from '@/components/SubmitButton';
 import { FormPendingOverlay } from '@/components/FormPendingOverlay';
+import { TitleInput } from './CustomerFields';
 
 const field = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)] focus:border-[var(--ejo-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--ejo-primary)]/20';
 const labelCls = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]';
@@ -11,7 +12,7 @@ const req = <span className="text-[var(--ejo-error)]">*</span>;
 const PHONE_PATTERN = '\\+?[0-9 ]{7,20}';
 
 export type EditableCustomer = {
-  id: string; fullName: string; customerType: string; email: string | null; phone: string | null; altPhone: string | null; address: string | null;
+  id: string; title: string | null; fullName: string; customerType: string; email: string | null; phone: string | null; altPhone: string | null; address: string | null;
   tags: string[]; notifyByEmail: boolean; whatsappOptIn: boolean; companyName: string | null; taxId: string | null;
 };
 
@@ -33,6 +34,7 @@ export function EditCustomerForm({ customer, cancelHref }: { customer: EditableC
           <option value="ORGANIZATION">Organisation (company / fleet)</option>
         </select>
       </div>
+      {type === 'ORGANIZATION' ? null : <TitleInput id="ed-title" defaultValue={v('title', customer.title ?? '')} key={`ti-${v('title', customer.title ?? '')}`} />}
       <div>
         <label className={labelCls} htmlFor="ed-name">{type === 'ORGANIZATION' ? 'Organisation name' : 'Full name'} {req}</label>
         <input id="ed-name" name="fullName" required minLength={2} maxLength={120} defaultValue={v('fullName', customer.fullName)} key={`n-${v('fullName', customer.fullName)}`} className={field} />
@@ -55,8 +57,8 @@ export function EditCustomerForm({ customer, cancelHref }: { customer: EditableC
         <input id="ed-tags" name="tags" maxLength={300} defaultValue={v('tags', customer.tags.join(', '))} key={`t-${v('tags', customer.tags.join(', '))}`} placeholder="e.g. Fleet, VIP" className={field} />
       </div>
       <div className="sm:col-span-2">
-        <label className={labelCls} htmlFor="ed-address">Primary address {req}</label>
-        <input id="ed-address" name="address" required maxLength={80} defaultValue={v('address', customer.address ?? '')} key={`ad-${v('address', customer.address ?? '')}`} onChange={(e) => setAddress(e.target.value)} className={field} />
+        <label className={labelCls} htmlFor="ed-address">Primary address <span className="font-normal">(optional)</span></label>
+        <input id="ed-address" name="address" maxLength={80} defaultValue={v('address', customer.address ?? '')} key={`ad-${v('address', customer.address ?? '')}`} onChange={(e) => setAddress(e.target.value)} className={field} />
         <p className="mt-1 flex justify-between gap-3 text-[11px] text-[var(--ejo-text-muted)]"><span>One short line, printed on Job Cards. Extra addresses: Contacts &amp; addresses.</span><span className="tabular-nums">{address.length}/80</span></p>
       </div>
       {type === 'ORGANIZATION' ? (

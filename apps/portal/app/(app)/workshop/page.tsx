@@ -5,6 +5,7 @@ import { featureOn, moduleIsOn } from '@/lib/modules';
 import { separateVehicleServiceOn } from '@/lib/service-entry';
 
 const allSections: { name: string; href: string; desc: string; icon: IconName }[] = [
+  { name: 'Quick check-in', href: '/workshop/walk-in', icon: 'bolt', desc: 'A walk-in on one screen: the customer, the vehicle (or no plate) and the complaints, then the Job Card.' },
   { name: 'Customers', href: '/workshop/customers', icon: 'users', desc: 'Customer records and vehicle ownership history.' },
   { name: 'Vehicles', href: '/workshop/vehicles', icon: 'car', desc: 'Vehicle registry, chassis/VIN, and service history.' },
   // With the separate Vehicle Service off, services are opened as a Job Card with Service ticked.
@@ -31,7 +32,9 @@ export default async function WorkshopPage() {
   // Customers live in the Customers (CRM) hub for anyone who can open it; link there directly.
   const canCrm = await allows('crm.view');
   const canStaff = await allows('staff.records.manage');
-  const cards = sections.filter((s) => s.href !== '/workshop/staff' || canStaff).map((s) => (s.href === '/workshop/customers' && canCrm ? { ...s, href: '/crm' } : s));
+  // Quick check-in needs both: registering customers and vehicles, and opening Job Cards.
+  const canWalkIn = (await allows('workshop.customer.manage')) && (await allows('workshop.job_card.create'));
+  const cards = sections.filter((s) => (s.href !== '/workshop/staff' || canStaff) && (s.href !== '/workshop/walk-in' || canWalkIn)).map((s) => (s.href === '/workshop/customers' && canCrm ? { ...s, href: '/crm' } : s));
   return (
     <div className="w-full p-4 sm:p-8">
       <PageHeader

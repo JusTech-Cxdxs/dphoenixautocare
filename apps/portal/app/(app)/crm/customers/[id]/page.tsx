@@ -21,6 +21,8 @@ import { CrmIcon, type CrmIconName } from '@/components/crm/CrmIcon';
 import { Chip, Empty, Kpi, NoticeBox, Section, type Notice } from '@/components/crm/ui';
 import { SpendChart } from '@/components/crm/LazyCrmCharts';
 import { EditCustomerForm } from '@/components/crm/EditCustomerForm';
+import { titledName, privateLabel, privateRef } from '@ejo/utils/customer-name';
+import { setCustomerPrivateFormAction, setPrivateRemindersFormAction } from '@/lib/actions/crm-form-handlers';
 import { RefineTextButton } from '@/components/enyo/RefineTextButton';
 import { ExportAction } from '@/components/ExportAction';
 import { SapTrail } from '@/components/data-exchange/SapTrail';
@@ -55,7 +57,13 @@ const primary = 'inline-flex items-center gap-1.5 rounded-[var(--ejo-radius-md)]
 const STATUS: Record<string, Notice> = {
   registered: { kind: 'success', title: 'Customer registered', text: 'A welcome email with a link to set their own password (valid 72 hours) is on its way.' },
   registered_no_email: { kind: 'warning', title: 'Customer registered, but the welcome email was not sent', text: 'The mail server did not accept it — see Settings → Email delivery. Use “Send set-password link” once email is working.' },
-  existing: { kind: 'success', title: 'This customer was already registered', text: 'That email belongs to this customer — no duplicate was created.' },
+  registered_no_portal: { kind: 'success', title: 'Customer registered', text: 'They have no email address, so there is no Client Portal account and no welcome email. Reach them by WhatsApp or by phone.' },
+  registered_private: { kind: 'success', title: 'Private customer registered', text: 'Their details show only to the MD and the Administrator; everyone else sees “Private client” and a number. No portal account and no welcome email.' },
+  made_private: { kind: 'success', title: 'This customer is now private', text: 'Only the MD and the Administrator see their details. They have no Client Portal account and get no broadcasts.' },
+  made_ordinary: { kind: 'success', title: 'This customer is no longer private', text: 'Everyone who can open customers sees their details again. Their Client Portal access stays off until you switch it on.' },
+  reminders_on: { kind: 'success', title: 'Service reminders switched on', text: 'This private customer now gets service reminders.' },
+  reminders_off: { kind: 'success', title: 'Service reminders switched off' },
+  existing: { kind: 'success', title: 'This customer was already registered', text: 'That customer already existed — no duplicate was created.' },
   saved: { kind: 'success', title: 'Changes saved', text: 'Every change is in the Activity tab, with who made it and when.' },
   unchanged: { kind: 'success', title: 'Nothing to save', text: 'No details were changed.' },
   access_off: { kind: 'success', title: 'Portal access switched off', text: 'They were signed out everywhere at once, and any unused set-password link stopped working.' },
@@ -111,10 +119,11 @@ export default async function Customer360Page({ params, searchParams }: { params
           <div className="flex min-w-0 items-start gap-4">
             <Avatar name={c.fullName} size={64} active={c.isActive} />
             <div className="min-w-0">
-              <h1 className="break-words text-2xl font-bold text-[var(--ejo-text)] sm:text-3xl">{c.fullName}</h1>
+              <h1 className="break-words text-2xl font-bold text-[var(--ejo-text)] sm:text-3xl">{titledName(c)}</h1>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <Chip tone="muted"><CrmIcon name={c.customerType === 'ORGANIZATION' ? 'building' : 'user'} size={11} />{c.customerType === 'ORGANIZATION' ? 'Organisation' : 'Individual'}</Chip>
                 {c.company ? <Chip tone="muted">{c.company.companyName}{c.company.taxId ? ` · TIN ${c.company.taxId}` : ''}</Chip> : null}
+                {c.isPrivate ? <Chip tone="warning">{privateLabel(c.privateNumber)}</Chip> : null}
                 {c.isActive ? <Chip tone="success">Active</Chip> : <Chip tone="error">Portal access off</Chip>}
                 {c.isActive ? (portal.lastSignIn ? <Chip tone="success">Last signed in {formatDateTimeCompact(portal.lastSignIn)}</Chip> : <Chip tone="muted">Never signed in</Chip>) : null}
                 {openJobs.length ? <Chip tone="brand">{pluralize(openJobs.length, 'job')} in the workshop</Chip> : null}
@@ -122,8 +131,8 @@ export default async function Customer360Page({ params, searchParams }: { params
               </div>
               <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-sm text-[var(--ejo-text)]">
                 <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="phone" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" />{c.phone ? <a href={tel(c.phone)} className="hover:text-[var(--ejo-primary)]">{c.phone}</a> : <span className="text-[var(--ejo-warning)]">No phone</span>}{c.altPhone ? <> · <a href={tel(c.altPhone)} className="hover:text-[var(--ejo-primary)]">{c.altPhone}</a></> : null}</li>
-                <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="mail" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" /><a href={`mailto:${c.email}`} className="truncate hover:text-[var(--ejo-primary)]">{c.email}</a></li>
-                <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="map" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" />{c.address ? <span className="break-words">{c.address}</span> : <span className="text-[var(--ejo-warning)]">No primary address</span>}</li>
+                <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="mail" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" />{c.email ? <a href={`mailto:${c.email}`} className="truncate hover:text-[var(--ejo-primary)]">{c.email}</a> : <span className="text-[var(--ejo-text-muted)]">No email: no Client Portal account</span>}</li>
+                <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="map" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" />{c.address ? <span className="break-words">{c.address}</span> : <span className="text-[var(--ejo-text-muted)]">No address on file</span>}</li>
               </ul>
               <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Customer since {formatDateOnly(c.customerSince ?? c.createdAt)}{c.customerSince ? ` (from ${oldSystemName(c.externalSource)}${c.externalId ? `, customer ${c.externalId}` : ''}) · in EJO 100 since ${formatDateOnly(c.createdAt)}` : ''}{c.createdBy ? ` · registered by ${c.createdBy}` : ''}</p>
             </div>
@@ -133,7 +142,7 @@ export default async function Customer360Page({ params, searchParams }: { params
             {can.openJobs ? <Link href="/workshop/job-cards" className={primary}><CrmIcon name="wrench" size={14} />Open Job Card</Link> : null}
             {can.openJobs ? <Link href={`${base}?tab=vehicles`} className={ghost}><CrmIcon name="calendar" size={14} />Book a service</Link> : null}
             {c.phone ? <a href={tel(c.phone)} className={ghost}><CrmIcon name="phone" size={14} />Call</a> : null}
-            <a href={`mailto:${c.email}`} className={ghost}><CrmIcon name="mail" size={14} />Email</a>
+            {c.email ? <a href={`mailto:${c.email}`} className={ghost}><CrmIcon name="mail" size={14} />Email</a> : null}
             {can.broadcast ? <Link href={`/notifications/broadcasts/new?for=customers&customerId=${encodeURIComponent(c.id)}`} className={ghost}><CrmIcon name="broadcast" size={14} />Send a message</Link> : null}
             {can.manage && !editing ? <Link href={`${base}?edit=1`} className={ghost}><CrmIcon name="edit" size={14} />Edit details</Link> : null}
             {/* Data requests only in an edition that has them (lib/modules.ts). */}
@@ -149,13 +158,37 @@ export default async function Customer360Page({ params, searchParams }: { params
           <p className="text-xs text-[var(--ejo-text-muted)]">The welcome with a fresh set-password link, ready to send from your phone. It replaces the link we emailed.</p>
         </div>
       ) : null}
+      {can.private ? (
+        <section className="mt-4 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-4 py-3" aria-label="Private customer" data-testid="private-panel">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-[var(--ejo-text)]">
+              {c.isPrivate ? <><strong>Private customer {privateRef(c.privateNumber)}.</strong> Their name, phone, address and vehicles are hidden from everyone except the MD and the Administrator.</> : <>Not a private customer. Mark them private to keep their details out of view of everyone except the MD and the Administrator.</>}
+            </p>
+            {can.manage ? (
+              <form action={setCustomerPrivateFormAction}>
+                <input type="hidden" name="customerId" value={c.id} />
+                <input type="hidden" name="private" value={c.isPrivate ? 'false' : 'true'} />
+                <SubmitButton label={c.isPrivate ? 'Make ordinary again' : 'Make private'} pendingLabel="Saving…" className={ghost} />
+              </form>
+            ) : null}
+          </div>
+          {c.isPrivate && can.findPrivate ? (
+            <form action={setPrivateRemindersFormAction} className="mt-2 flex flex-wrap items-center gap-3 border-t border-[var(--ejo-border)] pt-2">
+              <input type="hidden" name="customerId" value={c.id} />
+              <input type="hidden" name="on" value={c.privateReminders ? 'false' : 'true'} />
+              <p className="text-xs text-[var(--ejo-text-muted)]">Service reminders: {c.privateReminders ? 'on' : 'off'} (a private customer gets none unless you switch them on).</p>
+              <SubmitButton label={c.privateReminders ? 'Switch reminders off' : 'Switch reminders on'} pendingLabel="Saving…" className={ghost} />
+            </form>
+          ) : null}
+        </section>
+      ) : null}
       {c.gaps.length ? (
-        <NoticeBox n={{ kind: 'warning', title: `Profile gap: no ${c.gaps.join(' or ')}`, text: can.manage ? <>Registration now requires both. <Link href={`${base}?edit=1`} className="font-medium text-[var(--ejo-primary)] hover:underline">Add {c.gaps.length > 1 ? 'them' : 'it'} now</Link> — nothing else is blocked meanwhile.</> : 'Registration now requires both — ask front desk to complete the profile.' }} />
+        <NoticeBox n={{ kind: 'warning', title: `Profile gap: no ${c.gaps.join(' or ')}`, text: can.manage ? <><Link href={`${base}?edit=1`} className="font-medium text-[var(--ejo-primary)] hover:underline">Add {c.gaps.length > 1 ? 'them' : 'it'} now</Link> — nothing else is blocked meanwhile.</> : 'Registration now requires both — ask front desk to complete the profile.' }} />
       ) : null}
 
       {editing ? (
         <Section icon="edit" title="Edit details" subtitle="Every change is recorded in the Activity tab — who, when, before and after." className="mt-6">
-          <EditCustomerForm cancelHref={base} customer={{ id: c.id, fullName: c.fullName, customerType: c.customerType, email: c.email, phone: c.phone, altPhone: c.altPhone, address: c.address, tags: c.tags, notifyByEmail: c.notifyByEmail, whatsappOptIn: c.whatsappOptIn, companyName: c.company?.companyName ?? null, taxId: c.company?.taxId ?? null }} />
+          <EditCustomerForm cancelHref={base} customer={{ id: c.id, title: c.title, fullName: c.fullName, customerType: c.customerType, email: c.email, phone: c.phone, altPhone: c.altPhone, address: c.address, tags: c.tags, notifyByEmail: c.notifyByEmail, whatsappOptIn: c.whatsappOptIn, companyName: c.company?.companyName ?? null, taxId: c.company?.taxId ?? null }} />
         </Section>
       ) : null}
 

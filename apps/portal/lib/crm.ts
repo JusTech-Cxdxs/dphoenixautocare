@@ -37,10 +37,10 @@ export function cleanPhone(raw: string | null | undefined, opts: { required: boo
   return v;
 }
 
-/** The primary address: one short line, required, ≤ 80 characters. */
-export function cleanPrimaryAddress(raw: string | null | undefined): string {
+/** The primary address: one short line, ≤ 80 characters. Optional from Phase 2 (under "More details"): null when left empty. */
+export function cleanPrimaryAddress(raw: string | null | undefined): string | null {
   const v = squash(String(raw ?? ''));
-  if (!v) throw new CrmInputError('Primary address is required — e.g. "Plot 3, Cheesebrough, Lagos".');
+  if (!v) return null;
   if (v.length > PRIMARY_ADDRESS_MAX) throw new CrmInputError(`Primary address must be ${PRIMARY_ADDRESS_MAX} characters or fewer — keep it brief, e.g. "Plot 3, Cheesebrough, Lagos".`);
   return v;
 }
@@ -50,6 +50,11 @@ export function cleanEmail(raw: string | null | undefined): string {
   if (!v) throw new CrmInputError('Email is required.');
   if (v.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) throw new CrmInputError('Enter a valid email address, e.g. name@example.com.');
   return v;
+}
+
+/** An email that may be left empty (Phase 2: many customers give none): null when empty, never made up; a typed one must be valid. */
+export function cleanOptionalEmail(raw: string | null | undefined): string | null {
+  return String(raw ?? '').trim() ? cleanEmail(raw) : null;
 }
 
 export function cleanName(raw: string | null | undefined, label = 'Name'): string {
@@ -100,7 +105,7 @@ export function diffChanges<T extends Record<string, unknown>>(before: T, after:
 }
 
 export const FIELD_LABEL: Record<string, string> = {
-  fullName: 'Name', customerType: 'Type', email: 'Email', phone: 'Phone', altPhone: 'Second phone', address: 'Primary address',
+  title: 'Title', fullName: 'Name', customerType: 'Type', email: 'Email', phone: 'Phone', altPhone: 'Second phone', address: 'Primary address',
   tags: 'Tags', isActive: 'Portal access', notifyByEmail: 'Email updates', whatsappOptIn: 'WhatsApp updates', companyName: 'Company name', taxId: 'Tax ID',
   label: 'Label', line1: 'Address', line2: 'Address line 2', city: 'City', state: 'State', country: 'Country', name: 'Name', role: 'Role',
 };
@@ -123,6 +128,10 @@ export function describeChanges(changes: unknown): string[] {
 export const CUSTOMER_ACTION_LABEL: Record<string, string> = {
   'customer.created': 'Customer registered',
   'customer.updated': 'Details updated',
+  'customer.marked_private': 'Marked as a private customer',
+  'customer.marked_not_private': 'No longer a private customer',
+  'customer.private_reminders_on': 'Service reminders switched on (private customer)',
+  'customer.private_reminders_off': 'Service reminders switched off (private customer)',
   'customer.switched_off': 'Portal access switched off',
   'customer.switched_on': 'Portal access switched on',
   'customer.welcome_sent': 'Welcome email sent (set-password link)',
@@ -156,9 +165,9 @@ export function customerActionLabel(action: string): string {
 }
 
 /** What is missing from an older customer's profile (registration now requires both). */
-export function profileGaps(c: { address: string | null; phone: string | null }): string[] {
+export function profileGaps(c: { address?: string | null; phone: string | null }): string[] {
+  // The phone number is the only contact a customer needs; the address is optional ("More details") and is no gap.
   const gaps: string[] = [];
-  if (!c.address?.trim()) gaps.push('primary address');
   if (!c.phone?.trim()) gaps.push('phone');
   return gaps;
 }

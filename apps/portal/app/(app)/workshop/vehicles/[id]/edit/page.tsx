@@ -39,6 +39,7 @@ import { VehicleFindingsBreakdownChart } from '@/components/LazyCharts';
 import { pluralize } from '@/lib/utils/pluralize';
 import { formatDateTime, formatDateTimeCompact, formatDateOnly } from '@/lib/utils/format-date';
 import { BackLink, PageTitle } from '@/components/ui';
+import { customerName } from '@ejo/utils/customer-name';
 import { CustomerLink } from '@/components/CustomerLink';
 import { isChassisLike, vehiclePagePath } from '@/lib/vin';
 import { orNotFound } from '@/lib/or-not-found';
@@ -152,7 +153,7 @@ export default async function VehiclePage({
             {[vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}
           </PageTitle>
           <p className="text-sm text-[var(--ejo-text-muted)]">
-            {vehicle.plateNumber || vehicle.chassisNumber}{vehicle.colour ? <span data-testid="vehicle-colour"> · {vehicle.colour}</span> : null} — owned by <CustomerLink id={vehicle.customerId} name={vehicle.customer.fullName} canView={canSeeCustomers} />
+            {vehicle.plateNumber || vehicle.workshopNumber || vehicle.chassisNumber}{vehicle.plateNumber && vehicle.workshopNumber ? <span data-testid="vehicle-workshop-number"> · {vehicle.workshopNumber}</span> : null}{vehicle.colour ? <span data-testid="vehicle-colour"> · {vehicle.colour}</span> : null} — owned by <CustomerLink id={vehicle.customerId} name={customerName(vehicle.customer, true)} canView={canSeeCustomers} />
           </p>
         </div>
         <span className="flex flex-wrap items-center gap-2">
@@ -208,12 +209,11 @@ export default async function VehiclePage({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="vehicles-edit-year" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">
-                  Year <span className="text-[var(--ejo-error)]">*</span>
+                  Year
                 </label>
                 <input id="vehicles-edit-year"
                   name="year"
                   type="number"
-                  required
                   defaultValue={vehicle.year ?? undefined}
                   className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]"
                 />
@@ -231,16 +231,17 @@ export default async function VehiclePage({
 
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">
-                Plate number <span className="text-[var(--ejo-error)]">*</span>{' '}
-                <span className="text-[var(--ejo-text-muted)] font-normal">(AAA 000 AA)</span>
+                Plate number{' '}
+                <span className="text-[var(--ejo-text-muted)] font-normal">(AAA 000 AA, optional)</span>
               </label>
+              {vehicle.workshopNumber ? <p className="mb-1 text-xs text-[var(--ejo-text-muted)]" data-testid="vehicle-workshop-number-note">Workshop number <strong>{vehicle.workshopNumber}</strong>: it stays on this vehicle&rsquo;s record even after a plate is added.</p> : null}
               <SegmentedCodeInput label="Plate number" name="plateNumber" length={8} groups={[3, 3, 2]} defaultValue={vehicle.plateNumber ?? ''} placeholder="LAGXXXAA" />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">
-                Chassis / VIN <span className="text-[var(--ejo-error)]">*</span>{' '}
-                <span className="text-[var(--ejo-text-muted)] font-normal">(17 characters)</span>
+                Chassis / VIN{' '}
+                <span className="text-[var(--ejo-text-muted)] font-normal">(17 characters, optional)</span>
               </label>
               <SegmentedCodeInput label="Chassis number" name="chassisNumber" length={17} groups={[9, 8]} defaultValue={vehicle.chassisNumber ?? ''} />
             </div>
@@ -325,6 +326,12 @@ export default async function VehiclePage({
                   <dt className="text-xs text-[var(--ejo-text-muted)]">Plate Number</dt>
                   <dd className="text-[var(--ejo-text)]">{vehicle.plateNumber ?? '—'}</dd>
                 </div>
+                {vehicle.workshopNumber ? (
+                  <div>
+                    <dt className="text-xs text-[var(--ejo-text-muted)]">Workshop number</dt>
+                    <dd className="text-[var(--ejo-text)]" data-testid="vehicle-workshop-number-detail">{vehicle.workshopNumber}</dd>
+                  </div>
+                ) : null}
                 <div>
                   <dt className="text-xs text-[var(--ejo-text-muted)]">Chassis / VIN</dt>
                   <dd className="font-mono text-xs text-[var(--ejo-text)]">{vehicle.chassisNumber ?? '—'}</dd>
