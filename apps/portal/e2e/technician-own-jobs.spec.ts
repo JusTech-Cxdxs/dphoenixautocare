@@ -56,10 +56,9 @@ test('the technician sees only the job assigned to them, and cannot open the oth
   expect(hits).not.toContain(OTHER.number);
   expect(await search(MINE.number)).toContain(MINE.number);
 
-  // Vehicles: only the vehicle on their job, in the list, the search and its own page.
+  // Vehicles: no list for them (the vehicle list is not theirs); the search and the vehicle's own page show only the vehicle on their job.
   await open(page, '/workshop/vehicles');
-  await expect(page.getByText(MINE.plate).first()).toBeVisible();
-  await expect(page.getByText(OTHER.plate)).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: "You don't have access to this page" })).toBeVisible();
   const plateHits = await search(OTHER.plate);
   expect(plateHits).toMatch(/^200 /);
   expect(plateHits).not.toContain(OTHER.plate);
