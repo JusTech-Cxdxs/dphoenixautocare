@@ -72,13 +72,19 @@ export async function portalLinks(page: Page): Promise<string[]> {
   return [...new Set(hrefs)].filter((h) => !h.startsWith('/api/') && new URL(h, 'http://x').pathname !== here && !h.startsWith('/_next'));
 }
 
-/** The links that lead to a refusal or an error: what a person must never be offered. */
+/**
+ * The links that lead to a refusal or an error: what a person must never be offered. Each is opened in the browser (a refusal
+ * moves the browser to the access-denied page, so a plain request would not see it).
+ */
 export async function deadLinks(page: Page, hrefs: string[]): Promise<string[]> {
   const dead: string[] = [];
   for (const h of hrefs) {
-    const res = await page.request.get(h);
-    const body = res.status() < 400 ? await res.text() : '';
-    if (res.status() >= 400 || /\/access-denied/.test(res.url()) || body.includes('/access-denied') || /Page not found/.test(body.slice(0, 200_000))) dead.push(`${h} -> ${res.status()}`);
+    const res = await page.goto(h, { waitUntil: 'domcontentloaded' });
+    await page.locator('main h1, main h2, h1').first().waitFor({ timeout: 20_000 }).catch(() => undefined);
+    // A refusal replaces the address after the page has started (client side): give it a moment to say so.
+    await page.waitForTimeout(600);
+    const text = (await page.locator('body').innerText()).slice(0, 4000);
+    if ((res?.status() ?? 200) >= 400 || /access-denied/.test(page.url()) || /You don.t have access to this page|Page not found/.test(text)) dead.push(`${h} -> ${page.url()}`);
   }
   return dead;
 }

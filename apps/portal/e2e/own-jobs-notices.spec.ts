@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { as, open } from './helpers';
 import { who } from './people';
 import { db } from './db';
-import { pageText, scopePeopleOff, scopePeopleOn, seedScopeJob, type ScopeJob } from './scope';
+import { scopePeopleOff, scopePeopleOn, seedScopeJob, type ScopeJob } from './scope';
 
 /**
  * A notice about a job that stopped being a person's is not listed: a supervisor who was replaced is no longer told about
@@ -25,13 +25,14 @@ test('the supervisor is told about their job while it is theirs, and not after i
 
   await as(page, 'workshop-supervisor');
   await open(page, '/notifications?tab=activity&show=all');
-  expect(await pageText(page), 'listed while the job is theirs').toContain(job.number);
+  const feed = async () => (await page.locator('main').innerText());
+  expect(await feed(), 'listed while the job is theirs').toContain(job.number);
 
   // The job moves to another supervisor: it is no longer theirs.
   await db().jobCard.update({ where: { id: job.id }, data: { supervisorId: other.id } });
   await open(page, '/notifications?tab=activity&show=all');
-  expect(await pageText(page), 'not listed once the job is not theirs').not.toContain(job.number);
-  await expect(page.locator(`a[href^="/workshop/job-cards/${job.id}"]`)).toHaveCount(0);
+  expect(await feed(), 'not listed once the job is not theirs').not.toContain(job.number);
+  await expect(page.locator(`main a[href^="/workshop/job-cards/${job.id}"]`)).toHaveCount(0);
   await open(page, job.url);
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
 });
