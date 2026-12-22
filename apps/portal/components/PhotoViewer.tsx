@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from '@/components/ui';
 
 export type ViewerPhoto = { id: string; src: string; caption: string; detail?: string };
@@ -35,11 +36,12 @@ export function PhotoViewer({ photos, index, onIndex, onClose }: { photos: Viewe
     return () => { window.removeEventListener('keydown', key); document.body.style.overflow = overflow; before?.focus?.(); };
   }, [open, go, onClose]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
   const p = photos[index]!;
   const many = photos.length > 1;
   const arrow = 'absolute top-1/2 z-10 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80';
-  return (
+  // On the page's body, so no card around it (a transform, an animation) can shrink "full screen" to its own box.
+  return createPortal(
     <div
       role="dialog" aria-modal="true" aria-label="Photo viewer" data-testid="photo-viewer" data-index={index}
       className="fixed inset-0 z-[100] flex flex-col bg-black/95 text-white"
@@ -72,6 +74,7 @@ export function PhotoViewer({ photos, index, onIndex, onClose }: { photos: Viewe
         {p.detail ? <p className="mt-0.5 break-words text-xs text-white/70">{p.detail}</p> : null}
         {many ? <p className="mt-1 text-xs text-white/50">Swipe for the next photo.</p> : null}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
