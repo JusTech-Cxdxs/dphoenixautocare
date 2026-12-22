@@ -12,3 +12,12 @@ export type WalkInFormState = {
 
 export const WALK_IN_EMPTY: WalkInFormState = { error: null, values: {}, complaints: [], savedCustomerId: '', savedVehicleId: '' };
 
+
+/** A returning customer found by phone, with the vehicles they already have here. */
+export type WalkInCustomerHit = {
+  id: string;
+  name: string;
+  phone: string | null;
+  fleet: boolean;
+  vehicles: { id: string; label: string; tag: string | null }[];
+};

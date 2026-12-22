@@ -2,10 +2,16 @@
 
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
-import { allows } from '@/lib/authz/server';
+import { prisma } from '@ejo/database';
+import { allows, orgWhere } from '@/lib/authz/server';
 import { friendlyError } from '@/lib/errors';
+import { canFindPrivate, canRevealPrivate, withoutPrivateCustomers } from '@/lib/private-customers';
+import { customerIdsByPhone, vehicleWithPlate } from '@/lib/match-keys-server';
+import { customerName } from '@ejo/utils/customer-name';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { looksLikePhone } from '@ejo/utils/match-keys';
 import { createJobCard, createVehicle, findOrCreateCustomer, requireUser } from './workshop';
-import type { WalkInFormState } from '@/lib/walk-in-state';
+import type { WalkInFormState, WalkInCustomerHit } from '@/lib/walk-in-state';
 import { customerFormValues, customerInputFrom } from './customer-form-input';
 
 /**
@@ -25,7 +31,55 @@ async function mayCheckIn(): Promise<boolean> {
   return (await allows('workshop.customer.manage')) && (await allows('workshop.job_card.create'));
 }
 
-export async function walkInAction(_prev: WalkInFormState, f: FormData): Promise<WalkInFormState> {
+/**
+ * A returning customer, found by phone (however it was typed: spaces, a leading 0 or +234): who they are and the vehicles
+ * they already have here, to pick from before anything new is made. A private customer is offered only to someone who may find them.
+ */
+export async function findWalkInCustomers(phone: string): Promise<WalkInCustomerHit[]> {
+  await requireUser();
+  if (!(await mayCheckIn())) return [];
+  if (!looksLikePhone(String(phone ?? ''))) return [];
+  const fence = await orgWhere();
+  const ids = await customerIdsByPhone(String(phone), fence.organisationId ?? null, await canFindPrivate(), 5);
+  if (!ids.length) return [];
+  const reveal = await canRevealPrivate();
+  const rows = await prisma.customer.findMany({
+    where: { id: { in: ids }, ...fence, ...(await withoutPrivateCustomers()) },
+    orderBy: { createdAt: 'desc' },
+    take: 5,
+    select: {
+      id: true, title: true, fullName: true, isPrivate: true, privateNumber: true, phone: true, customerType: true,
+      vehicles: { orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, make: true, model: true, year: true, plateNumber: true, workshopNumber: true, isPrivate: true } },
+    },
+  });
+  return rows.map((c) => ({
+    id: c.id,
+    name: customerName(c, reveal),
+    phone: c.isPrivate && !reveal ? null : c.phone,
+    fleet: String(c.customerType) === 'ORGANIZATION',
+    vehicles: c.vehicles.map((v) => ({ id: v.id, label: [v.make, v.model, v.year].filter(Boolean).join(' ') || 'Vehicle', tag: vehicleTag(v, reveal) })),
+  }));
+}
+
+// A press of the button that arrives twice with the same attempt number (a double tap that got through) is answered
+// with the first one's result: one customer, one vehicle, one Job Card.
+const attempts = new Map<string, Promise<WalkInFormState>>();
+
+export async function walkInAction(prev: WalkInFormState, f: FormData): Promise<WalkInFormState> {
+  const user = await requireUser();
+  const attempt = s(f, 'attempt');
+  const key = attempt ? `${user.id}:${attempt}` : '';
+  const earlier = key ? attempts.get(key) : undefined;
+  if (earlier) return earlier;
+  const run = runWalkIn(prev, f);
+  if (key) {
+    attempts.set(key, run);
+    run.then(() => undefined, () => undefined).then(() => { setTimeout(() => attempts.delete(key), 120_000).unref?.(); });
+  }
+  return run;
+}
+
+async function runWalkIn(_prev: WalkInFormState, f: FormData): Promise<WalkInFormState> {
   const values: Record<string, string> = { ...customerFormValues(f) };
   for (const k of VEHICLE_KEYS) values[k] = s(f, k);
   const complaints = f.getAll('complaints').map((v) => String(v).trim());
@@ -34,6 +88,33 @@ export async function walkInAction(_prev: WalkInFormState, f: FormData): Promise
   const keep = (error: string): WalkInFormState => ({ error, values, complaints, savedCustomerId, savedVehicleId });
   await requireUser();
   if (!(await mayCheckIn())) return keep('You do not have permission to check a vehicle in.');
+
+  // A customer picked from the phone look-up, and one of their vehicles, are used as they are: nothing new is made.
+  const existingCustomerId = s(f, 'existingCustomerId');
+  let existingVehicleId = s(f, 'existingVehicleId');
+  if (existingCustomerId && !savedCustomerId) {
+    const usable = await prisma.customer.findFirst({ where: { id: existingCustomerId, ...(await orgWhere()), ...(await withoutPrivateCustomers()) }, select: { id: true } });
+    if (!usable) return keep('That customer is not available. Look them up again, or add them as new.');
+    savedCustomerId = usable.id;
+  }
+  if (existingVehicleId && !savedVehicleId) {
+    const own = savedCustomerId ? await prisma.customerVehicle.findFirst({ where: { id: existingVehicleId, customerId: savedCustomerId }, select: { id: true } }) : null;
+    if (!own) return keep('That vehicle does not belong to this customer. Choose again.');
+    savedVehicleId = own.id;
+    existingVehicleId = own.id;
+  }
+
+  // A plate that is already registered, said before anything is saved: reuse it when it is this customer's, otherwise say whose it is not.
+  const typedPlate = values.noPlate === 'yes' ? '' : values.plateNumber ?? '';
+  if (typedPlate && !savedVehicleId) {
+    const owner = await vehicleWithPlate(typedPlate);
+    if (owner) {
+      const fence = await orgWhere();
+      const mine = await prisma.customerVehicle.findFirst({ where: { id: owner.id, customer: fence }, select: { id: true, customerId: true } });
+      if (mine && savedCustomerId && mine.customerId === savedCustomerId) savedVehicleId = mine.id;
+      else return keep(`The plate ${typedPlate} is already registered to a customer. Nothing has been saved. Look the customer up by their phone number above and choose their vehicle, or check the plate.`);
+    }
+  }
 
   // 1. The customer.
   if (!savedCustomerId) {
