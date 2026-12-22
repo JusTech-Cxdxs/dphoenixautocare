@@ -227,7 +227,7 @@ export const GUIDE: GuideEntry[] = [
     ],
   },
   {
-    id: 'service-inspection', title: 'Inspect a vehicle on a Vehicle Service', page: '/workshop/vehicle-service', needs: WORKSHOP, does: ['workshop.inspection.perform'], who: 'The assigned technician',
+    id: 'service-inspection', feature: 'separateVehicleService', title: 'Inspect a vehicle on a Vehicle Service', page: '/workshop/vehicle-service', needs: WORKSHOP, does: ['workshop.inspection.perform'], who: 'The assigned technician',
     keywords: ['inspection', 'checklist', 'inspect', 'condition', 'findings'],
     steps: [
       'Open the Vehicle Service and go to "Vehicle inspection".',
@@ -236,7 +236,7 @@ export const GUIDE: GuideEntry[] = [
     ],
   },
   {
-    id: 'service-estimate', title: 'Estimate, approve and take payment on a Vehicle Service', page: '/workshop/vehicle-service', needs: WORKSHOP, does: ['workshop.estimate.edit', 'workshop.estimate.approve', 'workshop.payment.record'], who: 'Technician, supervisor, Manager, front desk and Finance in turn',
+    id: 'service-estimate', feature: 'separateVehicleService', title: 'Estimate, approve and take payment on a Vehicle Service', page: '/workshop/vehicle-service', needs: WORKSHOP, does: ['workshop.estimate.edit', 'workshop.estimate.approve', 'workshop.payment.record'], who: 'Technician, supervisor, Manager, front desk and Finance in turn',
     keywords: ['service estimate', 'service payment', 'approve service', 'service quote'],
     steps: [
       'Add the estimate lines on the Vehicle Service page and press "Submit for validation".',
