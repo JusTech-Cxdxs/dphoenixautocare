@@ -62,7 +62,8 @@ export async function findWalkInCustomers(phone: string): Promise<WalkInCustomer
 }
 
 // A press of the button that arrives twice with the same attempt number (a double tap that got through) is answered
-// with the first one's result: one customer, one vehicle, one Job Card.
+// with the first one's result: one customer, one vehicle, one Job Card. The form takes a new number after every answer,
+// so pressing the button again after a failure is a new attempt.
 const attempts = new Map<string, Promise<WalkInFormState>>();
 
 export async function walkInAction(prev: WalkInFormState, f: FormData): Promise<WalkInFormState> {
@@ -74,7 +75,7 @@ export async function walkInAction(prev: WalkInFormState, f: FormData): Promise<
   const run = runWalkIn(prev, f);
   if (key) {
     attempts.set(key, run);
-    run.then(() => undefined, () => undefined).then(() => { setTimeout(() => attempts.delete(key), 120_000).unref?.(); });
+    run.then(() => undefined, () => undefined).then(() => { setTimeout(() => attempts.delete(key), 3_000).unref?.(); });
   }
   return run;
 }

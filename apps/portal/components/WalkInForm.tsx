@@ -31,7 +31,7 @@ export function WalkInForm({ canPrivate, runsAlone, staff, colour }: { canPrivat
   const v = state.values;
   // A number for this press of the button: a double tap that reaches the server twice is answered once.
   const [attempt, setAttempt] = useState('');
-  useEffect(() => { setAttempt(`${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`); }, []);
+  useEffect(() => { setAttempt(`${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`); }, [state]);
   // A returning customer, looked up by phone, and the vehicle chosen from theirs.
   const [lookup, setLookup] = useState('');
   const [hits, setHits] = useState<WalkInCustomerHit[] | null>(null);

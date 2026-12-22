@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
-import { ORGANISATION_SLUG, P2_ADMIN, P2_MD, who } from './people';
+import { ORGANISATION_SLUG, P2_ADMIN, P2_MD, PORTAL_CUSTOMER, who } from './people';
+import { customerSignedIn, portal, websiteUp } from './customer';
 import { as, expectHealthy, latestMail, noSidewaysScroll, uniq } from './helpers';
 import { db } from './db';
 import { fillCustomer } from './customer-form';
@@ -357,4 +358,280 @@ test('a customer who is not found and a title typed by hand', async ({ page }) =
   await page.waitForURL(/\/crm\/customers\/[^/?]+\?status=registered/);
   await expect(page.getByRole('heading', { name: `Rev Fr ${name}` })).toBeVisible();
   expect(who('receptionist').email).toBeTruthy();
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * Fixes after the independent test: returning customers at the walk-in screen, a taken plate, the
+ * pickers and search for private customers, phone and plate typed another way, the portal for
+ * a private customer, the workshop number in the Client Portal and on /v/, bulk documents.
+ * ---------------------------------------------------------------------------------------------- */
+
+const digits7 = String(Date.now()).slice(-7);
+const R = {
+  name: `Repeat Walkin ${TAG}`,
+  spaced: `0805 ${digits7.slice(0, 3)} ${digits7.slice(3)}`,
+  plain: `0805${digits7}`,
+  intl: `+234 805 ${digits7.slice(0, 3)} ${digits7.slice(3)}`,
+  plate: `RPT${digits7.slice(-3)}${TAG.replace(/[^A-Z]/g, 'X').slice(0, 2).padEnd(2, 'X')}`.slice(0, 8),
+  customerId: '',
+  vehicleId: '',
+};
+
+async function typePlate(form: ReturnType<Page['locator']>, page: Page, plate: string) {
+  const first = form.getByRole('group', { name: /Plate number/ }).locator('input[type="text"]').first();
+  await first.click();
+  await page.keyboard.type(plate);
+}
+async function fillVehicle(form: ReturnType<Page['locator']>, make: string, model: string) {
+  await form.locator('input[name="make"]').fill(make);
+  await form.locator('input[name="model"]').fill(model);
+}
+const checkIn = (form: ReturnType<Page['locator']>) => form.getByRole('button', { name: 'Check in and open the Job Card' });
+
+test('walk-in: a first visit with a plated vehicle makes the customer, the vehicle and the Job Card', async ({ page }) => {
+  await as(page, P2_ADMIN);
+  const form = await readyWalkIn(page);
+  await fillCustomer(form, { name: R.name, phone: R.spaced });
+  await fillVehicle(form, 'Toyota', 'Corolla');
+  await typePlate(form, page, R.plate);
+  await form.locator('input[name="complaints"]').first().fill('Air conditioner warm');
+  await checkIn(form).click();
+  await page.waitForURL(/\/workshop\/job-cards\/[^/?]+\?status=job_card_created/);
+  const c = await db().customer.findFirstOrThrow({ where: { fullName: R.name }, select: { id: true, vehicles: { select: { id: true, plateNumber: true, workshopNumber: true } } } });
+  expect(c.vehicles).toHaveLength(1);
+  expect(c.vehicles[0]!.plateNumber).toBeTruthy();
+  expect(c.vehicles[0]!.workshopNumber, 'a plated vehicle has no workshop number').toBeNull();
+  R.customerId = c.id;
+  R.vehicleId = c.vehicles[0]!.id;
+});
+
+test('walk-in: the same person coming back is found by phone (any way it is written) and their vehicle is used: nothing new is made', async ({ page }) => {
+  await as(page, P2_ADMIN);
+  const form = await readyWalkIn(page);
+  await form.getByTestId('walk-in-lookup-phone').fill(R.intl);
+  const results = form.getByTestId('walk-in-lookup-results');
+  await expect(results).toContainText(R.name);
+  await expect(results).toContainText('Toyota Corolla');
+  await results.getByTestId('walk-in-use-customer').first().click();
+  await expect(form.getByTestId('walk-in-chosen')).toContainText(R.name);
+  // Their one vehicle is already chosen; the form asks for the complaint only.
+  await expect(form.getByTestId('walk-in-pick-vehicle')).toBeChecked();
+  await expect(form.locator('input[name="make"]')).toHaveCount(0);
+  await form.locator('input[name="complaints"]').first().fill('Squeaking belt');
+  await checkIn(form).click();
+  await page.waitForURL(/\/workshop\/job-cards\/[^/?]+\?status=job_card_created/);
+  expect(await db().customer.count({ where: { fullName: R.name } }), 'no second customer').toBe(1);
+  expect(await db().customerVehicle.count({ where: { customerId: R.customerId } }), 'no second vehicle').toBe(1);
+  expect(await db().jobCard.count({ where: { customerId: R.customerId, vehicleId: R.vehicleId } })).toBe(2);
+  // Typed another way round it is the same person; a number nobody has says so.
+  const again = await readyWalkIn(page);
+  await again.getByTestId('walk-in-lookup-phone').fill(R.plain);
+  await expect(again.getByTestId('walk-in-lookup-results')).toContainText(R.name);
+  await again.getByTestId('walk-in-lookup-phone').fill('0899 000 0000');
+  await expect(again.getByTestId('walk-in-lookup-none')).toBeVisible();
+});
+
+test('walk-in: a plate that belongs to someone else is refused plainly, and nothing is saved', async ({ page }) => {
+  const name = `Plate Thief ${TAG}`;
+  await as(page, P2_ADMIN);
+  const form = await readyWalkIn(page);
+  await fillCustomer(form, { name, phone: '0800 000 0750' });
+  await fillVehicle(form, 'Honda', 'Civic');
+  await typePlate(form, page, R.plate);
+  await form.locator('input[name="complaints"]').first().fill('Rough idle');
+  await checkIn(form).click();
+  await expect(page.getByTestId('walk-in-error')).toContainText('already registered');
+  await expect(page.getByTestId('walk-in-error')).toContainText('Nothing has been saved');
+  expect(await db().customer.count({ where: { fullName: name } }), 'no customer was made').toBe(0);
+  // The same plate in another spacing and case is the same plate.
+  await db().customerVehicle.update({ where: { id: R.vehicleId }, data: { plateNumber: R.plate.toLowerCase().replace(/^(...)(...)(.*)$/, '$1-$2-$3') } });
+  await checkIn(form).click();
+  await expect(page.getByTestId('walk-in-error')).toContainText('already registered');
+  expect(await db().customer.count({ where: { fullName: name } })).toBe(0);
+  await db().customerVehicle.update({ where: { id: R.vehicleId }, data: { plateNumber: R.plate } });
+});
+
+test('walk-in: a returning customer with a plated vehicle can check it in again by typing the plate: the vehicle is reused', async ({ page }) => {
+  await as(page, P2_ADMIN);
+  const form = await readyWalkIn(page);
+  await form.getByTestId('walk-in-lookup-phone').fill(R.spaced);
+  await form.getByTestId('walk-in-use-customer').first().click();
+  await form.getByTestId('walk-in-new-vehicle').check();
+  await fillVehicle(form, 'Toyota', 'Corolla');
+  await typePlate(form, page, R.plate);
+  await form.locator('input[name="complaints"]').first().fill('Wheel alignment');
+  await checkIn(form).click();
+  await page.waitForURL(/\/workshop\/job-cards\/[^/?]+\?status=job_card_created/);
+  expect(await db().customerVehicle.count({ where: { customerId: R.customerId } }), 'the plate reused the vehicle').toBe(1);
+  expect(await db().jobCard.count({ where: { customerId: R.customerId, vehicleId: R.vehicleId } })).toBe(3);
+});
+
+test('walk-in: a double tap on the button makes one customer and one Job Card', async ({ page }) => {
+  const name = `Double Tap ${TAG}`;
+  await as(page, P2_ADMIN);
+  const form = await readyWalkIn(page);
+  await fillCustomer(form, { name, phone: '0800 000 0751' });
+  await fillVehicle(form, 'Kia', 'Rio');
+  await form.getByTestId('no-plate').check();
+  await form.locator('input[name="complaints"]').first().fill('Noise from the front');
+  const button = checkIn(form);
+  await expect(button).toBeEnabled();
+  await button.evaluate((b) => { (b as HTMLButtonElement).click(); (b as HTMLButtonElement).click(); });
+  await page.waitForURL(/\/workshop\/job-cards\/[^/?]+\?status=job_card_created/, { timeout: 60_000 });
+  await page.waitForTimeout(1500);
+  const c = await db().customer.findMany({ where: { fullName: name }, select: { id: true, vehicles: { select: { id: true } }, jobCards: { select: { id: true } } } });
+  expect(c).toHaveLength(1);
+  expect(c[0]!.vehicles).toHaveLength(1);
+  expect(c[0]!.jobCards, 'one Job Card').toHaveLength(1);
+});
+
+test('a technician and a supervisor have no walk-in link anywhere; a pasted address is refused', async ({ page }) => {
+  for (const role of ['technician', 'workshop-supervisor']) {
+    await as(page, role);
+    for (const url of ['/dashboard', '/workshop', '/workshop/job-cards']) {
+      await page.goto(url);
+      await expect(page.locator('a[href="/workshop/walk-in"]'), `${role} on ${url}`).toHaveCount(0);
+    }
+    await page.goto('/workshop/walk-in');
+    await expect(page.getByText(/You don.t have access to this page/)).toBeVisible();
+    await expect(page.getByTestId('walk-in-form')).toHaveCount(0);
+  }
+});
+
+test('a customer with no email: "No email: no portal account" and no set-password button', async ({ page }) => {
+  const c = await db().customer.findFirstOrThrow({ where: { fullName: { contains: 'Chiedu Okafor' + TAG } }, select: { id: true } });
+  await as(page, 'receptionist');
+  await page.goto(`/crm/customers/${c.id}`);
+  await expect(page.getByTestId('portal-access')).toHaveText('No email: no portal account');
+  await expect(page.getByRole('button', { name: 'Send set-password link' })).toHaveCount(0);
+  await expect(page.getByText('Switch portal access')).toHaveCount(0);
+});
+
+test('marking a customer private does not touch their Client Portal; a private customer registered with an email gets a portal account', async ({ page, request }) => {
+  const email = `p2.vip.${TAG.toLowerCase()}@e2e.test`;
+  await as(page, P2_ADMIN);
+  const form = await readyForm(page);
+  await fillCustomer(form, { name: `Vip Portal ${TAG}`, phone: '0800 000 0752', email, address: '2 Bourdillon Road, Ikoyi', isPrivate: true });
+  await register(form);
+  await page.waitForURL(/\/crm\/customers\/[^/?]+\?status=registered/);
+  const c = await db().customer.findFirstOrThrow({ where: { email }, select: { id: true, isPrivate: true, isActive: true, accounts: { select: { id: true } } } });
+  expect(c.isPrivate).toBe(true);
+  expect(c.isActive, 'private does not switch the portal off').toBe(true);
+  expect(c.accounts.length, 'a private customer gets their portal account').toBeGreaterThan(0);
+  const mail = await latestMail(request, email, /Welcome/);
+  expect(mail.html).not.toContain('Private client');
+  // An ordinary customer marked private afterwards keeps their access too.
+  const plain = await db().customer.findFirstOrThrow({ where: { fullName: { contains: 'Tolani Adeyemi' + TAG } }, select: { id: true, isActive: true } });
+  expect(plain.isActive).toBe(true);
+  await page.goto(`/crm/customers/${plain.id}`);
+  await page.getByTestId('private-panel').getByRole('button', { name: 'Make private' }).click();
+  await expect(page.getByTestId('private-panel').getByRole('button', { name: 'Make ordinary again' })).toBeVisible({ timeout: 30_000 });
+  const after = await db().customer.findUniqueOrThrow({ where: { id: plain.id }, select: { isActive: true, isPrivate: true } });
+  expect(after.isPrivate).toBe(true);
+  expect(after.isActive, 'marking private leaves the Client Portal on').toBe(true);
+  await page.getByTestId('private-panel').getByRole('button', { name: 'Make ordinary again' }).click();
+  await expect(page.getByTestId('private-panel').getByRole('button', { name: 'Make private' })).toBeVisible({ timeout: 30_000 });
+});
+
+test('the Administrator does not find a private customer in the owner field of the vehicle form', async ({ page }) => {
+  await as(page, P2_ADMIN);
+  await page.goto('/workshop/vehicles');
+  const box = page.locator('#register-vehicle').getByPlaceholder('Search by name, email, or phone…');
+  await box.click();
+  await box.fill(S.privateName.slice(0, 12));
+  await expect(page.locator('#register-vehicle').getByText(/No customer matches|Searching/).first()).toBeVisible();
+  await expect(page.locator('button[role="option"]').filter({ hasText: S.privateName })).toHaveCount(0);
+  await box.fill('');
+  await page.waitForTimeout(800);
+  await expect(page.locator('button[role="option"]').filter({ hasText: S.privateName })).toHaveCount(0);
+  await expect(page.locator('button[role="option"]').filter({ hasText: S.privatePhone })).toHaveCount(0);
+});
+
+test('a vehicle with no plate shows its workshop number in the Client Portal and on /v/<vin>', async ({ page, request }) => {
+  const portalCustomer = await db().customer.findUniqueOrThrow({ where: { email: PORTAL_CUSTOMER.email }, select: { id: true } });
+  const number = `DPX-V-9${digits7.slice(-3)}`;
+  const vin = `P2V${digits7}${TAG.replace(/[^A-Z0-9]/g, 'X')}`.padEnd(17, 'X').slice(0, 17);
+  const v = await db().customerVehicle.create({ data: { customerId: portalCustomer.id, make: 'Nissan', model: 'Navara', vehicleType: 'PASSENGER', workshopNumber: number, chassisNumber: vin } });
+  if (await websiteUp(request)) {
+    await customerSignedIn(page, PORTAL_CUSTOMER);
+    await page.goto(portal(`/dashboard/vehicles/${v.id}`));
+    await expect(page.getByText(number).first()).toBeVisible();
+    expect(await page.locator('body').innerText()).not.toMatch(/Private client/);
+  }
+  await as(page, P2_ADMIN);
+  await page.goto(`/v/${encodeURIComponent(vin)}`);
+  await expectHealthy(page);
+  await expect(page.getByText(number).first()).toBeVisible();
+});
+
+test('a private customer is left out of the service tracker and of the bulk documents for people who may not find them', async ({ page }) => {
+  const branch = await db().branch.findFirstOrThrow({ where: { name: 'Victoria Island Workshop' }, select: { id: true } });
+  const creator = await db().user.findUniqueOrThrow({ where: { email: who('finance-officer').email }, select: { id: true } });
+  const org = await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { id: true } });
+  const jobNumber = `JC-E2E-P2-${TAG}`;
+  const privateCustomer = await db().customer.findFirstOrThrow({ where: { id: S.privateIds[0] }, select: { id: true } });
+  const vehicle = await db().customerVehicle.create({ data: { customerId: privateCustomer.id, make: 'Lexus', model: 'LX570', vehicleType: 'PASSENGER', workshopNumber: `DPX-V-8${digits7.slice(-3)}`, isPrivate: true } });
+  const job = await db().jobCard.create({ data: { jobNumber, branchId: branch.id, customerId: privateCustomer.id, vehicleId: vehicle.id, createdById: creator.id }, select: { id: true } });
+  await db().estimate.create({ data: { jobCardId: job.id, status: 'MANAGER_APPROVED', createdById: creator.id, customerNotifiedAt: new Date(), customerNotifiedById: creator.id, lineItems: { create: [{ type: 'LABOUR', description: 'Diagnosis', quantity: 1, amount: 4000, enteredById: creator.id }] } } });
+  void org;
+  const today = new Date(Date.now() + 3_600_000).toISOString().slice(0, 10);
+  const url = (part: number) => `/data-exchange/documents/download?kind=JOB_ESTIMATE&branch=${branch.id}&from=${today}&to=${today}&part=${part}`;
+  const listed = async (role: string | typeof P2_MD) => {
+    await as(page, role);
+    let all = '';
+    for (let part = 1; part <= 6; part++) {
+      const res = await page.request.get(url(part), { timeout: 60_000 });
+      if (res.status() !== 200) break;
+      const { unzipSync, strFromU8 } = await import('fflate');
+      const files = unzipSync(new Uint8Array(await res.body()));
+      all += strFromU8(files['index.csv']!);
+    }
+    return all;
+  };
+  expect(await listed('finance-officer'), 'a private customer’s estimate is not in the bulk download of someone who may not find them').not.toContain(jobNumber);
+  expect(await listed(P2_MD), 'the MD may find them').toContain(jobNumber);
+});
+
+test.describe('search: a phone or a plate typed another way; the MD finds a private customer by P-number (desktop)', () => {
+  test.use({ viewport: { width: 1366, height: 860 }, isMobile: false, hasTouch: false });
+
+  async function search(page: Page, q: string) {
+    await page.goto('/dashboard');
+    const box = page.getByRole('combobox', { name: 'Search everything' });
+    await box.fill(q);
+    const panel = box.locator('xpath=ancestor::div[2]');
+    const answered = panel.getByRole('listbox', { name: 'Search results' }).or(panel.getByText(/^Nothing found for/)).or(panel.getByText(/Search isn’t available/));
+    await expect(answered.first()).toBeVisible();
+    await expect(panel.getByRole('status', { name: 'Searching' })).toHaveCount(0);
+    return panel;
+  }
+
+  test('"0805…", "+234 805…" and the last digits find the customer; the plate without its spaces finds the vehicle', async ({ page }) => {
+    await as(page, 'receptionist');
+    for (const q of [R.plain, R.intl.replace(/\s/g, ''), `805${digits7}`, digits7.slice(-6)]) {
+      const panel = await search(page, q);
+      await expect(panel.getByRole('listbox', { name: 'Search results' }), q).toContainText(R.name);
+    }
+    // The plate as the database holds it, typed without separators and in lower case.
+    await db().customerVehicle.update({ where: { id: R.vehicleId }, data: { plateNumber: `${R.plate.slice(0, 3)} ${R.plate.slice(3, 6)} ${R.plate.slice(6)}`.trim() } });
+    for (const q of [R.plate, R.plate.toLowerCase(), `${R.plate.slice(0, 3)}-${R.plate.slice(3, 6)}-${R.plate.slice(6)}`]) {
+      const panel = await search(page, q);
+      await expect(panel.getByRole('listbox', { name: 'Search results' }), q).toContainText(R.plate.slice(0, 3));
+    }
+    // The Customers list finds them the same way.
+    await page.goto(`/crm?q=${encodeURIComponent(R.plain)}`);
+    await expect(page.getByText(R.name).first()).toBeVisible();
+  });
+
+  test('only the MD finds a private customer by P-0001; the Administrator and the Front Desk find nothing', async ({ page }) => {
+    const number = `P-${String(S.privateNumbers[0]).padStart(4, '0')}`;
+    await as(page, P2_MD);
+    let panel = await search(page, number);
+    await expect(panel.getByRole('listbox', { name: 'Search results' })).toContainText(S.privateName);
+    for (const who of [P2_ADMIN, 'receptionist']) {
+      await as(page, who);
+      panel = await search(page, number);
+      await expect(panel).toContainText('Nothing found');
+    }
+  });
 });
