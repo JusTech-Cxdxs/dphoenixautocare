@@ -570,22 +570,21 @@ test('a vehicle with no plate shows its workshop number in the Client Portal and
 });
 
 test('a private customer’s estimate is left out of the bulk documents for people who may not find them', async ({ page }) => {
-  const branch = await db().branch.findFirstOrThrow({ where: { name: 'Victoria Island Workshop' }, select: { id: true } });
-  const creator = await db().user.findUniqueOrThrow({ where: { email: who('finance-officer').email }, select: { id: true } });
-  const org = await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { id: true } });
+  const creator = await db().user.findUniqueOrThrow({ where: { email: who('finance-officer').email }, select: { id: true, branchId: true } });
+  const branch = { id: creator.branchId! };
   const jobNumber = `JC-E2E-P2-${TAG}`;
   const privateCustomer = await db().customer.findFirstOrThrow({ where: { id: S.privateIds[0] }, select: { id: true } });
   const vehicle = await db().customerVehicle.create({ data: { customerId: privateCustomer.id, make: 'Lexus', model: 'LX570', vehicleType: 'PASSENGER', workshopNumber: `DPX-V-8${digits7.slice(-3)}`, isPrivate: true } });
   const job = await db().jobCard.create({ data: { jobNumber, branchId: branch.id, customerId: privateCustomer.id, vehicleId: vehicle.id, createdById: creator.id }, select: { id: true } });
   await db().estimate.create({ data: { jobCardId: job.id, status: 'MANAGER_APPROVED', createdById: creator.id, customerNotifiedAt: new Date(), customerNotifiedById: creator.id, lineItems: { create: [{ type: 'LABOUR', description: 'Diagnosis', quantity: 1, amount: 4000, enteredById: creator.id }] } } });
-  void org;
   const today = new Date(Date.now() + 3_600_000).toISOString().slice(0, 10);
   const url = (part: number) => `/data-exchange/documents/download?kind=JOB_ESTIMATE&branch=${branch.id}&from=${today}&to=${today}&part=${part}`;
   const listed = async (role: string | typeof P2_MD) => {
     await as(page, role);
     let all = '';
-    for (let part = 1; part <= 6; part++) {
-      const res = await page.request.get(url(part), { timeout: 60_000 });
+    for (let part = 1; part <= 60; part++) {
+      const res = await page.request.get(url(part), { timeout: 60_000, maxRetries: 3 });
+      expect(res.status(), `part ${part} of the bulk download`).toBeLessThan(500);
       if (res.status() !== 200) break;
       const { unzipSync, strFromU8 } = await import('fflate');
       const files = unzipSync(new Uint8Array(await res.body()));
@@ -593,8 +592,11 @@ test('a private customer’s estimate is left out of the bulk documents for peop
     }
     return all;
   };
-  expect(await listed('finance-officer'), 'a private customer’s estimate is not in the bulk download of someone who may not find them').not.toContain(jobNumber);
-  expect(await listed(P2_MD), 'the MD may find them').toContain(jobNumber);
+  const forFinance = await listed('finance-officer');
+  const forMd = await listed(P2_MD);
+  expect(forMd, 'the MD may find them').toContain(jobNumber);
+  expect(forFinance.length, 'the finance download is not empty').toBeGreaterThan(20);
+  expect(forFinance, 'a private customer’s estimate is not in the bulk download of someone who may not find them').not.toContain(jobNumber);
 });
 
 test.describe('search: a phone or a plate typed another way; the MD finds a private customer by P-number (desktop)', () => {

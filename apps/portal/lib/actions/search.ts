@@ -375,7 +375,7 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
   const sap = !sapFits ? [] : await sapNumberHits(plan.q, { mineOrg: mineOrgFindable, sameOrg, canWorkshop: access === 'record', canJobs: Boolean(jobReach) && !onlyMine, mayMoney, canCrm, canCustomers, storeReach, canSuppliers: storeOn && allowed('store.view'), canWarranty, canUsers: allowed('admin.users.manage'), opens });
   if (sap.length) groups.splice(1, 0, { group: SAP_GROUP, hits: sap });
   // A VIN typed or scanned (a handheld scanner types it): that vehicle first — also before it is sold (plant registers only).
-  const vin = plan.kind === 'reference' || plan.kind === 'prefix' ? [] : await vinHits(plan.q, mineOrgFindable, access !== 'none' || canWarranty || (plantOn && allowed('plant.view')), plantOn, access === 'own-jobs' ? onMine : null);
+  const vin = plan.kind === 'reference' || plan.kind === 'prefix' ? [] : await vinHits(plan.q, mineOrg, mineOrgFindable, access !== 'none' || canWarranty || (plantOn && allowed('plant.view')), plantOn, access === 'own-jobs' ? onMine : null);
   if (vin.length) groups.splice(1, 0, { group: 'Vehicle (VIN)', hits: vin });
   return groups
     .map((g, i) => ({ g, i, rank: g.group === 'Vehicle (VIN)' ? -60 : g.group === SAP_GROUP ? -50 : groupRank(plan, g.group) }))
@@ -392,11 +392,11 @@ const SAP_GROUP = featureOn('sap') ? 'SAP numbers' : 'Old-system numbers';
 const plantReach = async () => (await typedReach('plant.view', AREA_BRANCH_TYPES.plant, { lens: false })).where;
 
 /** `plantOn`: whether this edition has the assembly plant (its registers are asked only then). */
-async function vinHits(q: string, mineOrg: Where, mayOpen: boolean, plantOn: boolean, onlyMine: Where | null): Promise<SearchHit[]> {
+async function vinHits(q: string, mineOrg: Where, findable: Where, mayOpen: boolean, plantOn: boolean, onlyMine: Where | null): Promise<SearchHit[]> {
   const v = normaliseVin(q);
   if (!mayOpen || v.length < 11 || !isChassisLike(v)) return [];
   const [vehicle, record, plant, kit] = await Promise.all([
-    prisma.customerVehicle.findFirst({ where: { chassisNumber: { equals: v, mode: 'insensitive' }, customer: mineOrg as Prisma.CustomerWhereInput, ...((onlyMine ?? {}) as Prisma.CustomerVehicleWhereInput) }, select: { make: true, model: true, plateNumber: true } }),
+    prisma.customerVehicle.findFirst({ where: { chassisNumber: { equals: v, mode: 'insensitive' }, customer: findable as Prisma.CustomerWhereInput, ...((onlyMine ?? {}) as Prisma.CustomerVehicleWhereInput) }, select: { make: true, model: true, plateNumber: true } }),
     onlyMine ? null : prisma.vehicleHistoryRecord.findFirst({ where: { ...(mineOrg as { organisationId?: string }), vinKey: v, voidedAt: null }, orderBy: { eventDate: 'desc' }, select: { model: true, kind: true } }),
     !plantOn || onlyMine ? null : prisma.plantVehicle.findFirst({ where: { ...(mineOrg as { organisationId?: string }), vinKey: v }, select: { make: true, modelCode: true, modelName: true } }),
     // A kit not yet released to the line (its vehicle is created on release).
