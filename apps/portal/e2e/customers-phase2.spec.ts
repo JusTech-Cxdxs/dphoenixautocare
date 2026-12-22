@@ -730,8 +730,12 @@ test('N3: the "Send on WhatsApp" action is refused for a private customer’s in
     for (const [kind, id] of target) {
       const before = await links();
       const { text } = await post(kind, id);
-      expect(text, `${role} ${kind}: refused`).toContain('private client');
-      expect(text, `${role} ${kind}: refused`).toContain('MD or the Administrator');
+      expect(text, `${role} ${kind}: refused`).toContain('"ok":false');
+      // The manager is refused a receipt by role (only Finance records payments); everyone else by the private-client rule.
+      if (!(role === 'workshop-manager' && kind === 'RECEIPT')) {
+        expect(text, `${role} ${kind}: refused as a private client`).toContain('private client');
+        expect(text, `${role} ${kind}: says who sends`).toContain('MD or the Administrator');
+      }
       expect(text, `${role} ${kind}: no wa.me address`).not.toContain('wa.me');
       expect(text, `${role} ${kind}: no document link`).not.toContain('/d/');
       expect(text.replace(/\D/g, ''), `${role} ${kind}: no phone`).not.toContain(phoneDigits);
