@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { test, expect, request as playwrightRequest, type Page } from '@playwright/test';
-import { as, open, latestMail, noSidewaysScroll, expectNoUrlError } from './helpers';
+import { as, open, latestMail, noSidewaysScroll, expectNoUrlError, underLauncher } from './helpers';
 import { db, freshVehicle, jobCardIdFromUrl } from './db';
 import { ORGANISATION_SLUG, P3_ADMIN, P3_MD, PORTAL_CUSTOMER, who } from './people';
 import { WEB, customerSignedIn } from './customer';
@@ -20,7 +20,10 @@ import { documentLinkUrl, newDocumentToken } from '../lib/document-links-core';
  *  - The Save button sits in the page's flow, never over a field (390 × 844,
  *    360 × 740); photo captions wrap by word; tapping a photo opens the viewer,
  *    which swipes to the next one.
- *  - The customer ticks the box left in the Client Portal.
+ *  - The customer ticks the box left in the Client Portal; a colleague's form
+ *    opened before that cannot clear it. A private client's name never
+ *    reaches a staff page through the ticks (raw HTML and page data).
+ *  - Scrolled to the end, the assistant launcher covers no control.
  *  - The estimate email and the approval screen say "By approving you agree to
  *    our Terms and Conditions" with the Terms; the approval notes the version.
  *  - The invoice and receipt PDFs and the WhatsApp /d/ view print the Terms;
@@ -208,6 +211,10 @@ test('the check-in is refused without the required tick, then saved with it; the
         .filter((r) => r.top + y < bar.bottom + y && r.bottom + y > bar.top + y && r.left < bar.right && r.right > bar.left).length;
     });
     expect(overlap, 'fields under the Save button').toBe(0);
+    // Scrolled to the end, the floating assistant launcher lies over no control (here and on the walk-in).
+    expect(await underLauncher(page), `check-in ${size.width}`).toEqual([]);
+    await open(page, '/workshop/walk-in');
+    expect(await underLauncher(page), `walk-in ${size.width}`).toEqual([]);
   }
 });
 
@@ -280,12 +287,21 @@ test('the printed Job Order: the ticks with who and when, the Terms of its versi
   await expect(lights).toContainText('Check engine');
   for (const off of ['ABS', 'Airbag', 'Oil pressure', 'Others']) await expect(lights).not.toContainText(off);
   await expect(page.getByTestId('print-inventory')).not.toContainText('Other');
+  // No fuel level was recorded: no fuel boxes (the blank paper form keeps them).
+  await expect(page.getByTestId('print-fuel')).toHaveCount(0);
   // One letterhead block, not repeated.
   await expect(page.getByTestId('letterhead-block')).toHaveCount(1);
   await expect(page.getByTestId('letterhead-block')).toContainText('REGISTERED BUSINESS');
 });
 
-test('the customer ticks the box left open in the Client Portal', async ({ page }) => {
+test('the customer ticks the box left open in the Client Portal; a colleague\'s form opened before that does not clear it', async ({ page, browser }) => {
+  // A colleague opens the check-in before the customer ticks.
+  const deskContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const desk = await deskContext.newPage();
+  await as(desk, DESK);
+  await open(desk, `${S.jobUrl}/check-in`);
+  await expect(desk.getByTestId('tick-1').locator('input[type=checkbox]')).not.toBeChecked();
+
   await customerSignedIn(page, PORTAL_CUSTOMER);
   await page.goto(`${WEB}/customer-portal/dashboard/services/jc/${S.jobId}`);
   const ticks = page.getByTestId('portal-ticks');
@@ -297,6 +313,53 @@ test('the customer ticks the box left open in the Client Portal', async ({ page 
   expect(row.tickedByCustomer).toBe(true);
   expect(row.tickedAt).not.toBeNull();
   expect(row.text).toBe(BOX_OPTIONAL);
+
+  // The colleague's form, opened before the tick, is saved: the customer's tick stays, and the colleague's own.
+  const deskForm = desk.getByTestId('check-in-form');
+  await deskForm.getByRole('button', { name: 'Save the Job Order' }).click();
+  await expect(deskForm.getByText('Job Order saved.')).toBeVisible();
+  const kept = await db().jobCardCheckInTick.findMany({ where: { jobCardId: S.jobId }, orderBy: { position: 'asc' }, select: { tickedAt: true, tickedByCustomer: true } });
+  expect(kept.map((t) => ({ ticked: Boolean(t.tickedAt), byCustomer: t.tickedByCustomer }))).toEqual([{ ticked: true, byCustomer: false }, { ticked: true, byCustomer: true }]);
+  // Opened again, the box shows the customer's tick, which a colleague cannot untick.
+  await open(desk, `${S.jobUrl}/check-in`);
+  const box = desk.getByTestId('tick-1');
+  await expect(box.locator('input[type=checkbox]')).toBeChecked();
+  await expect(box.locator('input[type=checkbox]')).toBeDisabled();
+  await expect(box).toContainText('Ticked by the customer in their portal.');
+  await deskContext.close();
+});
+
+test('a private client\'s name reaches no staff page through the ticks: the raw HTML and the page data, for the Front Desk, the Manager and Finance', async ({ page }) => {
+  // The portal customer, made private for this test (numbered as the app numbers one), then put back as they were.
+  const c = await db().customer.findUniqueOrThrow({ where: { email: PORTAL_CUSTOMER.email }, select: { id: true, organisationId: true, isPrivate: true, privateNumber: true } });
+  const n = c.privateNumber ?? Number((await db().$queryRaw<{ seq: number }[]>`UPDATE "organisations" SET "privateClientSeq" = "privateClientSeq" + 1 WHERE "id" = ${c.organisationId} RETURNING "privateClientSeq" AS seq`)[0]!.seq);
+  await db().customer.update({ where: { id: c.id }, data: { isPrivate: true, privateNumber: n } });
+  const named = new RegExp(`tickedByName\\\\?"\\s*:\\s*\\\\?"${PORTAL_CUSTOMER.name}`);
+  try {
+    const pages = [`${S.jobUrl}/check-in`, S.jobUrl, `/print/job-cards/${S.jobId}/check-in`];
+    for (const role of ['receptionist', 'workshop-manager', 'finance-officer']) {
+      await as(page, role);
+      for (const url of pages) {
+        for (const headers of [{}, { RSC: '1' }] as Record<string, string>[]) {
+          const body = await (await page.request.get(url, { headers, timeout: 60_000 })).text();
+          const where = `${role} ${url} ${headers.RSC ? 'page data' : 'HTML'}`;
+          expect(body.includes(PORTAL_CUSTOMER.name), where).toBe(false);
+          expect(body.includes(PORTAL_CUSTOMER.email), where).toBe(false);
+        }
+      }
+    }
+    // The Front Desk's check-in has the customer's tick, with no name.
+    await as(page, DESK);
+    const data = await (await page.request.get(`${S.jobUrl}/check-in`, { headers: { RSC: '1' } })).text();
+    expect(data).toMatch(/"tickedByCustomer":true,"tickedByName":null/);
+    // The MD may see the client; the tick still carries no name.
+    await as(page, P3_MD);
+    for (const url of pages) {
+      for (const headers of [{}, { RSC: '1' }] as Record<string, string>[]) expect((await (await page.request.get(url, { headers, timeout: 60_000 })).text()), `MD ${url}`).not.toMatch(named);
+    }
+  } finally {
+    await db().customer.update({ where: { id: c.id }, data: { isPrivate: c.isPrivate, privateNumber: c.privateNumber } });
+  }
 });
 
 test('the estimate email and the approval screen carry "By approving you agree…" and the Terms; the approval notes the version', async ({ page, request }) => {
@@ -421,4 +484,22 @@ test('the MD saves the Terms as version 3; the earlier invoice still prints vers
   await page.goto(`/print/job-cards/${S.jobId}/check-in`);
   await expect(page.getByTestId('document-terms')).toHaveAttribute('data-terms-version', String(V(2)));
   await expect(page.getByTestId('document-terms')).not.toContainText(TERM_B);
+
+  // The Job Card printout, once the MD has released the vehicle: the Terms of the invoice's version on both
+  // copies, signed by the person who released it, and no empty fields.
+  const md = await db().user.findUniqueOrThrow({ where: { email: P3_MD.email }, select: { id: true } });
+  await db().jobCard.update({ where: { id: S.estId }, data: { status: 'CHECKED_OUT', checkedOutAt: new Date(), collectedByName: 'Ada Collector' } });
+  await db().jobCardRelease.create({ data: { jobCardId: S.estId, releasedById: md.id, releasedByName: P3_MD.name, collectedByName: 'Ada Collector' } });
+  await as(page, P3_MD);
+  for (const variant of ['', '?variant=client']) {
+    await page.goto(`/print/job-cards/${S.estId}${variant}`);
+    const terms = page.getByTestId('document-terms');
+    await expect(terms, variant).toHaveAttribute('data-terms-version', String(V(2)));
+    await expect(terms).toContainText(TERM_A);
+    const text = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
+    expect(text).toContain(`Released By (Workshop) ${P3_MD.name}`);
+    expect(text).not.toMatch(/TECHNICIAN IN CHARGE —|collected by —|by —/);
+    // The workshop's own kinds of line, on its own copy only.
+    if (variant) expect(text).not.toMatch(/External Part|External Job/);
+  }
 });

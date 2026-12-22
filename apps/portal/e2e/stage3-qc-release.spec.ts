@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { CUSTOMER, SOLO_DESK, SOLO_OWNER, ORGANISATION_SLUG } from './people';
-import { as, open, waitOutcome, expectNoUrlError } from './helpers';
+import { as, open, waitOutcome, expectNoUrlError, underLauncher } from './helpers';
 import { db, freshVehicle } from './db';
 import { WEB } from './customer';
 import { expectStatus, jcForm, recordPayment } from './workflows';
@@ -151,6 +151,14 @@ test('the MD does QC from the queue: a Not OK blocks the release until it is rec
   await expect(row).toBeVisible();
   await row.getByRole('link', { name: 'Do the QC' }).click();
   await page.waitForURL(/\/qc$/);
+  // On a phone, scrolled to the end, the floating assistant launcher lies over no control.
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, `${J.url}/qc`);
+    expect(await underLauncher(page), `QC ${width}`).toEqual([]);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page, `${J.url}/qc`);
   const form = page.getByTestId('qc-form');
   // "QC by" is a name search over the staff records.
   await expect(form.locator('#qc-by')).toHaveAttribute('data-search', 'person');
@@ -215,6 +223,13 @@ test('the MD releases with the next service; who and when are kept; the Authorit
   await open(page, J.url);
   await page.getByTestId('flow-release').click();
   await page.waitForURL(/\/release$/);
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, `${J.url}/release`);
+    expect(await underLauncher(page), `release ${width}`).toEqual([]);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page, `${J.url}/release`);
   await expect(page.getByTestId('release-statement')).toHaveText('I confirm that this vehicle is in good condition and I further certify this vehicle fit to be released to the customer (Owner).');
   const form = page.getByTestId('release-form');
   await form.getByLabel('Name of the person collecting the vehicle').fill('Ada Driver');
@@ -246,6 +261,9 @@ test('the MD releases with the next service; who and when are kept; the Authorit
   await expect(page.getByText('Authority to Release Vehicle').first()).toBeVisible();
   await expect(page.getByTestId('release-statement')).toBeVisible();
   for (const who of ['Technician signature', 'QC signature', 'Workshop manager signature', 'Customer signature']) await expect(page.getByText(who)).toBeVisible();
+  // The Job Card printout is signed by the person who released the vehicle.
+  await page.goto(`/print/job-cards/${J.id}`);
+  expect((await page.locator('body').innerText()).replace(/\s+/g, ' ')).toContain(`Released By (Workshop) ${SOLO_OWNER.name}`);
   await fitsPhone(page, `${J.url}/release`);
 });
 
