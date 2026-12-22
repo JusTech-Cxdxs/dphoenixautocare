@@ -12,7 +12,7 @@ import { prisma } from '@ejo/database';
 import { allows, authorize, getPrincipal, myOrganisationId } from '@/lib/authz/server';
 import { lagosToday } from '@/lib/data-exchange/dates';
 import { checkPeriod, isDocumentKind, partsOf, type DocumentKind } from '@/lib/exports/documents';
-import { canFindPrivate } from '@/lib/private-customers';
+import { canFindPrivate, canRevealPrivate } from '@/lib/private-customers';
 import { countDocuments } from '@/lib/exports/documents-server';
 
 /** The person, allowed to take customer documents out at all; their organisation. */
@@ -51,6 +51,6 @@ export async function findDocuments(input: { kind: string; branchId: string; fro
   if (!period.ok) return period;
   const branch = await documentBranchOf(organisationId, input.branchId);
   if (!branch) return { ok: false, error: 'Choose a workshop you may export from.' };
-  const count = await countDocuments({ organisationId, branchId: branch.id, kind: input.kind, from: period.from, to: period.to, includePrivate: await canFindPrivate() });
+  const count = await countDocuments({ organisationId, branchId: branch.id, kind: input.kind, from: period.from, to: period.to, includePrivate: (await canFindPrivate()) && (await canRevealPrivate()) });
   return { ok: true, kind: input.kind, branchId: branch.id, branchName: branch.name, from: period.from, to: period.to, count, parts: partsOf(count) };
 }

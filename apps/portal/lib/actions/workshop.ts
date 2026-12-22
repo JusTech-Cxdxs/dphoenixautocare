@@ -419,6 +419,18 @@ const PICKER_RESULT_LIMIT = 20;
 const PICKER_SELECT = { id: true, title: true, fullName: true, isPrivate: true, privateNumber: true, email: true, phone: true } as const;
 
 /**
+ * Conditions that find a customer by what a phone says rather than how it was typed ("08037911001" for "0803 791 1001"),
+ * and, for the MD alone, a private customer by their number ("P-0006"). Private customers are still left out of the
+ * query itself for everyone who may not find them (withoutPrivateCustomers).
+ */
+async function customerKeyMatches(q: string, organisationId: string | null): Promise<Prisma.CustomerWhereInput[]> {
+  const mayFind = await canFindPrivate();
+  const phoneIds = looksLikePhone(q) ? await customerIdsByPhone(q, organisationId, mayFind) : [];
+  const privateNo = mayFind ? /^p-?(\d{1,6})$/i.exec(q.trim()) : null;
+  return [...(phoneIds.length ? [{ id: { in: phoneIds } }] : []), ...(privateNo ? [{ isPrivate: true, privateNumber: Number(privateNo[1]) }] : [])];
+}
+
+/**
  * Typeahead search for SearchableSelect. Separate from listCustomers(),
  * which serves the full table page. Queries the customers of the person's
  * own organisation and returns the top 20 matches; a blank query returns
@@ -431,9 +443,8 @@ export async function searchCustomers(query: string): Promise<CustomerSearchResu
   const q = query.trim();
   if (!q) return [];
   const fence = await orgWhere();
-  // A phone typed in another spacing still finds the customer ("08037911001" for "0803 791 1001").
-  const phoneIds = looksLikePhone(q) ? await customerIdsByPhone(q, fence.organisationId ?? null, await canFindPrivate()) : [];
   const mine = (await onMyJobsOnly()) ?? {};
+  const keyed = await customerKeyMatches(q, fence.organisationId ?? null);
   return prisma.customer.findMany({
     where: {
       ...fence,
@@ -443,7 +454,7 @@ export async function searchCustomers(query: string): Promise<CustomerSearchResu
         { fullName: { contains: q, mode: 'insensitive' } },
         { email: { contains: q, mode: 'insensitive' } },
         { phone: { contains: q, mode: 'insensitive' } },
-        ...(phoneIds.length ? [{ id: { in: phoneIds } }] : []),
+        ...keyed,
       ],
     },
     orderBy: { fullName: 'asc' },
@@ -3510,7 +3521,7 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
     });
     await sendEmail(
       estimate.jobCard.customer.email,
-      `Your estimate is ready: job card ${estimate.jobCard.jobNumber}, ${[vehicleDescription, estimate.jobCard.vehicle.plateNumber ? `(${estimate.jobCard.vehicle.plateNumber})` : ''].filter(Boolean).join(' ')}`,
+      `Your estimate is ready: job card ${estimate.jobCard.jobNumber}, ${[vehicleDescription, (estimate.jobCard.vehicle.plateNumber ?? estimate.jobCard.vehicle.workshopNumber) ? `(${estimate.jobCard.vehicle.plateNumber ?? estimate.jobCard.vehicle.workshopNumber})` : ''].filter(Boolean).join(' ')}`,
       renderCustomerEstimateApprovedEmail({
         ...(await addressee(estimate.jobCard.customer)),
         jobNumber: estimate.jobCard.jobNumber,

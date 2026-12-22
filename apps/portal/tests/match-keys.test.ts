@@ -76,3 +76,23 @@ test('a vehicle with no plate is named by its workshop number in customer messag
   assert.match(read('lib/service-reminders-core.ts'), /vehicle\.plateNumber \?\? vehicle\.workshopNumber/);
   assert.match(read('lib/actions/customer-approval.ts'), /plateNumber: jc\.vehicle\.plateNumber \?\? jc\.vehicle\.workshopNumber/);
 });
+
+test('a colleague’s PDF is masked for a private customer; the customer’s own copy is a separate, explicit mode', () => {
+  const pdfs = read('lib/document-pdfs.ts');
+  for (const fn of ['estimatePdfFor', 'invoicePdfFor', 'receiptPdfFor', 'serviceEstimatePdfFor']) assert.match(pdfs, new RegExp(`export async function ${fn}\\([^)]*reveal = true\\)`), fn);
+  assert.equal((pdfs.match(/maskPrivate\(await prisma\./g) ?? []).length, 4, 'every drawing masks what it read');
+  // The customer's copy (email, WhatsApp link, Client Portal) says "true" out loud.
+  assert.match(pdfs, /export function documentPdf[\s\S]*estimatePdfFor\(recordId, organisationId, true\)[\s\S]*invoicePdfFor\(recordId, organisationId, true\)/);
+  // The staff route asks whether the colleague may see private customers.
+  assert.match(read('app/api/documents/pdf/route.ts'), /const reveal = await canRevealPrivate\(\)/);
+  // The bulk download carries real details only for someone who may find AND see private customers.
+  assert.match(read('app/(app)/data-exchange/documents/download/route.ts'), /\(await canFindPrivate\(\)\) && \(await canRevealPrivate\(\)\)/);
+  assert.match(read('lib/private-mask.ts'), /out\.customerCompany = null/);
+});
+
+test('the plate boxes ignore a typed space or hyphen', () => {
+  const box = read('components/SegmentedCodeInput.tsx');
+  assert.match(box, /const separators = \/\[\\s-\]\+\/g/);
+  assert.match(box, /e\.key === ' ' \|\| e\.key === '-'/);
+  assert.match(box, /defaultValue\.toUpperCase\(\)\.replace\(separators, ''\)/);
+});

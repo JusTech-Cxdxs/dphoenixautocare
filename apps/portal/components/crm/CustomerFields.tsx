@@ -96,7 +96,7 @@ export function CustomerFields({ idPrefix = 'cf', values = {}, canPrivate = fals
           <input id={`${idPrefix}-private`} type="checkbox" name="isPrivate" value="yes" defaultChecked={v.isPrivate === 'yes'} data-testid="private-customer" className="mt-0.5 h-4 w-4" aria-describedby={`${idPrefix}-private-hint`} />
           <div>
             <label htmlFor={`${idPrefix}-private`}>Private customer: keep this customer’s details out of view</label>
-            <p id={`${idPrefix}-private-hint`} className="text-xs text-[var(--ejo-text-muted)]">Only the MD and the Administrator see the name, phone and vehicle. Everyone else sees “Private client” and a number. No portal account, no welcome email, no broadcasts.</p>
+            <p id={`${idPrefix}-private-hint`} className="text-xs text-[var(--ejo-text-muted)]">Only the MD and the Administrator see the name, phone and vehicle. Everyone else sees “Private client” and a number. Their Client Portal works as for anyone with an email; they are left out of broadcasts.</p>
           </div>
         </div>
       ) : null}

@@ -50,7 +50,7 @@ export async function sendCheckInSummary(jobCardId: string): Promise<boolean> {
   try {
     await sendEmail(
       j.customer.email,
-      `Your check-in record: job card ${j.jobNumber}${j.vehicle.plateNumber ? ` (${j.vehicle.plateNumber})` : ''}`,
+      `Your check-in record: job card ${j.jobNumber}${j.vehicle.plateNumber ?? j.vehicle.workshopNumber ? ` (${j.vehicle.plateNumber ?? j.vehicle.workshopNumber})` : ''}`,
       renderCustomerCheckInSummaryEmail({
         ...(await addressee(j.customer)),
         jobNumber: j.jobNumber,

@@ -26,12 +26,13 @@ export async function vehicleIdsByPlate(raw: string, organisationId: string | nu
   if (key.length < 3) return [];
   const like = `%${key}%`;
   const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
-    `SELECT v."id" FROM "customer_vehicles" v JOIN "customers" c ON c."id" = v."customerId" WHERE ($1::text IS NULL OR c."organisationId" = $1) AND (v."isPrivate" = false OR $2::boolean) AND upper(regexp_replace(COALESCE(v."plateNumber", ''), '[^A-Za-z0-9]', '', 'g')) LIKE $3 LIMIT ${Math.max(1, Math.min(200, limit))}`,
+    `SELECT v."id" FROM "customer_vehicles" v JOIN "customers" c ON c."id" = v."customerId" WHERE ($1::text IS NULL OR c."organisationId" = $1) AND (v."isPrivate" = false OR $2::boolean) AND (upper(regexp_replace(COALESCE(v."plateNumber", ''), '[^A-Za-z0-9]', '', 'g')) LIKE $3 OR upper(regexp_replace(COALESCE(v."workshopNumber", ''), '[^A-Za-z0-9]', '', 'g')) LIKE $3) LIMIT ${Math.max(1, Math.min(200, limit))}`,
     organisationId, allowPrivate, like,
   );
   return rows.map((r) => r.id);
 }
 
+/** (A vehicle with no plate is found the same way by its workshop number: "dpxv0006" for "DPX-V-0006".) */
 /** The vehicle that already has this plate (by what it says), for the duplicate check on save. */
 export async function vehicleWithPlate(plate: string, exceptVehicleId?: string): Promise<{ id: string; customerId: string; make: string | null; model: string | null } | null> {
   const key = plateKey(plate);

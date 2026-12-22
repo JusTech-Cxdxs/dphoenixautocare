@@ -13,6 +13,7 @@ import { bankDetailsFor } from '@/lib/workshop-core';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { formatDateTime } from '@/lib/utils/format-date';
 import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT, receiptMoney } from '@/lib/receipt-money';
+import { maskPrivate } from '@/lib/private-mask';
 import { documentPdfFileName, type DocumentKind } from '@/lib/document-links-core';
 
 /**
@@ -28,6 +29,11 @@ import { documentPdfFileName, type DocumentKind } from '@/lib/document-links-cor
  *   RECEIPT   one payment's receipt (as app/print/receipts shows it);
  *   SERVICE_ESTIMATE  a (separate) Vehicle Service's Manager-approved
  *             estimate, as its "estimate ready" email attaches it.
+ *
+ * Who it is drawn for. By default FOR THE CUSTOMER: their own real name, phone, email and plate (the email attachment,
+ * the WhatsApp link, the Client Portal copy). A colleague's copy (the staff download route) passes `reveal` as whether
+ * that colleague may see private customers (lib/private-customers canRevealPrivate): when they may not, a private
+ * customer is "Private client P-0007" with no phone, email or address, and the vehicle shows its workshop number.
  *
  * Each answers null when the record is gone, is not the organisation's, or
  * is no longer that document (an estimate sent back for changes).
@@ -64,8 +70,8 @@ const ESTIMATE_PDF_SELECT = {
  * deposit for this customer and the branch's bank details. Only once the
  * Manager has approved it.
  */
-export async function estimatePdfFor(jobCardId: string, organisationId?: string): Promise<DocumentPdf | null> {
-  const jc = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: ESTIMATE_PDF_SELECT });
+export async function estimatePdfFor(jobCardId: string, organisationId?: string, reveal = true): Promise<DocumentPdf | null> {
+  const jc = maskPrivate(await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: ESTIMATE_PDF_SELECT }), reveal);
   if (!jc?.estimate || jc.estimate.status !== 'MANAGER_APPROVED') return null;
   const org = jc.branch.businessUnit.organisation;
   if (organisationId && jc.branch.businessUnit.organisationId !== organisationId) return null;
@@ -105,8 +111,8 @@ export async function estimatePdfFor(jobCardId: string, organisationId?: string)
 }
 
 /** The invoice PDF, as attached to the invoice email (lib/invoices invoicePdfBuffer). */
-export async function invoicePdfFor(invoiceId: string, organisationId?: string): Promise<DocumentPdf | null> {
-  const inv = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { ...INVOICE_DOCUMENT_SELECT, organisationId: true } });
+export async function invoicePdfFor(invoiceId: string, organisationId?: string, reveal = true): Promise<DocumentPdf | null> {
+  const inv = maskPrivate(await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { ...INVOICE_DOCUMENT_SELECT, organisationId: true } }), reveal);
   if (!inv || (organisationId && inv.organisationId !== organisationId)) return null;
   return { pdf: await invoicePdfBuffer(inv), fileName: documentPdfFileName('INVOICE', inv.invoiceNumber), number: inv.invoiceNumber };
 }
@@ -118,8 +124,8 @@ export async function invoicePdfFor(invoiceId: string, organisationId?: string):
  * to and including it and refunds by then. The same reading as the printed
  * receipt, the emails and the client portal.
  */
-export async function receiptPdfFor(paymentId: string, organisationId?: string): Promise<DocumentPdf | null> {
-  const p = await prisma.payment.findUnique({
+export async function receiptPdfFor(paymentId: string, organisationId?: string, reveal = true): Promise<DocumentPdf | null> {
+  const p = maskPrivate(await prisma.payment.findUnique({
     where: { id: paymentId },
     select: {
       receiptNumber: true, amount: true, method: true, notes: true, recordedAt: true,
@@ -137,7 +143,7 @@ export async function receiptPdfFor(paymentId: string, organisationId?: string):
         },
       },
     },
-  });
+  }), reveal);
   if (!p?.jobCard || !p.receiptNumber) return null;
   const jc = p.jobCard;
   if (organisationId && jc.branch.businessUnit.organisationId !== organisationId) return null;
@@ -170,8 +176,8 @@ export async function receiptPdfFor(paymentId: string, organisationId?: string):
  * email (the Job Card layout with VEHICLE SERVICE as the reference). Only
  * once the Manager has approved it.
  */
-export async function serviceEstimatePdfFor(vehicleServiceId: string, organisationId?: string): Promise<DocumentPdf | null> {
-  const vs = await prisma.vehicleService.findUnique({
+export async function serviceEstimatePdfFor(vehicleServiceId: string, organisationId?: string, reveal = true): Promise<DocumentPdf | null> {
+  const vs = maskPrivate(await prisma.vehicleService.findUnique({
     where: { id: vehicleServiceId },
     select: {
       serviceNumber: true, branchId: true,
@@ -180,7 +186,7 @@ export async function serviceEstimatePdfFor(vehicleServiceId: string, organisati
       branch: { select: { name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, legalName: true, hqAddress: true, poBox: true, rcNumber: true, hotlines: true, website: true, email: true, depositRequired: true, depositPercent: true } } } } } },
       serviceEstimate: { select: { status: true, lineItems: { orderBy: { createdAt: 'asc' as const }, select: { type: true, description: true, quantity: true, amount: true, unitOfMeasure: true } } } },
     },
-  });
+  }), reveal);
   if (!vs?.serviceEstimate || vs.serviceEstimate.status !== 'MANAGER_APPROVED') return null;
   if (organisationId && vs.branch.businessUnit.organisationId !== organisationId) return null;
   const org = vs.branch.businessUnit.organisation;
@@ -198,10 +204,10 @@ export async function serviceEstimatePdfFor(vehicleServiceId: string, organisati
   return { pdf, fileName: documentPdfFileName('SERVICE_ESTIMATE', vs.serviceNumber), number: vs.serviceNumber };
 }
 
-/** The PDF a document link opens, inside the link's organisation only. */
+/** The PDF a document link opens, inside the link's organisation only. It is the customer's copy: their own real details. */
 export function documentPdf(kind: DocumentKind, recordId: string, organisationId: string): Promise<DocumentPdf | null> {
-  if (kind === 'ESTIMATE') return estimatePdfFor(recordId, organisationId);
-  if (kind === 'INVOICE') return invoicePdfFor(recordId, organisationId);
-  if (kind === 'SERVICE_ESTIMATE') return serviceEstimatePdfFor(recordId, organisationId);
-  return receiptPdfFor(recordId, organisationId);
+  if (kind === 'ESTIMATE') return estimatePdfFor(recordId, organisationId, true);
+  if (kind === 'INVOICE') return invoicePdfFor(recordId, organisationId, true);
+  if (kind === 'SERVICE_ESTIMATE') return serviceEstimatePdfFor(recordId, organisationId, true);
+  return receiptPdfFor(recordId, organisationId, true);
 }

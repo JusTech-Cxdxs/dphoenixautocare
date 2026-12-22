@@ -3,7 +3,7 @@ import { allows, getPrincipal, myOrganisationId, refuseDuringAssist } from '@/li
 import { lagosToday } from '@/lib/data-exchange/dates';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { checkPeriod, isDocumentKind, partsOf, zipFileName } from '@/lib/exports/documents';
-import { canFindPrivate } from '@/lib/private-customers';
+import { canFindPrivate, canRevealPrivate } from '@/lib/private-customers';
 import { countDocuments, documentsZip } from '@/lib/exports/documents-server';
 
 export const dynamic = 'force-dynamic';
@@ -34,7 +34,7 @@ export async function GET(req: Request): Promise<Response> {
   const branch = organisationId ? await prisma.branch.findFirst({ where: { id: String(q.get('branch') ?? '').slice(0, 40), type: 'WORKSHOP', businessUnit: { organisationId } }, select: { id: true, name: true } }) : null;
   if (!branch || !organisationId) return refuse(404, 'This workshop was not found.');
   if (!(await allows('dataexchange.export.run', { branchId: branch.id })) || !(await allows('dataexchange.export.sensitive', { branchId: branch.id }))) return refuse(403, 'You may not export customer documents from this workshop.');
-  const scope = { organisationId, branchId: branch.id, kind, from: period.from, to: period.to, includePrivate: await canFindPrivate() };
+  const scope = { organisationId, branchId: branch.id, kind, from: period.from, to: period.to, includePrivate: (await canFindPrivate()) && (await canRevealPrivate()) };
   const parts = partsOf(await countDocuments(scope));
   const part = Number(q.get('part') ?? '1');
   if (!Number.isInteger(part) || part < 1 || part > parts) return refuse(400, `Choose a part from 1 to ${parts}.`);

@@ -95,7 +95,9 @@ test('the PDF route: signed in, fenced by the Job Card, the same PDFs as the ema
   assert.match(route, /if \(!p\?\.userId\) return NextResponse\.json\(\{ error: 'Sign in first\.' \}, \{ status: 401/);
   assert.match(route, /await seeJobCard\(jobCardId, 'documentPdf'\)/);
   assert.ok(route.indexOf('seeJobCard(') < route.indexOf('estimatePdfFor('), 'the fence comes before the PDF is made');
-  for (const fn of ['estimatePdfFor(id, organisationId)', 'invoicePdfFor(id, organisationId)', 'receiptPdfFor(id, organisationId)']) assert.ok(route.includes(fn), fn);
+  for (const fn of ['estimatePdfFor(id, organisationId, reveal)', 'invoicePdfFor(id, organisationId, reveal)', 'receiptPdfFor(id, organisationId, reveal)']) assert.ok(route.includes(fn), fn);
+  // A colleague's copy is drawn for what that colleague may see: a private customer is masked unless they may reveal.
+  assert.match(route, /const reveal = await canRevealPrivate\(\);/);
   assert.match(route, /no-store/);
   // Not one of the addresses open without signing in.
   assert.ok(!/ALWAYS_PUBLIC = \[[^\]]*documents/.test(src('middleware.ts')));

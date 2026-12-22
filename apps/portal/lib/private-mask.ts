@@ -44,6 +44,8 @@ function maskOne(r: Rec): Rec {
     for (const k of CUSTOMER_HIDDEN) if (k in out) out[k] = Array.isArray(out[k]) ? [] : k === 'whatsappOptIn' ? false : null;
     // Contacts, addresses and notes of a hidden customer are not carried.
     for (const k of ['contacts', 'addresses', 'notes']) if (k in out) out[k] = [];
+    // A company customer's own company name is the customer's name too.
+    if ('customerCompany' in out) out.customerCompany = null;
   } else if (kind === 'vehicle') {
     for (const k of VEHICLE_HIDDEN) if (k in out) out[k] = null;
   }
@@ -60,8 +62,12 @@ function walk(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(walk);
   if (!isPlain(v)) return v;
   const base = v.isPrivate === true ? maskOne(v) : v;
+  // A private customer's vehicle is private with them, whether or not its own flag was read.
+  const owner = base.customer;
+  const vehicle = base.vehicle;
+  const withVehicle: Rec = isPlain(owner) && owner.isPrivate === true && isPlain(vehicle) && vehicle.isPrivate !== true ? { ...base, vehicle: { ...vehicle, isPrivate: true } } : base;
   const out: Rec = {};
-  for (const [k, x] of Object.entries(base)) out[k] = Array.isArray(x) || isPlain(x) ? walk(x) : x;
+  for (const [k, x] of Object.entries(withVehicle)) out[k] = Array.isArray(x) || isPlain(x) ? walk(x) : x;
   return out;
 }
 

@@ -117,7 +117,7 @@ export async function sendServiceReminder(need: VehicleNeedingReminder, trigger?
     if (onWhatsApp.status !== 'SENT') return;
   } else await sendEmail(
     vehicle.customer.email,
-    serviceReminderSubject(need.nextStage, vehicle.plateNumber ? `${vehicleDescription} (${vehicle.plateNumber})` : vehicleDescription),
+    serviceReminderSubject(need.nextStage, (vehicle.plateNumber ?? vehicle.workshopNumber) ? `${vehicleDescription} (${vehicle.plateNumber ?? vehicle.workshopNumber})` : vehicleDescription),
     renderServiceReminderEmail({
       stage: need.nextStage,
       ...(await addressee(vehicle.customer)),

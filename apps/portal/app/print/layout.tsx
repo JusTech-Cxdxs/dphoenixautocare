@@ -10,7 +10,7 @@ import type { ReactNode } from 'react';
 export default function PrintLayout({ children }: { children: ReactNode }) {
   return (
     <>
-      {children}
+      <div className="ejo-print-doc">{children}</div>
       <div aria-hidden="true" className="ejo-print-watermark" />
     </>
   );

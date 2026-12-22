@@ -4,6 +4,7 @@ import { allows, getPrincipal, seeJobCard } from '@/lib/authz/server';
 import { estimatePdfFor, invoicePdfFor, receiptPdfFor } from '@/lib/document-pdfs';
 import { isShareKind } from '@/lib/share-pdf';
 import { logError } from '@/lib/errors';
+import { canRevealPrivate } from '@/lib/private-customers';
 
 export const dynamic = 'force-dynamic';
 // The PDF renderer and its fonts need Node.js, not the edge.
@@ -18,7 +19,8 @@ const gone = () => NextResponse.json({ error: 'This document is not available.' 
  *
  * A customer document's PDF for a signed-in colleague: the file behind
  * "Share PDF on WhatsApp" (the phone's share sheet takes the real file) and
- * "Download PDF". The same PDF as the emailed copy (lib/document-pdfs).
+ * "Download PDF". The same layout as the emailed copy (lib/document-pdfs), but drawn for the colleague: a private customer
+ * appears as "Private client P-…" to anyone who may not see private customers.
  *
  *   ESTIMATE  id = the Job Card; only once the estimate is approved
  *   INVOICE   id = the invoice
@@ -51,7 +53,9 @@ export async function GET(request: NextRequest): Promise<Response> {
     }
 
     const organisationId = p.organisationId ?? undefined;
-    const doc = kind === 'ESTIMATE' ? await estimatePdfFor(id, organisationId) : kind === 'INVOICE' ? await invoicePdfFor(id, organisationId) : await receiptPdfFor(id, organisationId);
+    // A colleague's copy: a private customer is shown only to someone who may see private customers (the customer's own copy is another route).
+    const reveal = await canRevealPrivate();
+    const doc = kind === 'ESTIMATE' ? await estimatePdfFor(id, organisationId, reveal) : kind === 'INVOICE' ? await invoicePdfFor(id, organisationId, reveal) : await receiptPdfFor(id, organisationId, reveal);
     if (!doc) return gone();
     return new Response(new Uint8Array(doc.pdf), {
       status: 200,
