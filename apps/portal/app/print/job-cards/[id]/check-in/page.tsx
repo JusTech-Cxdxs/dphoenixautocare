@@ -108,12 +108,15 @@ export default async function PrintCheckInPage({ params }: { params: Promise<{ i
             </div>
           )}
         </div>
-        <div>
-          <div style={heading}>FUEL LEVEL</div>
-          <div style={{ fontSize: '12px', lineHeight: '20px' }}>
-            {(filled && v.fuelLevel ? FUEL_LEVELS.filter((f) => f.code === v.fuelLevel) : FUEL_LEVELS).map((f) => <span key={f.code} style={{ marginRight: '12px', whiteSpace: 'nowrap' }}>{box(v.fuelLevel === f.code)}{f.label}</span>)}
+        {/* Filled in: the level recorded, or nothing when none was. The blank paper form keeps every box. */}
+        {!filled || v.fuelLevel ? (
+          <div data-testid="print-fuel">
+            <div style={heading}>FUEL LEVEL</div>
+            <div style={{ fontSize: '12px', lineHeight: '20px' }}>
+              {(filled ? FUEL_LEVELS.filter((f) => f.code === v.fuelLevel) : FUEL_LEVELS).map((f) => <span key={f.code} style={{ marginRight: '12px', whiteSpace: 'nowrap' }}>{box(v.fuelLevel === f.code)}{f.label}</span>)}
+            </div>
           </div>
-        </div>
+        ) : null}
       </div>
 
       {!filled || v.complaints.length || v.serviceRequested ? (
@@ -172,8 +175,8 @@ export default async function PrintCheckInPage({ params }: { params: Promise<{ i
                   <td style={{ padding: '4px 2px' }}>{t.text}{t.required ? <span style={{ color: '#475569' }}> (required)</span> : null}</td>
                   <td style={{ padding: '4px 2px', textAlign: 'right', color: '#475569', whiteSpace: 'nowrap' }}>
                     {t.ticked && t.tickedAt
-                      // A private customer's own name only for a colleague who may see it.
-                      ? `Ticked by ${t.tickedByCustomer ? `${reveal && t.tickedByName ? t.tickedByName : 'the customer'} in the client portal` : t.tickedByName ?? 'staff'}, ${formatDateTime(new Date(t.tickedAt))}`
+                      // A customer's tick carries no name to a staff page (lib/check-in/ticks).
+                      ? `Ticked by ${t.tickedByCustomer ? 'the customer in the client portal' : t.tickedByName ?? 'staff'}, ${formatDateTime(new Date(t.tickedAt))}`
                       : 'Not ticked'}
                   </td>
                 </tr>

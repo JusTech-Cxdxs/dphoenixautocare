@@ -83,6 +83,8 @@ export function CheckInForm({ jobCardId, values, photoCounts, photosReady }: { j
     observations,
     inventory: Object.entries(inventory).map(([code, a]) => ({ code, state: a.state, note: a.note })),
     ticks: ticked,
+    // What this form showed as ticked when it was opened: a tick made since (the customer's, a colleague's) is never cleared by it.
+    ticksShown: values.ticks.filter((t) => t.ticked).map((t) => t.position),
   });
 
   return (

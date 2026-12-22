@@ -105,3 +105,58 @@ test('the customer ticks only an unticked box on their own Job Card, and sees no
   assert.match(readWeb('lib/estimate-approval-core.ts'), /customerApprovedTermsVersion: agreed/);
   assert.match(read('lib/actions/customer-approval.ts'), /customerApprovedTermsVersion: termsVersion/);
 });
+
+// ---------------------------------------------------------------- Second round
+
+test('a customer\'s tick carries no name to a staff page: the data is built without it', () => {
+  const ticks = read('lib/check-in/ticks.ts');
+  // Where the boxes are built for the check-in form, the summary and the printout.
+  assert.match(ticks, /tickedByName: t\.tickedByCustomer \? null : t\.tickedByName/);
+  // No staff surface prints a customer's name from the tick, whoever is looking.
+  for (const f of ['components/CheckInSummary.tsx', 'app/print/job-cards/[id]/check-in/page.tsx']) {
+    const src = read(f);
+    assert.doesNotMatch(src, /tickedByCustomer \?[^:]*tickedByName/, `${f}: a customer tick is never shown with a name`);
+  }
+  // The walk-in form gets only the wording.
+  assert.match(read('app/(app)/workshop/walk-in/page.tsx'), /t\.boxes\.map\(\(b\) => \(\{ position: b\.position, text: b\.text, required: b\.required \}\)\)/);
+});
+
+test('a staff save never removes the customer\'s tick, and unticks only what its own form showed ticked', async () => {
+  const { tickChanges } = await import('../lib/check-in/ticks-core');
+  const boxes = [
+    { position: 0, ticked: true, tickedByCustomer: false },  // a colleague's tick, shown on the form
+    { position: 1, ticked: true, tickedByCustomer: true },   // the customer's, ticked after the form was opened
+    { position: 2, ticked: true, tickedByCustomer: false },  // a colleague's, ticked after the form was opened
+    { position: 3, ticked: false, tickedByCustomer: false },
+  ];
+  // A form opened before 1 and 2 were ticked: it showed only 0, and sends 0 and 3.
+  let r = tickChanges(boxes, [0, 3], [0]);
+  assert.deepEqual(r.tick, [3]);
+  assert.deepEqual(r.untick, [], 'nothing it did not show is cleared');
+  assert.deepEqual([...r.after].sort(), [0, 1, 2, 3]);
+  // The same form unticks 0 (it showed it ticked): only that one is cleared.
+  r = tickChanges(boxes, [], [0]);
+  assert.deepEqual(r.untick, [0]);
+  assert.deepEqual([...r.after].sort(), [1, 2]);
+  // Even a form that showed the customer's tick cannot clear it.
+  r = tickChanges(boxes, [], [0, 1, 2]);
+  assert.deepEqual(r.untick, [0, 2]);
+  assert.deepEqual([...r.after], [1]);
+  // The statement itself keeps the customer's tick too.
+  assert.match(read('lib/check-in/ticks.ts'), /where: \{ jobCardId: plan\.jobCardId, position, tickedByCustomer: false \}/);
+  // The form sends what it showed ticked.
+  assert.match(read('components/CheckInForm.tsx'), /ticksShown: values\.ticks\.filter\(\(t\) => t\.ticked\)\.map\(\(t\) => t\.position\)/);
+});
+
+test('printouts: no empty fuel boxes on a filled Job Order, no empty fields, the releaser and the Terms on the Job Card', () => {
+  const order = read('app/print/job-cards/[id]/check-in/page.tsx');
+  assert.match(order, /\{!filled \|\| v\.fuelLevel \? \(/, 'filled with no level: no fuel section');
+  const jc = read('app/print/job-cards/[id]/page.tsx');
+  assert.doesNotMatch(jc, /'—'\)\} \/>/, 'no field printed as a dash');
+  assert.doesNotMatch(jc, /collected by \{jobCard\.collectedByName \?\? '—'\}/);
+  assert.match(jc, /issuerName=\{wasCancelled \? null : release\?\.releasedByName \?\? null\}/, 'the person who released it, not the supervisor');
+  assert.match(jc, /<DocumentTermsBlock terms=\{terms\} \/>/);
+  assert.match(jc, /stamped\?\.invoice\?\.termsVersion \?\? stamped\?\.checkIn\?\.termsVersion/);
+  // Line kinds stay on the organisation's copy.
+  assert.match(jc, /\{isOrgCopy \? <td style=\{\{ padding: '6px 4px' \}\}>\{TYPE_LABEL\[line\.type\]/);
+});

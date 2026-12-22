@@ -19,7 +19,7 @@ export default async function WalkInPage() {
     actsForAnyRole(await getWorkshopBranchId().catch(() => null)),
     listStaffForNewJobCard().catch(() => []),
     // Phase 3: the check-in tick boxes as they stand now.
-    myOrganisationId().then((org) => tickBoxesFor(null, org)).then((t) => t.boxes).catch(() => []),
+    myOrganisationId().then((org) => tickBoxesFor(null, org)).then((t) => t.boxes.map((b) => ({ position: b.position, text: b.text, required: b.required }))).catch(() => []),
   ]);
   return (
     <div className="mx-auto w-full max-w-3xl p-4 sm:p-8">

@@ -1,6 +1,7 @@
 import { prisma, type Prisma } from '@ejo/database';
 import { missingRequired, missingRequiredMessage } from '@ejo/utils/document-terms';
 import { currentChecklist } from '@/lib/document-terms';
+import { tickChanges } from '@/lib/check-in/ticks-core';
 
 /**
  * Phase 3: the check-in tick boxes on one Job Card (server only, not a
@@ -12,58 +13,74 @@ import { currentChecklist } from '@/lib/document-terms';
  * change it. Each box records who ticked it and when (a colleague with the
  * customer present, or the customer in the client portal). A required box
  * must be ticked before the check-in can be saved.
+ *
+ * A box the customer ticked never carries a person's name to a staff page
+ * (a private client's name would reach colleagues who may not see it): it
+ * reads "the customer", with `tickedByName` null. A staff save never removes a
+ * tick the customer made (lib/check-in/ticks-core).
  */
 
 export type TickBox = { position: number; text: string; required: boolean; ticked: boolean; tickedAt: Date | null; tickedByName: string | null; tickedByCustomer: boolean };
 
-/** The boxes for the check-in form: the Job Card's own when it has them, else the organisation's current list (none ticked). */
+/** The boxes for the check-in form and printouts: the Job Card's own when it has them, else the organisation's current list (none ticked). */
 export async function tickBoxesFor(jobCardId: string | null, organisationId: string | null): Promise<{ boxes: TickBox[]; version: number | null; saved: boolean }> {
   const own = jobCardId ? await prisma.jobCardCheckInTick.findMany({ where: { jobCardId }, orderBy: { position: 'asc' }, select: { position: true, text: true, required: true, version: true, tickedAt: true, tickedByName: true, tickedByCustomer: true } }) : [];
-  if (own.length) return { boxes: own.map((t) => ({ ...t, ticked: Boolean(t.tickedAt) })), version: own[0]!.version, saved: true };
+  if (own.length) {
+    return {
+      // The customer's own name stays in the database (the customer's record of what they ticked); staff pages get none.
+      boxes: own.map((t) => ({ position: t.position, text: t.text, required: t.required, tickedAt: t.tickedAt, tickedByCustomer: t.tickedByCustomer, tickedByName: t.tickedByCustomer ? null : t.tickedByName, ticked: Boolean(t.tickedAt) })),
+      version: own[0]!.version,
+      saved: true,
+    };
+  }
   const list = await currentChecklist(organisationId);
   return { boxes: list.items.map((i, position) => ({ position, text: i.text, required: i.required, ticked: false, tickedAt: null, tickedByName: null, tickedByCustomer: false })), version: list.version, saved: false };
 }
 
-/** The positions ticked on a form, as sent: whole numbers only, each once. */
+/** The positions sent by a form: whole numbers only, each once. */
 export function tickedPositions(raw: unknown): number[] {
   const list = Array.isArray(raw) ? raw : [];
   return [...new Set(list.map((v) => Number(v)).filter((n) => Number.isInteger(n) && n >= 0 && n < 100))];
 }
 
-export type TickPlan = { jobCardId: string; boxes: TickBox[]; version: number | null; saved: boolean; ticked: Set<number> };
+export type TickPlan = { jobCardId: string; boxes: TickBox[]; version: number | null; saved: boolean; tick: number[]; untick: number[] };
 
 /**
- * Checks the ticks against the boxes before anything is saved: the refusal names each required box that is
- * not ticked (the server's own check; the form says the same).
+ * Checks the ticks against the boxes before anything is saved. `ticked` is what the form sends as ticked now,
+ * `shown` what it showed as ticked when it was opened: only a box shown ticked and unticked on that form is
+ * cleared, so a form opened before the customer ticked a box (or before a colleague did) cannot clear it.
+ * The refusal names each required box that would be left unticked (the server's own check; the form says the same).
  */
-export async function planTicks(jobCardId: string | null, organisationId: string | null, ticked: readonly number[]): Promise<{ ok: true; plan: Omit<TickPlan, 'jobCardId'> } | { ok: false; message: string }> {
+export async function planTicks(jobCardId: string | null, organisationId: string | null, ticked: readonly number[], shown: readonly number[] = []): Promise<{ ok: true; plan: Omit<TickPlan, 'jobCardId'> } | { ok: false; message: string }> {
   const { boxes, version, saved } = await tickBoxesFor(jobCardId, organisationId);
-  const set = new Set(ticked.filter((n) => boxes.some((b) => b.position === n)));
-  const missing = missingRequired(boxes.map((b) => ({ text: b.text, required: b.required })), new Set(boxes.flatMap((b, i) => (set.has(b.position) ? [i] : []))));
+  const { tick, untick, after } = tickChanges(boxes, ticked, shown);
+  const missing = missingRequired(boxes.map((b) => ({ text: b.text, required: b.required })), new Set(boxes.flatMap((b, i) => (after.has(b.position) ? [i] : []))));
   if (missing.length) return { ok: false, message: missingRequiredMessage(missing) };
-  return { ok: true, plan: { boxes, version, saved, ticked: set } };
+  return { ok: true, plan: { boxes, version, saved, tick, untick } };
 }
 
 /**
  * Writes the ticks of a check-in in its transaction: the boxes (with their wording) the first time, then who
- * ticked each newly ticked box and when; a box unticked by a colleague is cleared. A box the customer ticked
- * keeps the customer as the one who ticked it.
+ * ticked each newly ticked box and when; a box unticked on the form that showed it ticked is cleared, unless
+ * the customer ticked it (checked again in the statement itself).
  */
 export async function writeTicks(tx: Prisma.TransactionClient, plan: TickPlan, by: { id: string; name: string }, now = new Date()): Promise<void> {
   if (!plan.boxes.length || plan.version === null) return;
+  const tick = new Set(plan.tick);
   if (!plan.saved) {
     await tx.jobCardCheckInTick.createMany({
       data: plan.boxes.map((b) => ({
         jobCardId: plan.jobCardId, position: b.position, text: b.text, required: b.required, version: plan.version!,
-        ...(plan.ticked.has(b.position) ? { tickedAt: now, tickedById: by.id, tickedByName: by.name } : {}),
+        ...(tick.has(b.position) ? { tickedAt: now, tickedById: by.id, tickedByName: by.name } : {}),
       })),
       skipDuplicates: true,
     });
     return;
   }
-  for (const b of plan.boxes) {
-    const on = plan.ticked.has(b.position);
-    if (on && !b.ticked) await tx.jobCardCheckInTick.updateMany({ where: { jobCardId: plan.jobCardId, position: b.position, tickedAt: null }, data: { tickedAt: now, tickedById: by.id, tickedByName: by.name, tickedByCustomer: false } });
-    if (!on && b.ticked) await tx.jobCardCheckInTick.updateMany({ where: { jobCardId: plan.jobCardId, position: b.position }, data: { tickedAt: null, tickedById: null, tickedByName: null, tickedByCustomer: false } });
+  for (const position of plan.tick) {
+    await tx.jobCardCheckInTick.updateMany({ where: { jobCardId: plan.jobCardId, position, tickedAt: null }, data: { tickedAt: now, tickedById: by.id, tickedByName: by.name, tickedByCustomer: false } });
+  }
+  for (const position of plan.untick) {
+    await tx.jobCardCheckInTick.updateMany({ where: { jobCardId: plan.jobCardId, position, tickedByCustomer: false }, data: { tickedAt: null, tickedById: null, tickedByName: null } });
   }
 }

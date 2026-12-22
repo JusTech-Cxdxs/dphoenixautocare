@@ -74,7 +74,7 @@ export function CheckInSummary({ view, reveal }: { view: CheckInView; reveal: bo
               <li key={t.position} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-0.5">
                 <span className="min-w-0 flex-1 break-words text-[var(--ejo-text)]">{t.ticked ? '✓' : '○'} {t.text}{t.required ? <span className="text-[var(--ejo-text-muted)]"> (required)</span> : null}</span>
                 <span className="text-xs text-[var(--ejo-text-muted)]">
-                  {t.ticked && t.tickedAt ? `${t.tickedByCustomer ? (reveal && t.tickedByName ? `${t.tickedByName} (client portal)` : 'The customer (client portal)') : t.tickedByName ?? 'Staff'}, ${stamp(t.tickedAt)}` : 'Not ticked'}
+                  {t.ticked && t.tickedAt ? `${t.tickedByCustomer ? 'The customer (client portal)' : t.tickedByName ?? 'Staff'}, ${stamp(t.tickedAt)}` : 'Not ticked'}
                 </span>
               </li>
             ))}

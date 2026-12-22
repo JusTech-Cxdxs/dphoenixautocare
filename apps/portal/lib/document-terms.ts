@@ -48,16 +48,6 @@ export async function currentChecklist(organisationId: string | null | undefined
   return { version: org.documentSettingsVersion > 0 ? org.documentSettingsVersion : null, items: checklistOf(org.checkInChecklist) };
 }
 
-/** A Job Card's tick boxes as saved on it (the wording at check-in), with who ticked and when. */
-export type JobCardTick = { position: number; text: string; required: boolean; version: number; tickedAt: Date | null; tickedByName: string | null; tickedByCustomer: boolean };
-export async function jobCardTicks(jobCardId: string, db: Db = prisma): Promise<JobCardTick[]> {
-  return db.jobCardCheckInTick.findMany({
-    where: { jobCardId },
-    orderBy: { position: 'asc' },
-    select: { position: true, text: true, required: true, version: true, tickedAt: true, tickedByName: true, tickedByCustomer: true },
-  });
-}
-
 /**
  * The Terms version a customer agrees to when their approval of an estimate is recorded (by them, or by a
  * colleague for them): the version the estimate was issued with, else (an estimate sent before the Terms

@@ -111,6 +111,8 @@ export type CheckInInput = {
   inventory: InventoryAnswer[];
   /** Phase 3: the check-in tick boxes ticked with the customer present (their positions). */
   ticks?: number[];
+  /** The boxes the form showed as ticked when it was opened: only those can be unticked by this save. */
+  ticksShown?: number[];
 };
 
 /** Who fills in the Job Order: Front Desk (who opens Job Cards) or the MD, on this job's branch. */
@@ -131,7 +133,7 @@ export async function saveCheckIn(jobCardId: string, input: CheckInInput): Promi
   if (input.fuelLevel && !isFuelLevel(input.fuelLevel)) throw new CheckInError('Choose the fuel level: Full, ¾, ½, ¼ or Empty.');
   // Phase 3: every required tick box is ticked before anything is saved (the server's own check).
   const organisationId = await organisationOfJobCard(jobCardId);
-  const ticks = await planTicks(jobCardId, organisationId, tickedPositions(input.ticks));
+  const ticks = await planTicks(jobCardId, organisationId, tickedPositions(input.ticks), tickedPositions(input.ticksShown));
   if (!ticks.ok) throw new CheckInError(ticks.message);
   const [termsVersion, me] = await Promise.all([currentTermsVersion(organisationId), prisma.user.findUnique({ where: { id: user.id }, select: { fullName: true } })]);
 
@@ -199,7 +201,7 @@ export async function saveCheckIn(jobCardId: string, input: CheckInInput): Promi
     await tx.jobCardInventoryItem.createMany({ data: inv.answers.map((a) => ({ jobCardId, phase: 'CHECK_IN', code: a.code, state: a.state, note: a.note ?? null, checkedById: user.id })) });
   });
   const notPresent = inv.answers.filter((a) => a.state !== 'PRESENT').map((a) => `${a.code}: ${a.state}`);
-  await writeAuditLog({ userId: user.id, action: 'job_card.check_in_saved', entityType: 'JobCard', entityId: jobCardId, metadata: { jobNumber: job.jobNumber, fuelLevel: input.fuelLevel || null, warningLights: cleanWarningLights(input.warningLights), notPresent, ticked: ticks.plan.boxes.filter((b) => ticks.plan.ticked.has(b.position)).map((b) => b.text) } });
+  await writeAuditLog({ userId: user.id, action: 'job_card.check_in_saved', entityType: 'JobCard', entityId: jobCardId, metadata: { jobNumber: job.jobNumber, fuelLevel: input.fuelLevel || null, warningLights: cleanWarningLights(input.warningLights), notPresent, ticked: ticks.plan.boxes.filter((b) => ticks.plan.tick.includes(b.position)).map((b) => b.text), unticked: ticks.plan.boxes.filter((b) => ticks.plan.untick.includes(b.position)).map((b) => b.text) } });
   revalidatePath(`/workshop/job-cards/${jobCardId}`);
   revalidatePath(`/workshop/job-cards/${jobCardId}/check-in`);
 }
