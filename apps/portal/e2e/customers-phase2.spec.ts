@@ -625,6 +625,11 @@ test.describe('search: a phone or a plate typed another way; the MD finds a priv
       const panel = await search(page, q);
       await expect(panel.getByRole('listbox', { name: 'Search results' }), q).toContainText(R.plate.slice(0, 3));
     }
+    // A VIN finds the vehicle for the Front Desk too (the private-customer guard must not break the VIN lookup).
+    const vin = `RPV${digits7}${TAG.replace(/[^A-Z0-9]/g, 'X')}`.padEnd(17, 'X').slice(0, 17);
+    await db().customerVehicle.update({ where: { id: R.vehicleId }, data: { chassisNumber: vin } });
+    const byVin = await search(page, vin);
+    await expect(byVin.getByRole('listbox', { name: 'Search results' })).toContainText(`VIN ${vin}`);
     // The Customers list finds them the same way.
     await page.goto(`/crm?q=${encodeURIComponent(R.plain)}`);
     await expect(page.getByText(R.name).first()).toBeVisible();
