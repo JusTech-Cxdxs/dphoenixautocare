@@ -108,4 +108,9 @@ test('"What I can do here" lists only what the person can open, and no link lead
   for (const id of ['service-tracker', 'custody', 'exit-pass']) assert.ok(!tech.includes(id), `technician is not told about ${id}`);
   const guideTech = guideFor(principal('technician')).flatMap((g) => g.entries).map((e) => e.href);
   for (const h of ['/workshop/service-tracker', '/workshop/custody']) assert.ok(!guideTech.includes(h), `technician's guide leaves out ${h}`);
+  // New Vehicle Services are off in this edition: their steps are not offered to anyone, so no role reads steps it cannot carry out.
+  for (const slug of ['technician', 'front-desk-admin', 'owner']) {
+    const ids = guideFor(principal(slug)).flatMap((g) => g.entries).map((e) => e.id);
+    for (const id of ['service-open', 'service-inspection', 'service-estimate']) assert.ok(!ids.includes(id), `${slug}'s guide leaves out ${id} while Vehicle Services are off`);
+  }
 });
