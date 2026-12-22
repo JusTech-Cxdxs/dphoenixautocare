@@ -6,6 +6,8 @@ import { requireCustomer } from '@/lib/customer-portal/session';
 import { fmtDateTime, naira, num } from '@/lib/customer-portal/format';
 import { BackLink } from '@/components/customer/ui';
 import { PrintButton } from '@/components/customer/PrintButton';
+import { TermsBlock } from '@/components/customer/TermsBlock';
+import { termsForVersion } from '@/lib/document-terms';
 
 export const metadata = { title: 'Receipt' };
 
@@ -26,7 +28,7 @@ export default async function CustomerReceiptPage({ params }: { params: Promise<
   const pay = await prisma.payment.findFirst({
     where: { id: paymentId, jobCardId: id, receiptNumber: { not: null }, jobCard: { customerId: me.id } },
     select: {
-      receiptNumber: true, amount: true, method: true, recordedAt: true,
+      receiptNumber: true, amount: true, method: true, recordedAt: true, termsVersion: true,
       jobCard: {
         select: {
           jobNumber: true,
@@ -97,6 +99,9 @@ export default async function CustomerReceiptPage({ params }: { params: Promise<
           {left !== null ? <div className={`${row} border-t border-[#E2E8F0] font-bold`}><dt>Balance after this payment</dt><dd className="tabular-nums" data-testid="receipt-balance">{naira(left)}</dd></div> : null}
         </dl>
         {left === 0 ? <p className="mt-3 text-right text-2xl font-extrabold tracking-[0.3em] text-[#15803D]" data-testid="receipt-paid">PAID</p> : null}
+
+        {/* Phase 3: the Terms of the version the receipt was issued with. */}
+        <TermsBlock paper terms={await termsForVersion(me.organisationId, pay.termsVersion)} />
 
         <footer className="mt-8 text-center">
           <p className="font-bold text-[#0A1628]">Thank you for your payment.</p>

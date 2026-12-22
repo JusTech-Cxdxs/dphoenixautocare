@@ -171,7 +171,10 @@ export default async function PrintCheckInPage({ params }: { params: Promise<{ i
                   <td style={{ padding: '4px 2px', width: '18px', verticalAlign: 'top' }}>{box(t.ticked)}</td>
                   <td style={{ padding: '4px 2px' }}>{t.text}{t.required ? <span style={{ color: '#475569' }}> (required)</span> : null}</td>
                   <td style={{ padding: '4px 2px', textAlign: 'right', color: '#475569', whiteSpace: 'nowrap' }}>
-                    {t.ticked && t.tickedAt ? `Ticked by ${t.tickedByName ?? (t.tickedByCustomer ? 'the customer' : 'staff')}${t.tickedByCustomer ? ' (customer, portal)' : ''}, ${formatDateTime(new Date(t.tickedAt))}` : 'Not ticked'}
+                    {t.ticked && t.tickedAt
+                      // A private customer's own name only for a colleague who may see it.
+                      ? `Ticked by ${t.tickedByCustomer ? `${reveal && t.tickedByName ? t.tickedByName : 'the customer'} in the client portal` : t.tickedByName ?? 'staff'}, ${formatDateTime(new Date(t.tickedAt))}`
+                      : 'Not ticked'}
                   </td>
                 </tr>
               ))}
@@ -183,12 +186,12 @@ export default async function PrintCheckInPage({ params }: { params: Promise<{ i
       {photos.length ? (
         <>
           <div style={heading}>CHECK-IN PHOTOS ({photos.length})</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: '6px' }}>
             {photos.slice(0, 12).map((p) => (
               <figure key={p.id} style={{ margin: 0, breakInside: 'avoid' }}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- served by the portal's own access-checked route */}
                 <img src={`/api/job-cards/${id}/photos/${p.id}`} alt="" style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', borderRadius: '3px' }} />
-                <figcaption style={{ fontSize: '9px', color: '#475569' }}>{photoSlotLabel(p.slot) || inventoryItem(p.slot ?? '')?.label || 'Photo'} · {formatDateTime(new Date(p.takenAt))}{p.takenBy ? ` · ${p.takenBy}` : ''}</figcaption>
+                <figcaption style={{ fontSize: '9px', color: '#475569', overflowWrap: 'break-word', wordBreak: 'normal' }}>{photoSlotLabel(p.slot) || inventoryItem(p.slot ?? '')?.label || 'Photo'} · {formatDateTime(new Date(p.takenAt))}{p.takenBy ? ` · ${p.takenBy}` : ''}</figcaption>
               </figure>
             ))}
           </div>

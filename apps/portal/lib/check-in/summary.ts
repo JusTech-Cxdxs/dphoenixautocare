@@ -10,6 +10,7 @@ import { whatsAppToCustomer } from '@/lib/whatsapp/send';
 import { jobRecord, vehicleText } from '@/lib/whatsapp/words';
 import { getWorkshopOrgContext } from '@/lib/workshop-core';
 import { renderCustomerCheckInSummaryEmail } from '@/lib/email-templates/customer-check-in-summary';
+import { termsForVersion } from '@/lib/document-terms';
 import { fuelLabel, inventoryExceptions, warningLightLabel, type InventoryState } from './job-order';
 
 /**
@@ -28,7 +29,8 @@ export async function sendCheckInSummary(jobCardId: string): Promise<boolean> {
       customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
       vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, make: true, model: true } },
       complaints: { orderBy: { sequenceNumber: 'asc' }, select: { description: true } },
-      checkIn: { select: { fuelLevel: true, warningLights: true, warningOther: true, serviceRequested: true, observations: true, customerSignedName: true, summarySentAt: true } },
+      checkIn: { select: { fuelLevel: true, warningLights: true, warningOther: true, serviceRequested: true, observations: true, customerSignedName: true, summarySentAt: true, termsVersion: true } },
+      branch: { select: { businessUnit: { select: { organisationId: true } } } },
       inventoryItems: { where: { phase: 'CHECK_IN' }, select: { code: true, state: true, note: true } },
       _count: { select: { photos: { where: { removedAt: null, stage: 'CHECK_IN' } } } },
     },
@@ -69,6 +71,7 @@ export async function sendCheckInSummary(jobCardId: string): Promise<boolean> {
         logoUrl: `${website}/images/logo/email-logo.png`,
         companyName: org.companyName,
         branchName: org.branchName,
+        terms: await termsForVersion(j.branch.businessUnit.organisationId, c.termsVersion),
       }),
     );
   } catch (err) {

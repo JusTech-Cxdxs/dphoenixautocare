@@ -1,4 +1,5 @@
 import type { CustomerCheckIn } from '@/lib/customer-portal/check-in';
+import { TermsBlock } from '@/components/customer/TermsBlock';
 
 const fmt = (d: Date) => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' });
 
@@ -44,6 +45,7 @@ export function CheckInRecord({ jobCardId, record }: { jobCardId: string; record
           ))}
         </ul>
       ) : null}
+      <TermsBlock terms={record.terms} className="mt-4" />
     </section>
   );
 }

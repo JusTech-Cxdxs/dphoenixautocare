@@ -9,6 +9,9 @@ import { WorkPhotos } from '@/components/customer/WorkPhotos';
 import { waitingRevisionFor } from '@/lib/estimate-revision-core';
 import { RevisionToApprove } from '@/components/RevisionToApprove';
 import { VisitDocuments } from '@/components/customer/VisitDocuments';
+import { CheckInTicks } from '@/components/customer/CheckInTicks';
+import { customerTicks } from '@/lib/customer-portal/ticks';
+import { estimateTerms } from '@/lib/document-terms';
 
 export const metadata = { title: 'Job card' };
 
@@ -38,7 +41,12 @@ export default async function JobCardPage({ params }: { params: Promise<{ id: st
     },
   });
   if (!jc) notFound();
-  const [checkIn, revision, work, sent] = await Promise.all([customerCheckIn(jc.id, me.id), waitingRevisionFor(jc.id, me.id), customerWorkPhotos(jc.id, me.id), estimateSentFigures([jc.id])]);
+  const [checkIn, revision, work, sent, ticks, est] = await Promise.all([
+    customerCheckIn(jc.id, me.id), waitingRevisionFor(jc.id, me.id), customerWorkPhotos(jc.id, me.id), estimateSentFigures([jc.id]),
+    // Phase 3: the check-in tick boxes, and the Terms the estimate was sent with.
+    customerTicks(jc.id, me.id), prisma.estimate.findFirst({ where: { jobCardId: jc.id, customerNotifiedAt: { not: null } }, select: { id: true } }),
+  ]);
+  const terms = est ? await estimateTerms(est.id) : null;
   const item = jobCardItem(jc, new Date(), sent.get(jc.id) ?? null);
   return (
     <div className="space-y-6">
@@ -57,7 +65,9 @@ export default async function JobCardPage({ params }: { params: Promise<{ id: st
       mileage={jc.mileageAtCheckIn}
       mayPay={me.customerType !== 'ORGANIZATION'}
       warranties={jc.warranties.map((w) => ({ id: w.id, number: w.warrantyNumber, subject: w.subjectDescription, endsAt: w.endsAt, status: String(w.status) }))}
+      terms={terms}
     />
+    {ticks.length ? <CheckInTicks jobCardId={jc.id} boxes={ticks} /> : null}
     <VisitDocuments
       jobCardId={jc.id}
       checkIn={Boolean(checkIn)}

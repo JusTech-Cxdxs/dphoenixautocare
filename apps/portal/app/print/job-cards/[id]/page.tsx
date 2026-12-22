@@ -128,10 +128,11 @@ export default async function PrintJobCardPage({
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 24px', marginTop: '20px' }}>
         <Field label="CUSTOMER" value={customerName(jobCard.customer, reveal)} />
         <Field label="VEHICLE" value={vehicleSummary} />
-        <Field label="PLATE NO." value={vehicleTag(jobCard.vehicle, reveal) ?? '—'} />
-        <Field label="VIN / CHASSIS" value={jobCard.vehicle.chassisNumber ?? '—'} />
+        {/* Only what was recorded: an empty field is left out. */}
+        {vehicleTag(jobCard.vehicle, reveal) ? <Field label="PLATE NO." value={vehicleTag(jobCard.vehicle, reveal)!} /> : null}
+        {jobCard.vehicle.chassisNumber ? <Field label="VIN / CHASSIS" value={jobCard.vehicle.chassisNumber} /> : null}
         <Field label="CHECKED IN" value={formatDateTime(new Date(jobCard.createdAt))} />
-        <Field label="CHECKED OUT" value={jobCard.checkedOutAt ? formatDateTime(new Date(jobCard.checkedOutAt)) : '—'} />
+        {jobCard.checkedOutAt ? <Field label="CHECKED OUT" value={formatDateTime(new Date(jobCard.checkedOutAt))} /> : null}
         {jobCard.isService ? <Field label="VISIT" value="Service" /> : null}
         {nextServiceDue ? <Field label="NEXT SERVICE DUE" value={`${nextServiceDue} — whichever comes first`} /> : null}
         {jobCard.escalatedFromVehicleService ? <Field label="ESCALATED FROM" value={`Vehicle Service ${jobCard.escalatedFromVehicleService.serviceNumber}`} /> : null}
@@ -146,7 +147,7 @@ export default async function PrintJobCardPage({
         {isOrgCopy ? (
           <>
             <Field label="TECHNICIAN IN CHARGE" value={((jobCard as { technicianAcceptanceStatus?: string | null }).technicianAcceptanceStatus === 'ACCEPTED' ? jobCard.assignedTechnician?.fullName : null) ?? (jobCard.assignedTechnician ? 'Not yet accepted' : '—')} />
-            <Field label="WORKSHOP SUPERVISOR" value={jobCard.supervisor?.fullName ?? '—'} />
+            {jobCard.supervisor?.fullName ? <Field label="WORKSHOP SUPERVISOR" value={jobCard.supervisor.fullName} /> : null}
             <Field label="TOTAL TIME IN CUSTODY" value={pluralize(daysInCustody, 'working day')} />
             {inServiceDuration !== null ? (
               <Field

@@ -66,6 +66,21 @@ export function CheckInSummary({ view, reveal }: { view: CheckInView; reveal: bo
         <h3 className="mb-1 mt-4 text-sm font-semibold text-[var(--ejo-text)]">{OBSERVATIONS_TITLE}</h3>
         <p className="whitespace-pre-line text-sm text-[var(--ejo-text)]">{view.observations || 'None recorded.'}</p>
       </section>
+      {view.ticks.length ? (
+        <section className={card} data-testid="check-in-ticks-summary">
+          <h2 className="mb-3 text-base font-semibold text-[var(--ejo-text)]">Agreed with the customer</h2>
+          <ul className="space-y-2 text-sm">
+            {view.ticks.map((t) => (
+              <li key={t.position} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-0.5">
+                <span className="min-w-0 flex-1 break-words text-[var(--ejo-text)]">{t.ticked ? '✓' : '○'} {t.text}{t.required ? <span className="text-[var(--ejo-text-muted)]"> (required)</span> : null}</span>
+                <span className="text-xs text-[var(--ejo-text-muted)]">
+                  {t.ticked && t.tickedAt ? `${t.tickedByCustomer ? (reveal && t.tickedByName ? `${t.tickedByName} (client portal)` : 'The customer (client portal)') : t.tickedByName ?? 'Staff'}, ${stamp(t.tickedAt)}` : 'Not ticked'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <section className={card}>
         <h2 className="mb-3 text-base font-semibold text-[var(--ejo-text)]">Signatures</h2>
         <div className="grid gap-4 sm:grid-cols-2">

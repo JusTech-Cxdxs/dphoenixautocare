@@ -1,4 +1,5 @@
-import { renderEmailLayout, html, greeting, para, details, list, sectionTitle } from './layout';
+import { renderEmailLayout, html, greeting, para, details, list, sectionTitle, termsSection } from './layout';
+import type { DocumentTerms } from '@ejo/utils/document-terms';
 
 export type CustomerCheckInSummaryEmailOptions = {
   customerName: string;
@@ -20,6 +21,8 @@ export type CustomerCheckInSummaryEmailOptions = {
   logoUrl: string;
   companyName: string;
   branchName: string;
+  /** Phase 3: the Terms of the version the Job Order was issued with. */
+  terms?: DocumentTerms | null;
 };
 
 /** The customer's copy of the signed check-in Job Order: what we recorded about the vehicle as it came in. */
@@ -42,7 +45,8 @@ export function renderCustomerCheckInSummaryEmail(o: CustomerCheckInSummaryEmail
     ${sectionTitle('Items not present or damaged')}
     ${o.inventoryNotes.length ? list(o.inventoryNotes) : para('Everything on the inventory was present.', 'small')}
     ${o.observations ? html`${sectionTitle('Scratches, dents and other observations')}${para(o.observations)}` : ''}
-    ${para('You can see this check-in and its photos at any time on your dashboard.', 'small')}`;
+    ${para('You can see this check-in and its photos at any time on your dashboard.', 'small')}
+    ${termsSection(o.terms)}`;
   return renderEmailLayout({
     previewText: `Your check-in record for job card ${o.jobNumber}: fuel, warning lights, inventory and photos.`,
     companyName: o.companyName,

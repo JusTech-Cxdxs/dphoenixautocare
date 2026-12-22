@@ -1,4 +1,6 @@
 import { prisma } from '@ejo/database';
+import { termsForVersion } from '@/lib/document-terms';
+import type { DocumentTerms } from '@ejo/utils/document-terms';
 import { fuelLabel, inventoryExceptions, photoSlotLabel, inventoryItem, warningLightLabel, type InventoryState } from '@ejo/utils/job-order';
 
 /**
@@ -62,6 +64,8 @@ export type CustomerCheckIn = {
   notPresent: string[];
   observations: string | null;
   photos: { id: string; label: string; takenAt: Date }[];
+  /** Phase 3: the Terms of the version the Job Order was issued with (none before the Terms existed). */
+  terms: DocumentTerms | null;
 };
 
 /**
@@ -74,7 +78,8 @@ export async function customerCheckIn(jobCardId: string, customerId: string): Pr
     where: { id: jobCardId, customerId },
     select: {
       mileageAtCheckIn: true,
-      checkIn: { select: { completedAt: true, customerSignedName: true, fuelLevel: true, warningLights: true, warningOther: true, serviceRequested: true, observations: true } },
+      branch: { select: { businessUnit: { select: { organisationId: true } } } },
+      checkIn: { select: { completedAt: true, customerSignedName: true, fuelLevel: true, warningLights: true, warningOther: true, serviceRequested: true, observations: true, termsVersion: true } },
       inventoryItems: { where: { phase: 'CHECK_IN' }, select: { code: true, state: true, note: true } },
       photos: { where: { removedAt: null, stage: 'CHECK_IN' }, orderBy: { takenAt: 'asc' }, select: { id: true, slot: true, takenAt: true } },
     },
@@ -91,5 +96,6 @@ export async function customerCheckIn(jobCardId: string, customerId: string): Pr
     notPresent: inventoryExceptions(j.inventoryItems.map((i) => ({ code: i.code, state: i.state as InventoryState, note: i.note }))),
     observations: c.observations,
     photos: j.photos.map((p) => ({ id: p.id, label: (p.slot ? photoSlotLabel(p.slot) || inventoryItem(p.slot)?.label : '') || 'Photo', takenAt: p.takenAt })),
+    terms: await termsForVersion(j.branch.businessUnit.organisationId, c.termsVersion),
   };
 }

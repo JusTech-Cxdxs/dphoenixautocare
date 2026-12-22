@@ -122,7 +122,7 @@ export default async function EstimateApprovalPage({ params }: { params: Promise
           ) : (
             <>
               <p className="mb-4 text-sm text-slate-600">{f.depositDue > 0 ? `Approve the estimate and pay the deposit of ${naira(f.depositDue)} so we can start.` : view.mayPay ? 'Approve the estimate and we can start the work. You can also approve and pay now.' : 'Approve the estimate and we can start the work.'}</p>
-              <EstimateAnswerForm token={token} mayPay={view.mayPay} />
+              <EstimateAnswerForm token={token} mayPay={view.mayPay} terms={view.terms} />
             </>
           )}
         </div>
