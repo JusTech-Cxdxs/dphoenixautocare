@@ -1,3 +1,5 @@
+import { addressee } from '@/lib/addressee';
+import { titledName } from '@ejo/utils/customer-name';
 import { renderToBuffer } from '@react-pdf/renderer';
 import { prisma, type Prisma } from '@ejo/database';
 import { lockExisting } from '@/lib/integrity';
@@ -152,7 +154,7 @@ export const INVOICE_DOCUMENT_SELECT = {
       vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
     },
   },
-  customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, phone: true, email: true, address: true, customerType: true, customerCompany: { select: { companyName: true } } } },
+  customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, phone: true, email: true, address: true, customerType: true, customerCompany: { select: { companyName: true } } } },
   branch: { select: { id: true, name: true, address: true, hotlines: true, email: true } },
   organisation: { select: { name: true, legalName: true, hqAddress: true, poBox: true, rcNumber: true, hotlines: true, website: true, email: true } },
   // Stage 4: approved credit notes lower what is owed on the invoice (the invoice itself never changes).
@@ -182,7 +184,7 @@ export const warrantyLineOf = (org: { invoiceWarrantyOn: boolean; invoiceWarrant
 
 /** The name an invoice is addressed to: the organisation for a company customer, else the person. */
 export function billToName(c: InvoiceDocument['customer']): string {
-  return c.customerType === 'ORGANIZATION' && c.customerCompany?.companyName ? c.customerCompany.companyName : c.fullName;
+  return c.customerType === 'ORGANIZATION' && c.customerCompany?.companyName ? c.customerCompany.companyName : titledName(c);
 }
 
 /** The invoice's frozen lines, read back. */
@@ -198,7 +200,7 @@ export async function invoicePdfBuffer(inv: InvoiceDocument): Promise<Buffer> {
     dueOnLabel: inv.dueDate ? invoiceDate(inv.dueDate) : null,
     jobNumber: inv.jobCard.jobNumber,
     customer: { name: billToName(c), contact: [c.customerType === 'ORGANIZATION' ? c.fullName : null, c.phone, c.email].filter(Boolean).join(' · ') || null, address: c.address },
-    vehicle: { ...inv.jobCard.vehicle, mileage: inv.jobCard.mileageAtCheckIn },
+    vehicle: { ...inv.jobCard.vehicle, plateNumber: inv.jobCard.vehicle.plateNumber ?? inv.jobCard.vehicle.workshopNumber, mileage: inv.jobCard.mileageAtCheckIn },
     lines: invoiceLines(inv),
     figures: inv,
     amountPaid: paidTowards(inv),
@@ -236,7 +238,7 @@ export async function sendInvoiceEmail(invoiceId: string): Promise<boolean> {
       inv.customer.email,
       balance > 0 ? `Your invoice ${inv.invoiceNumber}: job card ${inv.jobCard.jobNumber}` : `Your invoice ${inv.invoiceNumber} (paid): job card ${inv.jobCard.jobNumber}`,
       renderCustomerInvoiceEmail({
-        customerName: inv.customer.fullName, customerTitle: inv.customer.title, customerOrganisation: inv.customer.customerType === 'ORGANIZATION',
+        ...(await addressee(inv.customer)),
         invoiceNumber: inv.invoiceNumber,
         jobNumber: inv.jobCard.jobNumber,
         vehicleDescription: [inv.jobCard.vehicle.make, inv.jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
@@ -276,7 +278,7 @@ export async function sendCreditNoteEmail(creditNoteId: string): Promise<boolean
     const websiteUrl = websiteBaseUrl();
     const balance = invoiceBalance(inv);
     const m = renderCustomerCreditNoteEmail({
-      customerName: inv.customer.fullName, customerTitle: inv.customer.title, customerOrganisation: inv.customer.customerType === 'ORGANIZATION',
+      ...(await addressee(inv.customer)),
       creditNoteNumber: cn.creditNoteNumber,
       invoiceNumber: inv.invoiceNumber,
       jobNumber: inv.jobCard.jobNumber,

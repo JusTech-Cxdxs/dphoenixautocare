@@ -1,4 +1,5 @@
 import 'server-only';
+import { addressee } from '@/lib/addressee';
 import { prisma } from '@ejo/database';
 import { sendEmail } from '@/lib/email';
 import { hasEmail } from '@/lib/customer-email';
@@ -24,7 +25,7 @@ export async function sendCheckInSummary(jobCardId: string): Promise<boolean> {
     where: { id: jobCardId },
     select: {
       id: true, jobNumber: true, mileageAtCheckIn: true, customerId: true,
-      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
       vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, make: true, model: true } },
       complaints: { orderBy: { sequenceNumber: 'asc' }, select: { description: true } },
       checkIn: { select: { fuelLevel: true, warningLights: true, warningOther: true, serviceRequested: true, observations: true, customerSignedName: true, summarySentAt: true } },
@@ -51,7 +52,7 @@ export async function sendCheckInSummary(jobCardId: string): Promise<boolean> {
       j.customer.email,
       `Your check-in record: job card ${j.jobNumber}${j.vehicle.plateNumber ? ` (${j.vehicle.plateNumber})` : ''}`,
       renderCustomerCheckInSummaryEmail({
-        customerName: j.customer.fullName, customerTitle: j.customer.title, customerOrganisation: j.customer.customerType === 'ORGANIZATION',
+        ...(await addressee(j.customer)),
         jobNumber: j.jobNumber,
         vehicleDescription: vehicle,
         plateNumber: j.vehicle.plateNumber ?? 'no plate',

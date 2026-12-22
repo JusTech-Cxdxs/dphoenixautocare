@@ -1,4 +1,5 @@
 import 'server-only';
+import { addressee } from '@/lib/addressee';
 import { prisma } from '@ejo/database';
 import { sendEmail } from '@/lib/email';
 import { hasEmail } from '@/lib/customer-email';
@@ -27,7 +28,7 @@ export async function sendDueFeedbackRequests(now = new Date()): Promise<{ sent:
     take: 50,
     select: {
       id: true, feedbackToken: true,
-      jobCard: { select: { id: true, jobNumber: true, customerId: true, branch: { select: { name: true, businessUnit: { select: { organisation: { select: { name: true } } } } } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } } } },
+      jobCard: { select: { id: true, jobNumber: true, customerId: true, branch: { select: { name: true, businessUnit: { select: { organisation: { select: { name: true } } } } } }, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } } } },
     },
   });
   let sent = 0;
@@ -45,7 +46,7 @@ export async function sendDueFeedbackRequests(now = new Date()): Promise<{ sent:
           j.customer.email,
           `How did we do? Job card ${j.jobNumber}${j.vehicle.plateNumber ? ` (${j.vehicle.plateNumber})` : ''}`,
           renderCustomerFeedbackRequestEmail({
-            customerName: j.customer.fullName, customerTitle: j.customer.title, customerOrganisation: j.customer.customerType === 'ORGANIZATION',
+            ...(await addressee(j.customer)),
             jobNumber: j.jobNumber,
             vehicleDescription: [j.vehicle.make, j.vehicle.model].filter(Boolean).join(' ') || 'vehicle',
             plateNumber: j.vehicle.plateNumber ?? 'no plate',

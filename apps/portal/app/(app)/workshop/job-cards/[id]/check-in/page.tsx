@@ -1,3 +1,4 @@
+import { addressee } from '@/lib/addressee';
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
@@ -52,7 +53,7 @@ export default async function CheckInPage({ params, searchParams }: { params: Pr
 
   // The free one-tap WhatsApp: the colleague sends the customer's copy from their own phone (no usable phone, no button).
   const recordWhatsApp = done
-    ? customerWhatsAppUrl(checkIn.customer, checkInRecordMessage({ customerName: checkIn.customer.fullName, customerTitle: checkIn.customer.title, customerOrganisation: checkIn.customer.customerType === 'ORGANIZATION', organisation: jobCard.customer.customerType === 'ORGANIZATION', vehicle: checkIn.vehicle, jobNumber: jobCard.jobNumber, portalUrl: customerLinks(websiteBaseUrl()).jobCard(id), workshop: await workshopContactFor(jobCard.branchId) }))
+    ? customerWhatsAppUrl(checkIn.customer, checkInRecordMessage({ ...(await addressee(checkIn.customer)), organisation: jobCard.customer.customerType === 'ORGANIZATION', vehicle: checkIn.vehicle, jobNumber: jobCard.jobNumber, portalUrl: customerLinks(websiteBaseUrl()).jobCard(id), workshop: await workshopContactFor(jobCard.branchId) }))
     : null;
 
   const values: CheckInFormValues = {

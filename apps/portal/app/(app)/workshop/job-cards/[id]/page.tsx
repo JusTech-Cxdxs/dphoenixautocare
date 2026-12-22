@@ -1,3 +1,4 @@
+import { addressee } from '@/lib/addressee';
 import { VehicleRecordLink } from '@/components/VehicleRecordLink';
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
@@ -650,10 +651,11 @@ export default async function JobCardDetailPage({
   const mayLeaveOnCredit = Boolean(credit?.onCredit && (jobCard.status === 'CLOSED' || credit.withinLimit));
   // "Send on WhatsApp" next to the emails: the message is written here, the colleague sends it from their own phone.
   const workshopContact = await workshopContactFor(jobCard.branchId);
+  const addressed = await addressee(jobCard.customer);
   const asOrganisation = jobCard.customer.customerType === 'ORGANIZATION';
   const waVehicle = { make: jobCard.vehicle.make, model: jobCard.vehicle.model, plateNumber: vehicleTag(jobCard.vehicle, reveal) };
   const readyWhatsApp = mayMoney && jobCard.status === 'READY_FOR_COLLECTION'
-    ? customerWhatsAppUrl(jobCard.customer, readyForCollectionMessage({ customerName: jobCard.customer.fullName, customerTitle: jobCard.customer.title, customerOrganisation: jobCard.customer.customerType === 'ORGANIZATION', organisation: asOrganisation, vehicle: waVehicle, jobNumber: jobCard.jobNumber, balance: outstanding, onCredit: Boolean(credit?.onCredit), workshop: workshopContact }))
+    ? customerWhatsAppUrl(jobCard.customer, readyForCollectionMessage({ ...addressed, organisation: asOrganisation, vehicle: waVehicle, jobNumber: jobCard.jobNumber, balance: outstanding, onCredit: Boolean(credit?.onCredit), workshop: workshopContact }))
     : null;
   // The estimate, the invoice and each receipt go with their PDF (a secure
   // link): the button asks the server to prepare the message, as the email
@@ -663,14 +665,14 @@ export default async function JobCardDetailPage({
   // The internal steps (quality check, passed) only when the organisation tells customers about them (off in this edition).
   const noticeKind = (jobCardNoticesFor(jobCard.branch.businessUnit.organisation.customerHearsInternalSteps === true) as readonly string[]).includes(jobCard.status) ? (jobCard.status as JobCardNotice) : null;
   const noticeWhatsApp = noticeKind
-    ? customerWhatsAppUrl(jobCard.customer, jobCardNoticeMessage({ notice: noticeKind, customerName: jobCard.customer.fullName, customerTitle: jobCard.customer.title, customerOrganisation: jobCard.customer.customerType === 'ORGANIZATION', organisation: asOrganisation, vehicle: waVehicle, jobNumber: jobCard.jobNumber, collectedByName: jobCard.collectedByName ?? null, portalUrl: customerLinks(websiteBaseUrl()).jobCard(jobCard.id), workshop: workshopContact }))
+    ? customerWhatsAppUrl(jobCard.customer, jobCardNoticeMessage({ notice: noticeKind, ...addressed, organisation: asOrganisation, vehicle: waVehicle, jobNumber: jobCard.jobNumber, collectedByName: jobCard.collectedByName ?? null, portalUrl: customerLinks(websiteBaseUrl()).jobCard(jobCard.id), workshop: workshopContact }))
     : null;
   const NOTICE_LABEL: Record<JobCardNotice, string> = { CHECKED_IN: 'Checked in', IN_PROGRESS: 'Work started', QUALITY_CHECK: 'Final checks', COMPLETED: 'Checks passed', CHECKED_OUT: 'Collected', CANCELLED: 'Cancelled', CLOSED: 'Closed' };
   // A refund, as its receipt email (there is no refund PDF): Finance, who records refunds.
   const refundWhatsApp = (r: { referenceNumber: string; amount: unknown; method: string; recordedAt: Date }) => {
     const refundedBy = refunds.filter((x: (typeof refunds)[number]) => new Date(x.recordedAt).getTime() <= new Date(r.recordedAt).getTime()).reduce((sum: number, x: (typeof refunds)[number]) => sum + Number(x.amount ?? 0), 0);
     const owedBack = jobCard.status === 'CANCELLED' || approvedCancellation ? paymentsTotal : Math.max(0, paymentsTotal - estimateTotal);
-    return customerWhatsAppUrl(jobCard.customer, refundMessage({ customerName: jobCard.customer.fullName, customerTitle: jobCard.customer.title, customerOrganisation: jobCard.customer.customerType === 'ORGANIZATION', organisation: asOrganisation, referenceNumber: r.referenceNumber, recordLabel: 'job card', recordNumber: jobCard.jobNumber, amount: Number(r.amount ?? 0), method: r.method, refundedAt: new Date(r.recordedAt), remaining: Math.max(0, Math.round((owedBack - refundedBy) * 100) / 100), workshop: workshopContact }));
+    return customerWhatsAppUrl(jobCard.customer, refundMessage({ ...addressed, organisation: asOrganisation, referenceNumber: r.referenceNumber, recordLabel: 'job card', recordNumber: jobCard.jobNumber, amount: Number(r.amount ?? 0), method: r.method, refundedAt: new Date(r.recordedAt), remaining: Math.max(0, Math.round((owedBack - refundedBy) * 100) / 100), workshop: workshopContact }));
   };
   // The customer's own answer to the estimate (approved by link, portal, phone or at the counter; or declined).
   const awaitingAnswer = jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' && estimate?.status === 'MANAGER_APPROVED' && Boolean(estimate.customerNotifiedAt) && !estimate.customerApprovedAt;

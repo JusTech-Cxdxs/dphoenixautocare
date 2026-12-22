@@ -1,4 +1,5 @@
 'use server';
+import { addressee } from '@/lib/addressee';
 import { presentPrivate } from '@/lib/private-customers';
 import { highestSequence } from '@/lib/recycle-bin/numbers';
 import { masterAdminsFor } from '@/lib/master-fallback';
@@ -1224,7 +1225,7 @@ async function loadForCustomerEmail(warrantyId: string) {
     select: {
       id: true, warrantyNumber: true, status: true, startsAt: true, endsAt: true, startReading: true, distanceLimit: true, statusReason: true,
       subjectDescription: true, coverageSnapshot: true, exclusionsSnapshot: true, conditionsSnapshot: true,
-      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
       vehicle: { select: { mileage: true } },
       provider: { select: { name: true } },
       policy: { select: { isSample: true } },
@@ -1277,7 +1278,7 @@ export async function sendWarrantyCertificateEmail(warrantyId: string): Promise<
     w.customer.email,
     `Your warranty certificate ${w.warrantyNumber}`,
     renderCustomerWarrantyCertificateEmail({
-      customerName: w.customer.fullName, customerTitle: w.customer.title, customerOrganisation: w.customer.customerType === 'ORGANIZATION',
+      ...(await addressee(w.customer)),
       warrantyNumber: w.warrantyNumber,
       subject: w.subjectDescription,
       providerName: w.provider.name,
@@ -1324,7 +1325,7 @@ export async function sendWarrantyExpiryReminder(warrantyId: string): Promise<vo
     w.customer.email,
     `Your warranty ${w.warrantyNumber} ends on ${fmtDate(w.endsAt)}`,
     renderCustomerWarrantyExpiryEmail({
-      customerName: w.customer.fullName, customerTitle: w.customer.title, customerOrganisation: w.customer.customerType === 'ORGANIZATION',
+      ...(await addressee(w.customer)),
       warrantyNumber: w.warrantyNumber,
       subject: w.subjectDescription,
       endsOn: fmtDate(w.endsAt),

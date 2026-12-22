@@ -44,7 +44,7 @@ async function logoOnce(url: string): Promise<string> {
 }
 
 type Made = { number: string; customer: string; dated: Date; file: string; pdf: Uint8Array };
-const vehicle = { select: { make: true, model: true, year: true, plateNumber: true, chassisNumber: true } } as const;
+const vehicle = { select: { make: true, model: true, year: true, plateNumber: true, workshopNumber: true, chassisNumber: true } } as const;
 const customer = { select: { fullName: true, title: true, isPrivate: true, privateNumber: true, address: true, customerType: true } } as const;
 
 /**

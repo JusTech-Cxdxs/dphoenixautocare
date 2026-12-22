@@ -325,7 +325,7 @@ export async function listQcQueue(): Promise<{ rows: QcQueueRow[]; qcBy: QcBy; m
     where: { branchId: { in: branchIds }, status: 'QUALITY_CHECK' },
     orderBy: { updatedAt: 'asc' },
     take: 100,
-    select: { id: true, jobNumber: true, status: true, updatedAt: true, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, qualityCheck: { select: { answers: true, passedAt: true } } },
+    select: { id: true, jobNumber: true, status: true, updatedAt: true, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } }, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, qualityCheck: { select: { answers: true, passedAt: true } } },
   });
   return {
     qcBy, mayDo: true,

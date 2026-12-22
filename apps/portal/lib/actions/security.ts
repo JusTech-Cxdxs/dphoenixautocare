@@ -715,12 +715,12 @@ export async function listVehiclesClearedToLeave() {
     prisma.jobCard.findMany({
       where: { ...reach, status: 'CHECKED_OUT', checkedOutAt: { gte: since }, gateExit: null },
       orderBy: { checkedOutAt: 'desc' },
-      select: { id: true, jobNumber: true, checkedOutAt: true, collectedByName: true, vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, chassisNumber: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
+      select: { id: true, jobNumber: true, checkedOutAt: true, collectedByName: true, vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, chassisNumber: true } }, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
     }),
     prisma.vehicleService.findMany({
       where: { ...reach, collectedAt: { gte: since }, status: { in: ['COLLECTED', 'CANCELLED'] }, escalatedToJobCardId: null, gateExit: null },
       orderBy: { collectedAt: 'desc' },
-      select: { id: true, serviceNumber: true, collectedAt: true, collectedByName: true, status: true, vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, chassisNumber: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
+      select: { id: true, serviceNumber: true, collectedAt: true, collectedByName: true, status: true, vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, chassisNumber: true } }, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
     }),
   ]);
   return [
@@ -1089,8 +1089,8 @@ export async function getVehicleGateExit(id: string) {
       branch: true,
       exitedBy: { select: { fullName: true } },
       vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true, chassisNumber: true } },
-      jobCard: { select: { jobNumber: true, checkedOutAt: true, collectedByName: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } },
-      vehicleService: { select: { serviceNumber: true, collectedAt: true, collectedByName: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } },
+      jobCard: { select: { jobNumber: true, checkedOutAt: true, collectedByName: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } },
+      vehicleService: { select: { serviceNumber: true, collectedAt: true, collectedByName: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } },
     },
   }), `VehicleGateExit:${id}`);
 }
@@ -1144,8 +1144,8 @@ export async function listVehiclesInside(): Promise<InsideVehicle[]> {
   const outOnTest = new Set((await prisma.roadTestPermit.findMany({ where: { ...reach, status: 'OUT' }, select: { vehicleId: true } })).map((r: { vehicleId: string }) => r.vehicleId));
   const [visits, jcs, vss, cleared] = await Promise.all([
     prisma.visit.findMany({ where: { ...reach, status: 'CHECKED_IN', vehicleType: { not: 'ON_FOOT' } }, select: { id: true, passNumber: true, visitorName: true, vehicleType: true, vehiclePlate: true, checkedInAt: true } }),
-    prisma.jobCard.findMany({ where: { ...reach, ...jobCardInside() }, select: { id: true, jobNumber: true, createdAt: true, vehicleId: true, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } }).then((r) => r.filter((x) => !outOnTest.has(x.vehicleId))),
-    prisma.vehicleService.findMany({ where: { ...reach, ...serviceInside() }, select: { id: true, serviceNumber: true, createdAt: true, vehicleId: true, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } }).then((r) => r.filter((x) => !outOnTest.has(x.vehicleId))),
+    prisma.jobCard.findMany({ where: { ...reach, ...jobCardInside() }, select: { id: true, jobNumber: true, createdAt: true, vehicleId: true, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } }, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } }).then((r) => r.filter((x) => !outOnTest.has(x.vehicleId))),
+    prisma.vehicleService.findMany({ where: { ...reach, ...serviceInside() }, select: { id: true, serviceNumber: true, createdAt: true, vehicleId: true, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } }, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } }).then((r) => r.filter((x) => !outOnTest.has(x.vehicleId))),
     listVehiclesClearedToLeave(),
   ]);
   const deliveries = await prisma.gateDelivery.findMany({ where: { ...reach, status: { in: ['AT_GATE', 'RECEIVED'] }, vehiclePlate: { not: null } }, select: { id: true, deliveryNumber: true, supplierName: true, vehicleType: true, vehiclePlate: true, arrivedAt: true } });
@@ -1181,7 +1181,7 @@ async function getClearedVehicleRaw(kind: 'JOB_CARD' | 'VEHICLE_SERVICE', id: st
   if (kind === 'JOB_CARD') {
     const j = await prisma.jobCard.findFirst({
       where: { id, ...reach },
-      select: { id: true, jobNumber: true, status: true, checkedOutAt: true, collectedByName: true, gateExit: { select: { id: true, exitNumber: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, chassisNumber: true, mileage: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, phone: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } }, estimate: { select: ESTIMATE_TOTALS_SELECT }, ...JOB_CARD_BILLING_SELECT },
+      select: { id: true, jobNumber: true, status: true, checkedOutAt: true, collectedByName: true, gateExit: { select: { id: true, exitNumber: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, chassisNumber: true, mileage: true } }, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, phone: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } }, estimate: { select: ESTIMATE_TOTALS_SELECT }, ...JOB_CARD_BILLING_SELECT },
     });
     if (!j) return null;
     // Net of refunds — a fully refunded job shows ₦0 paid, not the original payment.
@@ -1190,7 +1190,7 @@ async function getClearedVehicleRaw(kind: 'JOB_CARD' | 'VEHICLE_SERVICE', id: st
   }
   const v = await prisma.vehicleService.findFirst({
     where: { id, ...reach },
-    select: { id: true, serviceNumber: true, status: true, collectedAt: true, collectedByName: true, gateExit: { select: { id: true, exitNumber: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, chassisNumber: true, mileage: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, phone: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } } },
+    select: { id: true, serviceNumber: true, status: true, collectedAt: true, collectedByName: true, gateExit: { select: { id: true, exitNumber: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, chassisNumber: true, mileage: true } }, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, phone: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } } },
   });
   if (!v) return null;
   return { kind, id: v.id, number: v.serviceNumber, released: Boolean(v.collectedAt) && ['COLLECTED', 'CANCELLED'].includes(v.status), releasedAt: v.collectedAt, collectedBy: v.collectedByName, exit: v.gateExit, vehicle: v.vehicle, customer: v.customer, cancelled: v.status === 'CANCELLED', total: null, paid: netPaid(v.payments, v.refunds) };

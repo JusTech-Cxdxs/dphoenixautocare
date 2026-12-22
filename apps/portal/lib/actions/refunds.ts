@@ -1,4 +1,5 @@
 'use server';
+import { addressee } from '@/lib/addressee';
 import { websiteBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
 
@@ -38,7 +39,7 @@ async function loadTarget(target: RefundTarget) {
         status: true,
         branchId: true,
         customerId: true,
-        customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
+        customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
         vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
         department: { select: { name: true } },
         payments: { select: { amount: true } },
@@ -79,7 +80,7 @@ async function loadTarget(target: RefundTarget) {
       status: true,
       branchId: true,
       customerId: true,
-      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
       vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       department: { select: { name: true } },
       payments: { select: { amount: true } },
@@ -162,7 +163,7 @@ export async function getRefund(id: string) {
           id: true,
           jobNumber: true,
           branch: true,
-          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true, phone: true, address: true } },
+          customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true, phone: true, address: true } },
           vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
           payments: { select: { amount: true } },
           refunds: { select: { amount: true } },
@@ -173,7 +174,7 @@ export async function getRefund(id: string) {
           id: true,
           serviceNumber: true,
           branch: true,
-          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true, phone: true, address: true } },
+          customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true, phone: true, address: true } },
           vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
           payments: { select: { amount: true } },
           refunds: { select: { amount: true } },
@@ -351,7 +352,7 @@ export async function recordRefund(input: RecordRefundInput): Promise<{ id: stri
       t.customer.email,
       `Refund receipt ${referenceNumber}: ${t.label.toLowerCase()} ${t.number}`,
       renderCustomerRefundReceiptEmail({
-        customerName: t.customer.fullName, customerTitle: t.customer.title, customerOrganisation: t.customer.customerType === 'ORGANIZATION',
+        ...(await addressee(t.customer)),
         referenceNumber,
         recordLabel: t.label,
         recordNumber: t.number,

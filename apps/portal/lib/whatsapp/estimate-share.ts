@@ -1,3 +1,4 @@
+import { addressee } from '@/lib/addressee';
 import { issueDocumentLink } from '@/lib/document-links';
 import { customerLinks } from '@/lib/customer-links-core';
 import { websiteBaseUrl } from '@/lib/portal-url';
@@ -18,7 +19,7 @@ import { whatsAppShareUrlFor } from '@ejo/utils/whatsapp';
 export async function estimateShareUrl(
   jc: {
     id: string; branchId: string; jobNumber: string; organisationId: string;
-    customer: { fullName: string; title?: string | null; phone?: string | null; altPhone?: string | null; customerType: unknown };
+    customer: { id?: string; fullName: string; title: string | null; phone?: string | null; altPhone?: string | null; customerType: unknown };
     vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
   },
   userId: string,
@@ -27,8 +28,7 @@ export async function estimateShareUrl(
   if (!whatsAppShareUrlFor([jc.customer.phone, jc.customer.altPhone], 'x')) return null;
   const pdf = await issueDocumentLink({ organisationId: jc.organisationId, kind: 'ESTIMATE', recordId: jc.id, createdById: userId });
   return customerWhatsAppUrl(jc.customer, estimateMessage({
-    customerName: jc.customer.fullName, customerTitle: jc.customer.title, customerOrganisation: jc.customer.customerType === 'ORGANIZATION',
-    organisation: String(jc.customer.customerType) === 'ORGANIZATION',
+    ...(await addressee(jc.customer)),
     vehicle: jc.vehicle,
     jobNumber: jc.jobNumber,
     total: a.total,

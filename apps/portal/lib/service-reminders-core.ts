@@ -1,3 +1,4 @@
+import { addressee } from '@/lib/addressee';
 import { websiteBaseUrl } from '@/lib/portal-url';
 /**
  * Server-only service-reminder engine (used by the scheduled job and by the
@@ -118,7 +119,7 @@ export async function sendServiceReminder(need: VehicleNeedingReminder, trigger?
     serviceReminderSubject(need.nextStage, vehicle.plateNumber ? `${vehicleDescription} (${vehicle.plateNumber})` : vehicleDescription),
     renderServiceReminderEmail({
       stage: need.nextStage,
-      customerName: vehicle.customer.fullName, customerTitle: vehicle.customer.title, customerOrganisation: vehicle.customer.customerType === 'ORGANIZATION',
+      ...(await addressee(vehicle.customer)),
       vehicleDescription,
       plateNumber: vehicle.plateNumber,
       currentMileage: vehicle.mileage,

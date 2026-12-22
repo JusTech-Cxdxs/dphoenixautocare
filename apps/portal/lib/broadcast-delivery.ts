@@ -1,3 +1,4 @@
+import { addressee } from '@/lib/addressee';
 import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
 import { prisma } from '@ejo/database';
 import { sendEmail } from '@/lib/email';
@@ -25,10 +26,10 @@ async function emailCustomers(b: { id: string; title: string; message: string; c
   let sent = 0, failed = 0;
   for (let i = 0; i < customers.length; i += CUSTOMER_BATCH) {
     const batch = customers.slice(i, i + CUSTOMER_BATCH);
-    const results = await Promise.allSettled(batch.map((c: (typeof batch)[number]) => {
+    const results = await Promise.allSettled(batch.map(async (c: (typeof batch)[number]) => {
       const preferencesUrl = `${website}/customer-portal/dashboard/profile`;
       const { subject, html } = renderCustomerBroadcastEmail({
-        customerName: c.fullName, customerTitle: c.title, customerOrganisation: c.customerType === 'ORGANIZATION', title: b.title, message: b.message, categoryLabel: meta.heading,
+        ...(await addressee(c)), title: b.title, message: b.message, categoryLabel: meta.heading,
         portalUrl: `${website}/customer-portal`, logoUrl: `${website}/images/logo/email-logo.png`, companyName: b.organisation.name,
         preferencesUrl,
       });

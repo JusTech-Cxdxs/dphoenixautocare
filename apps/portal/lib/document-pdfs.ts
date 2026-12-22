@@ -38,7 +38,7 @@ export type DocumentPdf = { pdf: Buffer; fileName: string; number: string };
 const ESTIMATE_PDF_SELECT = {
   id: true, jobNumber: true,
   vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true, chassisNumber: true } },
-  customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, address: true, customerType: true } },
+  customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, address: true, customerType: true } },
   branch: {
     select: {
       id: true, name: true, address: true, hotlines: true, email: true,
@@ -130,7 +130,7 @@ export async function receiptPdfFor(paymentId: string, organisationId?: string):
           branch: { select: { name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, legalName: true, hqAddress: true, poBox: true, rcNumber: true, hotlines: true, website: true, email: true, ...BILLING_SETTINGS_SELECT } } } } } },
           estimate: { select: ESTIMATE_RECEIPT_SELECT },
           invoice: { select: INVOICE_RECEIPT_SELECT },
-          customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, customerType: true, customerCompany: { select: { companyName: true } } } },
+          customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, customerType: true, customerCompany: { select: { companyName: true } } } },
           vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
           payments: { select: { amount: true, recordedAt: true } },
           refunds: { select: { amount: true, recordedAt: true } },
@@ -175,7 +175,7 @@ export async function serviceEstimatePdfFor(vehicleServiceId: string, organisati
     where: { id: vehicleServiceId },
     select: {
       serviceNumber: true, branchId: true,
-      customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, address: true, customerType: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, address: true, customerType: true } },
       vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
       branch: { select: { name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, legalName: true, hqAddress: true, poBox: true, rcNumber: true, hotlines: true, website: true, email: true, depositRequired: true, depositPercent: true } } } } } },
       serviceEstimate: { select: { status: true, lineItems: { orderBy: { createdAt: 'asc' as const }, select: { type: true, description: true, quantity: true, amount: true, unitOfMeasure: true } } } },

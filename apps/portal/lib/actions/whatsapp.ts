@@ -1,5 +1,6 @@
 'use server';
 
+import { addressee } from '@/lib/addressee';
 import { prisma } from '@ejo/database';
 import { allows, authorize, refuseDuringAssist, seeJobCard } from '@/lib/authz/server';
 import { writeAuditLog, workshopContactFor } from '@/lib/workshop-core';
@@ -65,6 +66,7 @@ async function invoiceWhatsApp(invoiceId: string): Promise<string> {
   const pdf = await issueDocumentLink({ organisationId: inv.organisationId, kind: 'INVOICE', recordId: inv.id, createdById: user.id });
   // What every copy of the invoice says: the total, less approved credit notes, less what was paid (lib/receipt-money).
   const url = customerWhatsAppUrl(inv.customer, invoiceWhatsAppText(inv, {
+    to: await addressee(inv.customer),
     portalUrl: customerLinks(websiteBaseUrl()).invoice(inv.jobCardId),
     pdfUrl: pdf.url,
     workshop: await workshopContactFor(inv.branchId),
@@ -85,6 +87,7 @@ async function receiptWhatsApp(paymentId: string): Promise<string> {
   const pdf = await issueDocumentLink({ organisationId, kind: 'RECEIPT', recordId: paymentId, createdById: user.id });
   // The balance as the receipt reads it: as it stood when the payment was recorded (lib/receipt-money).
   const url = customerWhatsAppUrl(jc.customer, receiptWhatsAppText({ ...p, receiptNumber: p.receiptNumber, jobCard: jc }, {
+    to: await addressee(jc.customer),
     pdfUrl: pdf.url,
     workshop: await workshopContactFor(jc.branchId),
   }));

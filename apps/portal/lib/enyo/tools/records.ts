@@ -260,7 +260,7 @@ export const recordTools: StaffTool[] = [
       const vin = raw.toUpperCase().replace(/\s+/g, '');
       const vehicle = await prisma.customerVehicle.findFirst({
         where: { customer: await orgWhere(), ...(await withoutPrivateCustomers()), OR: [{ plateNumber: { equals: plate, mode: 'insensitive' } }, { plateNumber: { equals: vin, mode: 'insensitive' } }, { chassisNumber: { equals: vin, mode: 'insensitive' } }] },
-        select: { id: true, plateNumber: true, chassisNumber: true, make: true, model: true, year: true, mileage: true, engineType: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
+        select: { id: true, plateNumber: true, chassisNumber: true, make: true, model: true, year: true, mileage: true, engineType: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
       });
       if (!vehicle) return nothing('No vehicle of this organisation has that plate or VIN.');
       const reach = await jobReach({ lens: false });

@@ -71,7 +71,7 @@ export async function getVehiclePassport(raw: string): Promise<VehiclePassport |
   const [vehicle, records] = await Promise.all([
     prisma.customerVehicle.findFirst({
       where: { chassisNumber: { equals: vin, mode: 'insensitive' }, customer: fence },
-      select: { id: true, plateNumber: true, make: true, model: true, year: true, engineNumber: true, colour: true, mileage: true, createdAt: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } },
+      select: { id: true, plateNumber: true, workshopNumber: true, make: true, model: true, year: true, engineNumber: true, colour: true, mileage: true, createdAt: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } },
     }),
     prisma.vehicleHistoryRecord.findMany({
       where: { ...fence, vinKey: vin, voidedAt: null },
@@ -158,7 +158,7 @@ export async function getVehiclePassport(raw: string): Promise<VehiclePassport |
     vin,
     checkDigitOk: vinCheckDigitOk(vin),
     description: vehicle ? [vehicle.make, vehicle.model, vehicle.year].filter(Boolean).join(' ') : plantVehicle ? [plantVehicle.make, plantVehicle.modelName ?? plantVehicle.modelCode].join(' ') : kits[0] ? (modelByCode(kits[0].modelCode)?.name.replace(/ \(.*\)$/, '') ?? kits[0].modelCode) : model,
-    vehicle: vehicle ? { id: vehicle.id, plate: vehicle.plateNumber, make: vehicle.make, model: vehicle.model, year: vehicle.year, engineNumber: vehicle.engineNumber, colour: vehicle.colour, mileage: vehicle.mileage, customer: canCustomers && vehicle.customer ? { id: vehicle.customer.id, name: customerName(vehicle.customer, reveal) } : null, registeredAt: vehicle.createdAt } : null,
+    vehicle: vehicle ? { id: vehicle.id, plate: vehicle.plateNumber ?? vehicle.workshopNumber, make: vehicle.make, model: vehicle.model, year: vehicle.year, engineNumber: vehicle.engineNumber, colour: vehicle.colour, mileage: vehicle.mileage, customer: canCustomers && vehicle.customer ? { id: vehicle.customer.id, name: customerName(vehicle.customer, reveal) } : null, registeredAt: vehicle.createdAt } : null,
     stages,
     now: currentStage(stages)?.label ?? null,
     after: {

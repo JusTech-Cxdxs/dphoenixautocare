@@ -1,5 +1,6 @@
 'use server';
 
+import { addressee } from '@/lib/addressee';
 import { presentPrivate } from '@/lib/private-customers';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { actorLabel } from '@/lib/assist/rules';
@@ -63,7 +64,7 @@ async function getPartRequestEmailContext(jobCardId: string) {
       branchId: true,
       supervisorId: true,
       assignedTechnicianId: true,
-      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, engineType: true, chassisNumber: true, plateNumber: true } },
       department: { select: { name: true } },
     },
@@ -81,7 +82,7 @@ async function getServiceEstimatePartRequestEmailContext(vehicleServiceId: strin
       branchId: true,
       supervisorId: true,
       assignedTechnicianId: true,
-      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, engineType: true, chassisNumber: true, plateNumber: true } },
       department: { select: { name: true } },
     },
@@ -340,7 +341,7 @@ async function syncJobCardSourcingStatus(jobCardId: string): Promise<void> {
       status: true,
       jobNumber: true,
       customerId: true,
-      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
       vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       department: { select: { name: true } },
       branch: { select: { businessUnit: { select: { organisation: { select: { customerHearsInternalSteps: true } } } } } },
@@ -391,7 +392,7 @@ async function syncJobCardSourcingStatus(jobCardId: string): Promise<void> {
         `Work on your vehicle has resumed: job card ${jobCard.jobNumber}`,
         renderCustomerJobWorkUpdateEmail({
           kind: 'RESUMED',
-          customerName: jobCard.customer.fullName, customerTitle: jobCard.customer.title, customerOrganisation: jobCard.customer.customerType === 'ORGANIZATION',
+          ...(await addressee(jobCard.customer)),
           jobNumber: jobCard.jobNumber,
           vehicleDescription: [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
           dashboardUrl: `${customerLinks(websiteUrl).jobCard(jobCardId)}`,

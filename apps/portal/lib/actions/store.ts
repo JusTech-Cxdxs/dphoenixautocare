@@ -831,7 +831,7 @@ export async function requestStoreMatching(jobCardId: string, note?: string): Pr
       jobNumber: true,
       supervisorId: true,
       assignedTechnicianId: true,
-      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       estimate: {
         select: {
           id: true,
@@ -1021,7 +1021,7 @@ export async function matchEstimateStorePartLine(lineItemId: string, partId: str
               branchId: true,
               supervisorId: true,
               assignedTechnicianId: true,
-              customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
+              customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
               vehicle: { select: { make: true, model: true, engineType: true, year: true } },
             },
           },

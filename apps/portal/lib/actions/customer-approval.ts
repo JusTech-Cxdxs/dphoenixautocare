@@ -1,5 +1,6 @@
 'use server';
 
+import { addressee } from '@/lib/addressee';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { prisma, JobCardStatus } from '@ejo/database';
 import { allows, authorizeOnJobCard, refuse, refuseDuringAssist } from '@/lib/authz/server';
@@ -44,7 +45,7 @@ async function waitingJobCard(jobCardId: string) {
     select: {
       id: true, branchId: true, status: true, jobNumber: true, createdById: true, supervisorId: true, assignedTechnicianId: true, customerId: true,
       branch: { select: { businessUnit: { select: { organisationId: true, organisation: { select: BILLING_SETTINGS_SELECT } } } } },
-      customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
       vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       estimate: { select: { id: true, status: true, customerNotifiedAt: true, customerApprovedAt: true, customerApprovedVia: true, customerApprovedByStaffId: true, ...ESTIMATE_TOTALS_SELECT } },
     },
@@ -182,7 +183,7 @@ export async function sendEstimateApprovalLink(jobCardId: string): Promise<Appro
         jc.customer.email,
         `Approve your estimate online: job card ${jc.jobNumber}`,
         renderCustomerEstimateApprovalLinkEmail({
-          customerName: jc.customer.fullName, customerTitle: jc.customer.title, customerOrganisation: jc.customer.customerType === 'ORGANIZATION',
+          ...(await addressee(jc.customer)),
           jobNumber: jc.jobNumber,
           vehicleDescription: vehicle,
           plateNumber: jc.vehicle.plateNumber,

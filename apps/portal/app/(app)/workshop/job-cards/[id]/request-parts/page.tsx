@@ -1,3 +1,4 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
@@ -85,7 +86,7 @@ export default async function RequestPartsPage({
             </div>
             <div>
               <dt className="text-xs text-[var(--ejo-text-muted)]">Plate No.</dt>
-              <dd className="text-sm font-medium text-[var(--ejo-text)]">{vehicle.plateNumber ?? '—'}</dd>
+              <dd className="text-sm font-medium text-[var(--ejo-text)]">{vehicleTag(vehicle, reveal) ?? '—'}</dd>
             </div>
             <div>
               <dt className="text-xs text-[var(--ejo-text-muted)]">VIN / Chassis</dt>

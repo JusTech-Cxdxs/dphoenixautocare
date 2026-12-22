@@ -1,3 +1,4 @@
+import { addressee } from '@/lib/addressee';
 import { portalConfig } from '@/lib/site-config';
 import { websiteBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
@@ -96,7 +97,7 @@ export async function sendCustomerAccessEmail(customerId: string, kind: 'welcome
     const companyName = branch?.businessUnit.organisation.name ?? (await prisma.organisation.findUnique({ where: { id: customer.organisationId }, select: { name: true } }))?.name ?? portalConfig.organisationName;
     const rendered = renderCustomerWelcomeEmail({
       kind,
-      customerName: customer.fullName, customerTitle: customer.title, customerOrganisation: customer.customerType === 'ORGANIZATION',
+      ...(await addressee(customer)),
       email,
       setPasswordUrl,
       setPasswordHours: CUSTOMER_SET_PASSWORD_HOURS,
@@ -154,7 +155,7 @@ export async function prepareCustomerAccessWhatsApp(customerId: string, kind: 'w
   const workshop = await workshopContactFor(await getWorkshopBranchId().catch(() => null));
   const url = customerWhatsAppUrl(customer, welcomeMessage({
     kind,
-    customerName: customer.fullName, customerTitle: customer.title, customerOrganisation: customer.customerType === 'ORGANIZATION',
+    ...(await addressee(customer)),
     organisation: String(customer.customerType) === 'ORGANIZATION',
     email: customer.email,
     signInUrl: `${websiteBaseUrl()}/customer-portal`,

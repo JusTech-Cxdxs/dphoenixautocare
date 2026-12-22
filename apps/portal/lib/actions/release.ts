@@ -1,5 +1,6 @@
 'use server';
 
+import { addressee } from '@/lib/addressee';
 import { randomBytes } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import type { CustomerNameFields } from '@ejo/utils/customer-name';
@@ -72,7 +73,7 @@ export async function getReleaseView(jobCardId: string): Promise<ReleaseView | n
       id: true, jobNumber: true, status: true, branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true, mileageAtCheckIn: true, complaint: true,
       inspectedByName: true, technicianName: true,
       assignedTechnician: { select: { fullName: true } },
-      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, phone: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, phone: true } },
       vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true, chassisNumber: true, serviceIntervalKm: true, serviceIntervalDays: true } },
       complaints: { select: { description: true } },
       repairs: { orderBy: { createdAt: 'asc' }, select: { description: true, oldPart: true, oldPartDisposition: true } },
@@ -225,12 +226,12 @@ export async function feedbackWhatsApp(jobCardId: string): Promise<string | null
   await seeJobCard(jobCardId, 'feedbackWhatsApp');
   const j = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
-    select: { jobNumber: true, branchId: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, phone: true, altPhone: true, customerType: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } }, release: { select: { feedbackToken: true, feedbackAt: true } } },
+    select: { jobNumber: true, branchId: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, phone: true, altPhone: true, customerType: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } }, release: { select: { feedbackToken: true, feedbackAt: true } } },
   });
   if (!j?.release?.feedbackToken || j.release.feedbackAt) return null;
   if (!(await allows('workshop.vehicle.release', { branchId: j.branchId }))) return null;
   return customerWhatsAppUrl(j.customer, feedbackRequestMessage({
-    customerName: j.customer.fullName, customerTitle: j.customer.title, customerOrganisation: j.customer.customerType === 'ORGANIZATION', organisation: j.customer.customerType === 'ORGANIZATION', vehicle: j.vehicle, jobNumber: j.jobNumber,
+    ...(await addressee(j.customer)), organisation: j.customer.customerType === 'ORGANIZATION', vehicle: j.vehicle, jobNumber: j.jobNumber,
     feedbackUrl: feedbackUrl(websiteBaseUrl(), j.release.feedbackToken), workshop: await workshopContactFor(j.branchId),
   }));
 }

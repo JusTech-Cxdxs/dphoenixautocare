@@ -276,7 +276,7 @@ export async function matchServiceEstimateStorePartLine(lineItemId: string, part
               branchId: true,
               supervisorId: true,
               assignedTechnicianId: true,
-              customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
+              customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
               vehicle: { select: { make: true, model: true, engineType: true, year: true } },
             },
           },
@@ -512,7 +512,7 @@ export async function submitServiceEstimate(estimateId: string): Promise<void> {
           supervisorId: true,
           assignedTechnicianId: true,
           department: { select: { name: true } },
-          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
+          customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
           supervisor: { select: { fullName: true, email: true } },
         },
       },
@@ -613,7 +613,7 @@ export async function approveServiceEstimate(estimateId: string): Promise<void> 
           serviceNumber: true,
           supervisorId: true,
           branchId: true,
-          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
+          customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
           branch: { select: { name: true, businessUnit: { select: { organisation: { select: { name: true } } } } } },
         },
       },
@@ -699,7 +699,7 @@ export async function approveServiceEstimateAsManager(estimateId: string): Promi
           branchId: true,
           createdById: true,
           createdBy: { select: { fullName: true, email: true } },
-          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
+          customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
           branch: { select: { name: true, businessUnit: { select: { organisation: { select: { name: true } } } } } },
         },
       },
@@ -773,7 +773,7 @@ export async function notifyCustomerOfApprovedServiceEstimate(estimateId: string
           id: true,
           serviceNumber: true,
           createdById: true,
-          customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, address: true, customerType: true } },
+          customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, address: true, customerType: true } },
           vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
           branch: {
             select: {
@@ -961,7 +961,7 @@ async function sendServiceEstimateNudge(params: {
 }): Promise<void> {
   const service = await prisma.vehicleService.findUnique({
     where: { id: params.vehicleServiceId },
-    select: { serviceNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
+    select: { serviceNumber: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
   });
   if (!service) {
     throw new ServiceEstimateActionError('Vehicle Service not found.');
@@ -1097,7 +1097,7 @@ export async function requestServiceEstimateStoreMatching(vehicleServiceId: stri
       serviceNumber: true,
       supervisorId: true,
       assignedTechnicianId: true,
-      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       serviceEstimate: {
         select: {
           id: true,
