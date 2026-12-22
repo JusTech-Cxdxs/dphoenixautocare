@@ -349,13 +349,15 @@ export async function jobCardReadyForEstimate(page: Page, opts: { plate: string;
 export async function jobCardInProgress(page: Page, opts: { plate: string; lines: Line[]; complaint?: string }): Promise<{ url: string; id: string; number: string }> {
   const url = await jobCardReadyForEstimate(page, opts);
   const id = url.split('/').pop()!;
-  // Technician adds Store Part / External lines; supervisor adds priced lines.
+  // Technician adds Store Part / External lines without a price (no money for technicians); the supervisor
+  // prices them and adds the rest.
   const techLines = opts.lines.filter((l) => l.type === 'STORE_PART' || l.type === 'EXTERNAL_PART' || l.type === 'EXTERNAL_JOB');
   const supLines = opts.lines.filter((l) => !techLines.includes(l));
   await open(page, url);
-  for (const l of techLines) await addLine(page, l);
+  for (const l of techLines) await addLine(page, l.type === 'STORE_PART' ? l : { ...l, price: undefined });
   await as(page, 'workshop-supervisor');
   await open(page, url);
+  for (const l of techLines) if (l.type !== 'STORE_PART' && l.price !== undefined) await priceLine(page, l.description, l.price);
   for (const l of supLines) await addLine(page, l);
   if (opts.lines.some((l) => l.type === 'STORE_PART')) {
     await requestStoreMatching(page);
