@@ -1,6 +1,6 @@
 import { canRevealPrivate } from '@/lib/private-customers';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
-import { redirect } from 'next/navigation';
+import { PageRedirect } from '@/components/PageRedirect';
 import { allows } from '@/lib/authz/server';
 import type { ReactNode } from 'react';
 import { getSecurityDashboard, getSecurityRoles } from '@/lib/actions/security';
@@ -42,7 +42,7 @@ function Act({ action, idName, id, label, form }: { action: string; idName: stri
 export default async function SecurityDashboardPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const reveal = await canRevealPrivate();
   // Employees who are not on the Security desk use Security only for their own exit passes.
-  if (!(await allows('security.view'))) redirect('/security/exit-passes');
+  if (!(await allows('security.view'))) return <PageRedirect to="/security/exit-passes" />;
   const { error } = await searchParams;
   const [d, roles] = await Promise.all([getSecurityDashboard(), getSecurityRoles()]);
   const now = new Date();

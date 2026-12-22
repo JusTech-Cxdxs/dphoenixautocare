@@ -1,4 +1,5 @@
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
+import { AccessDeniedView } from '@/components/AccessDenied';
 import { featureOn } from '@/lib/modules';
 import { decide } from '@/lib/authz/catalogue';
 import { currentAssist, getSignedInPrincipal } from '@/lib/authz/server';
@@ -30,7 +31,7 @@ export default async function AssistPage({ searchParams }: { searchParams: Promi
   const canReview = decide(p, 'admin.users.manage').allowed;
   if (!canAssist && !canReview) {
     await writeAuditLog({ userId: p.userId, action: 'access.denied', entityType: 'Access', entityId: '/support/assist', metadata: { permission: 'support.assist', reason: 'No role grants this permission' } });
-    redirect(`/access-denied?area=${encodeURIComponent('Help colleagues with their tasks (assisted session)')}`);
+    return <AccessDeniedView area="Help colleagues with their tasks (assisted session)" />;
   }
   const assist = await currentAssist();
   const minutes = assistMinutes(process.env.ASSIST_SESSION_MINUTES);

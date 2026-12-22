@@ -3,6 +3,8 @@
  * Money and contact details are cut where they are read (lib/authz/redact.ts); the two permissions are held by every role
  * except the technician; a vehicle's link follows the person's access; the page rules and the menu agree.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ROLE_GRANTS, decide, withheldFor, type PermissionKey, type Principal } from '../lib/authz/catalogue';
@@ -11,6 +13,7 @@ import { vehicleAccessFor, vehicleHrefFor } from '../lib/authz/vehicle-link';
 import { pageOpens, ruleFor } from '../lib/authz/page-areas';
 import { opensFor } from '../lib/authz/page-table';
 
+const read = (f: string) => readFileSync(join(__dirname, '..', '..', f), 'utf8');
 const principal = (role: string): Principal => ({ userId: 'u', isSuperAdmin: false, roleSlugs: [role], branchId: 'b', departmentId: null, orgBranchIds: ['b'], withheld: withheldFor([role], { frontDeskSeesMoney: true }, []) });
 const may = (role: string) => (k: PermissionKey) => decide(principal(role), k).allowed;
 
@@ -81,4 +84,28 @@ test('the release, refunds and customer lists follow the rules of the brief', ()
   for (const r of ['owner', 'front-desk-admin', 'finance-officer']) assert.equal(opensFor(r, '/workshop/refunds'), 'yes', r);
   for (const r of ['workshop-manager', 'receptionist', 'technician', 'workshop-supervisor']) assert.equal(opensFor(r, '/workshop/refunds'), 'no', r);
   assert.ok(ruleFor('/workshop/refunds')!.any.includes('workshop.refund.record'));
+});
+
+test('a page that moves the person on returns a redirect component, never throws one while streaming (React error #310)', () => {
+  for (const f of ['app/(app)/data-exchange/new/page.tsx', 'app/(app)/users/page.tsx', 'app/(app)/workshop/customers/page.tsx', 'app/(app)/organisation/check/page.tsx', 'app/(app)/support/assist/page.tsx', 'app/(app)/security/page.tsx']) {
+    assert.doesNotMatch(read(f), /\bredirect\(/, `${f} must not throw a redirect`);
+  }
+  assert.match(read('app/(app)/data-exchange/new/page.tsx'), /<PageRedirect to="\/data-exchange" \/>/);
+});
+
+test('"What I can do here" lists only what the person can open, and no link leads to a page that does not exist', async () => {
+  const { highlightsFor, guideFor, HIGHLIGHTS } = await import('../lib/help/features');
+  const { pageOpens } = await import('../lib/authz/page-areas');
+  const { decide } = await import('../lib/authz/catalogue');
+  assert.ok(!HIGHLIGHTS.some((h) => h.href === '/crm/customers'), 'Customer 360 links to the customers page that exists');
+  for (const slug of ['technician', 'workshop-supervisor', 'receptionist', 'front-desk-admin', 'owner']) {
+    const p = principal(slug);
+    const allowed = (k: Parameters<typeof decide>[1]) => decide(p, k).allowed;
+    for (const h of highlightsFor(p)) assert.ok(pageOpens(h.href, allowed, p), `${slug}: "${h.title}" leads to ${h.href}, which refuses them`);
+    for (const g of guideFor(p)) for (const e of g.entries) assert.ok(e.opens, `${slug}: "${e.title}" is listed but its page refuses them`);
+  }
+  const tech = highlightsFor(principal('technician')).map((h) => h.id);
+  for (const id of ['service-tracker', 'custody', 'exit-pass']) assert.ok(!tech.includes(id), `technician is not told about ${id}`);
+  const guideTech = guideFor(principal('technician')).flatMap((g) => g.entries).map((e) => e.href);
+  for (const h of ['/workshop/service-tracker', '/workshop/custody']) assert.ok(!guideTech.includes(h), `technician's guide leaves out ${h}`);
 });

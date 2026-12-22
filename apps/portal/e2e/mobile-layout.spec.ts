@@ -112,6 +112,8 @@ test('header: the full wordmark (logo, both name lines) fits beside search, bell
 });
 
 test('estimate on a phone: lines are added on the phone and each line reads without overlap', async ({ page }) => {
+  // Four people sign in and five estimate lines are added one by one: more than the 150 s every test gets.
+  test.setTimeout(360_000);
   S.plate = (await freshVehicle('MOB')).plate;
   await as(page, 'receptionist');
   S.url = await openJobCard(page, { plate: S.plate, supervisor: SUPERMANAGER, complaint: 'AC not cooling and an oil leak under the engine' });

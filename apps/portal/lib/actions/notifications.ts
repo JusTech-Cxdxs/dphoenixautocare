@@ -8,7 +8,7 @@ import { prisma } from '@ejo/database';
 import { requireUser } from './workshop';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { featureOn } from '@/lib/modules';
-import { authorize, allows, currentAssist, getPrincipal, refuseDuringAssist } from '@/lib/authz/server';
+import { authorize, allows, currentAssist, getPrincipal, refuseDuringAssist, jobReach, jobsAssignedOnly } from '@/lib/authz/server';
 import { actorLabel } from '@/lib/assist/rules';
 import { nameWithRole } from '@/lib/authz/catalogue';
 import { scopeFor } from '@/lib/authz/catalogue';
@@ -144,8 +144,30 @@ export async function getActivityFeed(opts: { unreadOnly?: boolean; take?: numbe
       read: read.has(`audit:${r.id}`),
     }];
   });
+  // A person who works only their own jobs is no longer told about a job that stopped being theirs (a supervisor who was
+  // replaced, a technician who turned it down): its link would now say "Page not found", so the notice is not listed.
+  let listed: ActivityItem[] = items;
+  if (await jobsAssignedOnly()) {
+    const jobUrl = /^\/workshop\/job-cards\/([^/?#]+)/;
+    const serviceUrl = /^\/workshop\/vehicle-service\/([^/?#]+)/;
+    const jobIds = [...new Set(items.map((i: ActivityItem) => jobUrl.exec(i.url)?.[1]).filter((v: string | undefined): v is string => Boolean(v)))];
+    const serviceIds = [...new Set(items.map((i: ActivityItem) => serviceUrl.exec(i.url)?.[1]).filter((v: string | undefined): v is string => Boolean(v)))];
+    const reach = await jobReach();
+    const [okJobs, okServices] = await Promise.all([
+      jobIds.length ? prisma.jobCard.findMany({ where: { id: { in: jobIds }, ...reach }, select: { id: true } }) : [],
+      serviceIds.length ? prisma.vehicleService.findMany({ where: { id: { in: serviceIds }, ...reach }, select: { id: true } }) : [],
+    ]);
+    const okJob = new Set(okJobs.map((j: { id: string }) => j.id));
+    const okService = new Set(okServices.map((j: { id: string }) => j.id));
+    listed = items.filter((i: ActivityItem) => {
+      const j = jobUrl.exec(i.url)?.[1];
+      if (j) return okJob.has(j);
+      const v = serviceUrl.exec(i.url)?.[1];
+      return v ? okService.has(v) : true;
+    });
+  }
   const term = opts.q?.trim().toLowerCase();
-  const found = term ? items.filter((i: ActivityItem) => [i.title, i.detail, i.actor, i.area].some((x) => (x ?? '').toLowerCase().includes(term))) : items;
+  const found = term ? listed.filter((i: ActivityItem) => [i.title, i.detail, i.actor, i.area].some((x) => (x ?? '').toLowerCase().includes(term))) : listed;
   return opts.unreadOnly ? found.filter((i: ActivityItem) => !i.read) : found;
 }
 

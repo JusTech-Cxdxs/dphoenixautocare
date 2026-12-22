@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { redirect } from 'next/navigation';
+import { PageRedirect } from '@/components/PageRedirect';
 import { currentAssist, NOT_DURING_ASSIST } from '@/lib/authz/server';
 import { getMyMailbox } from '@/lib/actions/mail';
 import { disconnectMailboxFormAction } from '@/lib/actions/mail-form-handlers';
@@ -27,7 +27,7 @@ export default async function MailSettingsPage({ searchParams }: { searchParams:
   }
   const box = await getMyMailbox();
   const a = box.account;
-  if (!a) redirect('/mail');
+  if (!a) return <PageRedirect to="/mail" />;
   return (
     <div className="p-4 sm:p-8">
       <PageHeader icon="settings" title="Mail settings" back={{ href: '/mail', label: 'Mail' }} description="Your own mailbox. Only you can see or change these settings." />

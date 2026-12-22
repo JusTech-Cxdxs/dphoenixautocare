@@ -61,3 +61,24 @@ export async function expectRefusal(page: Page, url: string): Promise<void> {
 export async function pageText(page: Page): Promise<string> {
   return (await page.locator('body').innerText()).replace(/\s+/g, ' ');
 }
+
+/**
+ * Every link on the page that goes into the portal or a print, as an address. Links that only change the view of this page
+ * (the same path with a query or a #anchor) are left out: they cannot refuse.
+ */
+export async function portalLinks(page: Page): Promise<string[]> {
+  const here = new URL(page.url()).pathname;
+  const hrefs = await page.locator('a[href^="/"]').evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).getAttribute('href') ?? ''));
+  return [...new Set(hrefs)].filter((h) => !h.startsWith('/api/') && new URL(h, 'http://x').pathname !== here && !h.startsWith('/_next'));
+}
+
+/** The links that lead to a refusal or an error: what a person must never be offered. */
+export async function deadLinks(page: Page, hrefs: string[]): Promise<string[]> {
+  const dead: string[] = [];
+  for (const h of hrefs) {
+    const res = await page.request.get(h);
+    const body = res.status() < 400 ? await res.text() : '';
+    if (res.status() >= 400 || /\/access-denied/.test(res.url()) || body.includes('/access-denied') || /Page not found/.test(body.slice(0, 200_000))) dead.push(`${h} -> ${res.status()}`);
+  }
+  return dead;
+}

@@ -104,7 +104,7 @@ export const BOTH: { url: string; needs: PermissionKey[] }[] = [
  * a person who sees only the jobs they are on (a technician, a supervisor) opens it too: the page then shows only
  * what is on their own jobs.
  */
-export type RecordPage = { url: string; needs: PermissionKey[]; both?: PermissionKey[]; ownJobs?: true };
+export type RecordPage = { url: string; needs: PermissionKey[]; both?: PermissionKey[]; ownJobs?: true; /** Only the platform (super-admin) account, on top of `needs`. */ platformOnly?: true };
 export const RECORD_PAGES: RecordPage[] = [
   // Check-in is the front desk's (and the Manager's, who closes jobs): not the technician's or the supervisor's.
   { url: '/workshop/job-cards/[id]/check-in', needs: ['workshop.job_card.create', 'workshop.close.approve'], both: ['workshop.job_card.view'] },
@@ -125,7 +125,8 @@ export const RECORD_PAGES: RecordPage[] = [
   { url: '/inventory/goods-receipts/new', needs: ['store.grn.record'] },
   { url: '/inventory/parts/[id]/edit', needs: ['store.parts.manage'] },
   { url: '/inventory/reorder', needs: ['analytics.inventory.view'] },
-  { url: '/organisation/check', needs: ['audit.view'] },
+  // The read-only look at an organisation's live data: the platform account only (the page checks audit.view, then the platform flag).
+  { url: '/organisation/check', needs: ['audit.view'], platformOnly: true },
   { url: '/organisation/workshop/[id]', needs: ['admin.structure.manage'] },
   // A vehicle's page (by VIN): the customer and vehicle lists, Warranty, Security and the plant; a person on their own jobs only, for a vehicle on one of them.
   { url: '/vehicles/[vin]', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage', 'warranty.view', 'security.view', 'plant.view'], ownJobs: true },
@@ -191,6 +192,7 @@ export function pageOpens(href: string, allowed: (k: PermissionKey) => boolean, 
   const area = longestMatch(AREAS, path);
   // A record page that is more specific than the section it sits in decides on its own.
   if (record && (!area || segments(record.url) >= segments(area.url))) {
+    if (record.platformOnly && !principal?.isSuperAdmin) return false;
     if (!record.needs.some(allowed) && !(record.ownJobs && principal && scopeFor(principal, 'workshop.job_card.view') === 'ASSIGNED' && allowed('workshop.job_card.view'))) return false;
     return (record.both ?? []).every(allowed);
   }
@@ -198,6 +200,13 @@ export function pageOpens(href: string, allowed: (k: PermissionKey) => boolean, 
   const pair = longestMatch(BOTH, path);
   return !pair || pair.needs.every(allowed);
 }
+
+/**
+ * Pages that open for Front Desk (the Administrator, the receptionist) only when an organisation setting says so: the quality
+ * check queue is the MD's and the Manager's unless "Who does QC" (Organisation, How the workshop runs) is set to Front Desk.
+ * The page itself answers "Page not found" otherwise, and the hub card follows (workshop/page.tsx). The table names it.
+ */
+export const FRONT_DESK_BY_SETTING: readonly string[] = ['/workshop/qc'];
 
 /** Everyone signed in may open these (the roadmap only in editions that have one, lib/modules.ts). */
 export const EVERYONE = ['/dashboard', '/approvals', '/profile', '/notifications', ...(moduleIsOn('security') ? ['/security/exit-passes'] : []), '/reminders', '/support/help', ...(featureOn('roadmap') ? ['/roadmap'] : [])];

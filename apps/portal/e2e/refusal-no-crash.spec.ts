@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { AREAS, BOTH } from '../lib/authz/page-areas';
 import { opensFor } from '../lib/authz/page-table';
-import { E2E_PASSWORD, PEOPLE, SCOPE_ADMIN, SCOPE_MD, type Person } from './people';
+import { E2E_PASSWORD, PEOPLE, SCOPE_ADMIN, SCOPE_MD, who, type Person } from './people';
 import { BROKEN_PAGE_TEXT, signIn } from './helpers';
 import { inEdition } from './edition';
 import { scopePeopleOff, scopePeopleOn } from './scope';
@@ -72,3 +72,27 @@ test('the release page refuses a person who may not release, in the words every 
   await expect(page.getByRole('heading', { name: "You don't have access to this page" })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('heading', { name: 'Page not found' })).toHaveCount(0);
 });
+
+// The pages that send the person on (a page with no content of its own) must not do it by throwing a redirect while they stream in:
+// that logged React error #310 in the browser, every time.
+const MOVES: { person: Person; from: string; to: RegExp }[] = [
+  { person: SCOPE_MD, from: '/data-exchange/new', to: /\/data-exchange$/ },
+  { person: who('administrator'), from: '/data-exchange/new', to: /\/data-exchange$/ },
+  { person: SCOPE_MD, from: '/users?add=1', to: /\/users\/new$/ },
+  { person: SCOPE_ADMIN, from: '/workshop/customers', to: /\/crm$/ },
+  { person: who('receptionist'), from: '/workshop/customers', to: /\/crm$/ },
+];
+for (const m of MOVES) {
+  test(`${m.person.role} pastes ${m.from}: it moves on, with no React error #310`, async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.context().clearCookies();
+    await signIn(page, m.person.email, E2E_PASSWORD);
+    for (let i = 0; i < 3; i += 1) {
+      await page.goto(m.from);
+      await expect(page).toHaveURL(m.to, { timeout: 20_000 });
+      await expect(page.locator('nextjs-portal')).toHaveCount(0);
+    }
+    const bad = errors.filter((e) => /Minified React error #310|rendered more hooks/i.test(e));
+    expect(bad, `React error #310 after ${m.from}`).toEqual([]);
+  });
+}
