@@ -1,5 +1,6 @@
 'use server';
 
+import { withoutPrivateCustomers } from '@/lib/private-customers';
 import { after } from 'next/server';
 import { prisma, Prisma } from '@ejo/database';
 import { requireUser } from './workshop';
@@ -334,7 +335,7 @@ export async function searchMailRecipients(query: string): Promise<Recipient[]> 
   const out: Recipient[] = staff.map((u) => ({ name: u.fullName, email: u.email, detail: [u.department?.name, u.branch?.name].filter(Boolean).join(' · ') || 'Colleague', kind: 'staff' as const }));
   if (out.length < 8 && (await allows('crm.view').catch(() => false))) {
     const customers = await prisma.customer.findMany({
-      where: { organisationId: m.organisationId, isActive: true, AND: words.map((w) => ({ OR: [{ fullName: { contains: w, mode: 'insensitive' as const } }, { email: { contains: w, mode: 'insensitive' as const } }] })) },
+      where: { organisationId: m.organisationId, isActive: true, ...(await withoutPrivateCustomers()), AND: words.map((w) => ({ OR: [{ fullName: { contains: w, mode: 'insensitive' as const } }, { email: { contains: w, mode: 'insensitive' as const } }] })) },
       select: { fullName: true, email: true },
       orderBy: { fullName: 'asc' },
       take: 8 - out.length,

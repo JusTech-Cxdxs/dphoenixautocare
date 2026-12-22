@@ -78,8 +78,6 @@ export async function createCustomerFormAction(formData: FormData) {
     revalidatePath('/workshop/customers');
     if (wasExisting) {
       query = 'status=customer_existing';
-    } else if (portal === 'private') {
-      query = `status=customer_created_private&customer=${encodeURIComponent(customer.id)}`;
     } else if (portal === 'no_email') {
       query = `status=customer_created_no_portal&customer=${encodeURIComponent(customer.id)}`;
     } else if (welcomeEmailSent) {

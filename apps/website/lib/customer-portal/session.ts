@@ -50,8 +50,6 @@ export const lookupCustomer = cache(async (): Promise<Lookup> => {
   });
   if (!c) return { state: 'none' };
   if (!c.isActive) return { state: 'inactive' };
-  // A private client has no portal account, whatever else is on file.
-  if (c.isPrivate) return { state: 'none' };
   // Portal sessions start from an email sign-in; a customer with no email on file has no portal access.
   if (!c.email) return { state: 'none' };
   markCustomerActor(c.organisationId);

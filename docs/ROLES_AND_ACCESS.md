@@ -281,14 +281,14 @@ numbered in their organisation, with no gaps: **P-0007**.
 
 | Who | What they see of a private customer |
 | --- | --- |
-| MD (`customer.private.view` and `customer.private.find`) | Everything: name, phone, address, plate and VIN; finds them in search, exports, analytics lists, bulk documents and the mail record picker; switches private reminders on or off. |
-| Administrator (`customer.private.view`) | Name, phone, address, plate and VIN when opening the customer or one of their records; does not find them in search, exports, analytics lists, bulk documents or the mail record picker. |
+| MD (`customer.private.view` and `customer.private.find`) | Everything: name, phone, address, plate and VIN; finds them in search, exports, analytics lists, bulk documents and the mail recipient and record pickers, the Job Card customer picker and the vehicle Owner field; switches private reminders on or off. |
+| Administrator (`customer.private.view`) | Name, phone, address, plate and VIN when opening the customer or one of their records; does not find them in search, exports, analytics lists, bulk documents or the mail recipient and record pickers, the Job Card customer picker and the vehicle Owner field. |
 | Everyone else | "Private client P-0007" instead of the name, the workshop number instead of the plate. Phone, email, address and VIN are not shown anywhere: no screen, print page, link, export, search result, notification, audit line or assistant answer. |
 
 - The masking is done where each screen gets its data (the display getters), and it fails closed: a record that does not say whether it is private is not shown.
 - Staff-facing stored text (notifications, history, audit labels) always uses the private label, whoever reads it later. Messages to the customer use their real name.
-- A private customer has no Client Portal account, no welcome email and is never in a broadcast. Service reminders go to them only when the MD switches private reminders on for that customer.
-- Marking a customer private switches their portal access off, ends their sessions and marks their vehicles private.
+- A private customer keeps their Client Portal (the account, the welcome email and sign-in work as for anyone, and they see their own name there). They are never in a broadcast. Service reminders go to them only when the MD switches private reminders on for that customer.
+- Marking a customer private changes who on the staff side sees them and marks their vehicles private. It does not change their portal access.
 
 **Vehicles with no plate** get the organisation's own number, from 1 and with no
 gap, such as **DPX-V-0012**. The prefix is a setting of the MD (Organisation, Vehicle

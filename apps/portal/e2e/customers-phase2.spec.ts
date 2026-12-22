@@ -160,7 +160,7 @@ test('the private tick is only for those who may see private customers; numbers 
     const name = i === 0 ? S.privateName : `Adebayo Second ${TAG}`;
     await fillCustomer(form, { name, phone: i === 0 ? S.privatePhone : '0800 000 0736', address: '9 Glover Road, Ikoyi', isPrivate: true });
     await register(form);
-    await page.waitForURL(/\/crm\/customers\/[^/?]+\?status=registered_private/);
+    await page.waitForURL(/\/crm\/customers\/[^/?]+\?status=registered_no_portal/);
     S.privateIds.push(new URL(page.url()).pathname.split('/').pop()!);
     // The Administrator sees the real name on the page.
     await expect(page.getByRole('heading', { name })).toBeVisible();

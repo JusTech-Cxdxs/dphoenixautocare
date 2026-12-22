@@ -90,14 +90,16 @@ test('private numbers and workshop numbers are one UPDATE ... RETURNING inside t
   assert.match(read('lib/actions/data-exchange.ts'), /nextWorkshopNumber\(tx, job\.organisationId\)/);
 });
 
-test('a private customer is never emailed a welcome, never in a broadcast, and reminded only when the MD says so', () => {
+test('a private customer keeps their Client Portal, is never in a broadcast, and is reminded only when the MD says so', () => {
   const access = read('lib/customer-access.ts');
-  assert.match(access, /customer\.isPrivate\) return \{ sent: false/);
-  assert.match(access, /customer\.isPrivate\) return \{ url: null/);
+  assert.doesNotMatch(access, /customer\.isPrivate\) return/, 'a private customer is not cut off from the portal or its set-password link');
+  assert.doesNotMatch(read('lib/register-customer.ts'), /portal: isPrivate/);
+  const setPrivate = read('lib/actions/crm.ts').split('export async function setCustomerPrivate')[1]!.split('export async function setPrivateReminders')[0]!;
+  assert.doesNotMatch(setPrivate, /isActive|customerSession|withdrawCustomerSetPasswordLinks/, 'marking private changes neither portal access nor sessions');
   const broadcast = read('lib/broadcast-delivery.ts');
   assert.equal((broadcast.match(/isPrivate: false/g) ?? []).length, 2, 'email and WhatsApp audiences both leave private customers out');
   assert.match(read('lib/service-reminders-core.ts'), /customer\.isPrivate && !vehicle\.customer\.privateReminders\) return;/);
-  assert.match(read('../website/lib/customer-portal/session.ts'), /isPrivate\) return \{ state: 'none' \}/);
+  assert.doesNotMatch(read('../website/lib/customer-portal/session.ts'), /c\.isPrivate\) return/);
 });
 
 test('search, exports, bulk documents, the record picker and the audit trail leave private customers out unless found', () => {
@@ -121,4 +123,22 @@ test('plate-less vehicles are numbered and the number is shown wherever the plat
   assert.match(read('lib/exports/kinds.ts'), /header: 'Plate'/);
   assert.match(read('app/(app)/organisation/page.tsx'), /data-testid="vehicle-prefix"/);
   assert.match(read('lib/actions/organisation.ts'), /updateVehicleNumberPrefix/);
+});
+
+test('every place that looks a customer up by name, phone or email for someone else leaves private customers out unless the person may find them', () => {
+  // Each of these lists, pickers and autocompletes must carry the find rule (withoutPrivateCustomers, or the isPrivate: false filter).
+  const guarded: [string, RegExp][] = [
+    ['lib/actions/mail.ts', /withoutPrivateCustomers\(\)/],            // the mail recipient picker
+    ['lib/actions/workshop.ts', /searchCustomers[\s\S]*withoutPrivateCustomers\(\)[\s\S]*listRecentCustomers[\s\S]*withoutPrivateCustomers\(\)/], // the Job Card and vehicle owner pickers
+    ['lib/actions/crm.ts', /searchCrmCustomers[\s\S]*isPrivate: false/], // the broadcast / CRM picker
+    ['lib/actions/data-requests.ts', /withoutPrivateCustomers\(\)/],    // the privacy desk's customer search
+    ['lib/actions/support.ts', /withoutPrivateCustomers\(\)/],          // a support request linked to a customer by id or email
+    ['lib/fleet-access.ts', /withoutPrivateCustomers\(\)[\s\S]*withoutPrivateCustomers\(\)/], // the fleet list and its names
+    ['lib/mail/refs.ts', /withoutPrivateCustomers\(\)/],
+    ['lib/record-resolver.ts', /withoutPrivateCustomers\(\)/],
+    ['lib/actions/search.ts', /hidePrivate/],
+    ['lib/broadcast-delivery.ts', /isPrivate: false/],
+  ];
+  for (const [file, rule] of guarded) assert.match(read(file), rule, `${file} leaves private customers out of its lookups`);
+  assert.doesNotMatch(read('lib/actions/workshop.ts').split('export async function searchCustomers')[1]!.split('export type CreateCustomerInput')[0]!, /canRevealPrivate/, 'the pickers use the find permission (the MD), not the view permission');
 });

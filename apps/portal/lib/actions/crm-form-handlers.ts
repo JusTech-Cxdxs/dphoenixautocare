@@ -31,7 +31,7 @@ export async function registerCustomerAction(_prev: CustomerFormState, f: FormDa
   let target = '';
   try {
     const r = await findOrCreateCustomer(customerInputFrom(values));
-    const status = r.wasExisting ? 'existing' : r.portal === 'private' ? 'registered_private' : r.portal === 'no_email' ? 'registered_no_portal' : r.welcomeEmailSent ? 'registered' : 'registered_no_email';
+    const status = r.wasExisting ? 'existing' : r.portal === 'no_email' ? 'registered_no_portal' : r.welcomeEmailSent ? 'registered' : 'registered_no_email';
     target = `${page(r.customer.id)}?status=${status}`;
   } catch (err) {
     return { error: friendlyError(err, 'Could not register the customer.', 'crm-form-handlers'), values };

@@ -419,8 +419,8 @@ const PICKER_SELECT = { id: true, title: true, fullName: true, isPrivate: true, 
  * Typeahead search for SearchableSelect. Separate from listCustomers(),
  * which serves the full table page. Queries the customers of the person's
  * own organisation and returns the top 20 matches; a blank query returns
- * nothing. A private customer is offered only to someone who may see them
- * (the MD and the Administrator), so a Job Card can still be opened for them.
+ * nothing. A private customer is offered only to someone who may FIND them
+ * (the MD): they are kept out of search for everyone else, the Administrator included.
  */
 export async function searchCustomers(query: string): Promise<CustomerSearchResult[]> {
   await requireUser();
@@ -431,7 +431,7 @@ export async function searchCustomers(query: string): Promise<CustomerSearchResu
   return prisma.customer.findMany({
     where: {
       ...(await orgWhere()),
-      ...((await canRevealPrivate()) ? {} : { isPrivate: false }),
+      ...(await withoutPrivateCustomers()),
       ...mine,
       OR: [
         { fullName: { contains: q, mode: 'insensitive' } },
@@ -451,7 +451,7 @@ export async function listRecentCustomers(): Promise<CustomerSearchResult[]> {
   await authorizeCustomerLookup('listRecentCustomers');
   const mine = (await onMyJobsOnly()) ?? {};
   return prisma.customer.findMany({
-    where: { ...(await orgWhere()), ...mine, ...((await canRevealPrivate()) ? {} : { isPrivate: false }) },
+    where: { ...(await orgWhere()), ...mine, ...(await withoutPrivateCustomers()) },
     orderBy: { createdAt: 'desc' },
     take: 8,
     select: PICKER_SELECT,

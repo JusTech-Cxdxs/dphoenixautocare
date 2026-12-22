@@ -578,8 +578,8 @@ export async function updateCustomer(input: UpdateCustomerInput): Promise<{ chan
 /**
  * Make a customer private (VIP) or ordinary again. Only people who may see private customers can
  * (the MD and the Administrator). A customer becoming private is numbered per organisation (P-0007,
- * kept if they are unticked and ticked again), signed out of the Client Portal for good, and their
- * vehicles are marked private with them. The history says so by number, never by name.
+ * kept if they are unticked and ticked again), and their vehicles are marked private with them.
+ * Their Client Portal access is not changed. The history says so by number, never by name.
  */
 export async function setCustomerPrivate(customerId: string, isPrivate: boolean): Promise<void> {
   await authorize('customer.private.view', undefined, 'setCustomerPrivate', 'Only the MD and the Administrator can mark a customer as private.');
@@ -593,15 +593,13 @@ export async function setCustomerPrivate(customerId: string, isPrivate: boolean)
       where: { id: c.id },
       data: {
         isPrivate, privateNumber: n, privateSetAt: new Date(), privateSetById: me.id,
-        // No Client Portal account for a private customer: signed out at once, and their access stays off.
-        ...(isPrivate ? { isActive: false, privateReminders: false } : { privateReminders: false }),
+        // Private changes who on the staff side sees the customer; their Client Portal access is not touched.
+        privateReminders: false,
       },
     });
     await tx.customerVehicle.updateMany({ where: { customerId: c.id }, data: { isPrivate } });
-    if (isPrivate) await tx.customerSession.deleteMany({ where: { customerId: c.id } });
     return n;
   });
-  if (isPrivate) await withdrawCustomerSetPasswordLinks(c.id);
   // The history names the customer by number only.
   await audit(me.id, c, isPrivate ? 'marked_private' : 'marked_not_private', { reference: number ? `P-${String(number).padStart(4, '0')}` : null });
 }

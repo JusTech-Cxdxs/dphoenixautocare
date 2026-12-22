@@ -10,6 +10,7 @@
  * own organisation; refused during an assisted session; every step audited,
  * each change of status set once (compare-and-set).
  */
+import { withoutPrivateCustomers } from '@/lib/private-customers';
 import { Prisma, prisma } from '@ejo/database';
 import { authorize, getPrincipal, myOrganisationId, refuseDuringAssist } from '@/lib/authz/server';
 import { checkVerifiedHow, isRequestKind, isVia, OPEN_STATUSES, requestNumber, type RequestKind } from '@/lib/privacy/requests';
@@ -56,7 +57,7 @@ export async function findCustomersForRequest(q: string): Promise<{ id: string; 
   const t = clean(q, 80);
   if (t.length < 2) return [];
   const rows = await prisma.customer.findMany({
-    where: { organisationId, OR: [{ fullName: { contains: t, mode: 'insensitive' } }, { phone: { contains: t.replace(/\s+/g, '') } }, { email: { contains: t, mode: 'insensitive' } }, { externalId: t.replace(/^0+(?=\d)/, '') }] },
+    where: { organisationId, ...(await withoutPrivateCustomers()), OR: [{ fullName: { contains: t, mode: 'insensitive' } }, { phone: { contains: t.replace(/\s+/g, '') } }, { email: { contains: t, mode: 'insensitive' } }, { externalId: t.replace(/^0+(?=\d)/, '') }] },
     orderBy: { fullName: 'asc' }, take: 10, select: { id: true, fullName: true, phone: true, email: true, externalId: true },
   });
   return rows.map((c) => ({ id: c.id, name: c.fullName, phone: c.phone, email: c.email, externalId: c.externalId }));

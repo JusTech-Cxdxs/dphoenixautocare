@@ -37,7 +37,7 @@ export type RegisterCustomerInput = {
 };
 
 /** What happened about the Client Portal: the welcome email is only ever sent for 'welcome'. */
-export type PortalOutcome = 'welcome' | 'no_email' | 'private' | 'existing';
+export type PortalOutcome = 'welcome' | 'no_email' | 'existing';
 
 export type RegisteredCustomer = {
   customer: Awaited<ReturnType<typeof prisma.customer.create>>;
@@ -110,7 +110,7 @@ export async function registerCustomerCore(actorId: string, input: RegisterCusto
       : { actor: 'staff', fullName: customer.fullName, title, email: customer.email, customerType: customer.customerType, phone, address, whatsappOptIn: input.whatsappOptIn === true, portal: email ? 'welcome' : 'no_email' },
   });
 
-  return { customer, wasExisting: false, portal: isPrivate ? 'private' : email ? 'welcome' : 'no_email' };
+  return { customer, wasExisting: false, portal: email ? 'welcome' : 'no_email' };
 }
 
 export type RegisterVehicleInput = {

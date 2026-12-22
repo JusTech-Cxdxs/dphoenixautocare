@@ -1,3 +1,4 @@
+import { canRevealPrivate, withoutPrivateCustomers } from '@/lib/private-customers';
 import { prisma } from '@ejo/database';
 import { loadFleetData, type FleetData } from '@/lib/fleet-server';
 import { fleetContactOf, fleetTotals, fleetVehicleRows, type FleetContact, type FleetTotals, type FleetVehicleRow } from '@/lib/fleet';
@@ -38,7 +39,7 @@ export async function listFleets(fence: Fence, reach: Reach, now: Date = new Dat
 /** The same, each fleet with what it was worked out from (its vehicles' rows and its jobs), for the lists behind the figures. */
 export async function listFleetsWithData(fence: Fence, reach: Reach, now: Date = new Date()): Promise<(FleetSummary & { data: FleetData })[]> {
   const companies = (await prisma.customer.findMany({
-    where: { ...fence, customerType: 'ORGANIZATION', vehicles: { some: {} } },
+    where: { ...fence, ...(await withoutPrivateCustomers()), customerType: 'ORGANIZATION', vehicles: { some: {} } },
     orderBy: { fullName: 'asc' },
     take: 500,
     select: COMPANY_SELECT,
@@ -59,7 +60,7 @@ export async function listFleetsWithData(fence: Fence, reach: Reach, now: Date =
 /** The names of the fleets listFleets reads (the same companies), for a company filter. Nothing else is read. */
 export async function listFleetNames(fence: Fence): Promise<{ id: string; name: string }[]> {
   const companies = await prisma.customer.findMany({
-    where: { ...fence, customerType: 'ORGANIZATION', vehicles: { some: {} } },
+    where: { ...fence, ...(await withoutPrivateCustomers()), customerType: 'ORGANIZATION', vehicles: { some: {} } },
     orderBy: { fullName: 'asc' },
     take: 500,
     select: { id: true, fullName: true, customerCompany: { select: { companyName: true } } },
@@ -74,7 +75,7 @@ export type FleetOpened = FleetSummary & { data: FleetData; organisationId: stri
 /** One fleet, or null when it is not a client company the person can see. */
 export async function openFleet(customerId: string, fence: Fence, reach: Reach, now: Date = new Date()): Promise<FleetOpened | null> {
   if (!customerId) return null;
-  const c = (await prisma.customer.findFirst({ where: { id: customerId, ...fence, customerType: 'ORGANIZATION' }, select: COMPANY_SELECT })) as Company | null;
+  const c = (await prisma.customer.findFirst({ where: { id: customerId, ...fence, ...((await canRevealPrivate()) ? {} : { isPrivate: false }), customerType: 'ORGANIZATION' }, select: COMPANY_SELECT })) as Company | null;
   if (!c) return null;
   const data = (await loadFleetData([c.id], c.organisationId, reach)).get(c.id)!;
   return {
