@@ -309,7 +309,12 @@ test('the Owner / MD sets how the workshop runs; the Front Desk cannot open the 
   const rules = page.locator('#how-the-workshop-runs');
   await expect(rules.getByLabel('The MD approves every estimate')).not.toBeChecked();
   await expect(rules.getByLabel('Front Desk sees money totals')).toBeChecked();
-  await rules.getByLabel('Front Desk sees money totals').uncheck();
+  // A click made while the page is still starting up can be lost (the box springs back): untick until it stays unticked.
+  const money = rules.getByLabel('Front Desk sees money totals');
+  await expect(async () => {
+    if (await money.isChecked()) await money.uncheck({ timeout: 5_000 });
+    await expect(money).not.toBeChecked({ timeout: 2_000 });
+  }).toPass({ timeout: 45_000 });
   await rules.getByRole('button', { name: 'Save' }).click();
   await waitOutcome(page, /status=rules-updated/);
   expect((await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { frontDeskSeesMoney: true } })).frontDeskSeesMoney).toBe(false);
