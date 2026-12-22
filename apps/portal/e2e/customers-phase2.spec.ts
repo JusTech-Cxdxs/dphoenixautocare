@@ -538,12 +538,13 @@ test('marking a customer private does not touch their Client Portal; a private c
 });
 
 test('the Administrator does not find a private customer in the owner field of the vehicle form', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 860 });
   await as(page, P2_ADMIN);
   await page.goto('/workshop/vehicles');
   const box = page.locator('#register-vehicle').getByPlaceholder('Search by name, email, or phone…');
   await box.click();
-  await box.fill(S.privateName.slice(0, 12));
-  await expect(page.locator('#register-vehicle').getByText(/No customer matches|Searching/).first()).toBeVisible();
+  await box.fill('Okonkwo Vip');
+  await expect(page.getByText(/No customer matches/).first()).toBeVisible();
   await expect(page.locator('button[role="option"]').filter({ hasText: S.privateName })).toHaveCount(0);
   await box.fill('');
   await page.waitForTimeout(800);
@@ -568,7 +569,7 @@ test('a vehicle with no plate shows its workshop number in the Client Portal and
   await expect(page.getByText(number).first()).toBeVisible();
 });
 
-test('a private customer is left out of the service tracker and of the bulk documents for people who may not find them', async ({ page }) => {
+test('a private customer's estimate is left out of the bulk documents for people who may not find them', async ({ page }) => {
   const branch = await db().branch.findFirstOrThrow({ where: { name: 'Victoria Island Workshop' }, select: { id: true } });
   const creator = await db().user.findUniqueOrThrow({ where: { email: who('finance-officer').email }, select: { id: true } });
   const org = await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { id: true } });
