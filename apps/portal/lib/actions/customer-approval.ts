@@ -24,6 +24,7 @@ import { whatsAppToCustomer, customerWhatsAppRefusal } from '@/lib/whatsapp/send
 import { whatsAppEstimate } from '@/lib/whatsapp/documents';
 import { jobRecord, vehicleText } from '@/lib/whatsapp/words';
 import { requireUser, currentUserIsMasterAdmin } from './workshop';
+import { agreedTermsVersion } from '@/lib/document-terms';
 
 /**
  * The customer's answer to a Job Card estimate, taken by staff: "Customer
@@ -98,15 +99,17 @@ export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith
   const extra = note?.replace(/\r\n?/g, '\n').trim().slice(0, 500) || null;
   const estimateId = jc.estimate.id;
 
-  const { workStarted, firstStart, repeat } = await prisma.$transaction(async (tx) => {
+  const recorded = await prisma.$transaction(async (tx): Promise<{ workStarted: boolean; firstStart: boolean; repeat: boolean; termsVersion?: number | null }> => {
     // Under the Job Card's lock, like a payment: the deposit and the answer are decided together.
     await lockExisting(tx, 'jobCard', [jobCardId], 'This Job Card no longer exists — refresh the page.');
     // No work start recorded before: the customer hears "work has started" (once per job).
     const before = await tx.jobCard.findUnique({ where: { id: jobCardId }, select: { workStartedAt: true } });
+    // Phase 3: the record notes the Terms version the customer agreed to.
+    const termsVersion = await agreedTermsVersion(estimateId, tx);
     const won = await tx.estimate.updateMany({
       where: { id: estimateId, status: 'MANAGER_APPROVED', customerApprovedAt: null },
       data: {
-        customerApprovedAt: new Date(), customerApprovedVia: via, customerApprovedByStaffId: user.id,
+        customerApprovedAt: new Date(), customerApprovedVia: via, customerApprovedByStaffId: user.id, customerApprovedTermsVersion: termsVersion,
         customerApprovalNote: [`Spoke with ${who}.`, extra].filter(Boolean).join(' '),
         customerDeclinedAt: null, customerDeclineNote: null,
       },
@@ -122,11 +125,12 @@ export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith
     claimed(won, 'The customer has just approved this estimate another way — refresh the page.');
     await revokeApprovalLinks(tx, estimateId);
     const started = await startWorkIfReady(tx, jobCardId);
-    return { workStarted: started, firstStart: started && !before?.workStartedAt, repeat: false };
+    return { workStarted: started, firstStart: started && !before?.workStartedAt, repeat: false, termsVersion };
   });
+  const { workStarted, firstStart, repeat } = recorded;
   if (repeat) return { workStarted };
 
-  await writeAuditLog({ userId: user.id, action: 'estimate.customer_approved', entityType: 'JobCard', entityId: jobCardId, metadata: { via, spokeWith: who, note: extra ?? undefined, workStarted } });
+  await writeAuditLog({ userId: user.id, action: 'estimate.customer_approved', entityType: 'JobCard', entityId: jobCardId, metadata: { via, spokeWith: who, note: extra ?? undefined, workStarted, termsVersion: recorded.termsVersion ?? undefined } });
   if (workStarted) await writeAuditLog({ userId: user.id, action: 'job_card.status_updated', entityType: 'JobCard', entityId: jobCardId, metadata: { from: 'AWAITING_CUSTOMER_APPROVAL', to: 'IN_PROGRESS', reason: `The customer approved ${how}` } });
   // The work started at once: the customer hears it, as when a colleague starts it.
   if (firstStart) tellCustomerWorkStartedLater(jobCardId);

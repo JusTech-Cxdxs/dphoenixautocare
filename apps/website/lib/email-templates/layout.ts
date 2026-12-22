@@ -1,3 +1,4 @@
+import { TERMS_AGREE_LINE, hasPrintableTerms, type DocumentTerms } from '@ejo/utils/document-terms';
 import { salutation } from '@ejo/utils/customer-name';
 /**
  * The one email layout every message from EJO 100 is built on. The website
@@ -241,6 +242,26 @@ export function list(items: HtmlValue[], ordered = false): SafeHtml {
   if (!kept.length) return raw('');
   const tag = raw(ordered ? 'ol' : 'ul');
   return html`<${tag} class="ejo-body" style="margin: 0 0 18px 0; padding: 0 0 0 22px; font-family: ${raw(EMAIL_FONT)}; font-size: 14px; line-height: 1.6; color: ${raw(C.body)};">${kept.map((i) => html`<li style="margin: 0 0 6px 0;">${i}</li>`)}</${tag}>`;
+}
+
+/**
+ * Phase 3: the Terms and Conditions at the foot of a customer email: the
+ * version the document was issued with (lib/document-terms), its numbered
+ * points, the notes, the tagline and the closing message, each only when
+ * set. With `agreeLine` (estimates and invoices) it opens with "By approving
+ * you agree to our Terms and Conditions". Nothing at all when the document
+ * has no version or the version is empty.
+ */
+export function termsSection(t: DocumentTerms | null | undefined, opts: { agreeLine?: boolean } = {}): SafeHtml {
+  if (!hasPrintableTerms(t)) return raw('');
+  return html`
+    ${opts.agreeLine && t.terms.length ? callout(html`${strong(TERMS_AGREE_LINE)} The Terms are below.`, 'neutral') : ''}
+    ${t.terms.length ? sectionTitle(`Terms and Conditions (version ${t.version})`) : ''}
+    ${t.terms.length ? list(t.terms, true) : ''}
+    ${t.notes.length ? sectionTitle('Notes') : ''}
+    ${t.notes.length ? list(t.notes) : ''}
+    ${t.tagline ? para(html`<em>${t.tagline}</em>`, 'small') : ''}
+    ${t.closing ? para(strong(t.closing)) : ''}`;
 }
 
 /** An inline link. */

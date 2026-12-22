@@ -6,6 +6,7 @@ import { saveCheckInAction, type CheckInFormState } from '@/lib/actions/check-in
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { SubmitButton } from '@/components/SubmitButton';
 import { PhotoButton } from '@/components/JobCardPhotos';
+import { CheckInTicks } from '@/components/CheckInTicks';
 
 /** The request did not reach the server: nothing was saved or sent. */
 const notSent = (why: NoAnswer): CheckInFormState => ({ error: noAnswerWords(why), saved: false });
@@ -24,6 +25,8 @@ export type CheckInFormValues = {
   serviceRequested: string;
   observations: string;
   inventory: Record<string, { state: InventoryState; note: string | null }>;
+  /** Phase 3: the check-in tick boxes (Organisation → Documents), ticked with the customer present. */
+  ticks: { position: number; text: string; required: boolean; ticked: boolean; tickedByName: string | null; tickedByCustomer: boolean }[];
 };
 
 const input = 'min-h-11 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
@@ -56,6 +59,7 @@ export function CheckInForm({ jobCardId, values, photoCounts, photosReady }: { j
   const [serviceRequested, setServiceRequested] = useState(values.serviceRequested);
   const [observations, setObservations] = useState(values.observations);
   const [inventory, setInventory] = useState(values.inventory);
+  const [ticked, setTicked] = useState<number[]>(values.ticks.filter((t) => t.ticked).map((t) => t.position));
 
   const setItem = (code: string, s: InventoryState) => setInventory((cur) => ({ ...cur, [code]: { state: s, note: cur[code]?.note ?? null } }));
   const setNote = (code: string, note: string) => setInventory((cur) => ({ ...cur, [code]: { state: cur[code]?.state ?? 'MISSING', note } }));
@@ -78,6 +82,7 @@ export function CheckInForm({ jobCardId, values, photoCounts, photosReady }: { j
     serviceRequested,
     observations,
     inventory: Object.entries(inventory).map(([code, a]) => ({ code, state: a.state, note: a.note })),
+    ticks: ticked,
   });
 
   return (
@@ -237,9 +242,12 @@ export function CheckInForm({ jobCardId, values, photoCounts, photosReady }: { j
           </div>
         </section>
 
+        {values.ticks.length ? <CheckInTicks boxes={values.ticks} ticked={ticked} onChange={setTicked} /> : null}
+
         {state.error ? <FormFeedbackBanner kind="error" message={state.error} /> : null}
         {state.saved && !state.error ? <FormFeedbackBanner kind="success" message="Job Order saved. Take the photos, then the customer signs below." /> : null}
-        <div className="sticky bottom-0 z-10 -mx-1 bg-[var(--ejo-bg)]/95 px-1 py-3 backdrop-blur">
+        {/* In the page's flow, never floating over the fields (it hid them on phones). */}
+        <div className="pt-1" data-testid="check-in-save-bar">
           <SubmitButton label="Save the Job Order" pendingLabel="Saving…" className="min-h-12 w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 text-sm font-semibold text-white sm:w-auto" />
         </div>
       </form>

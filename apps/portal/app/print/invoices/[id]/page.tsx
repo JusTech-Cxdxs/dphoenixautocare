@@ -10,6 +10,8 @@ import { CUSTOMER_COVER_LABEL, isCustomerLine, type BillTo } from '@/lib/estimat
 import { vatLabel } from '@/lib/pdf/document-props';
 import { bankDetailsFor } from '@/lib/workshop-core';
 import { DocumentHeader, DocumentFooter } from '@/components/print/DocumentHeader';
+import { DocumentTermsBlock } from '@/components/print/DocumentTerms';
+import { termsForVersion } from '@/lib/document-terms';
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { pluralizeWord } from '@/lib/utils/pluralize';
 import { orNotFound } from '@/lib/or-not-found';
@@ -149,6 +151,7 @@ export default async function PrintInvoicePage({ params }: { params: Promise<{ i
         <div style={{ fontSize: '10px', color: '#94A3B8', marginTop: '6px' }}>Issued by {inv.issuedBy.fullName} on {invoiceDate(inv.issuedAt)}.</div>
       </div>
 
+      <DocumentTermsBlock terms={await termsForVersion(inv.organisationId, inv.termsVersion)} agreeLine />
       <DocumentFooter organisation={inv.organisation} />
     </div>
   );

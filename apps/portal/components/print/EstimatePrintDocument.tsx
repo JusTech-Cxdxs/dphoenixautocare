@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { DocumentHeader, SignatureBlock, DocumentFooter } from '@/components/print/DocumentHeader';
+import { DocumentTermsBlock } from '@/components/print/DocumentTerms';
+import type { DocumentTerms } from '@ejo/utils/document-terms';
 import { humanizeAction } from '@/lib/humanize-action';
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { pluralize, pluralizeWord } from '@/lib/utils/pluralize';
@@ -207,6 +209,7 @@ export function EstimatePrintDocument({
   paymentReference,
   billing,
   proforma = false,
+  terms = null,
 }: {
   isOrgCopy: boolean;
   organisation: OrganisationInfo;
@@ -239,6 +242,8 @@ export function EstimatePrintDocument({
   billing?: EstimatePrintBilling;
   /** Stage 4: the fleet customer's proforma invoice, from the approved estimate (customer copy only). */
   proforma?: boolean;
+  /** Phase 3: the Terms of the version the estimate was issued with (none: nothing prints). */
+  terms?: DocumentTerms | null;
 }) {
   const charged = (l: EstimatePrintLine) => !l.billTo || l.billTo === 'CUSTOMER';
   const total = billing ? billing.total : lines.reduce((sum, l) => sum + (l.amount ?? 0), 0);
@@ -540,6 +545,7 @@ export function EstimatePrintDocument({
         collectorName={null}
       />
 
+      <DocumentTermsBlock terms={terms} agreeLine />
       <DocumentFooter organisation={organisation} />
     </div>
   );

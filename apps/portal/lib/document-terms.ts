@@ -57,3 +57,27 @@ export async function jobCardTicks(jobCardId: string, db: Db = prisma): Promise<
     select: { position: true, text: true, required: true, version: true, tickedAt: true, tickedByName: true, tickedByCustomer: true },
   });
 }
+
+/**
+ * The Terms version a customer agrees to when their approval of an estimate is recorded (by them, or by a
+ * colleague for them): the version the estimate was issued with, else (an estimate sent before the Terms
+ * existed) the one in force now. Null while there are no Terms at all.
+ */
+export async function agreedTermsVersion(estimateId: string, db: Db = prisma): Promise<number | null> {
+  const e = await db.estimate.findUnique({ where: { id: estimateId }, select: { termsVersion: true, jobCard: { select: { branch: { select: { businessUnit: { select: { organisation: { select: { documentSettingsVersion: true } } } } } } } } } });
+  if (!e) return null;
+  const now = e.jobCard.branch.businessUnit.organisation.documentSettingsVersion;
+  return e.termsVersion ?? (now > 0 ? now : null);
+}
+
+/** The Terms an estimate was issued with (sent to the customer); none before it was sent or before the Terms existed. */
+export async function termsOfEstimate(estimateId: string, db: Db = prisma): Promise<DocumentTerms | null> {
+  const e = await db.estimate.findUnique({ where: { id: estimateId }, select: { termsVersion: true, jobCard: { select: { branch: { select: { businessUnit: { select: { organisationId: true } } } } } } } });
+  return e ? termsForVersion(e.jobCard.branch.businessUnit.organisationId, e.termsVersion, db) : null;
+}
+
+/** The Terms a receipt (one payment) was issued with. */
+export async function termsOfPayment(paymentId: string, db: Db = prisma): Promise<DocumentTerms | null> {
+  const p = await db.payment.findUnique({ where: { id: paymentId }, select: { termsVersion: true, jobCard: { select: { branch: { select: { businessUnit: { select: { organisationId: true } } } } } } } });
+  return p?.jobCard ? termsForVersion(p.jobCard.branch.businessUnit.organisationId, p.termsVersion, db) : null;
+}

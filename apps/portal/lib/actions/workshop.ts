@@ -79,6 +79,7 @@ import { renderTechnicianResponseEmail } from '@/lib/email-templates/technician-
 import { renderEstimateSubmittedEmail } from '@/lib/email-templates/estimate-submitted-for-validation';
 import { renderEstimateReadyForManagerEmail } from '@/lib/email-templates/estimate-ready-for-manager';
 import { renderCustomerEstimateApprovedEmail } from '@/lib/email-templates/customer-estimate-approved';
+import { currentTermsVersion, organisationOfJobCard, termsForVersion, termsOfPayment } from '@/lib/document-terms';
 import { renderEstimateReadyForCustomerNotificationEmail } from '@/lib/email-templates/estimate-ready-for-customer-notification';
 import { renderEstimateNudgeEmail } from '@/lib/email-templates/estimate-nudge';
 import { renderPaymentRecordedUpdateEmail } from '@/lib/email-templates/payment-recorded-update';
@@ -3457,12 +3458,14 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
     throw new WorkshopActionError('The customer has already been notified about this estimate.');
   }
 
+  // Phase 3: the estimate is issued to the customer with the Terms in force now (a reprint shows this version).
+  const termsVersion = await currentTermsVersion(estimate.jobCard.branch.businessUnit.organisationId);
   await prisma.$transaction(async (tx) => {
     // Exactly once: a second click (or a second person) finds it already
     // notified and stops, so the customer never gets the estimate twice.
     claimed(await tx.estimate.updateMany({
       where: { id: estimate.id, status: 'MANAGER_APPROVED', customerNotifiedAt: null },
-      data: { customerNotifiedAt: new Date(), customerNotifiedById: user.id },
+      data: { customerNotifiedAt: new Date(), customerNotifiedById: user.id, termsVersion },
     }), 'The customer was just notified about this estimate by someone else — refresh the page.');
     // Notifying the customer moves the Job Card to awaiting approval, unless it
     // was cancelled or finished meanwhile.
@@ -3550,6 +3553,7 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
         logoUrl: `${websiteUrl}/images/logo/email-logo.png`,
         companyName: estimate.jobCard.branch.businessUnit.organisation.name,
         branchName: estimate.jobCard.branch.name,
+        terms: await termsForVersion(estimate.jobCard.branch.businessUnit.organisationId, termsVersion),
       }),
       await (async () => {
         // PDF attachment: lib/document-pdfs estimatePdfFor, the one drawing of
@@ -3743,6 +3747,8 @@ export async function recordPayment(
   // payments as they are now, so two payments can never both fit into the
   // same remaining balance. The receipt number is given in the same step
   // (two cashiers at the same instant: the second simply gets the next one).
+  // Phase 3: the receipt is issued with the Terms in force now.
+  const termsVersion = await currentTermsVersion(await organisationOfJobCard(jobCardId));
   const settled = await retryOnNumberClash('receiptNumber', () => prisma.$transaction(async (tx) => {
     await lockExisting(tx, 'jobCard', [jobCardId], 'This Job Card no longer exists — refresh the page.');
     // The same form, resent while the first was still saving: already recorded.
@@ -3780,13 +3786,16 @@ export async function recordPayment(
         notes: notes?.trim() || null,
         recordedById: user.id,
         receiptNumber,
+        termsVersion,
       },
       select: { id: true, receiptNumber: true },
     });
     if (approvesNow) {
+      // The approval notes the Terms version the customer agreed to (the estimate's, else the one in force).
+      const agreed = (await tx.estimate.findUnique({ where: { id: now.estimate!.id }, select: { termsVersion: true } }))?.termsVersion ?? termsVersion;
       claimed(await tx.estimate.updateMany({
         where: { id: now.estimate!.id, customerApprovedAt: null },
-        data: { customerApprovedAt: new Date(), customerApprovedVia: 'DEPOSIT', customerDeclinedAt: null, customerDeclineNote: null },
+        data: { customerApprovedAt: new Date(), customerApprovedVia: 'DEPOSIT', customerDeclinedAt: null, customerDeclineNote: null, customerApprovedTermsVersion: agreed },
       }));
       await revokeApprovalLinks(tx, now.estimate!.id);
     }
@@ -3982,6 +3991,7 @@ export async function recordPayment(
         logoUrl: `${websiteUrl}/images/logo/email-logo.png`,
         companyName: orgContext.companyName,
         branchName: orgContext.branchName,
+        terms: await termsOfPayment(settled.paymentId),
       }),
     );
   } catch (err) {

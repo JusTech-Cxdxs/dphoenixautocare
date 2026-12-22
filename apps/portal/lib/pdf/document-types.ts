@@ -1,3 +1,5 @@
+import type { DocumentTerms } from '@ejo/utils/document-terms';
+
 /**
  * The contents of each customer PDF, as types (no JSX here, so plain modules
  * and the unit tests can use them). The documents themselves are drawn in
@@ -73,6 +75,8 @@ export type EstimatePdfProps = {
   approvalBox?: { eyebrow: string; note: string } | null;
   /** Stage 4: false when nothing is owed on the job: "How to pay" is left out. Default shown. */
   showPayment?: boolean;
+  /** Phase 3: the Terms and Conditions of the version the document was issued with (null: none print). */
+  terms?: DocumentTerms | null;
 };
 
 export type InspectionPdfItem = {
@@ -168,6 +172,8 @@ export type InvoicePdfProps = {
   groupRows?: { label: string; amount: string }[];
   /** Stage 4: the optional workmanship warranty line (a setting, off by default). */
   warrantyText?: string | null;
+  /** Phase 3: the Terms and Conditions of the version the document was issued with (null: none print). */
+  terms?: DocumentTerms | null;
 };
 
 export type ReceiptPdfProps = {
@@ -198,4 +204,6 @@ export type ReceiptPdfProps = {
   statusLabel: string;
   /** "Thank you for choosing <the organisation>." */
   closing: string;
+  /** Phase 3: the Terms and Conditions of the version the document was issued with (null: none print). */
+  terms?: DocumentTerms | null;
 };

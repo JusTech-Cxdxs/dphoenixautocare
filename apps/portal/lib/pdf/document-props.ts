@@ -16,6 +16,7 @@ import { groupBySection, hasSections } from '@ejo/utils/estimate-sections';
 import { CUSTOMER_COVER_LABEL, billingTotals, coveredLabel, depositOf, depositPercentOf, isCustomerLine, type BillTo, type VatSetting } from '../estimate-billing';
 import { pluralizeWord } from '../utils/pluralize';
 import type { EstimatePdfProps, InspectionPdfProps, InvoicePdfProps, ReceiptPdfProps } from './document-types';
+import type { DocumentTerms } from '@ejo/utils/document-terms';
 
 export type Letterhead = Pick<EstimatePdfProps, 'organisation' | 'branch' | 'logoUrl'>;
 export type Bank = { bankName: string; accountName: string; accountNumber: string };
@@ -121,6 +122,8 @@ export function jobEstimatePdfProps(p: {
   letterhead: Letterhead; bank: Bank; jobNumber: string; customer: Customer; vehicle: Vehicle; lineItems: JobEstimateLine[]; billing?: JobEstimateBilling; answer?: EstimateAnswerState | null;
   /** What is still owed on the job today (lib/receipt-money); 0 hides "How to pay". Absent: shown. */
   owed?: number | null;
+  /** Phase 3: the Terms of the version the estimate was issued with (none: nothing prints). */
+  terms?: DocumentTerms | null;
 }): EstimatePdfProps {
   const t = jobEstimateTotals(p.lineItems, p.billing);
   const approval = estimateApprovalBox(p.answer);
@@ -164,6 +167,7 @@ export function jobEstimatePdfProps(p: {
     ...p.bank,
     // Payment reference: number, vehicle, plate.
     paymentRemarkSuggestion: [p.jobNumber, vehicleDescription, p.vehicle.plateNumber ?? p.vehicle.workshopNumber].filter(Boolean).join(' '),
+    terms: p.terms ?? null,
   };
 }
 
@@ -283,6 +287,8 @@ export function invoicePdfProps(p: {
   warrantyText?: string | null;
   /** Stage 4: a proforma (fleet customers, from the approved estimate): marked "Proforma: not a tax invoice". */
   proforma?: boolean;
+  /** Phase 3: the Terms of the version the invoice was issued with (none: nothing prints). */
+  terms?: DocumentTerms | null;
 }): InvoicePdfProps {
   const total = money(p.figures.total);
   const vatRate = Number(p.figures.vatRate ?? 0);
@@ -331,6 +337,7 @@ export function invoicePdfProps(p: {
     ...p.bank,
     paymentRemarkSuggestion: [p.invoiceNumber, p.jobNumber, p.vehicle.plateNumber ?? p.vehicle.workshopNumber].filter(Boolean).join(' '),
     closing: `Thank you for choosing ${p.letterhead.organisation.name}.`,
+    terms: p.terms ?? null,
   };
 }
 
@@ -358,6 +365,8 @@ export function receiptPdfProps(p: {
   totalLabel?: string;
   /** Stage 4: credit notes approved by the time of this payment (lib/receipt-money), each its own line. */
   credits?: { number: string; amount: number }[];
+  /** Phase 3: the Terms of the version the receipt was issued with (none: nothing prints). */
+  terms?: DocumentTerms | null;
 }): ReceiptPdfProps {
   const total = money(p.total);
   const paid = money(p.paidToDate);
@@ -383,5 +392,6 @@ export function receiptPdfProps(p: {
     balanceAfter: nairaForPdf(balance),
     statusLabel: balance > 0 ? 'Part payment' : 'Paid in full',
     closing: `Thank you for choosing ${p.letterhead.organisation.name}.`,
+    terms: p.terms ?? null,
   };
 }

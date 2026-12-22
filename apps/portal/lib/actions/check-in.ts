@@ -9,6 +9,8 @@ import { checkInventory, cleanWarningLights, isFuelLevel, type InventoryAnswer, 
 import { cleanColour } from '@/lib/vehicle-colours';
 import { canRevealPrivate, presentPrivate } from '@/lib/private-customers';
 import { hasEmail } from '@/lib/customer-email';
+import { currentTermsVersion, organisationOfJobCard } from '@/lib/document-terms';
+import { planTicks, tickBoxesFor, tickedPositions, writeTicks, type TickBox } from '@/lib/check-in/ticks';
 
 /**
  * The check-in Job Order (their paper form, page 1) on a Job Card: the
@@ -50,6 +52,11 @@ export type CheckInView = {
   hasConsultantSignature: boolean;
   completedAt: Date | null;
   summarySentAt: Date | null;
+  /** Phase 3: the tick boxes (the Job Card's own once checked in, else the organisation's current list, none ticked). */
+  ticks: TickBox[];
+  /** Phase 3: the Terms of the version the Job Order was issued with (none for one saved before the Terms). */
+  termsVersion: number | null;
+  organisationId: string | null;
 };
 
 /** The Job Order as it stands (empty fields where nothing is recorded yet). */
@@ -60,10 +67,11 @@ export async function getCheckIn(jobCardId: string): Promise<CheckInView | null>
     where: { id: jobCardId },
     select: {
       id: true, jobNumber: true, status: true, mileageAtCheckIn: true,
+      branch: { select: { businessUnit: { select: { organisationId: true } } } },
       customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true, address: true, email: true, phone: true, altPhone: true } },
       vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, plateNumber: true, make: true, model: true, year: true, chassisNumber: true, colour: true, engineCapacity: true } },
       complaints: { orderBy: { sequenceNumber: 'asc' }, select: { description: true } },
-      checkIn: { select: { fuelLevel: true, warningLights: true, warningOther: true, serviceRequested: true, observations: true, customerSignedName: true, customerSignedAt: true, consultantSignedAt: true, completedAt: true, summarySentAt: true, consultant: { select: { id: true, fullName: true } } } },
+      checkIn: { select: { fuelLevel: true, warningLights: true, warningOther: true, serviceRequested: true, observations: true, customerSignedName: true, customerSignedAt: true, consultantSignedAt: true, completedAt: true, summarySentAt: true, termsVersion: true, consultant: { select: { id: true, fullName: true } } } },
       inventoryItems: { where: { phase: 'CHECK_IN' }, select: { code: true, state: true, note: true } },
     },
   });
@@ -86,6 +94,9 @@ export async function getCheckIn(jobCardId: string): Promise<CheckInView | null>
     consultant: c?.consultant ?? null, consultantSignedAt: c?.consultantSignedAt ?? null, hasConsultantSignature: Boolean(signed?.consultantSignature),
     customerSignature: pngUrl(signed?.customerSignature), consultantSignature: pngUrl(signed?.consultantSignature),
     completedAt: c?.completedAt ?? null, summarySentAt: c?.summarySentAt ?? null,
+    ticks: (await tickBoxesFor(j.id, j.branch.businessUnit.organisationId)).boxes,
+    termsVersion: c?.termsVersion ?? null,
+    organisationId: j.branch.businessUnit.organisationId,
   };
 }
 
@@ -98,6 +109,8 @@ export type CheckInInput = {
   serviceRequested?: string;
   observations?: string;
   inventory: InventoryAnswer[];
+  /** Phase 3: the check-in tick boxes ticked with the customer present (their positions). */
+  ticks?: number[];
 };
 
 /** Who fills in the Job Order: Front Desk (who opens Job Cards) or the MD, on this job's branch. */
@@ -116,6 +129,11 @@ export async function saveCheckIn(jobCardId: string, input: CheckInInput): Promi
   const inv = checkInventory(input.inventory);
   if (!inv.ok) throw new CheckInError(inv.message);
   if (input.fuelLevel && !isFuelLevel(input.fuelLevel)) throw new CheckInError('Choose the fuel level: Full, ¾, ½, ¼ or Empty.');
+  // Phase 3: every required tick box is ticked before anything is saved (the server's own check).
+  const organisationId = await organisationOfJobCard(jobCardId);
+  const ticks = await planTicks(jobCardId, organisationId, tickedPositions(input.ticks));
+  if (!ticks.ok) throw new CheckInError(ticks.message);
+  const [termsVersion, me] = await Promise.all([currentTermsVersion(organisationId), prisma.user.findUnique({ where: { id: user.id }, select: { fullName: true } })]);
 
   // The vehicle's details as on the Job Order.
   const yearRaw = clean(input.vehicle.year, 4);
@@ -173,13 +191,15 @@ export async function saveCheckIn(jobCardId: string, input: CheckInInput): Promi
       serviceRequested: cleanBlock(input.serviceRequested, 1000),
       observations: cleanBlock(input.observations, 2000),
     };
-    await tx.jobCardCheckIn.upsert({ where: { jobCardId }, create: { jobCardId, ...data }, update: data });
+    // Phase 3: the Job Order is issued with the Terms in force when it is first saved (a reprint shows that version).
+    await tx.jobCardCheckIn.upsert({ where: { jobCardId }, create: { jobCardId, ...data, termsVersion }, update: data });
+    await writeTicks(tx, { jobCardId, ...ticks.plan }, { id: user.id, name: me?.fullName ?? 'Staff' });
     // The inventory: one row per item answered (replacing the earlier answers at check-in).
     await tx.jobCardInventoryItem.deleteMany({ where: { jobCardId, phase: 'CHECK_IN' } });
     await tx.jobCardInventoryItem.createMany({ data: inv.answers.map((a) => ({ jobCardId, phase: 'CHECK_IN', code: a.code, state: a.state, note: a.note ?? null, checkedById: user.id })) });
   });
   const notPresent = inv.answers.filter((a) => a.state !== 'PRESENT').map((a) => `${a.code}: ${a.state}`);
-  await writeAuditLog({ userId: user.id, action: 'job_card.check_in_saved', entityType: 'JobCard', entityId: jobCardId, metadata: { jobNumber: job.jobNumber, fuelLevel: input.fuelLevel || null, warningLights: cleanWarningLights(input.warningLights), notPresent } });
+  await writeAuditLog({ userId: user.id, action: 'job_card.check_in_saved', entityType: 'JobCard', entityId: jobCardId, metadata: { jobNumber: job.jobNumber, fuelLevel: input.fuelLevel || null, warningLights: cleanWarningLights(input.warningLights), notPresent, ticked: ticks.plan.boxes.filter((b) => ticks.plan.ticked.has(b.position)).map((b) => b.text) } });
   revalidatePath(`/workshop/job-cards/${jobCardId}`);
   revalidatePath(`/workshop/job-cards/${jobCardId}/check-in`);
 }

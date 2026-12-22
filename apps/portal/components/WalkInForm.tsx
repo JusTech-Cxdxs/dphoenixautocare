@@ -5,6 +5,7 @@ import { findWalkInCustomers, walkInAction } from '@/lib/actions/walk-in';
 import { WALK_IN_EMPTY, type WalkInCustomerHit, type WalkInFormState } from '@/lib/walk-in-state';
 import { listEligibleSupervisorsForVehicleType, type EligibleSupervisor } from '@/lib/actions/workshop';
 import { SubmitButton } from '@/components/SubmitButton';
+import { CheckInTicks } from '@/components/CheckInTicks';
 import { FormPendingOverlay } from '@/components/FormPendingOverlay';
 import { CustomerFields } from '@/components/crm/CustomerFields';
 import { VehicleMakeModelPicker } from '@/components/VehicleMakeModelPicker';
@@ -21,7 +22,10 @@ const PILL = 'relative flex min-h-11 cursor-pointer items-center justify-center 
  * colour, plate or "no plate") and the complaints on one screen. If a step after the customer fails, the
  * earlier steps stay saved (the ids ride along in hidden fields) and the message says so.
  */
-export function WalkInForm({ canPrivate, runsAlone, staff, colour }: { canPrivate: boolean; runsAlone: boolean; staff: { id: string; fullName: string; department: string | null; jobTitle: string | null }[]; colour: ReactNode }) {
+export function WalkInForm({ canPrivate, runsAlone, staff, colour, ticks = [] }: { canPrivate: boolean; runsAlone: boolean; staff: { id: string; fullName: string; department: string | null; jobTitle: string | null }[]; colour: ReactNode;
+  /** Phase 3: the check-in tick boxes (Organisation → Documents), ticked with the customer present. */
+  ticks?: { position: number; text: string; required: boolean }[] }) {
+  const [ticked, setTicked] = useState<number[]>([]);
   const [state, action] = useActionState<WalkInFormState, FormData>(walkInAction, WALK_IN_EMPTY);
   const [noPlate, setNoPlate] = useState(state.values.noPlate === 'yes');
   const [vehicleType, setVehicleType] = useState<'PASSENGER' | 'COMMERCIAL'>(state.values.vehicleType === 'COMMERCIAL' ? 'COMMERCIAL' : 'PASSENGER');
@@ -190,6 +194,8 @@ export function WalkInForm({ canPrivate, runsAlone, staff, colour }: { canPrivat
           </div>
         )}
       </section>
+
+      {ticks.length ? <CheckInTicks boxes={ticks} ticked={ticked} onChange={setTicked} name="ticks" /> : null}
 
       {state.error ? (
         <p role="alert" data-testid="walk-in-error" className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-error)]/40 bg-[var(--ejo-error)]/[0.07] px-3 py-2 text-sm text-[var(--ejo-text)]"><span className="font-semibold text-[var(--ejo-error)]">Not finished: </span>{state.error}</p>

@@ -3,8 +3,10 @@
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@ejo/database';
-import { allows, orgWhere } from '@/lib/authz/server';
+import { allows, myOrganisationId, orgWhere } from '@/lib/authz/server';
+import { planTicks, tickedPositions, writeTicks } from '@/lib/check-in/ticks';
 import { friendlyError } from '@/lib/errors';
+import { logFailure } from '@/lib/log';
 import { canFindPrivate, canRevealPrivate, withoutPrivateCustomers } from '@/lib/private-customers';
 import { customerIdsByPhone, vehicleWithPlate } from '@/lib/match-keys-server';
 import { customerName } from '@ejo/utils/customer-name';
@@ -87,8 +89,12 @@ async function runWalkIn(_prev: WalkInFormState, f: FormData): Promise<WalkInFor
   let savedCustomerId = s(f, 'savedCustomerId');
   let savedVehicleId = s(f, 'savedVehicleId');
   const keep = (error: string): WalkInFormState => ({ error, values, complaints, savedCustomerId, savedVehicleId });
-  await requireUser();
+  const me = await requireUser();
   if (!(await mayCheckIn())) return keep('You do not have permission to check a vehicle in.');
+  // Phase 3: every required tick box is ticked with the customer before anything is saved (the server's own check).
+  const organisationId = await myOrganisationId();
+  const ticks = await planTicks(null, organisationId, tickedPositions(f.getAll('ticks')));
+  if (!ticks.ok) return keep(`Nothing has been saved. ${ticks.message}`);
 
   // A customer picked from the phone look-up, and one of their vehicles, are used as they are: nothing new is made.
   const existingCustomerId = s(f, 'existingCustomerId');
@@ -163,6 +169,14 @@ async function runWalkIn(_prev: WalkInFormState, f: FormData): Promise<WalkInFor
     jobCardId = jobCard.id;
   } catch (err) {
     return keep(`The customer and the vehicle are saved. The Job Card could not be opened: ${friendlyError(err, 'Could not open the Job Card.', 'walk-in')} Press the button again, or open the Job Card from Job Cards.`);
+  }
+  // The ticks are kept on the Job Card with their wording as it stood, and who ticked them. The Job Card is
+  // open either way: a failure here is logged, and the boxes can still be ticked on the check-in Job Order.
+  if (ticks.plan.boxes.length) {
+    const opened = jobCardId;
+    await prisma.user.findUnique({ where: { id: me.id }, select: { fullName: true } })
+      .then((by) => prisma.$transaction((tx) => writeTicks(tx, { jobCardId: opened, ...ticks.plan }, { id: me.id, name: by?.fullName ?? 'Staff' })))
+      .catch((err) => logFailure('Failed to save the check-in tick boxes', opened, err));
   }
   revalidatePath('/workshop/job-cards');
   revalidatePath('/crm');

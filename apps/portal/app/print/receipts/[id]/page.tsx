@@ -9,6 +9,8 @@ import { getOrganisation } from '@/lib/actions/organisation';
 import { billingOf } from '@/lib/estimate-billing';
 import { receiptMoney } from '@/lib/receipt-money';
 import { DocumentHeader, SignatureBlock, DocumentFooter } from '@/components/print/DocumentHeader';
+import { DocumentTermsBlock } from '@/components/print/DocumentTerms';
+import { termsOfPayment } from '@/lib/document-terms';
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { formatDateTime } from '@/lib/utils/format-date';
 import { orNotFound } from '@/lib/or-not-found';
@@ -102,6 +104,7 @@ export default async function PrintReceiptPage({ params }: { params: Promise<{ i
         <div style={{ fontSize: '12px', fontWeight: 700, color: '#0A1628' }}>Thank you for choosing {organisation.name}.</div>
         <div style={{ borderTop: '2px solid #D6890B', width: '120px', margin: '6px auto 0' }} />
       </div>
+      <DocumentTermsBlock terms={await termsOfPayment(payment.id)} />
       <DocumentFooter organisation={organisation} />
     </div>
   );

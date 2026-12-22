@@ -73,6 +73,7 @@ export default async function CheckInPage({ params, searchParams }: { params: Pr
     serviceRequested: checkIn.serviceRequested ?? '',
     observations: checkIn.observations ?? '',
     inventory: checkIn.inventory,
+    ticks: checkIn.ticks,
   };
 
   return (
