@@ -39,6 +39,19 @@ test.afterAll(async () => {
   await db().user.updateMany({ where: { email: { in: people } }, data: { isActive: false } });
 });
 
+/** The quick check-in form once the page holds still (a streamed page can briefly hold two copies). */
+async function readyWalkIn(page: Page) {
+  await page.goto('/workshop/walk-in');
+  const form = page.getByTestId('walk-in-form');
+  await expect(async () => {
+    await expect(form).toHaveCount(1);
+    await page.waitForTimeout(700);
+    await expect(form).toHaveCount(1);
+    await expect(form).toBeVisible();
+  }).toPass({ timeout: 30_000 });
+  return form;
+}
+
 async function readyForm(page: Page) {
   await page.goto('/crm?register=1');
   const form = page.locator('#register');
@@ -165,8 +178,7 @@ test('the private tick is only for those who may see private customers; numbers 
 test('quick check-in with no plate: the customer, the vehicle with a workshop number and the Job Card in one go', async ({ page }) => {
   await as(page, P2_ADMIN);
   await page.goto('/workshop/walk-in');
-  const form = page.getByTestId('walk-in-form');
-  await expect(form).toBeVisible();
+  const form = await readyWalkIn(page);
   // The private customer, a vehicle with no plate.
   await fillCustomer(form, { name: `Private Walkin ${TAG}`, phone: '0800 000 0737', isPrivate: true });
   await form.locator('input[name="make"]').fill('Toyota');
@@ -186,7 +198,7 @@ test('quick check-in with no plate: the customer, the vehicle with a workshop nu
 
   // Not private: a second one gets the next number; the plate can be added later and the number stays.
   await page.goto('/workshop/walk-in');
-  const second = page.getByTestId('walk-in-form');
+  const second = await readyWalkIn(page);
   await fillCustomer(second, { name: `Ordinary Walkin ${TAG}`, phone: '0800 000 0738' });
   await second.locator('input[name="make"]').fill('Honda');
   await second.locator('input[name="model"]').fill('Accord');
@@ -205,8 +217,7 @@ test('quick check-in with no plate: the customer, the vehicle with a workshop nu
 
 test('quick check-in: if the Job Card step fails, the customer and the vehicle stay saved and the message says so', async ({ page }) => {
   await as(page, P2_ADMIN);
-  await page.goto('/workshop/walk-in');
-  const form = page.getByTestId('walk-in-form');
+  const form = await readyWalkIn(page);
   const name = `Halfway Walkin ${TAG}`;
   await fillCustomer(form, { name, phone: '0800 000 0739' });
   await form.locator('input[name="make"]').fill('Kia');
