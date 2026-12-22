@@ -923,7 +923,7 @@ async function loadVehicles(tx: Prisma.TransactionClient, job: JobForLoad, mappi
   }
   if (creates.length) {
     // A vehicle that comes in without a plate (a VIN-only row) gets the workshop's own number, in this same transaction.
-    const numbers = new Map<string, { workshopNumber: string; workshopSeq: number }>();
+    const numbers = new Map<string, { workshopNumber: string; workshopSeq: number; workshopOrganisationId: string }>();
     for (const x of creates) if (!x.v.plateNumber) numbers.set(x.id, await nextWorkshopNumber(tx, job.organisationId));
     await tx.customerVehicle.createMany({
       skipDuplicates: true,

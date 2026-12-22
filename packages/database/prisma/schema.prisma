@@ -833,6 +833,9 @@ model CustomerVehicle {
   // never removes it. workshopSeq is the running number inside it.
   workshopNumber String?
   workshopSeq    Int?
+  // The organisation whose counter gave the number. Vehicles have no organisation column of their own, so the
+  // number is kept unique per organisation through this one (empty on a vehicle with no workshop number).
+  workshopOrganisationId String?
   // Copied from the owner at registration and kept in step with it: private
   // customers' vehicles are hidden with them (search, lists, fleet).
   isPrivate      Boolean @default(false)
@@ -872,6 +875,7 @@ model CustomerVehicle {
 
   @@index([customerId])
   @@index([workshopNumber])
+  @@unique([workshopOrganisationId, workshopNumber])
   @@index([isPrivate])
   @@index([externalSource, externalId])
   @@index([externalId])

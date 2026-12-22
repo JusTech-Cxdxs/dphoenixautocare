@@ -97,9 +97,9 @@ export async function vehicleNumberPrefix(db: Tx | typeof prisma, organisationId
  * The next workshop number of an organisation ("DPX-V-0012"), from 1, gapless, the same way
  * (one UPDATE inside the caller's transaction). The prefix is read after the increment, in the same transaction.
  */
-export async function nextWorkshopNumber(tx: Tx, organisationId: string): Promise<{ workshopNumber: string; workshopSeq: number }> {
+export async function nextWorkshopNumber(tx: Tx, organisationId: string): Promise<{ workshopNumber: string; workshopSeq: number; workshopOrganisationId: string }> {
   const rows = await tx.$queryRaw<{ seq: number }[]>`UPDATE "organisations" SET "vehicleNumberSeq" = "vehicleNumberSeq" + 1 WHERE "id" = ${organisationId} RETURNING "vehicleNumberSeq" AS seq`;
   const seq = Number(rows[0]?.seq ?? 0);
   if (!seq) throw new Error('Could not number the vehicle.');
-  return { workshopNumber: formatWorkshopNumber(await vehicleNumberPrefix(tx, organisationId), seq), workshopSeq: seq };
+  return { workshopNumber: formatWorkshopNumber(await vehicleNumberPrefix(tx, organisationId), seq), workshopSeq: seq, workshopOrganisationId: organisationId };
 }

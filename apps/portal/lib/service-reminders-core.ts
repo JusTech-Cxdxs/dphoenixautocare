@@ -61,6 +61,7 @@ export async function sendServiceReminder(need: VehicleNeedingReminder, trigger?
       make: true,
       model: true,
       plateNumber: true,
+      workshopNumber: true,
       mileage: true,
       customer: { select: { title: true, isPrivate: true, privateNumber: true, privateReminders: true, customerType: true, id: true, fullName: true, email: true } },
       vehicleServices: {
@@ -121,7 +122,7 @@ export async function sendServiceReminder(need: VehicleNeedingReminder, trigger?
       stage: need.nextStage,
       ...(await addressee(vehicle.customer)),
       vehicleDescription,
-      plateNumber: vehicle.plateNumber,
+      plateNumber: vehicle.plateNumber ?? vehicle.workshopNumber,
       currentMileage: vehicle.mileage,
       lastServiceMileage: lastService?.primaryServiceMileage ?? null,
       lastServiceDate: lastService?.primaryServiceDate ?? null,

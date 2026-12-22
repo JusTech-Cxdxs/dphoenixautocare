@@ -20,7 +20,7 @@ export async function estimateShareUrl(
   jc: {
     id: string; branchId: string; jobNumber: string; organisationId: string;
     customer: { id?: string; fullName: string; title: string | null; phone?: string | null; altPhone?: string | null; customerType: unknown };
-    vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+    vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null; workshopNumber?: string | null };
   },
   userId: string,
   a: { url: string | null; expiresAt: Date | null; total: number; deposit: number },

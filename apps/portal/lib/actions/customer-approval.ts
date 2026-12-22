@@ -186,7 +186,7 @@ export async function sendEstimateApprovalLink(jobCardId: string): Promise<Appro
           ...(await addressee(jc.customer)),
           jobNumber: jc.jobNumber,
           vehicleDescription: vehicle,
-          plateNumber: jc.vehicle.plateNumber,
+          plateNumber: jc.vehicle.plateNumber ?? jc.vehicle.workshopNumber,
           totalAmount: naira(total),
           minimumDepositAmount: deposit.amount > 0 ? naira(deposit.amount) : null,
           depositPercent: Math.round(deposit.fraction * 100),

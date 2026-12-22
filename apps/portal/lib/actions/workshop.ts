@@ -430,10 +430,10 @@ export async function searchCustomers(query: string): Promise<CustomerSearchResu
   await authorizeCustomerLookup('searchCustomers');
   const q = query.trim();
   if (!q) return [];
-  const mine = (await onMyJobsOnly()) ?? {};
   const fence = await orgWhere();
   // A phone typed in another spacing still finds the customer ("08037911001" for "0803 791 1001").
   const phoneIds = looksLikePhone(q) ? await customerIdsByPhone(q, fence.organisationId ?? null, await canFindPrivate()) : [];
+  const mine = (await onMyJobsOnly()) ?? {};
   return prisma.customer.findMany({
     where: {
       ...fence,
@@ -546,10 +546,10 @@ export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER'
   // Where each vehicle came from (created here or imported, which import) and when it entered EJO.
   const sf = parseSourceFilter(origin);
   const byOrigin = sourceWhere(sf, await importIdsFor(fence.organisationId ?? (await myOrganisationId()), sf)) as Prisma.CustomerVehicleWhereInput;
-  // A technician lists only the vehicles on the jobs assigned to them.
-  const mine = (await onMyJobsOnly()) ?? {};
   // A plate typed in another spacing still finds the vehicle ("LAG456KJ" for "LAG 456 KJ").
   const plateIds = q && /^[A-Za-z0-9 \-]+$/.test(q) && plateKey(q).length >= 3 ? await vehicleIdsByPlate(q, fence.organisationId ?? null, await canFindPrivate()) : [];
+  // A technician lists only the vehicles on the jobs assigned to them.
+  const mine = (await onMyJobsOnly()) ?? {};
   const rows = await prisma.customerVehicle.findMany({
     where: {
       customer: fence,
@@ -3515,7 +3515,7 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
         ...(await addressee(estimate.jobCard.customer)),
         jobNumber: estimate.jobCard.jobNumber,
         vehicleDescription,
-        plateNumber: estimate.jobCard.vehicle.plateNumber,
+        plateNumber: estimate.jobCard.vehicle.plateNumber ?? estimate.jobCard.vehicle.workshopNumber,
         lineItems: rawLineItems.map((li) => ({
           description: li.description,
           quantity: lineQuantity(li),
@@ -4816,7 +4816,7 @@ export async function getWorkshopCustodySummary(search?: string): Promise<{
     status: string;
     readyForCollectionAt: Date | null;
     customer: { id: string; fullName: string; title: string | null; isPrivate: boolean; privateNumber: number | null; phone: string | null; altPhone: string | null; customerType: string };
-    vehicle: { id: string; make: string | null; model: string | null; plateNumber: string | null; vehicleType: string | null };
+    vehicle: { id: string; make: string | null; model: string | null; plateNumber: string | null; workshopNumber?: string | null; vehicleType: string | null };
     estimate: { customerNotifiedAt: Date | null } | null;
     cancellationRequests: { id: string; status: string; reason: string; decidedAt: Date | null; requestedBy: { fullName: string } }[];
   }>) {
@@ -4832,7 +4832,7 @@ export async function getWorkshopCustodySummary(search?: string): Promise<{
       vehicleDescription,
       status: jc.status,
       // For "Send on WhatsApp" beside the emailed reminders (no usable phone, no button).
-      whatsApp: { phone: jc.customer.phone, altPhone: jc.customer.altPhone, organisation: String(jc.customer.customerType) === 'ORGANIZATION', plateNumber: jc.vehicle.plateNumber, make: jc.vehicle.make, model: jc.vehicle.model },
+      whatsApp: { phone: jc.customer.phone, altPhone: jc.customer.altPhone, organisation: String(jc.customer.customerType) === 'ORGANIZATION', plateNumber: jc.vehicle.plateNumber ?? jc.vehicle.workshopNumber ?? null, make: jc.vehicle.make, model: jc.vehicle.model },
     };
 
     if (jc.status === JobCardStatus.AWAITING_CUSTOMER_APPROVAL && jc.estimate?.customerNotifiedAt) {

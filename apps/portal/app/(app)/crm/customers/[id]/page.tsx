@@ -518,16 +518,18 @@ function AccountCard({ data }: { data: Data }) {
 
 function PortalCard({ data, base }: { data: Data; base: string }) {
   const { customer: c, portal, can } = data;
+  // A customer with no email address has no portal account: nothing to switch on, nothing to send a link to.
+  const noEmail = !hasEmail(c.email);
   return (
     <Section icon="key" title="Customer portal" subtitle="Sign-in to follow their vehicles online">
       <dl className="space-y-1.5 text-sm">
-        <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Access</dt><dd className={c.isActive ? 'font-medium text-[var(--ejo-success)]' : 'font-medium text-[var(--ejo-error)]'}>{c.isActive ? 'On' : 'Switched off'}</dd></div>
+        <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Access</dt><dd className={noEmail ? 'font-medium text-[var(--ejo-text-muted)]' : c.isActive ? 'font-medium text-[var(--ejo-success)]' : 'font-medium text-[var(--ejo-error)]'} data-testid="portal-access">{noEmail ? 'No email: no portal account' : c.isActive ? 'On' : 'Switched off'}</dd></div>
         <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Last sign-in</dt><dd className="text-right text-[var(--ejo-text)]">{portal.lastSignIn ? formatDateTimeCompact(portal.lastSignIn) : 'Never'}</dd></div>
         <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Set-password link</dt><dd className="text-right text-[var(--ejo-text)]">{portal.pendingLinkExpiresAt ? `Valid until ${formatDateTimeCompact(portal.pendingLinkExpiresAt)}` : 'None waiting'}</dd></div>
         <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Email updates</dt><dd className="text-[var(--ejo-text)]">{c.notifyByEmail ? 'Yes' : 'No'}</dd></div>
         <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">WhatsApp updates</dt><dd className="text-[var(--ejo-text)]" data-testid="customer-whatsapp-consent">{c.whatsappOptIn ? `Agreed${c.whatsappOptInAt ? ` ${formatDateTime(c.whatsappOptInAt)}` : ''}` : 'Not agreed'}</dd></div>
       </dl>
-      {can.manage ? (
+      {can.manage && !noEmail ? (
         <div className="mt-4 space-y-3 border-t border-[var(--ejo-border)] pt-4">
           {c.isActive ? (
             <form action={sendCustomerSetPasswordLinkFormAction}>

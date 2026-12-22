@@ -55,7 +55,7 @@ export async function sendCheckInSummary(jobCardId: string): Promise<boolean> {
         ...(await addressee(j.customer)),
         jobNumber: j.jobNumber,
         vehicleDescription: vehicle,
-        plateNumber: j.vehicle.plateNumber ?? 'no plate',
+        plateNumber: j.vehicle.plateNumber ?? j.vehicle.workshopNumber ?? 'no plate',
         odometer: j.mileageAtCheckIn != null ? `${j.mileageAtCheckIn.toLocaleString('en-NG')} km` : null,
         fuel: fuelLabel(c.fuelLevel),
         warningLights: [...c.warningLights.map(warningLightLabel), ...(c.warningOther ? [c.warningOther] : [])],

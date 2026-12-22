@@ -401,7 +401,7 @@ export async function sendEstimateRevisionToCustomer(revisionId: string): Promis
     try {
       const m = renderCustomerEstimateRevisionEmail({
         ...(await addressee(job.customer)), organisation, companyName: workshop.name, jobNumber: job.jobNumber,
-        vehicleDescription: [job.vehicle.make, job.vehicle.model].filter(Boolean).join(' ') || 'your vehicle', plateNumber: job.vehicle.plateNumber,
+        vehicleDescription: [job.vehicle.make, job.vehicle.model].filter(Boolean).join(' ') || 'your vehicle', plateNumber: job.vehicle.plateNumber ?? job.vehicle.workshopNumber,
         reason: rev.reason, added: nairaText(change.added), removed: change.removed ? nairaText(change.removed) : null,
         removals: change.removals.map((r) => ({ description: r.description, amount: nairaText(r.amount) })),
         branchName: job.branch.name,

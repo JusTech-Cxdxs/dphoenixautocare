@@ -854,7 +854,7 @@ export async function notifyCustomerOfApprovedServiceEstimate(estimateId: string
         customerName: estimate.vehicleService.customer.fullName,
         serviceNumber: estimate.vehicleService.serviceNumber,
         vehicleDescription,
-        plateNumber: estimate.vehicleService.vehicle.plateNumber,
+        plateNumber: estimate.vehicleService.vehicle.plateNumber ?? estimate.vehicleService.vehicle.workshopNumber,
         lineItems: (estimate.lineItems as { description: string; quantity: unknown; amount: unknown; unitOfMeasure: string | null }[]).map((li) => ({
           description: li.description,
           quantity: Number(li.quantity),

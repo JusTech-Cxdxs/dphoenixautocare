@@ -44,12 +44,12 @@ export async function sendDueFeedbackRequests(now = new Date()): Promise<{ sent:
       if (hasEmail(j.customer.email)) {
         await sendEmail(
           j.customer.email,
-          `How did we do? Job card ${j.jobNumber}${j.vehicle.plateNumber ? ` (${j.vehicle.plateNumber})` : ''}`,
+          `How did we do? Job card ${j.jobNumber}${j.vehicle.plateNumber || j.vehicle.workshopNumber ? ` (${j.vehicle.plateNumber || j.vehicle.workshopNumber})` : ''}`,
           renderCustomerFeedbackRequestEmail({
             ...(await addressee(j.customer)),
             jobNumber: j.jobNumber,
             vehicleDescription: [j.vehicle.make, j.vehicle.model].filter(Boolean).join(' ') || 'vehicle',
-            plateNumber: j.vehicle.plateNumber ?? 'no plate',
+            plateNumber: j.vehicle.plateNumber ?? j.vehicle.workshopNumber ?? 'no plate',
             feedbackUrl: link,
             logoUrl: `${website}/images/logo/email-logo.png`,
             // The job's own branch: the daily run has nobody signed in.

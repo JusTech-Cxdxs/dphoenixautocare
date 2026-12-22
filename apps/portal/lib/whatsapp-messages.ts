@@ -36,10 +36,11 @@ function greeting(customerName: string, organisation: boolean, title?: string | 
   return salutation({ fullName: customerName, title, organisation });
 }
 
-/** "Toyota Hilux (EKY 123 AB)" */
-export function vehicleText(v: { make?: string | null; model?: string | null; plateNumber?: string | null }): string {
+/** "Toyota Hilux (EKY 123 AB)"; a vehicle with no plate yet is named by the workshop's number: "Toyota Hilux (DPX-V-0012)". */
+export function vehicleText(v: { make?: string | null; model?: string | null; plateNumber?: string | null; workshopNumber?: string | null }): string {
   const name = [v.make, v.model].filter(Boolean).join(' ') || 'vehicle';
-  return v.plateNumber ? `${name} (${v.plateNumber})` : name;
+  const tag = v.plateNumber || v.workshopNumber;
+  return tag ? `${name} (${tag})` : name;
 }
 
 /**
@@ -56,7 +57,7 @@ export type WorkshopContact = { name: string; phone: string | null };
 const signOff = (w: WorkshopContact) => (w.phone ? `${w.name}\nCall or WhatsApp us: ${w.phone}` : w.name);
 
 export function serviceReminderMessage(o: {
-  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null; workshopNumber?: string | null };
   dueOdometer: number | null; dueDate: Date | null; overdue: boolean; workshop: WorkshopContact;
 }): string {
   const due = [o.dueOdometer !== null ? `${o.dueOdometer.toLocaleString('en-NG')} km` : null, o.dueDate ? dayText(o.dueDate) : null].filter(Boolean).join(' or ');
@@ -71,7 +72,7 @@ export function serviceReminderMessage(o: {
 }
 
 export function readyForCollectionMessage(o: {
-  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null; workshopNumber?: string | null };
   jobNumber: string; balance: number; onCredit?: boolean; workshop: WorkshopContact & { address?: string | null };
 }): string {
   return [
@@ -124,7 +125,7 @@ export function receiptMessage(o: {
  * the date given, and replaces any earlier approval link).
  */
 export function estimateMessage(o: {
-  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null; workshopNumber?: string | null };
   jobNumber: string; total: number; deposit: number; approvalUrl: string | null; approvalExpiresOn: Date | null; pdfUrl: string | null; portalUrl: string | null; workshop: WorkshopContact;
 }): string {
   return [
@@ -183,7 +184,7 @@ export const jobCardNoticesFor = (internalSteps: boolean): readonly JobCardNotic
 
 /** A Job Card's status notice, as its email: checked in, work started, collected, cancelled, closed. */
 export function jobCardNoticeMessage(o: {
-  notice: JobCardNotice; customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+  notice: JobCardNotice; customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null; workshopNumber?: string | null };
   jobNumber: string; collectedByName?: string | null; portalUrl: string | null; workshop: WorkshopContact;
 }): string {
   const v = vehicleText(o.vehicle);
@@ -209,7 +210,7 @@ export function jobCardNoticeMessage(o: {
 
 /** The feedback request after release, as its email: how did we do, 1 to 5 stars, with the link. */
 export function feedbackRequestMessage(o: {
-  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null; workshopNumber?: string | null };
   jobNumber: string; feedbackUrl: string; workshop: WorkshopContact;
 }): string {
   return [
@@ -222,7 +223,7 @@ export function feedbackRequestMessage(o: {
 
 /** Extra work found (a revised estimate), as its email: what was found, what it adds, and the link to approve only the new items. */
 export function revisionMessage(o: {
-  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null; workshopNumber?: string | null };
   jobNumber: string; reason: string; added: number; removed: number; approvalUrl: string; workshop: WorkshopContact;
   /** The approved lines coming off, named. */
   removals?: { description: string }[];
@@ -240,7 +241,7 @@ export function revisionMessage(o: {
 
 /** The signed check-in Job Order, as its email: what was recorded, and where the customer's copy is. */
 export function checkInRecordMessage(o: {
-  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null; workshopNumber?: string | null };
   jobNumber: string; portalUrl: string | null; workshop: WorkshopContact;
 }): string {
   return [
@@ -267,7 +268,7 @@ export function customerCanWhatsApp(customer: { phone?: string | null; altPhone?
  * it is still with us (collection notice).
  */
 export function custodyReminderMessage(o: {
-  kind: 'READY' | 'CANCELLED'; customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null };
+  kind: 'READY' | 'CANCELLED'; customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null; workshopNumber?: string | null };
   jobNumber: string; collectBy: Date | null; workshop: WorkshopContact;
 }): string {
   const v = vehicleText(o.vehicle);
