@@ -169,6 +169,26 @@ export async function expectEstimateTotal(page: Page, amount: string) {
 }
 
 /** Add one estimate line as whoever is signed in (supervisor or technician). */
+/**
+ * The supervisor prices a line a technician wrote (no money for technicians: they give the description and the
+ * quantity only). The one-screen estimate entry; the line is found by its description.
+ */
+export async function priceLine(page: Page, description: string, price: number) {
+  await test.step(`price "${description}"`, async () => {
+    const editor = page.getByTestId('estimate-editor');
+    const rows = editor.getByTestId('estimate-row');
+    const n = await rows.count();
+    let row = null;
+    for (let i = 0; i < n; i++) if ((await rows.nth(i).locator('[data-field="description"]').inputValue()) === description) row = rows.nth(i);
+    if (!row) throw new Error(`No estimate line "${description}"`);
+    await row.getByLabel(/unit price$/).fill(String(price));
+    await editor.getByRole('button', { name: 'Save estimate' }).click();
+    await expect(editor.getByRole('button', { name: 'Saved', exact: true }), `saving the estimate: ${(await editor.getByRole('alert').allInnerTexts()).join(' ')}`).toBeVisible();
+    const id = /\/workshop\/job-cards\/([^/?#]+)/.exec(page.url())?.[1];
+    await expect.poll(async () => Number((await db().estimateLineItem.findFirst({ where: { estimate: { jobCardId: id }, description }, select: { unitPrice: true } }))?.unitPrice ?? 0), { message: `"${description}" is priced` }).toBe(price);
+  });
+}
+
 export async function addLine(page: Page, line: Line) {
   await test.step(`add estimate line ${line.type}`, async () => {
     // The one-screen estimate entry (the Store switched off): fill the next row and save the estimate.

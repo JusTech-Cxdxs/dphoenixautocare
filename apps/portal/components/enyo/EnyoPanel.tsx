@@ -51,9 +51,13 @@ const PANEL_CSS = `
 @media (prefers-reduced-motion: reduce){.enyo-sheet,.enyo-scrim,.enyo-bubble,.enyo-typing i,.enyo-mic-on{animation:none}.enyo-launcher{transition:none}.enyo-launcher:hover{transform:none}}
 `;
 
-/** Keeps the page's last line clear of the launcher. */
+/**
+ * Keeps the page's last line clear of the launcher. The page (.ejo-page) is stretched to the height of #main and its
+ * content overflows it, so #main's own bottom padding adds no room at the end of a long page: a spacer after the
+ * page's content does (the release and walk-in buttons were under the launcher on a phone).
+ */
 // --ejo-launcher-room lets a bar that sticks to the bottom of the page (the estimate's total) sit in that space.
-const LAUNCHER_ROOM = '@media screen{#main{--ejo-launcher-room:calc(5.25rem + env(safe-area-inset-bottom));padding-bottom:var(--ejo-launcher-room)}}';
+const LAUNCHER_ROOM = '@media screen{#main{--ejo-launcher-room:calc(5.25rem + env(safe-area-inset-bottom));padding-bottom:var(--ejo-launcher-room)}#main>.ejo-page::after{content:"";display:block;height:var(--ejo-launcher-room)}}';
 
 /** The avatar, with the mouth following the voice or the stream while speaking. */
 function LiveAvatar({ mood, size, mouth, hair, glasses }: { mood: EnyoMood; size: number; mouth: MouthDriver; hair: EnyoPrefs['hair']; glasses: boolean }) {

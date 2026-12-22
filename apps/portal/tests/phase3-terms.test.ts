@@ -160,3 +160,18 @@ test('printouts: no empty fuel boxes on a filled Job Order, no empty fields, the
   // Line kinds stay on the organisation's copy.
   assert.match(jc, /\{isOrgCopy \? <td style=\{\{ padding: '6px 4px' \}\}>\{TYPE_LABEL\[line\.type\]/);
 });
+
+test('no money for technicians: no price box in the estimate entry for someone without money, and the server refuses a price from them', () => {
+  const editor = read('components/estimate/EstimateEditor.tsx');
+  assert.match(editor, /\{hideMoney \? null : \(\s*<div className="min-w-0">\s*<label htmlFor=\{`p-\$\{r\.key\}`\} className=\{LABEL\}>Unit price \(₦\)<\/label>/);
+  assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /canPrice=\{isApprover \? \[\.\.\.ENTRY_TYPES\] : mayMoney \? \['EXTERNAL_PART', 'EXTERNAL_JOB'\] : \[\]\}/);
+  assert.match(read('components/EstimateLinesTable.tsx'), /\{!isStorePart && !hidePrice \? \(/);
+  assert.match(read('components/EstimateLineItemForm.tsx'), /canPrice=\{\(\) => !isTechnicianOnly\}/);
+  const server = read('lib/actions/workshop.ts');
+  const at = server.indexOf('async function requirePricingAuthority(');
+  assert.match(server.slice(at, at + 600), /if \(!\(await allows\('workshop\.job_card\.money'\)\)\) \{\s*return refuse\(/, 'checked first, before any role');
+});
+
+test('the page keeps room for the assistant launcher after its last control (a spacer: the page box does not grow)', () => {
+  assert.match(read('components/enyo/EnyoPanel.tsx'), /#main>\.ejo-page::after\{content:"";display:block;height:var\(--ejo-launcher-room\)\}/);
+});

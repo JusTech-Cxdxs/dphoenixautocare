@@ -42,9 +42,9 @@ export function EstimateLineItemForm({
       categories={categories}
       descriptionSuggestions={descriptionSuggestions}
       datalistId="internal-job-suggestions"
-      // Technicians price only what they sourced outside; the supervisor prices the rest.
-      canPrice={(type) => !isTechnicianOnly || type === 'EXTERNAL_PART' || type === 'EXTERNAL_JOB'}
-      pricingHint="Pricing: the technician prices External Part/Job lines (they sourced them); the supervisor prices Labour and Sundry."
+      // No money for technicians: the supervisor prices every line.
+      canPrice={() => !isTechnicianOnly}
+      pricingHint="Pricing: the supervisor prices every line; the technician gives the description and quantity."
     />
   );
 }

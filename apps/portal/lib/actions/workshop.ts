@@ -2252,15 +2252,19 @@ async function requireEstimateContributor(jobCard: {
   );
 }
 
-/** Who may set the price on a line type. A technician may price only what
- * they sourced outside (EXTERNAL_PART, EXTERNAL_JOB); Store parts, labour
- * and sundry are priced by the supervisor. Checked only when a price is
- * being set. */
+/** Who may set the price on a line type. Nobody who may not see money
+ * (workshop.job_card.money): no money for technicians, so the supervisor
+ * prices their lines. With money, an assigned technician may price what they
+ * sourced outside (EXTERNAL_PART, EXTERNAL_JOB); Store parts, labour and
+ * sundry are priced by the supervisor. Checked only when a price is being set. */
 async function requirePricingAuthority(
   type: EstimateLineItemType,
   jobCard: { supervisorId: string | null; assignedTechnicianId: string | null; branchId: string },
   userId: string,
 ): Promise<void> {
+  if (!(await allows('workshop.job_card.money'))) {
+    return refuse('workshop.job_card.money', 'requirePricingAuthority', 'Prices are set by the supervisor: give the description and the quantity, and they price the line.');
+  }
   if (await actsForAnyRole(jobCard.branchId)) return;
   if (userId === jobCard.supervisorId) return;
   const technicianPriceableTypes: EstimateLineItemType[] = ['EXTERNAL_PART', 'EXTERNAL_JOB'];

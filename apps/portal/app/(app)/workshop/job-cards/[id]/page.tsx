@@ -1133,7 +1133,8 @@ export default async function JobCardDetailPage({
                 vatOn={!estimate?.vatExempt}
                 mileage={jobCard.mileageAtCheckIn}
                 canAdd={!estimate || estimate.status === 'DRAFT'}
-                canPrice={isApprover ? [...ENTRY_TYPES] : ['EXTERNAL_PART', 'EXTERNAL_JOB']}
+                // No money for technicians: someone who may not see money prices nothing (the supervisor prices their lines).
+                canPrice={isApprover ? [...ENTRY_TYPES] : mayMoney ? ['EXTERNAL_PART', 'EXTERNAL_JOB'] : []}
                 hideMoney={!mayMoney}
                 discountNote={billingSettings?.discountApprovalPercent != null
                   ? `A discount above ${billingSettings.discountApprovalPercent}% of the subtotal needs the Manager's approval.`
