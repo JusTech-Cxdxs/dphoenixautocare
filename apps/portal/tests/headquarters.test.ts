@@ -83,7 +83,7 @@ test('executives and IT administrators send notices; Users and Roles are read fi
   assert.equal(decide(who(['it-administrator']), 'notifications.broadcast.send').allowed, true);
   assert.equal(decide(who(['technician']), 'notifications.broadcast.send').allowed, false);
   const users = read('app/(app)/users/page.tsx');
-  assert.match(users, /redirect\('\/users\/new'\)/);
+  assert.match(users, /<PageRedirect to="\/users\/new" \/>/);
   assert.doesNotMatch(users, /<AddStaffForm/);
   assert.match(read('app/(app)/users/new/page.tsx'), /<AddStaffForm/);
   assert.match(read('app/(app)/roles/[id]/page.tsx'), /<EditableSection/);

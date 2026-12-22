@@ -1,5 +1,5 @@
 import { layoutGuard } from '@/lib/authz/layout-guard';
-import { redirect } from 'next/navigation';
+import { AccessDeniedView } from '@/components/AccessDenied';
 import { getPrincipal } from '@/lib/authz/server';
 import { getOrganisationCheck, type CheckRow } from '@/lib/actions/first-owner';
 import { PageTitle, SubNav } from '@/components/ui';
@@ -46,7 +46,7 @@ export default async function OrganisationCheckPage() {
   const refused = await layoutGuard('audit.view', '/organisation/check');
   if (refused) return refused;
   const principal = await getPrincipal();
-  if (!principal.isSuperAdmin) redirect(`/access-denied?area=${encodeURIComponent('Organisation check (the platform account)')}`);
+  if (!principal.isSuperAdmin) return <AccessDeniedView area="Organisation check (the platform account)" />;
   const check = await getOrganisationCheck();
   const leftovers = check.accounts.filter((a) => a.testHint).length;
   return (

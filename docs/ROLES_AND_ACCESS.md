@@ -87,12 +87,17 @@ diff.
 
 How to read the table: **Opens** = the page opens; **Own jobs** = opens, and shows
 only what is on that person's own jobs; **–** = blocked ("You don't have access
-to this page"; the menu, hub and dashboard never offer it); **Off** = the part of
+to this page"; the menu, hub and dashboard never offer it); **If set** = the
+page opens only where the organisation's setting says so (the QC queue for Front
+Desk: Organisation, How the workshop runs, "Who does QC"; otherwise it is "Page
+not found" for them and the hub does not offer it); **Off** = the part of
 the platform is switched off in this edition (Store, Warranty, the assembly
 plant, Security, SAP, headquarters and branches, outside purchases, news,
 roadmap, Speak Up, data requests, assisted sessions, new Vehicle Services), so
 the page is "not found" for everyone. A page with `[id]` or `[vin]` is one
-record. The Manager keeps Data Exchange (imports, exports and the documents in
+record. The Organisation check page opens for the platform account only (the
+MD and the Org admin hold the permission, but the page asks for the platform
+account too, so the table shows it for the Platform column alone). The Manager keeps Data Exchange (imports, exports and the documents in
 bulk), the service tracker and the customer and vehicle lists, and no longer
 opens the refunds register (the Administrator, Accounts and the MD do): read
 the table for any other page.
@@ -136,7 +141,7 @@ the table for any other page.
 | `/notifications/broadcasts/analytics` | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – | – | – | – | – | Opens | – | – | – |
 | `/notifications/broadcasts/new` | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – | – | – | – | – | Opens | – | – | – |
 | `/organisation` | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
-| `/organisation/check` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
+| `/organisation/check` | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
 | `/organisation/people` | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
 | `/organisation/workshop/[id]` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
 | `/permissions` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
@@ -177,7 +182,7 @@ the table for any other page.
 | `/workshop/job-cards/[id]/qc` | Opens | Opens | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/release` | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/revisions` | Opens | Opens | – | – | – | – | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – |
-| `/workshop/qc` | Opens | Opens | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| `/workshop/qc` | Opens | If set | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/refunds` | Opens | Opens | – | – | – | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/service-tracker` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
 | `/workshop/staff` | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |

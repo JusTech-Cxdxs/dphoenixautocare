@@ -1,7 +1,7 @@
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { PageRedirect } from '@/components/PageRedirect';
 import { FormJumpLink } from '@/components/ui/FormJumpLink';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
-import { redirect } from 'next/navigation';
 import { allows } from '@/lib/authz/server';
 import { OrgTrail } from '@/components/OrgTrail';
 import { listCustomers } from '@/lib/actions/workshop';
@@ -36,12 +36,12 @@ export default async function WorkshopCustomersPage({
   // The Customers (CRM) hub is the home of customers now — this address leads there.
   if (await allows('crm.view')) {
     // Just registered: their customer page, which offers the welcome on WhatsApp too.
-    if (justCreated) redirect(`/crm/customers/${encodeURIComponent(createdId!)}?status=${status === 'customer_created_emailed' ? 'registered' : 'registered_no_email'}`);
+    if (justCreated) return <PageRedirect to={`/crm/customers/${encodeURIComponent(createdId!)}?status=${status === 'customer_created_emailed' ? 'registered' : 'registered_no_email'}`} />;
     const qs = new URLSearchParams();
     if (q) qs.set('q', q);
     if (status) qs.set('status', status);
     if (error) qs.set('error', error);
-    redirect(`/crm${qs.size ? `?${qs.toString()}` : ''}`);
+    return <PageRedirect to={`/crm${qs.size ? `?${qs.toString()}` : ''}`} />;
   }
   const customers = await listCustomers(q);
   const statusInfo = status ? STATUS_MESSAGES[status] : undefined;

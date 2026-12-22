@@ -551,8 +551,10 @@ export default async function JobCardDetailPage({
   // The staff list comes back only for someone who may run the assignment here (the supervisor, Front Desk acting for any role, or the MD).
   const mayRunTechnician = assignableStaff.length > 0;
   // The check-in Job Order and the photos (photos stay off until the storage is set up).
+  // The check-in page and its print are the front desk's (and the Manager's): the card is offered only to someone they open for.
+  const mayOpenCheckIn = (await allows('workshop.job_card.create')) || (await allows('workshop.close.approve'));
   const [checkIn, photoData, mayRemoveAnyPhoto] = await Promise.all([
-    checkInStatus(id).catch(() => null),
+    mayOpenCheckIn ? checkInStatus(id).catch(() => null) : Promise.resolve(null),
     listJobCardPhotos(id).catch(() => ({ photos: [], canAdd: false, storageReady: false })),
     allows('workshop.close.approve'),
   ]);

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { as, expectHealthy, menuLinks, open } from './helpers';
-import { expectRefusal, pageText, PHONE, PRICE_TEXT, scopePeopleOff, scopePeopleOn, seedScopeJob, type ScopeJob } from './scope';
+import { deadLinks, expectRefusal, pageText, portalLinks, PHONE, PRICE_TEXT, scopePeopleOff, scopePeopleOn, seedScopeJob, type ScopeJob } from './scope';
 import { inEdition } from './edition';
 
 /**
@@ -62,6 +62,20 @@ test('their job opens with no money and no customer phone; the other job does no
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
   expect(await pageText(page)).not.toContain(other.number);
 });
+
+for (const role of ['technician', 'workshop-supervisor'] as const) {
+  test(`${role}: every link on their own job card opens (no "See the check-in", no dead print)`, async ({ page }) => {
+    test.setTimeout(180_000);
+    await as(page, role);
+    await open(page, mine.url);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(mine.number);
+    await expect(page.getByTestId('check-in-card')).toHaveCount(0);
+    const links = await portalLinks(page);
+    expect(links.length).toBeGreaterThan(0);
+    const dead = await deadLinks(page, links);
+    expect(dead, `links on the job card that lead to a refusal: ${dead.join(', ')}`).toEqual([]);
+  });
+}
 
 test('the pages that are not theirs refuse in plain words', async ({ page }) => {
   test.setTimeout(240_000);

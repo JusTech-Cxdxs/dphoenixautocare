@@ -1,5 +1,6 @@
 import { layoutGuard } from '@/lib/authz/layout-guard';
-import { notFound, redirect } from 'next/navigation';
+import { PageRedirect } from '@/components/PageRedirect';
+import { notFound } from 'next/navigation';
 import { featureOn } from '@/lib/modules';
 import { getBranch } from '@/lib/actions/branches';
 import { updateWorkshopDetailsFormAction } from '@/lib/actions/branches-form-handlers';
@@ -28,7 +29,7 @@ export default async function WorkshopDetailsPage({ params, searchParams }: { pa
   if (refused) return refused;
   const { id } = await params;
   // With several branches, each branch keeps its own page.
-  if (featureOn('multiBranch')) redirect(`/branches/${encodeURIComponent(id)}?edit=true`);
+  if (featureOn('multiBranch')) return <PageRedirect to={`/branches/${encodeURIComponent(id)}?edit=true`} />;
   const { error } = await searchParams;
   const branch = await getBranch(id);
   if (!branch) notFound();

@@ -1,5 +1,5 @@
 import { layoutGuardAny } from '@/lib/authz/layout-guard';
-import { redirect } from 'next/navigation';
+import { PageRedirect } from '@/components/PageRedirect';
 import { ENTITIES, entityInEdition, isEntityKey } from '@/lib/data-exchange/fields';
 import { featureOn } from '@/lib/modules';
 import { ImportUploader } from '@/components/data-exchange/ImportUploader';
@@ -14,7 +14,7 @@ export default async function NewImportPage({ searchParams }: { searchParams: Pr
   if (refused) return refused;
   const { entity } = await searchParams;
   // A kind of record whose module is switched off in this edition (lib/modules.ts) is not offered.
-  if (!isEntityKey(entity) || !entityInEdition(entity)) redirect('/data-exchange');
+  if (!isEntityKey(entity) || !entityInEdition(entity)) return <PageRedirect to="/data-exchange" />;
   const sap = featureOn('sap');
   const def = ENTITIES[entity];
   const branches = def.branch ? await listImportBranches(def.branchArea ?? 'store') : undefined;

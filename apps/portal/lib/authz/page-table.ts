@@ -5,7 +5,7 @@
  */
 import { decide, ROLE_GRANTS, ROLE_LABELS, withheldFor, type PermissionKey, type Principal } from './catalogue';
 import { isOffPermission } from '../edition';
-import { EVERYONE, pageOffInEdition, pageOpens, ruleFor } from './page-areas';
+import { EVERYONE, FRONT_DESK_BY_SETTING, pageOffInEdition, pageOpens, ruleFor } from './page-areas';
 
 /** The roles in the table, most senior first. The roles of the modules this edition switches off (Store, Warranty, Security, the assembly plant) are left out: their pages are not found for anyone, and the docs say so. */
 export const TABLE_ROLES: { slug: string; label: string }[] = [
@@ -23,7 +23,7 @@ const principalOf = (slug: string): Principal =>
     ? { userId: 'x', isSuperAdmin: true, roleSlugs: [], branchId: 'b', departmentId: null }
     : { userId: 'x', isSuperAdmin: false, roleSlugs: [slug], branchId: 'b', departmentId: null, withheld: withheldFor([slug], { frontDeskSeesMoney: true }, []) };
 
-export type Opens = 'yes' | 'own jobs' | 'no' | 'off';
+export type Opens = 'yes' | 'own jobs' | 'no' | 'off' | 'setting';
 
 /** Whether this role opens the page ("own jobs": only what is on their own jobs; "off": the edition has switched the page's part off). */
 export function opensFor(slug: string, url: string): Opens {
@@ -32,12 +32,14 @@ export function opensFor(slug: string, url: string): Opens {
   const allowed = (k: PermissionKey) => !isOffPermission(k) && decide(p, k).allowed;
   if (EVERYONE.includes(url)) return 'yes';
   if (!pageOpens(url, allowed, p)) return 'no';
+  // Front Desk opens the QC queue only where the organisation's "Who does QC" setting says so.
+  if (FRONT_DESK_BY_SETTING.includes(url) && (slug === 'front-desk-admin' || slug === 'receptionist')) return 'setting';
   const rule = ruleFor(url);
   if (rule?.ownJobs && decide(p, 'workshop.job_card.view').scope === 'ASSIGNED' && !rule.any.some((k) => allowed(k))) return 'own jobs';
   return 'yes';
 }
 
-const CELL: Record<Opens, string> = { yes: 'Opens', 'own jobs': 'Own jobs', no: '–', off: 'Off' };
+const CELL: Record<Opens, string> = { yes: 'Opens', 'own jobs': 'Own jobs', no: '–', off: 'Off', setting: 'If set' };
 
 /** The table in Markdown: one row per page, one column per role, then the platform account; then the pages left out of it (open to everyone, or off in this edition), each named. */
 export function renderPageTable(urls: string[]): string {
