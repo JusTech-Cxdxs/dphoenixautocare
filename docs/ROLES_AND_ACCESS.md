@@ -142,6 +142,7 @@ the table for any other page.
 | `/notifications/broadcasts/new` | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – | – | – | – | – | Opens | – | – | – |
 | `/organisation` | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
 | `/organisation/check` | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
+| `/organisation/documents` | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/organisation/people` | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
 | `/organisation/workshop/[id]` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
 | `/permissions` | Opens | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | Opens |
@@ -303,6 +304,37 @@ vehicle (or "no plate") and the complaints on one screen and opens the Job Card.
 `workshop.customer.manage` and `workshop.job_card.create` (the MD, the Administrator and
 the receptionist; a technician does not see it). If the Job Card step fails, the customer
 and the vehicle stay saved and the message says so.
+
+### Terms and Conditions, and the check-in tick boxes (Organisation → Documents)
+
+**Organisation → Documents** (`/organisation/documents`) holds what every customer
+document prints at its foot: the numbered **Terms and Conditions**, the **Notes**,
+the **Tagline** and the **Closing message**, and the **check-in tick boxes** (the
+wording of each box, and whether it is required before a check-in can be saved).
+
+| Who | Organisation → Documents |
+| --- | --- |
+| MD (`documents.settings.manage`) | Opens the page and edits everything on it. |
+| Administrator (`documents.settings.view`) | Opens the page and reads it ("Only the MD can change these"); the menu's Organisation entry leads there. No edit form, and a save sent by hand is refused by the server. |
+| Everyone else | Does not see it; a pasted link says "You don't have access to this page". |
+
+- Every save makes a new numbered **version** (who saved it, when, and what changed),
+  listed under History. Editing the Terms and the tick boxes share one number.
+- Each document is stamped with the version in force when it is issued: the Job Order
+  when the check-in is first saved, the estimate when it is sent to the customer, the
+  invoice when it is issued, each receipt when the payment is recorded. A reprint, a PDF,
+  an email, the WhatsApp `/d/` link and the Client Portal copy show that version, never a
+  later one. Documents issued before the Terms existed have no version and print none.
+- Estimates and invoices (and their emails, and the Client Portal approval screens) say
+  "By approving you agree to our Terms and Conditions." with the Terms underneath. When
+  the customer approves (by the link, in the Client Portal, by a deposit, or recorded by a
+  colleague after a call or WhatsApp message), the approval notes the Terms version.
+- **Tick boxes** are read to the customer at check-in (the Job Order and the quick check-in)
+  and ticked with them present; each tick keeps who ticked it, when and the exact wording
+  as it stood. A required box must be ticked before the check-in can be saved: the server
+  checks it, whatever the form sent. The customer can also tick a box not ticked yet on
+  that job in the Client Portal. The ticks print on the Job Order with who and when (a
+  private customer's own name only for staff who may see it).
 
 ## Branches have a kind, and the plant is its own branch
 

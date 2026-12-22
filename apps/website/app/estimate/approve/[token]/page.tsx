@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { lineQuantity, quantityText } from '@ejo/utils/billing';
 import { EstimateAnswerForm } from '@/components/EstimateAnswerForm';
+import { TermsBlock } from '@/components/customer/TermsBlock';
 import { LINK_PROBLEM, viewApprovalLink } from '@/lib/estimate-approval-core';
 import { naira } from '@/lib/customer-portal/format';
 import { groupBySection, hasSections } from '@ejo/utils/estimate-sections';
@@ -122,7 +123,9 @@ export default async function EstimateApprovalPage({ params }: { params: Promise
           ) : (
             <>
               <p className="mb-4 text-sm text-slate-600">{f.depositDue > 0 ? `Approve the estimate and pay the deposit of ${naira(f.depositDue)} so we can start.` : view.mayPay ? 'Approve the estimate and we can start the work. You can also approve and pay now.' : 'Approve the estimate and we can start the work.'}</p>
-              <EstimateAnswerForm token={token} mayPay={view.mayPay} terms={view.terms} />
+              {/* Phase 3: "By approving you agree to our Terms and Conditions", with the Terms of the estimate's version. */}
+              <TermsBlock terms={view.terms} agreeLine className="mb-4" />
+              <EstimateAnswerForm token={token} mayPay={view.mayPay} />
             </>
           )}
         </div>

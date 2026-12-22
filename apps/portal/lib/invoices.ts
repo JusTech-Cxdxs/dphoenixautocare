@@ -210,8 +210,8 @@ export async function invoicePdfBuffer(inv: InvoiceDocument): Promise<Buffer> {
     figures: inv,
     amountPaid: paidTowards(inv),
     credits: inv.creditNotes.map((c) => ({ number: c.creditNoteNumber ?? 'pending', amount: Number(c.amount) })),
-    warrantyText: inv.warrantyText,
     terms: await termsForVersion(inv.organisationId, inv.termsVersion),
+    warrantyText: inv.warrantyText,
   })));
 }
 

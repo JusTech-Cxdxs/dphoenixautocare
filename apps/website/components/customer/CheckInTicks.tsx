@@ -2,6 +2,7 @@
 
 import { NOT_SENT, TAKING_LONG, useSave, type NoAnswer } from '@/components/useSave';
 import { tickCheckInBox, type ActionState } from '@/lib/customer-portal/actions';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 import type { CustomerTick } from '@/lib/customer-portal/ticks';
 
 const fmt = (d: Date) => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' });
@@ -11,6 +12,7 @@ const notSent = (why: NoAnswer): ActionState => ({ ok: false, error: why === 'la
 /** One box: ticked (when, and by whom in plain words), or a button to tick it. */
 function Box({ jobCardId, box }: { jobCardId: string; box: CustomerTick }) {
   const { state, onSubmit, pending, fallback } = useSave(tickCheckInBox, initial, notSent);
+  const hydrated = useHydrated();
   const ticked = Boolean(box.tickedAt) || state.ok;
   return (
     <li className={`rounded-[var(--ejo-radius-md)] border p-3 ${ticked ? 'border-[var(--ejo-success)]/40 bg-[var(--ejo-success)]/[0.06]' : 'border-[var(--ejo-border)] bg-[var(--ejo-bg)]'}`} data-testid={`portal-tick-${box.position}`}>
@@ -26,7 +28,7 @@ function Box({ jobCardId, box }: { jobCardId: string; box: CustomerTick }) {
             <form action={fallback} onSubmit={onSubmit} className="mt-2">
               <input type="hidden" name="jobCardId" value={jobCardId} />
               <input type="hidden" name="position" value={String(box.position)} />
-              <button type="submit" disabled={pending} className="inline-flex min-h-11 items-center justify-center rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+              <button type="submit" disabled={pending || !hydrated} className="inline-flex min-h-11 items-center justify-center rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
                 {pending ? 'Saving…' : 'Tick: I agree'}
               </button>
               {state.error ? <p role="alert" className="mt-1.5 text-xs font-medium text-[var(--ejo-error)]">{state.error}</p> : null}

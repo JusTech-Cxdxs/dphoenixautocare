@@ -89,38 +89,3 @@ export function documentTermsOf(row: { version: number; terms?: string[] | null;
   if (!row) return null;
   return { version: row.version, terms: cleanPoints(row.terms ?? []), notes: cleanPoints(row.notes ?? [], LIMITS.notes, LIMITS.noteLength), tagline: cleanLine(row.tagline), closing: cleanLine(row.closing) };
 }
-
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-/**
- * The Terms as an email block (HTML, inline styles): the agree line when
- * asked for, the numbered points, the notes, then the tagline and closing.
- * Empty string when nothing is to be printed and no agree line is wanted.
- */
-export function termsEmailHtml(t: DocumentTerms | null | undefined, opts: { agreeLine?: boolean } = {}): string {
-  const printable = hasPrintableTerms(t);
-  if (!printable && !opts.agreeLine) return '';
-  const parts: string[] = [];
-  if (opts.agreeLine && t?.terms.length) parts.push(`<p style="margin:0 0 8px 0;font-size:13px;font-weight:600;color:#0F172A;" data-terms-agree>${esc(TERMS_AGREE_LINE)}</p>`);
-  if (t?.terms.length) {
-    parts.push(`<p style="margin:0 0 4px 0;font-size:12px;font-weight:700;color:#475569;letter-spacing:0.02em;">TERMS AND CONDITIONS (VERSION ${t.version})</p>`);
-    parts.push(`<ol style="margin:0 0 8px 0;padding-left:18px;font-size:12px;line-height:18px;color:#334155;">${t.terms.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`);
-  }
-  if (t?.notes.length) parts.push(`<p style="margin:0 0 4px 0;font-size:12px;font-weight:700;color:#475569;">NOTES</p><ul style="margin:0 0 8px 0;padding-left:18px;font-size:12px;line-height:18px;color:#334155;">${t.notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`);
-  if (t?.tagline) parts.push(`<p style="margin:0 0 4px 0;font-size:12px;font-style:italic;color:#475569;">${esc(t.tagline)}</p>`);
-  if (t?.closing) parts.push(`<p style="margin:0;font-size:12px;font-weight:600;color:#0F172A;">${esc(t.closing)}</p>`);
-  if (!parts.length) return '';
-  return `<div style="margin-top:16px;padding-top:12px;border-top:1px solid #E2E8F0;" data-terms-version="${t?.version ?? ''}">${parts.join('')}</div>`;
-}
-
-/** The same as plain text, for the text part of an email. */
-export function termsEmailText(t: DocumentTerms | null | undefined, opts: { agreeLine?: boolean } = {}): string {
-  if (!hasPrintableTerms(t)) return '';
-  const lines: string[] = [];
-  if (opts.agreeLine && t.terms.length) lines.push(TERMS_AGREE_LINE, '');
-  if (t.terms.length) lines.push(`Terms and Conditions (version ${t.version}):`, ...t.terms.map((x, i) => `${i + 1}. ${x}`), '');
-  if (t.notes.length) lines.push('Notes:', ...t.notes.map((x) => `- ${x}`), '');
-  if (t.tagline) lines.push(t.tagline);
-  if (t.closing) lines.push(t.closing);
-  return lines.join('\n').trim();
-}

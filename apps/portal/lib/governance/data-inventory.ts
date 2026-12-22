@@ -73,6 +73,8 @@ export const DATA_INVENTORY: Record<string, DataEntry> = {
 
   // ── Organisation structure ─────────────────────────────────────────
   Organisation: { tenancy: 'ORGANISATION', owner: 'id', classification: ['INTERNAL'], lifecycle: 'EDITABLE', retention: 'Life of the contract', ai: 'AUTHORISED_USER' },
+  // Phase 3: each saved version of the Terms and the check-in tick boxes (an issued document points at one): never changed once written.
+  DocumentSettingsVersion: { tenancy: 'ORGANISATION', owner: 'organisationId', classification: ['INTERNAL'], lifecycle: 'IMMUTABLE', retention: 'Life of the contract', ai: 'AUTHORISED_USER' },
   OrganisationModule: { tenancy: 'ORGANISATION', owner: 'organisationId', classification: ['INTERNAL'], lifecycle: 'EDITABLE', retention: 'Configuration', ai: 'AUTHORISED_USER' },
   Branding: { tenancy: 'ORGANISATION', owner: 'organisationId', classification: ['INTERNAL'], lifecycle: 'EDITABLE', retention: 'Configuration', ai: 'AUTHORISED_USER' },
   BusinessUnit: { tenancy: 'ORGANISATION', owner: 'organisationId', classification: ['INTERNAL'], lifecycle: 'ARCHIVE', retention: 'Life of the contract', ai: 'AUTHORISED_USER' },
@@ -117,6 +119,8 @@ export const DATA_INVENTORY: Record<string, DataEntry> = {
   JobCardComplaint: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['INTERNAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   // The check-in Job Order: the customer's details as signed, and their drawn signature (personal data). Never given to AI.
   JobCardCheckIn: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['PERSONAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'NEVER' },
+  // Phase 3: the check-in tick boxes on a Job Card, with who ticked each and when (a customer's name when they ticked it).
+  JobCardCheckInTick: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['PERSONAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'NEVER' },
   JobCardInventoryItem: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['INTERNAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   // Photos of the vehicle (the image itself is in the private storage bucket; this row says who took it, when and at which stage).
   JobCardPhoto: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['PERSONAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'NEVER' },
