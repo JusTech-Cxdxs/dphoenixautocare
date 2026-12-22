@@ -656,7 +656,7 @@ test('set up: a private customer with an approved estimate, an invoice and a rec
   const customerId = S.privateIds[0]!;
   await db().customer.update({ where: { id: customerId }, data: { email: N1.email, address: N1.address } });
   const vehicle = await db().customerVehicle.create({ data: { customerId, make: 'Range Rover', model: 'Vogue', vehicleType: 'PASSENGER', plateNumber: N1.plate, workshopNumber: N1.workshopNumber, isPrivate: true } });
-  const job = await db().jobCard.create({ data: { jobNumber: `JC-E2E-N1-${TAG}`, branchId: branch.id, customerId, vehicleId: vehicle.id, createdById: finance.id, status: 'CHECKED_OUT' }, select: { id: true } });
+  const job = await db().jobCard.create({ data: { jobNumber: `JC-E2E-N1-${TAG}`, branchId: branch.id, customerId, vehicleId: vehicle.id, createdById: finance.id, status: 'CHECKED_OUT', checkedOutAt: new Date() }, select: { id: true } });
   await db().estimate.create({ data: { jobCardId: job.id, status: 'MANAGER_APPROVED', createdById: finance.id, customerNotifiedAt: new Date(), customerNotifiedById: finance.id, lineItems: { create: [{ type: 'LABOUR', description: 'Diagnosis', quantity: 1, amount: 4000, enteredById: finance.id }] } } });
   const invoice = await db().invoice.create({ data: { invoiceNumber: `INV-E2E-N1-${TAG}`, organisationId: branch.businessUnit.organisationId, branchId: branch.id, jobCardId: job.id, customerId, subtotal: 4000, lineDiscounts: 0, discountAmount: 0, vatRate: 0, vatAmount: 0, total: 4000, amountPaidAtIssue: 0, issuedById: finance.id, lines: [{ description: 'Diagnosis', type: 'LABOUR', quantity: 1, unitOfMeasure: null, unitPrice: 4000, lineDiscount: 0, amount: 4000 }] }, select: { id: true } });
   const payment = await db().payment.create({ data: { jobCardId: job.id, amount: 4000, method: 'BANK_TRANSFER', recordedById: finance.id, receiptNumber: `RCT-E2E-N1-${TAG}` }, select: { id: true } });
@@ -701,11 +701,12 @@ test('the PDF of a private customer’s invoice, estimate and receipt: colleague
 test('the printed Job Card and estimate fit a phone screen (no sideways scrolling); paper is unchanged', async ({ page }) => {
   await as(page, P2_MD);
   // The job made for the private customer's documents has several lines; a seeded job with long item names is added too.
-  const other = await db().jobCard.findFirst({ where: { estimate: { status: 'MANAGER_APPROVED', lineItems: { some: {} } }, NOT: { id: N1.jobId } }, orderBy: { createdAt: 'desc' }, select: { id: true } });
+  const mine = await db().jobCard.findUniqueOrThrow({ where: { id: N1.jobId }, select: { branchId: true } });
+  const other = await db().jobCard.findFirst({ where: { branchId: mine.branchId, status: 'CHECKED_OUT', checkedOutAt: { not: null }, estimate: { status: 'MANAGER_APPROVED', lineItems: { some: {} } }, NOT: { id: N1.jobId } }, orderBy: { createdAt: 'desc' }, select: { id: true } });
   for (const id of [N1.jobId, other?.id].filter(Boolean) as string[]) {
     for (const path of [`/print/job-cards/${id}`, `/print/job-cards/${id}/estimate`]) {
       await page.goto(path);
-      await expect(page.locator('.ejo-print-doc')).toBeVisible();
+      await expect(page.locator('.ejo-print-doc'), path).toBeVisible();
       const wide = await page.evaluate(() => {
         const w = 390;
         const doc = document.documentElement;
@@ -746,7 +747,8 @@ test.describe('search: a phone or a plate typed another way; the MD finds a priv
     }
     // A workshop number typed without its hyphens finds the vehicle, like a plate.
     const bare = S.walkInNumber.replace(/-/g, '').toLowerCase();
-    await expect((await search(page, bare)).getByRole('listbox', { name: 'Search results' }), bare).toContainText(S.walkInNumber);
+    const walkInVehicle = await db().customerVehicle.findFirstOrThrow({ where: { workshopNumber: S.walkInNumber }, select: { plateNumber: true } });
+    await expect((await search(page, bare)).getByRole('listbox', { name: 'Search results' }), bare).toContainText(walkInVehicle.plateNumber ?? S.walkInNumber);
     // A VIN finds the vehicle for the Front Desk too (the private-customer guard must not break the VIN lookup).
     const vin = `RPV${digits7}${TAG.replace(/[^A-Z0-9]/g, 'X')}`.padEnd(17, 'X').slice(0, 17);
     await db().customerVehicle.update({ where: { id: R.vehicleId }, data: { chassisNumber: vin } });
