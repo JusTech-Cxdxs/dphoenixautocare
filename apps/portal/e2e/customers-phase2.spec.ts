@@ -569,7 +569,7 @@ test('a vehicle with no plate shows its workshop number in the Client Portal and
   await expect(page.getByText(number).first()).toBeVisible();
 });
 
-test('a private customer's estimate is left out of the bulk documents for people who may not find them', async ({ page }) => {
+test('a private customer’s estimate is left out of the bulk documents for people who may not find them', async ({ page }) => {
   const branch = await db().branch.findFirstOrThrow({ where: { name: 'Victoria Island Workshop' }, select: { id: true } });
   const creator = await db().user.findUniqueOrThrow({ where: { email: who('finance-officer').email }, select: { id: true } });
   const org = await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { id: true } });
