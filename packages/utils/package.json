@@ -15,7 +15,8 @@
     "./photo-storage": "./src/photo-storage.ts",
     "./job-order": "./src/job-order.ts",
     "./customer-name": "./src/customer-name.ts",
-    "./vehicle-ref": "./src/vehicle-ref.ts"
+    "./vehicle-ref": "./src/vehicle-ref.ts",
+    "./match-keys": "./src/match-keys.ts"
   },
   "typesVersions": {
     "*": {
@@ -48,6 +49,9 @@
       ],
       "vehicle-ref": [
         "src/vehicle-ref.ts"
+      ],
+      "match-keys": [
+        "src/match-keys.ts"
       ]
     }
   }

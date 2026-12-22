@@ -1,5 +1,7 @@
 'use server';
 
+import { looksLikePhone, plateKey } from '@ejo/utils/match-keys';
+import { customerIdsByPhone, vehicleIdsByPlate } from '@/lib/match-keys-server';
 import { prisma, Prisma } from '@ejo/database';
 import { isFiltered, matchesSource, parseSourceFilter, type SOURCE_PARAMS } from '@/lib/source-filter';
 import { importIdsFor } from '@/lib/source-filter-server';
@@ -138,6 +140,13 @@ export async function getCrmHub(params: CrmHubParams = {}, opts: { all?: boolean
   const now = new Date();
   const q = params.q?.trim().slice(0, 100) ?? '';
 
+  // A phone or plate typed in another spacing still finds its customer (what it says, not how it was typed).
+  const keyOrg = fence.organisationId ?? null;
+  const allowPrivate = await canFindPrivate();
+  const [phoneIds, plateIds] = q ? await Promise.all([
+    looksLikePhone(q) ? customerIdsByPhone(q, keyOrg, allowPrivate, 200) : [],
+    /^[A-Za-z0-9 \-]+$/.test(q) && plateKey(q).length >= 3 ? vehicleIdsByPlate(q, keyOrg, allowPrivate, 200) : [],
+  ]) : [[], []];
   const [customers, stats, matches, branch] = await Promise.all([
     prisma.customer.findMany({
       // Private customers are left out of the Customers list unless the person may find them (the MD).
@@ -157,6 +166,10 @@ export async function getCrmHub(params: CrmHubParams = {}, opts: { all?: boolean
               { phone: { contains: q, mode: 'insensitive' } },
               { altPhone: { contains: q, mode: 'insensitive' } },
               { vehicles: { some: { OR: [{ plateNumber: { contains: q, mode: 'insensitive' } }, { chassisNumber: { contains: q, mode: 'insensitive' } }] } } },
+              ...(phoneIds.length ? [{ id: { in: phoneIds } }] : []),
+              // The MD finds a private customer by their number: "P-0001".
+              ...(allowPrivate && /^p-?\d{1,6}$/i.test(q) ? [{ isPrivate: true, privateNumber: Number(q.replace(/\D/g, '')) }] : []),
+              ...(plateIds.length ? [{ vehicles: { some: { id: { in: plateIds } } } }] : []),
             ],
           },
           select: { id: true },

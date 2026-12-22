@@ -1,4 +1,5 @@
 import 'server-only';
+import { vehicleWithPlate } from '@/lib/match-keys-server';
 import { prisma, type Prisma } from '@ejo/database';
 import { cleanName, cleanOptional, cleanOptionalEmail, cleanPhone, cleanPrimaryAddress, normaliseTags, CrmInputError } from '@/lib/crm';
 import { cleanTitle, customerNameForStaffText } from '@ejo/utils/customer-name';
@@ -161,7 +162,7 @@ export async function registerVehicleCore(actorId: string, input: RegisterVehicl
   const plateRaw = (input.plateNumber ?? '').trim();
   const plateNumber = plateRaw ? normalizePlate(plateRaw) : null;
 
-  if (plateNumber && (await prisma.customerVehicle.findUnique({ where: { plateNumber }, select: { id: true } }))) throw new CrmInputError(`A vehicle with plate number "${plateNumber}" is already registered.`);
+  if (plateNumber && (await vehicleWithPlate(plateNumber))) throw new CrmInputError(`A vehicle with plate number "${plateNumber}" is already registered.`);
   if (chassisNumber && (await prisma.customerVehicle.findUnique({ where: { chassisNumber }, select: { id: true } }))) throw new CrmInputError(`A vehicle with chassis/VIN "${chassisNumber}" is already registered.`);
 
   const vehicle = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {

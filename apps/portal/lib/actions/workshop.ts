@@ -1,5 +1,7 @@
 'use server';
 
+import { vehicleWithPlate, customerIdsByPhone, vehicleIdsByPlate } from '@/lib/match-keys-server';
+import { looksLikePhone, plateKey } from '@ejo/utils/match-keys';
 import { addressee } from '@/lib/addressee';
 import { customerName } from '@ejo/utils/customer-name';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
@@ -18,7 +20,7 @@ import { historyWithoutMoney, withoutContact, withoutEstimatePrices } from '@/li
 import { allows, authorize, authorizeOnJobCard, getPrincipal, authorizeOnService, canSeeRecord, inMyOrganisation, jobReach, mayOpenJobCard, onMyJobsOnly, myOrganisationId, orgWhere, reachWhere, refuse, seeJobCard, seeVehicle, seePart, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
 import { givesFinalEstimateWord } from '@/lib/authz/catalogue';
 import { registerCustomerCore, registerVehicleCore, checkVehicleFields, normalizePlate } from '@/lib/register-customer';
-import { canRevealPrivate, nextWorkshopNumber, presentPrivate, withoutPrivateCustomers, withoutPrivateVehicles } from '@/lib/private-customers';
+import { canFindPrivate, canRevealPrivate, nextWorkshopNumber, presentPrivate, withoutPrivateCustomers, withoutPrivateVehicles } from '@/lib/private-customers';
 import { sendCustomerAccessEmail } from '@/lib/customer-access';
 import { withdrawOpenSourcing } from '@/lib/sourcing-lifecycle';
 import { ESCALATION_CLAIM_MS } from '@/lib/vehicle-service-cycle';
@@ -429,15 +431,19 @@ export async function searchCustomers(query: string): Promise<CustomerSearchResu
   const q = query.trim();
   if (!q) return [];
   const mine = (await onMyJobsOnly()) ?? {};
+  const fence = await orgWhere();
+  // A phone typed in another spacing still finds the customer ("08037911001" for "0803 791 1001").
+  const phoneIds = looksLikePhone(q) ? await customerIdsByPhone(q, fence.organisationId ?? null, await canFindPrivate()) : [];
   return prisma.customer.findMany({
     where: {
-      ...(await orgWhere()),
+      ...fence,
       ...(await withoutPrivateCustomers()),
       ...mine,
       OR: [
         { fullName: { contains: q, mode: 'insensitive' } },
         { email: { contains: q, mode: 'insensitive' } },
         { phone: { contains: q, mode: 'insensitive' } },
+        ...(phoneIds.length ? [{ id: { in: phoneIds } }] : []),
       ],
     },
     orderBy: { fullName: 'asc' },
@@ -542,6 +548,8 @@ export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER'
   const byOrigin = sourceWhere(sf, await importIdsFor(fence.organisationId ?? (await myOrganisationId()), sf)) as Prisma.CustomerVehicleWhereInput;
   // A technician lists only the vehicles on the jobs assigned to them.
   const mine = (await onMyJobsOnly()) ?? {};
+  // A plate typed in another spacing still finds the vehicle ("LAG456KJ" for "LAG 456 KJ").
+  const plateIds = q && /^[A-Za-z0-9 \-]+$/.test(q) && plateKey(q).length >= 3 ? await vehicleIdsByPlate(q, fence.organisationId ?? null, await canFindPrivate()) : [];
   const rows = await prisma.customerVehicle.findMany({
     where: {
       customer: fence,
@@ -554,6 +562,7 @@ export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER'
             ...(await withoutPrivateVehicles()),
             OR: [
               { plateNumber: { contains: q, mode: 'insensitive' } },
+              ...(plateIds.length ? [{ id: { in: plateIds } }] : []),
               { workshopNumber: { contains: q, mode: 'insensitive' } },
               { chassisNumber: { contains: q, mode: 'insensitive' } },
               { make: { contains: q, mode: 'insensitive' } },
@@ -665,8 +674,9 @@ export async function updateVehicle(input: UpdateVehicleInput): Promise<void> {
   const plateNumber = plateRaw ? normalizePlate(plateRaw) : null;
 
   if (plateNumber) {
-    const existingByPlate = await prisma.customerVehicle.findUnique({ where: { plateNumber } });
-    if (existingByPlate && existingByPlate.id !== input.id) {
+    // The same plate whatever its spacing or case ("LAG456KJ" is "LAG 456 KJ").
+    const existingByPlate = await vehicleWithPlate(plateNumber, input.id);
+    if (existingByPlate) {
       throw new WorkshopActionError(`A vehicle with plate number "${plateNumber}" is already registered.`);
     }
   }
