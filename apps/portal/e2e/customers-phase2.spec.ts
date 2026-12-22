@@ -386,6 +386,8 @@ async function fillVehicle(form: ReturnType<Page['locator']>, make: string, mode
   await form.locator('input[name="make"]').fill(make);
   await form.locator('input[name="model"]').fill(model);
 }
+/** A vehicle has one open Job Card at a time: the earlier visit is over. */
+const endVisits = (vehicleId: string) => db().jobCard.updateMany({ where: { vehicleId }, data: { status: 'CANCELLED' } });
 const checkIn = (form: ReturnType<Page['locator']>) => form.getByRole('button', { name: 'Check in and open the Job Card' });
 
 test('walk-in: a first visit with a plated vehicle makes the customer, the vehicle and the Job Card', async ({ page }) => {
@@ -407,6 +409,7 @@ test('walk-in: a first visit with a plated vehicle makes the customer, the vehic
 
 test('walk-in: the same person coming back is found by phone (any way it is written) and their vehicle is used: nothing new is made', async ({ page }) => {
   await as(page, P2_ADMIN);
+  await endVisits(R.vehicleId);
   const form = await readyWalkIn(page);
   await form.getByTestId('walk-in-lookup-phone').fill(R.intl);
   const results = form.getByTestId('walk-in-lookup-results');
@@ -453,6 +456,7 @@ test('walk-in: a plate that belongs to someone else is refused plainly, and noth
 
 test('walk-in: a returning customer with a plated vehicle can check it in again by typing the plate: the vehicle is reused', async ({ page }) => {
   await as(page, P2_ADMIN);
+  await endVisits(R.vehicleId);
   const form = await readyWalkIn(page);
   await form.getByTestId('walk-in-lookup-phone').fill(R.spaced);
   await form.getByTestId('walk-in-use-customer').first().click();
