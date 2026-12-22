@@ -13,7 +13,7 @@ import { HotlineListInput } from '@/components/HotlineListInput';
 import { LoadingLink } from '@/components/LoadingLink';
 import { EditIcon, BuildingIcon } from '@/components/icons';
 import { EmptyState, PageTitle, SubNav } from '@/components/ui';
-import { organisationTabs } from './tabs';
+import { organisationTabsFor } from './tabs';
 import { OwnerMdCard } from './owner-card';
 import { branchDetailsPath } from '@/lib/branch-links';
 import { featureOn } from '@/lib/modules';
@@ -45,7 +45,7 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
         The organisation&apos;s name, legal name, contact and registration details. These appear in the header of
         every printed document (Job Cards, parts requests, external procurement, receipts).
       </p>
-      <SubNav tabs={organisationTabs(isPlatform)} active="/organisation" label="Organisation" />
+      <SubNav tabs={organisationTabsFor(principal)} active="/organisation" label="Organisation" />
 
       {/* The platform account's job here first: the Owner / MD (near the top, so it is easy to find). */}
       {isPlatform ? <OwnerMdCard /> : null}

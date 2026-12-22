@@ -20,6 +20,9 @@ const RANK: Record<Scope, number> = { OWN: 1, ASSIGNED: 2, DEPARTMENT: 3, BRANCH
 export const PERMISSIONS = {
   // Administration
   'admin.organisation.manage': { module: 'Administration', label: 'Manage the organisation profile' },
+  // Phase 3: Organisation → Documents. The MD edits; the Administrator reads.
+  'documents.settings.view': { module: 'Administration', label: 'Read the document settings (Organisation → Documents): the Terms and Conditions, notes, tagline and closing message printed on documents, the check-in tick boxes, and their history' },
+  'documents.settings.manage': { module: 'Administration', label: 'Edit the document settings (Organisation → Documents): the Terms and Conditions, notes, tagline, closing message and the check-in tick boxes; each save is a new numbered version (the MD)' },
   'admin.structure.manage': { module: 'Administration', label: 'Manage business units, locations, branches, departments and teams' },
   'admin.users.manage': { module: 'Administration', label: 'Manage people and give them roles' },
   'staff.records.manage': { module: 'Administration', label: 'Add staff records (name, phones, address, department, job title) and send a record its invitation: no roles, no switching off, no deleting' },
@@ -411,6 +414,8 @@ export const ADMIN_HELD_BACK: readonly PermissionKey[] = [...new Set(ACCESS_GRAN
  */
 export const MD_ONLY_KEYS: readonly PermissionKey[] = [
   'admin.users.manage', 'admin.roles.manage', 'admin.recycle_bin.manage',
+  // Phase 3: the Terms and Conditions and the check-in tick boxes are the MD's to change (the Administrator reads them).
+  'documents.settings.manage',
   // Releasing the vehicle is the MD's alone (Stage 3): Front Desk never sees it.
   'workshop.vehicle.release',
   // Stage 4: a revised estimate and a credit note are the MD's to approve.
