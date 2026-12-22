@@ -496,6 +496,8 @@ test('the MD saves the Terms as version 3; the earlier invoice still prints vers
     const terms = page.getByTestId('document-terms');
     await expect(terms, variant).toHaveAttribute('data-terms-version', String(V(2)));
     await expect(terms).toContainText(TERM_A);
+    // The first visit shows the splash for a moment: wait for the page under it.
+    await expect(page.getByText('Released By (Workshop)', { exact: true })).toBeVisible();
     const text = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
     expect(text).toContain(`Released By (Workshop) ${P3_MD.name}`);
     expect(text).not.toMatch(/TECHNICIAN IN CHARGE —|collected by —|by —/);

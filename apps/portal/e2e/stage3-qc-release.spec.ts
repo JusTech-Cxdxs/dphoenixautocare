@@ -263,6 +263,8 @@ test('the MD releases with the next service; who and when are kept; the Authorit
   for (const who of ['Technician signature', 'QC signature', 'Workshop manager signature', 'Customer signature']) await expect(page.getByText(who)).toBeVisible();
   // The Job Card printout is signed by the person who released the vehicle.
   await page.goto(`/print/job-cards/${J.id}`);
+  // The first visit shows the splash for a moment: wait for the page under it.
+  await expect(page.getByText('Released By (Workshop)', { exact: true })).toBeVisible();
   expect((await page.locator('body').innerText()).replace(/\s+/g, ' ')).toContain(`Released By (Workshop) ${SOLO_OWNER.name}`);
   await fitsPhone(page, `${J.url}/release`);
 });
