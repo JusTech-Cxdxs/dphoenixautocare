@@ -1,5 +1,6 @@
 'use server';
 
+import { assertMayContactCustomer } from '@/lib/private-customers';
 import { addressee } from '@/lib/addressee';
 import { randomBytes } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
@@ -230,6 +231,7 @@ export async function feedbackWhatsApp(jobCardId: string): Promise<string | null
   });
   if (!j?.release?.feedbackToken || j.release.feedbackAt) return null;
   if (!(await allows('workshop.vehicle.release', { branchId: j.branchId }))) return null;
+  await assertMayContactCustomer(j.customer);
   return customerWhatsAppUrl(j.customer, feedbackRequestMessage({
     ...(await addressee(j.customer)), organisation: j.customer.customerType === 'ORGANIZATION', vehicle: j.vehicle, jobNumber: j.jobNumber,
     feedbackUrl: feedbackUrl(websiteBaseUrl(), j.release.feedbackToken), workshop: await workshopContactFor(j.branchId),

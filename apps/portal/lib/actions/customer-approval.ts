@@ -1,5 +1,6 @@
 'use server';
 
+import { assertMayContactCustomer } from '@/lib/private-customers';
 import { addressee } from '@/lib/addressee';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { prisma, JobCardStatus } from '@ejo/database';
@@ -161,6 +162,7 @@ export async function sendEstimateApprovalLink(jobCardId: string): Promise<Appro
   const jc = await waitingJobCard(jobCardId);
   if (!jc) throw new CustomerApprovalError('Job Card not found.');
   const user = await requireAnswerTaker(jc, 'sendEstimateApprovalLink');
+  await assertMayContactCustomer(jc.customerId);
   assertAwaitingAnswer(jc);
   const total = jobCardTotals(jc.estimate, billingOf(jc)).total;
   const deposit = depositDueOn(total, billingOf(jc), String(jc.customer.customerType));
@@ -233,6 +235,7 @@ export async function prepareEstimateWhatsApp(jobCardId: string): Promise<{ what
   const jc = await waitingJobCard(jobCardId);
   if (!jc) throw new CustomerApprovalError('Job Card not found.');
   const user = await requireAnswerTaker(jc, 'prepareEstimateWhatsApp');
+  await assertMayContactCustomer(jc.customerId);
   assertAwaitingAnswer(jc);
   // Checked before any link is made, so the emailed link keeps working.
   if (!whatsAppShareUrlFor([jc.customer.phone, jc.customer.altPhone], 'x')) throw new CustomerApprovalError('There is no mobile number WhatsApp can take on file for this customer.');
@@ -259,6 +262,7 @@ export async function sendEstimateOnWhatsAppNow(jobCardId: string): Promise<{ se
   const jc = await waitingJobCard(jobCardId);
   if (!jc) throw new CustomerApprovalError('Job Card not found.');
   const user = await requireAnswerTaker(jc, 'sendEstimateOnWhatsAppNow');
+  await assertMayContactCustomer(jc.customerId);
   assertAwaitingAnswer(jc);
   const refusal = await customerWhatsAppRefusal(jc.customerId);
   if (refusal) throw new CustomerApprovalError(refusal);

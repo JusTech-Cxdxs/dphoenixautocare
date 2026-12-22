@@ -10,7 +10,7 @@ import { allows, authorize, getPrincipal, orgWhere, reachWhere, myOrganisationId
 import { owedOnInvoices } from '@/lib/credit';
 import { creditLimitOf, isOnCredit } from '@/lib/credit-core';
 import { writeAuditLog } from '@/lib/workshop-core';
-import { canFindPrivate, canRevealPrivate, nextPrivateNumber, withoutPrivateCustomers } from '@/lib/private-customers';
+import { assertMayContactCustomer, canFindPrivate, canRevealPrivate, nextPrivateNumber, withoutPrivateCustomers } from '@/lib/private-customers';
 import { cleanTitle } from '@ejo/utils/customer-name';
 import { vehicleRef } from '@ejo/utils/vehicle-ref';
 import { billingOf, jobCardTotals, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT } from '@/lib/estimate-billing';
@@ -651,6 +651,7 @@ export async function sendCustomerSetPasswordLink(customerId: string): Promise<{
   await authorize('crm.manage', undefined, 'sendCustomerSetPasswordLink', 'Only front desk, managers and administrators can send portal links.');
   const me = await requireUser();
   const c = await fencedCustomer(customerId);
+  await assertMayContactCustomer(c);
   if (!c.isActive) throw new CrmError('Their portal access is switched off — switch it on first.');
   return sendCustomerAccessEmail(c.id, 'access', me.id);
 }
@@ -672,6 +673,7 @@ export async function sendCustomerAccessOnWhatsApp(customerId: string, kind: 'we
   }
   const me = await requireUser();
   const c = await fencedCustomer(customerId);
+  await assertMayContactCustomer(c);
   if (!c.isActive) throw new CrmError('Their portal access is switched off — switch it on first.');
   return prepareCustomerAccessWhatsApp(c.id, kind, me.id);
 }

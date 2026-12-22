@@ -1,6 +1,6 @@
 'use server';
 
-import { presentPrivate } from '@/lib/private-customers';
+import { assertMayContactJobCard, presentPrivate } from '@/lib/private-customers';
 import { prisma } from '@ejo/database';
 import { allows, authorize, seeJobCard } from '@/lib/authz/server';
 import { ensureInvoice, sendInvoiceEmail, INVOICEABLE_STATUSES, INVOICE_DOCUMENT_SELECT } from '@/lib/invoices';
@@ -53,6 +53,7 @@ export async function emailInvoice(invoiceId: string): Promise<void> {
   if (!inv) throw new InvoiceActionError('Invoice not found.');
   await seeJobCard(inv.jobCardId, 'emailInvoice');
   const user = await requireBiller(inv.branchId, 'emailInvoice');
+  await assertMayContactJobCard(inv.jobCardId);
   if (!inv.customer.email) throw new InvoiceActionError('This customer has no email address on file — print the invoice instead.');
   if (!(await sendInvoiceEmail(inv.id))) throw new InvoiceActionError('The invoice email could not be sent just now — try again in a moment.');
   await writeAuditLog({ userId: user.id, action: 'invoice.emailed', entityType: 'JobCard', entityId: inv.jobCardId, metadata: { invoiceNumber: inv.invoiceNumber } });

@@ -1,6 +1,6 @@
 'use server';
 import { addressee } from '@/lib/addressee';
-import { presentPrivate } from '@/lib/private-customers';
+import { assertMayContactCustomer, presentPrivate } from '@/lib/private-customers';
 import { highestSequence } from '@/lib/recycle-bin/numbers';
 import { masterAdminsFor } from '@/lib/master-fallback';
 import { actorLabel } from '@/lib/assist/rules';
@@ -1268,6 +1268,7 @@ export async function getWarrantyEmailState(warrantyId: string) {
 export async function sendWarrantyCertificateEmail(warrantyId: string): Promise<void> {
   const user = await requireWarrantyStaff();
   const w = await loadForCustomerEmail(warrantyId);
+  await assertMayContactCustomer(w.customer);
   if (w.status !== 'ACTIVE') throw new WarrantyActionError('Only an active (verified) warranty can be sent to the customer.');
   if (!w.customer.email) throw new WarrantyActionError('The customer has no email address on file.');
   const previous = await prisma.auditLog.count({ where: { entityType: 'Warranty', entityId: warrantyId, action: 'warranty.certificate_emailed' } });
@@ -1301,6 +1302,7 @@ export async function sendWarrantyCertificateEmail(warrantyId: string): Promise<
 export async function sendWarrantyExpiryReminder(warrantyId: string): Promise<void> {
   const user = await requireWarrantyStaff();
   const w = await loadForCustomerEmail(warrantyId);
+  await assertMayContactCustomer(w.customer);
   if (!w.customer.email) throw new WarrantyActionError('The customer has no email address on file.');
   const sent = await prisma.auditLog.findMany({ where: { entityType: 'Warranty', entityId: warrantyId, action: 'warranty.expiry_reminder_sent' }, select: { metadata: true } });
   const sentStages = sent.map((e: { metadata: unknown }) => Number((e.metadata as { stage?: number } | null)?.stage ?? 0));

@@ -1,6 +1,6 @@
 'use server';
 
-import { withoutPrivateCustomers } from '@/lib/private-customers';
+import { assertMayEmailAddresses, withoutPrivateCustomers } from '@/lib/private-customers';
 import { after } from 'next/server';
 import { prisma, Prisma } from '@ejo/database';
 import { requireUser } from './workshop';
@@ -476,6 +476,8 @@ export async function sendMyMail(input: { to?: string; cc?: string; subject?: st
   const cc = parseAddressList(input?.cc);
   if (to.invalid.length || cc.invalid.length) throw new MailError(`Check this address: ${[...to.invalid, ...cc.invalid][0]}.`);
   if (!to.valid.length) throw new MailError('Add at least one recipient.');
+  // A private client's email address is written to by the MD or the Administrator only.
+  await assertMayEmailAddresses([...to.valid, ...cc.valid]);
   const subject = String(input?.subject ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, SUBJECT_MAX);
   if (!subject) throw new MailError('Add a subject.');
   const body = String(input?.body ?? '').replace(/\r\n?/g, '\n');

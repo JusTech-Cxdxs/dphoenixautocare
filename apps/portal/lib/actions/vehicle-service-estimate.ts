@@ -1,5 +1,6 @@
 'use server';
 
+import { assertMayContactCustomer } from '@/lib/private-customers';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import type { CustomerNameFields } from '@ejo/utils/customer-name';
 import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
@@ -807,6 +808,7 @@ export async function notifyCustomerOfApprovedServiceEstimate(estimateId: string
   if (user.id !== estimate.vehicleService.createdById && !isMasterAdmin) {
     return refuse('workshop.customer.notify', 'notifyCustomerOfApprovedServiceEstimate', 'Only whoever created this Vehicle Service can notify the customer.');
   }
+  await assertMayContactCustomer(estimate.vehicleService.customer);
   if (estimate.customerNotifiedAt) {
     throw new ServiceEstimateActionError('The customer has already been notified about this estimate.');
   }

@@ -1,5 +1,5 @@
 'use server';
-import { canRevealPrivate } from '@/lib/private-customers';
+import { assertMayContactVehicleOwner, canRevealPrivate } from '@/lib/private-customers';
 import { logFailure } from '@/lib/log';
 
 import { authorize, seeVehicle } from '@/lib/authz/server';
@@ -28,6 +28,7 @@ export async function getVehicleReminderHistory(vehicleId: string) {
 export async function sendManualServiceReminder(vehicleId: string): Promise<void> {
   await authorize('workshop.customer.notify', undefined, 'sendManualServiceReminder');
   await seeVehicle(vehicleId, 'sendManualServiceReminder');
+  await assertMayContactVehicleOwner(vehicleId);
   const user = await requireUser();
   const [t] = await loadServiceTracking({ vehicleId }, await canRevealPrivate());
   if (!t) throw new Error('This vehicle has no completed service to remind about yet.');

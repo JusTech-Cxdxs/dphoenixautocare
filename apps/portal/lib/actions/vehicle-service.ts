@@ -2,7 +2,7 @@
 
 import { addressee } from '@/lib/addressee';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
-import { canRevealPrivate, presentPrivate } from '@/lib/private-customers';
+import { assertMayContactCustomer, assertMayContactVehicleService, canRevealPrivate, presentPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { NO_CUSTOMER_EMAIL } from '@/lib/customer-email';
@@ -1434,6 +1434,7 @@ export async function sendVehicleServiceCollectionReminder(serviceId: string): P
   const user = await requireUser();
   // Telling the customer is front-desk work, on a service within reach.
   await authorizeOnService('workshop.customer.notify', serviceId, 'sendVehicleServiceCollectionReminder');
+  await assertMayContactVehicleService(serviceId);
   const service = await prisma.vehicleService.findUnique({
     where: { id: serviceId },
     select: {
@@ -1842,6 +1843,7 @@ export async function sendVehicleServiceCancelledCollectionNotice(serviceId: str
   }
   if (service.collectedAt) throw new VehicleServiceActionError('This vehicle has already been handed back.');
   const user = await requireEligibleManager(service.branchId, 'workshop.close.approve');
+  await assertMayContactCustomer(service.customer);
   const priorSends = await prisma.auditLog.findMany({ where: { entityId: serviceId, action: 'vehicle_service.cancelled_collection_notice_sent' }, select: { createdAt: true } });
   const reminderState = custodyReminderState('CANCELLED_COLLECTION', service.cancelledAt, priorSends.map((r: { createdAt: Date }) => r.createdAt));
   if (!reminderState.dueNow) {

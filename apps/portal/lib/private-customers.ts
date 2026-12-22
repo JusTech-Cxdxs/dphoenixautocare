@@ -36,6 +36,58 @@ export const canFindPrivate = cache(async (): Promise<boolean> => {
   }
 });
 
+/** What a colleague is told when they try to contact or share with a private client. */
+export const PRIVATE_CONTACT_MESSAGE = 'This is a private client. Their documents and messages are sent by the MD or the Administrator.';
+
+/**
+ * The one guard for anything that SENDS to a customer or RETURNS something built from their contact
+ * details (a phone or email, a wa.me link, message text that names them, a /d/<token> share link, an
+ * attachment). A private customer is contacted only by someone who may see private customers (the MD and
+ * the Administrator); for anyone else the action stops here, before it reads or makes anything.
+ *
+ * Pass the customer's id, the customer row, or (assertMayContactJobCard) the Job Card. Every server action
+ * under lib/actions that sends or shares for a customer calls this; tests/contact-guard.test.ts fails for one that does not.
+ */
+export async function assertMayContactCustomer(customer: string | { id?: string | null; isPrivate?: boolean | null } | null | undefined): Promise<void> {
+  if (!customer) return;
+  let isPrivate: boolean | null | undefined = typeof customer === 'string' ? undefined : customer.isPrivate;
+  if (isPrivate === undefined) {
+    const id = typeof customer === 'string' ? customer : customer.id;
+    if (!id) return;
+    isPrivate = (await prisma.customer.findUnique({ where: { id }, select: { isPrivate: true } }))?.isPrivate ?? false;
+  }
+  if (isPrivate && !(await canRevealPrivate())) throw new Error(PRIVATE_CONTACT_MESSAGE);
+}
+
+/**
+ * Mail compose: the same guard for typed addresses. An address that belongs to a private customer is not written to
+ * by someone who may not see private customers (the MD and the Administrator send those).
+ */
+export async function assertMayEmailAddresses(addresses: string[]): Promise<void> {
+  const list = [...new Set(addresses.map((a) => a.trim().toLowerCase()).filter(Boolean))].slice(0, 50);
+  if (!list.length || (await canRevealPrivate())) return;
+  const hit = await prisma.customer.findFirst({ where: { isPrivate: true, OR: list.map((email) => ({ email: { equals: email, mode: 'insensitive' as const } })) }, select: { id: true } });
+  if (hit) throw new Error(PRIVATE_CONTACT_MESSAGE);
+}
+
+/** assertMayContactCustomer for the customer of a Job Card. */
+export async function assertMayContactJobCard(jobCardId: string): Promise<void> {
+  const j = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { customer: { select: { id: true, isPrivate: true } } } });
+  await assertMayContactCustomer(j?.customer);
+}
+
+/** assertMayContactCustomer for the owner of a vehicle. */
+export async function assertMayContactVehicleOwner(vehicleId: string): Promise<void> {
+  const v = await prisma.customerVehicle.findUnique({ where: { id: vehicleId }, select: { customer: { select: { id: true, isPrivate: true } } } });
+  await assertMayContactCustomer(v?.customer);
+}
+
+/** assertMayContactCustomer for the customer of a Vehicle Service. */
+export async function assertMayContactVehicleService(serviceId: string): Promise<void> {
+  const v = await prisma.vehicleService.findUnique({ where: { id: serviceId }, select: { customer: { select: { id: true, isPrivate: true } } } });
+  await assertMayContactCustomer(v?.customer);
+}
+
 /** Masks a result for the person asking (see maskPrivate). The display getters call it on what they return. */
 export async function presentPrivate<T>(value: T): Promise<T> {
   return maskPrivate(value, await canRevealPrivate());

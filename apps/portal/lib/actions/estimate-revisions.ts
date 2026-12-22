@@ -1,5 +1,6 @@
 'use server';
 
+import { assertMayContactCustomer } from '@/lib/private-customers';
 import { addressee } from '@/lib/addressee';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { revalidatePath } from 'next/cache';
@@ -376,6 +377,7 @@ export async function sendEstimateRevisionToCustomer(revisionId: string): Promis
   await refuseDuringAssist('sendEstimateRevisionToCustomer');
   const { rev, job } = await revisionWithJob(revisionId);
   const user = await revisionDesk(job, 'sendEstimateRevisionToCustomer');
+  await assertMayContactCustomer(job.customerId);
   if (rev.status !== 'MD_APPROVED') throw new RevisionError(rev.status === 'SUBMITTED' ? 'The MD approves the extra work before the customer sees it.' : 'This revision is not waiting for the customer.');
   const { token, tokenHash } = newApprovalToken();
   const now = new Date();

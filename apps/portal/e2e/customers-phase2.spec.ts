@@ -698,6 +698,67 @@ test('the PDF of a private customer’s invoice, estimate and receipt: colleague
   }
 });
 
+test('N3: the "Send on WhatsApp" action is refused for a private customer’s invoice and receipt to anyone who may not see them, with no link made; the MD and the Administrator get the message', async ({ page }) => {
+  test.setTimeout(240_000);
+  // Nothing is ever sent to WhatsApp from here: the action only drafts a wa.me address, and the address is never opened.
+  await page.route(/https:\/\/(wa\.me|api\.whatsapp\.com|web\.whatsapp\.com)\//, (route) => route.abort());
+  // A mobile number WhatsApp can take (the test numbers 0800… cannot); put back at the end.
+  const mobile = `0803${digits7.slice(-7)}`;
+  await db().customer.update({ where: { id: S.privateIds[0]! }, data: { phone: mobile } });
+  try {
+  // The action's address belongs to this build: take it from the MD's own button press, then post the same action as each person.
+  await as(page, P2_MD);
+  await page.goto(`/workshop/job-cards/${N1.jobId}`);
+  const press = page.waitForRequest((r) => r.method() === 'POST' && Boolean(r.headers()['next-action']) && (r.postData() ?? '').includes(N1.invoiceId), { timeout: 60_000 });
+  await page.getByTestId('invoice-whatsapp').click();
+  const sample = await press;
+  const actionId = sample.headers()['next-action']!;
+  const phoneDigits = mobile.slice(1);
+  const links = () => db().documentLink.count({ where: { recordId: { in: [N1.invoiceId, N1.paymentId] } } });
+  const post = async (kind: 'INVOICE' | 'RECEIPT', id: string) => {
+    const res = await page.request.post(`/workshop/job-cards/${N1.jobId}`, {
+      headers: { 'next-action': actionId, 'content-type': 'text/plain;charset=UTF-8', accept: 'text/x-component' },
+      data: JSON.stringify([{ kind, id }]),
+      timeout: 60_000,
+    });
+    return { status: res.status(), text: await res.text() };
+  };
+  const target: ['INVOICE' | 'RECEIPT', string][] = [['INVOICE', N1.invoiceId], ['RECEIPT', N1.paymentId]];
+  // The ones who may not see a private client: refused in plain words, nothing made, nothing leaked.
+  for (const role of ['finance-officer', 'workshop-manager']) {
+    await as(page, role);
+    for (const [kind, id] of target) {
+      const before = await links();
+      const { text } = await post(kind, id);
+      expect(text, `${role} ${kind}: refused`).toContain('private client');
+      expect(text, `${role} ${kind}: refused`).toContain('MD or the Administrator');
+      expect(text, `${role} ${kind}: no wa.me address`).not.toContain('wa.me');
+      expect(text, `${role} ${kind}: no document link`).not.toContain('/d/');
+      expect(text.replace(/\D/g, ''), `${role} ${kind}: no phone`).not.toContain(phoneDigits);
+      expect(text, `${role} ${kind}: no real name`).not.toContain(S.privateName.split(' ').slice(-1)[0]!);
+      expect(await links(), `${role} ${kind}: no link row was made`).toBe(before);
+    }
+  }
+  // The MD gets the drafted message (an address; nothing is sent).
+  await as(page, P2_MD);
+  for (const [kind, id] of target) {
+    const before = await links();
+    const { text } = await post(kind, id);
+    expect(text, `MD ${kind}`).toContain('"ok":true');
+    expect(text, `MD ${kind}`).toContain('wa.me');
+    expect(await links(), `MD ${kind}: one link made`).toBe(before + 1);
+  }
+  // The Administrator is not stopped by the private-client rule (whatever else the role allows for sending invoices is unchanged).
+  await as(page, P2_ADMIN);
+  for (const [kind, id] of target) {
+    const { text } = await post(kind, id);
+    expect(text, `Administrator ${kind}: not refused for being private`).not.toContain('This is a private client');
+  }
+  } finally {
+    await db().customer.update({ where: { id: S.privateIds[0]! }, data: { phone: S.privatePhone } });
+  }
+});
+
 test('the printed Job Card and estimate fit a phone screen (no sideways scrolling); paper is unchanged', async ({ page }) => {
   await as(page, P2_MD);
   // The job made for the private customer's documents has several lines; a seeded job with long item names is added too.

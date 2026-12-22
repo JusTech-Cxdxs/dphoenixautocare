@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { titledName } from '@ejo/utils/customer-name';
 import { prisma } from '@ejo/database';
 import { jobTotalAt, receiptFigures } from '@ejo/utils/billing';
 import { requireCustomer } from '@/lib/customer-portal/session';
@@ -55,7 +56,7 @@ export default async function CustomerReceiptPage({ params }: { params: Promise<
   const paidToDate = m.paidToDate;
   const left = priced ? m.balance : null;
   const v = jc.vehicle;
-  const billTo = me.customerType === 'ORGANIZATION' && me.companyName ? me.companyName : me.fullName;
+  const billTo = me.customerType === 'ORGANIZATION' && me.companyName ? me.companyName : titledName(me);
   const row = 'flex justify-between gap-3 py-1';
 
   return (

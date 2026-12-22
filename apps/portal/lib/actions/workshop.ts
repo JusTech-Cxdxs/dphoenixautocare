@@ -20,7 +20,7 @@ import { historyWithoutMoney, withoutContact, withoutEstimatePrices } from '@/li
 import { allows, authorize, authorizeOnJobCard, getPrincipal, authorizeOnService, canSeeRecord, inMyOrganisation, jobReach, mayOpenJobCard, onMyJobsOnly, myOrganisationId, orgWhere, reachWhere, refuse, seeJobCard, seeVehicle, seePart, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
 import { givesFinalEstimateWord } from '@/lib/authz/catalogue';
 import { registerCustomerCore, registerVehicleCore, checkVehicleFields, normalizePlate } from '@/lib/register-customer';
-import { canFindPrivate, canRevealPrivate, nextWorkshopNumber, presentPrivate, withoutPrivateCustomers, withoutPrivateVehicles } from '@/lib/private-customers';
+import { assertMayContactCustomer, assertMayContactJobCard, canFindPrivate, canRevealPrivate, nextWorkshopNumber, presentPrivate, withoutPrivateCustomers, withoutPrivateVehicles } from '@/lib/private-customers';
 import { sendCustomerAccessEmail } from '@/lib/customer-access';
 import { withdrawOpenSourcing } from '@/lib/sourcing-lifecycle';
 import { ESCALATION_CLAIM_MS } from '@/lib/vehicle-service-cycle';
@@ -3452,6 +3452,7 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
   if (user.id !== estimate.jobCard.createdById && !isMasterAdmin) {
     return refuse('workshop.customer.notify', 'notifyCustomerOfApprovedEstimate', 'Only whoever created this Job Card can notify the customer.');
   }
+  await assertMayContactCustomer(estimate.jobCard.customer);
   if (estimate.customerNotifiedAt) {
     throw new WorkshopActionError('The customer has already been notified about this estimate.');
   }
@@ -4843,7 +4844,7 @@ export async function getWorkshopCustodySummary(search?: string): Promise<{
       vehicleDescription,
       status: jc.status,
       // For "Send on WhatsApp" beside the emailed reminders (no usable phone, no button).
-      whatsApp: { phone: jc.customer.phone, altPhone: jc.customer.altPhone, organisation: String(jc.customer.customerType) === 'ORGANIZATION', plateNumber: jc.vehicle.plateNumber ?? jc.vehicle.workshopNumber ?? null, make: jc.vehicle.make, model: jc.vehicle.model },
+      whatsApp: jc.customer.isPrivate && !reveal ? undefined : { phone: jc.customer.phone, altPhone: jc.customer.altPhone, organisation: String(jc.customer.customerType) === 'ORGANIZATION', plateNumber: jc.vehicle.plateNumber ?? jc.vehicle.workshopNumber ?? null, make: jc.vehicle.make, model: jc.vehicle.model },
     };
 
     if (jc.status === JobCardStatus.AWAITING_CUSTOMER_APPROVAL && jc.estimate?.customerNotifiedAt) {
@@ -4956,6 +4957,7 @@ export async function getWorkshopCustodySummary(search?: string): Promise<{
 export async function sendApprovalReminder(jobCardId: string): Promise<void> {
   await authorizeOnJobCard('workshop.customer.notify', jobCardId, 'sendApprovalReminder');
   const user = await requireUser();
+  await assertMayContactJobCard(jobCardId);
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
     select: {
@@ -5109,6 +5111,7 @@ export async function notifyOverdueCancelledVehicle(jobCardId: string, notes?: s
     throw new WorkshopActionError('No cancellation record found for this Job Card.');
   }
   const user = await requireEligibleManager(jobCard.branchId, 'workshop.close.approve');
+  await assertMayContactCustomer(jobCard.customer);
   // Staged reminders (lib/custody-reminders): refused until due.
   const priorSends = await prisma.auditLog.findMany({ where: { entityId: jobCardId, action: 'collection.overdue_notice_sent' }, select: { createdAt: true } });
   const reminderState = custodyReminderState('CANCELLED_COLLECTION', anchor, priorSends.map((r: { createdAt: Date }) => r.createdAt));
@@ -5160,6 +5163,7 @@ export async function sendReadyForCollectionReminder(jobCardId: string): Promise
   const user = await requireUser();
   // Telling the customer is front-desk work, on a Job Card within reach.
   await authorizeOnJobCard('workshop.customer.notify', jobCardId, 'sendReadyForCollectionReminder');
+  await assertMayContactJobCard(jobCardId);
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
     select: {

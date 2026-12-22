@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { titledName } from '@ejo/utils/customer-name';
 import { prisma } from '@ejo/database';
 import { invoiceFigures } from '@ejo/utils/billing';
 import { requireCustomer } from '@/lib/customer-portal/session';
@@ -49,7 +50,7 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
   const vatRate = num(inv.vatRate);
   const discounts = r2(num(inv.lineDiscounts) + num(inv.discountAmount));
   const v = inv.jobCard.vehicle;
-  const billTo = me.customerType === 'ORGANIZATION' && me.companyName ? me.companyName : me.fullName;
+  const billTo = me.customerType === 'ORGANIZATION' && me.companyName ? me.companyName : titledName(me);
   const row = 'flex justify-between gap-3 py-1';
 
   return (
@@ -77,7 +78,7 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
         </header>
 
         <dl className="mt-5 grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
-          <div><dt className="text-[10px] font-semibold tracking-wide text-[#94A3B8]">BILL TO</dt><dd className="font-semibold">{billTo}</dd>{billTo !== me.fullName ? <dd className="text-xs text-[#475569]">Attn: {me.fullName}</dd> : null}{me.phone ? <dd className="text-xs text-[#475569]">{me.phone}</dd> : null}</div>
+          <div><dt className="text-[10px] font-semibold tracking-wide text-[#94A3B8]">BILL TO</dt><dd className="font-semibold">{billTo}</dd>{billTo !== titledName(me) ? <dd className="text-xs text-[#475569]">Attn: {titledName(me)}</dd> : null}{me.phone ? <dd className="text-xs text-[#475569]">{me.phone}</dd> : null}</div>
           <div><dt className="text-[10px] font-semibold tracking-wide text-[#94A3B8]">JOB CARD</dt><dd className="font-semibold">{inv.jobCard.jobNumber}</dd>{vatRate > 0 && inv.vatNumber ? <dd className="text-xs text-[#475569]">Tax ID (TIN): {inv.vatNumber}</dd> : null}</div>
           <div><dt className="text-[10px] font-semibold tracking-wide text-[#94A3B8]">VEHICLE</dt><dd className="font-semibold">{[v.year, v.make, v.model].filter(Boolean).join(' ') || 'Your vehicle'}</dd></div>
           <div><dt className="text-[10px] font-semibold tracking-wide text-[#94A3B8]">PLATE NO. / MILEAGE</dt><dd className="font-semibold">{[v.plateNumber ?? v.workshopNumber ?? '—', inv.jobCard.mileageAtCheckIn != null ? `${inv.jobCard.mileageAtCheckIn.toLocaleString('en-NG')} km` : null].filter(Boolean).join(' · ')}</dd></div>

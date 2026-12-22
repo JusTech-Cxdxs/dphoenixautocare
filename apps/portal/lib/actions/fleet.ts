@@ -1,5 +1,6 @@
 'use server';
 
+import { assertMayContactCustomer } from '@/lib/private-customers';
 import { prisma } from '@ejo/database';
 import { allows, authorize, getPrincipal, orgWhere, reachWhere, refuseDuringAssist, NOT_AVAILABLE } from '@/lib/authz/server';
 import { writeAuditLog, workshopContactFor, getWorkshopBranchId } from '@/lib/workshop-core';
@@ -205,6 +206,7 @@ export async function sendFleetServiceReminder(customerId: string): Promise<Flee
     await refuseDuringAssist('sendFleetServiceReminder');
     await authorize('crm.view', undefined, 'sendFleetServiceReminder');
     await authorize('workshop.customer.notify', undefined, 'sendFleetServiceReminder', 'Only the people who send customers their reminders can do this.');
+    await assertMayContactCustomer(customerId);
     const reach = await reachWhere('crm.view', { lens: false });
     const fleet = await openFleet(customerId, await orgWhere(), reach);
     if (!fleet) throw new FleetError(NOT_AVAILABLE);
@@ -265,6 +267,7 @@ export async function emailFleetReport(customerId: string, input: { preset?: str
     const user = await requireUser();
     await refuseDuringAssist('emailFleetReport');
     await authorize('crm.view', undefined, 'emailFleetReport');
+    await assertMayContactCustomer(customerId);
     if (!(await seesMoney())) throw new FleetError('The fleet report shows money totals, which are switched off for the Front Desk. The Owner / MD can send it.');
     const reach = await reachWhere('crm.view', { lens: false });
     const fleet = await openFleet(customerId, await orgWhere(), reach);
