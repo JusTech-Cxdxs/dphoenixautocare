@@ -618,6 +618,10 @@ test('a private customer’s estimate is left out of the bulk documents for peop
   const vehicle = await db().customerVehicle.create({ data: { customerId: privateCustomer.id, make: 'Lexus', model: 'LX570', vehicleType: 'PASSENGER', workshopNumber: `DPX-V-8${digits7.slice(-3)}`, isPrivate: true } });
   const job = await db().jobCard.create({ data: { jobNumber, branchId: branch.id, customerId: privateCustomer.id, vehicleId: vehicle.id, createdById: creator.id }, select: { id: true } });
   await db().estimate.create({ data: { jobCardId: job.id, status: 'MANAGER_APPROVED', createdById: creator.id, customerNotifiedAt: new Date(), customerNotifiedById: creator.id, lineItems: { create: [{ type: 'LABOUR', description: 'Diagnosis', quantity: 1, amount: 4000, enteredById: creator.id }] } } });
+  // A control: an ordinary customer's estimate on the same day, which finance does get.
+  const controlNumber = `JC-E2E-P2C-${TAG}`;
+  const controlJob = await db().jobCard.create({ data: { jobNumber: controlNumber, branchId: branch.id, customerId: R.customerId, vehicleId: R.vehicleId, createdById: creator.id, status: 'CANCELLED' }, select: { id: true } });
+  await db().estimate.create({ data: { jobCardId: controlJob.id, status: 'MANAGER_APPROVED', createdById: creator.id, customerNotifiedAt: new Date(), customerNotifiedById: creator.id, lineItems: { create: [{ type: 'LABOUR', description: 'Alignment', quantity: 1, amount: 3000, enteredById: creator.id }] } } });
   const today = new Date(Date.now() + 3_600_000).toISOString().slice(0, 10);
   const url = (part: number) => `/data-exchange/documents/download?kind=JOB_ESTIMATE&branch=${branch.id}&from=${today}&to=${today}&part=${part}`;
   const listed = async (role: string | typeof P2_MD) => {
@@ -636,7 +640,7 @@ test('a private customer’s estimate is left out of the bulk documents for peop
   const forFinance = await listed('finance-officer');
   const forMd = await listed(P2_MD);
   expect(forMd, 'the MD may find them').toContain(jobNumber);
-  expect(forFinance.length, 'the finance download is not empty').toBeGreaterThan(20);
+  expect(forFinance, 'finance does get an ordinary customer’s estimate of the day').toContain(controlNumber);
   expect(forFinance, 'a private customer’s estimate is not in the bulk download of someone who may not find them').not.toContain(jobNumber);
 });
 
