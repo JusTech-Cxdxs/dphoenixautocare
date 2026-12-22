@@ -145,7 +145,7 @@ export async function getCrmHub(params: CrmHubParams = {}, opts: { all?: boolean
   const allowPrivate = await canFindPrivate();
   const [phoneIds, plateIds] = q ? await Promise.all([
     looksLikePhone(q) ? customerIdsByPhone(q, keyOrg, allowPrivate, 200) : [],
-    /^[A-Za-z0-9 \-]+$/.test(q) && plateKey(q).length >= 3 ? vehicleIdsByPlate(q, keyOrg, allowPrivate, 200) : [],
+    /^[A-Za-z0-9 -]+$/.test(q) && plateKey(q).length >= 3 ? vehicleIdsByPlate(q, keyOrg, allowPrivate, 200) : [],
   ]) : [[], []];
   const [customers, stats, matches, branch] = await Promise.all([
     prisma.customer.findMany({

@@ -547,7 +547,7 @@ export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER'
   const sf = parseSourceFilter(origin);
   const byOrigin = sourceWhere(sf, await importIdsFor(fence.organisationId ?? (await myOrganisationId()), sf)) as Prisma.CustomerVehicleWhereInput;
   // A plate typed in another spacing still finds the vehicle ("LAG456KJ" for "LAG 456 KJ").
-  const plateIds = q && /^[A-Za-z0-9 \-]+$/.test(q) && plateKey(q).length >= 3 ? await vehicleIdsByPlate(q, fence.organisationId ?? null, await canFindPrivate()) : [];
+  const plateIds = q && /^[A-Za-z0-9 -]+$/.test(q) && plateKey(q).length >= 3 ? await vehicleIdsByPlate(q, fence.organisationId ?? null, await canFindPrivate()) : [];
   // A technician lists only the vehicles on the jobs assigned to them.
   const mine = (await onMyJobsOnly()) ?? {};
   const rows = await prisma.customerVehicle.findMany({

@@ -190,7 +190,7 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
   const keyOrg = await myOrganisationId();
   const [phoneIds, plateIds] = plan.textScope === 'none' ? [[], []] : await Promise.all([
     looksLikePhone(plan.q) ? customerIdsByPhone(plan.q, keyOrg, !hidePrivate).catch(() => [] as string[]) : [],
-    /^[A-Za-z0-9 \-]+$/.test(plan.q) && plateKey(plan.q).length >= 3 ? vehicleIdsByPlate(plan.q, keyOrg, !hidePrivate).catch(() => [] as string[]) : [],
+    /^[A-Za-z0-9 -]+$/.test(plan.q) && plateKey(plan.q).length >= 3 ? vehicleIdsByPlate(plan.q, keyOrg, !hidePrivate).catch(() => [] as string[]) : [],
   ]);
   // The MD finds a private customer by their number: "P-0001".
   const privateNo = !hidePrivate ? /^p-?(\d{1,6})$/i.exec(plan.q.trim()) : null;
