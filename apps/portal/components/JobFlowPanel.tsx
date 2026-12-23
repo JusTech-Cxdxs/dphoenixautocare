@@ -1,4 +1,5 @@
 import type { FlowStep, FlowStepKey } from '@/lib/job-flow';
+import { staffOptionLabel } from '@/lib/staff-label';
 import { formatDateTime } from '@/lib/utils/format-date';
 import { SubmitButton } from '@/components/SubmitButton';
 import { SaveForm } from '@/components/SaveForm';
@@ -12,7 +13,7 @@ import {
   startWorkFormAction,
 } from '@/lib/actions/job-flow-form-handlers';
 
-type Staff = { id: string; fullName: string; department: string | null; jobTitle?: string | null; hasLogin: boolean };
+type Staff = { id: string; fullName: string; department: string | null; jobTitle?: string | null; employeeId?: string | null; hasLogin: boolean };
 
 const STATE_STYLE: Record<FlowStep['state'], string> = {
   done: 'bg-[var(--ejo-success)] text-white',
@@ -105,7 +106,7 @@ export function JobFlowPanel({
       <label htmlFor={id} className={label}>{text}</label>
       <select data-search="person" id={id} name={name} required={required} defaultValue={defaultValue} className={input}>
         <option value="">{required ? 'Choose from the staff list…' : 'Nobody'}</option>
-        {staff.map((p) => <option key={p.id} value={p.id}>{p.fullName}{p.jobTitle || p.department ? ` (${[p.jobTitle, p.department].filter(Boolean).join(', ')})` : ''}</option>)}
+        {staff.map((p) => <option key={p.id} value={p.id}>{staffOptionLabel(p)}</option>)}
       </select>
     </div>
   );

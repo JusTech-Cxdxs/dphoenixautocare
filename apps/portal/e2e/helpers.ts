@@ -302,3 +302,15 @@ export async function underLauncher(page: Page): Promise<string[]> {
       .map((el) => (el.getAttribute('aria-label') || el.textContent || el.getAttribute('name') || el.tagName).trim().slice(0, 60));
   });
 }
+
+/**
+ * Choose a person in a staff picker by their name. The option reads "Name (Job title, Department) · Staff ID"
+ * (lib/staff-label.ts), so it is matched on the name at its start.
+ */
+export async function selectPerson(select: Locator, name: string) {
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const option = select.locator('option').filter({ hasText: new RegExp(`^\\s*${esc}(\\s*\\(|\\s*·|\\s*$)`) }).first();
+  await expect(option).toHaveCount(1);
+  const value = await option.getAttribute('value');
+  await select.selectOption(value ?? '');
+}

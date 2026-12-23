@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { CUSTOMER, SEED_PARTS, who } from './people';
-import { as, open, expectNoUrlError, latestMail, readStock, waitOutcome } from './helpers';
+import { as, open, expectNoUrlError, latestMail, readStock, waitOutcome, selectPerson } from './helpers';
 import { freshVehicle, idOfPart } from './db';
 import { card, jcForm, pickSearchable } from './workflows';
 import { INVENTORY_ENABLED, SEPARATE_VEHICLE_SERVICE, SEPARATE_VEHICLE_SERVICE_OFF } from './edition';
@@ -32,7 +32,7 @@ async function bookService(page: Page, plate: string, reason: string): Promise<{
     await page.getByRole('option', { name: new RegExp(CUSTOMER.name) }).first().click();
     const vehicle = form.locator('select[name="vehicleId"]');
     await vehicle.selectOption((await vehicle.locator('option', { hasText: plate }).first().getAttribute('value'))!);
-    await form.locator('select[name="supervisorId"]').selectOption({ label: who('workshop-supervisor').name });
+    await selectPerson(form.locator('select[name="supervisorId"]'), who('workshop-supervisor').name);
     await form.locator('input[name="mileageAtCheckIn"]').fill('61000');
     await form.locator('input[name="customerComplaints"]').first().fill(reason);
     await form.getByRole('button', { name: 'Open Vehicle Service' }).click();
@@ -258,7 +258,7 @@ test.describe('Vehicle Service — cancelled and escalated', () => {
     await open(page, url);
     const escalate = jcForm(page, 'Create Job Card & Estimate');
     // The supervisor list loads after the page — choose once it is there.
-    await escalate.locator('select[name="supervisorId"]').selectOption({ label: who('workshop-supervisor').name });
+    await selectPerson(escalate.locator('select[name="supervisorId"]'), who('workshop-supervisor').name);
     await escalate.locator('textarea[name="additionalComplaint"]').fill('Knocking from the front suspension');
     await page.getByRole('button', { name: 'Create Job Card & Estimate' }).click();
     await page.waitForURL(/\/workshop\/job-cards\/[^/?]+/);

@@ -1,3 +1,5 @@
+import { ListPager } from '@/components/ListPager';
+import { pageOf, readPaging } from '@/lib/list-paging';
 import { VehicleRecordLink } from '@/components/VehicleRecordLink';
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
@@ -53,14 +55,15 @@ const STATUS_LABEL: Record<string, string> = {
 export default async function VehicleServicePage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; type?: string; error?: string; status?: string; editInterval?: string; outcome?: string; binned?: string }>;
+  searchParams: Promise<{ page?: string; size?: string; q?: string; type?: string; error?: string; status?: string; editInterval?: string; outcome?: string; binned?: string }>;
 }) {
   const refused = await layoutGuardRoute('/workshop/vehicle-service');
   if (refused) return refused;
   const canCreateVisit = await allows('workshop.job_card.create');
   const canSeeCustomerRecords = (await allows('crm.view')) || (await allows('crm.manage')) || (await allows('workshop.customer.manage'));
   const reveal = await canRevealPrivate();
-  const { q, type, error, status, editInterval, outcome: rawOutcome, binned } = await searchParams;
+  const sp = await searchParams;
+  const { q, type, error, status, editInterval, outcome: rawOutcome, binned } = sp;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
   const outcomeFilter = parseOutcomeFilter(rawOutcome);
@@ -89,7 +92,9 @@ export default async function VehicleServicePage({
   const outcomeCounts = Object.fromEntries(
     OUTCOME_FILTERS.map((f) => [f.key, services.filter((s: (typeof services)[number]) => outcomes[s.id] && matchesOutcomeFilter(f.key, outcomes[s.id]!.outcome, outcomes[s.id]!.refund)).length]),
   );
-  const shown = outcomeFilter ? services.filter((s: (typeof services)[number]) => outcomes[s.id] && matchesOutcomeFilter(outcomeFilter, outcomes[s.id]!.outcome, outcomes[s.id]!.refund)) : services;
+  const matching = outcomeFilter ? services.filter((s: (typeof services)[number]) => outcomes[s.id] && matchesOutcomeFilter(outcomeFilter, outcomes[s.id]!.outcome, outcomes[s.id]!.refund)) : services;
+  // One page at a time (25 or 50 rows); the page and the search stay in the address.
+  const { items: shown, paging, total } = pageOf(matching, readPaging(sp));
 
   return (
     <div className="p-8">
@@ -220,6 +225,7 @@ export default async function VehicleServicePage({
         </p>
       ) : null)}
       <div className={separateVehicleServiceOn() && canCreateVisit ? 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]' : 'grid gap-6'}>
+        <div className="min-w-0">
         <ResponsiveTable className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]">
           {shown.length === 0 ? (
             <div className="p-8 text-center text-sm text-[var(--ejo-text-muted)]">
@@ -278,6 +284,8 @@ export default async function VehicleServicePage({
             </table>
           )}
         </ResponsiveTable>
+        <ListPager basePath="/workshop/vehicle-service" params={sp as Record<string, string | undefined>} paging={paging} total={total} noun="services" testId="vehicle-service-pager" />
+        </div>
 
         {separateVehicleServiceOn() && canCreateVisit ? (
         <div id="open-vehicle-service" data-panel=""{...(error ? { "data-open": "" } : {})} className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">

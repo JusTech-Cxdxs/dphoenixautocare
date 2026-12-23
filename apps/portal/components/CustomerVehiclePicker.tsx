@@ -1,5 +1,6 @@
 'use client';
 
+import { staffOptionLabel } from '@/lib/staff-label';
 import { vehicleRef } from '@ejo/utils/vehicle-ref';
 import { useEffect, useRef, useState } from 'react';
 import { LoadingLink } from './LoadingLink';
@@ -27,7 +28,7 @@ export function CustomerVehiclePicker({
   /** Front Desk or the MD opens the Job Card and supervises it: no supervisor to choose. */
   runsAlone?: boolean;
   /** The staff list to choose the technician from (empty: the technician is chosen later on the job card). */
-  staff?: { id: string; fullName: string; department: string | null; jobTitle: string | null }[];
+  staff?: { id: string; fullName: string; department: string | null; jobTitle: string | null; employeeId?: string | null }[];
   /** Pre-filled customer (an Enyo draft, checked on the server against the person's organisation). */
   initialCustomer?: { id: string; label: string } | null;
   /** Pre-filled vehicle: chosen once that customer's vehicles have loaded, if it is one of them. */
@@ -81,7 +82,7 @@ export function CustomerVehiclePicker({
       <select data-search="person" id="job-card-technician" name="technicianId" defaultValue="" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]">
         <option value="">Choose later</option>
         {staff.map((t) => (
-          <option key={t.id} value={t.id}>{t.fullName}{t.jobTitle || t.department ? ` (${[t.jobTitle, t.department].filter(Boolean).join(', ')})` : ''}</option>
+          <option key={t.id} value={t.id}>{staffOptionLabel(t)}</option>
         ))}
       </select>
     </div>
@@ -204,7 +205,7 @@ export function CustomerVehiclePicker({
             >
               <option value="" disabled>Select a supervisor…</option>
               {supervisors.map((s) => (
-                <option key={s.id} value={s.id}>{s.fullName}</option>
+                <option key={s.id} value={s.id}>{staffOptionLabel(s)}</option>
               ))}
             </select>
           )}

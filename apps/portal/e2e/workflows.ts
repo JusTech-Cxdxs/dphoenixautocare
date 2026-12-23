@@ -5,7 +5,7 @@
  * of the business broke.
  */
 import { expect, test, type Page, type Locator } from '@playwright/test';
-import { as, expectNoUrlError, open, waitOutcome } from './helpers';
+import { as, expectNoUrlError, open, waitOutcome, selectPerson } from './helpers';
 import { CUSTOMER, who, type Person } from './people';
 import { db } from './db';
 
@@ -101,7 +101,7 @@ export async function openJobCard(page: Page, opts: { plate: string; customer?: 
     await vehicle.selectOption(value!);
     const supervisor = form.locator('select[name="supervisorId"]');
     await expect(supervisor.locator('option', { hasText: (opts.supervisor ?? who('workshop-supervisor')).name })).toHaveCount(1);
-    await supervisor.selectOption({ label: (opts.supervisor ?? who('workshop-supervisor')).name });
+    await selectPerson(supervisor, (opts.supervisor ?? who('workshop-supervisor')).name);
     await form.locator('input[name="mileageAtCheckIn"]').fill(String(opts.mileage ?? 50100));
     await form.locator('input[name="complaints"]').first().fill(opts.complaint ?? 'Brakes squeal when stopping');
     await form.getByRole('button', { name: 'Open Job Card' }).click();
