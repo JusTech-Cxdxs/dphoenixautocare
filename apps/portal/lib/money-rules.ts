@@ -1,3 +1,4 @@
+import { typedPrivateNumber } from './private-mask';
 /**
  * Stage 5 money rules (pure, shared by the release page, the actions, the
  * daily reminder run and the tests).
@@ -129,3 +130,25 @@ export const REWORK_CHARGE_LABEL: Record<string, string> = { FREE: 'Free (our wo
 
 /** How a free rework's estimate is marked when the work starts without the customer's approval (nothing is charged). */
 export const FREE_REWORK_VIA = 'FREE_REWORK';
+
+/** What the Owed and overdue search reads of a row (lib/receivables Receivable). */
+export type OwedSearchRow = {
+  invoiceNumber: string; jobNumber: string; customerName: string; companyName: string | null; plate: string | null;
+  isPrivate: boolean; privateRef: { privateNumber: number | null; workshopNumber: string | null } | null;
+};
+
+/**
+ * A search over the owed list: the invoice or job card number, the customer or company name, or the plate.
+ * A private client is found only by the Job Card number, their P-number or the workshop number by anyone who
+ * may not find private customers (the Phase 4 search rule), never by a name or plate they happen to see.
+ */
+export function owedRowMatches(r: OwedSearchRow, q: string, find: boolean): boolean {
+  const n = q.toLowerCase();
+  if (r.isPrivate && !find) {
+    const typed = typedPrivateNumber(q);
+    return r.jobNumber.toLowerCase().includes(n)
+      || (typed !== null && typed === r.privateRef?.privateNumber)
+      || Boolean(r.privateRef?.workshopNumber && r.privateRef.workshopNumber.toLowerCase().includes(n));
+  }
+  return [r.invoiceNumber, r.jobNumber, r.customerName, r.companyName ?? '', r.plate ?? ''].some((v) => v.toLowerCase().includes(n));
+}

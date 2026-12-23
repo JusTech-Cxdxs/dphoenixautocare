@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   DEFAULT_RELEASE_MIN_PAID_PERCENT, FREE_REWORK_VIA, REWORK_CHARGE_LABEL, ageBand, daysOverdue, mayBeReworkOf, releaseMinPercent, releasePayment, releasePaymentText,
-  reminderEmailable, reminderStage, reminderStageLabel,
+  owedRowMatches, reminderEmailable, reminderStage, reminderStageLabel,
 } from '../lib/money-rules';
 import { paymentReminderWhen, renderCustomerPaymentReminderEmail } from '../lib/email-templates/customer-payment-reminder';
 import { customerWhatsAppUrl, paymentReminderMessage } from '../lib/whatsapp-messages';
@@ -472,4 +472,19 @@ test('the credit terms form shows it is saving and cannot be sent twice; its tap
   const form = read('components/crm/CreditTermsForm.tsx');
   assert.ok(form.includes('<SaveForm action={customerCreditTermsFormAction}'));
   assert.ok(form.includes('min-h-11 min-w-11'), 'the day chips');
+});
+
+test('Owed and overdue search: a private client is found only by Job Card number, P-number or workshop number without customer.private.find', () => {
+  const row = { invoiceNumber: 'INV-2026-000041', jobNumber: 'JC-2026-000077', customerName: 'Adaeze Realname', companyName: null, plate: 'LAG123AA', isPrivate: true, privateRef: { privateNumber: 7, workshopNumber: 'DPX-V-0012' } };
+  // Someone who may see but not find private clients (the Administrator) is shown the real name and plate: neither finds the row.
+  for (const q of ['Adaeze', 'Realname', 'LAG123', 'INV-2026-000041']) assert.equal(owedRowMatches(row, q, false), false, q);
+  for (const q of ['JC-2026-000077', '000077', 'P-0007', 'p7', 'P 7', 'DPX-V-0012']) assert.equal(owedRowMatches(row, q, false), true, q);
+  assert.equal(owedRowMatches(row, 'P-0008', false), false);
+  // The MD finds them by anything.
+  for (const q of ['Adaeze', 'LAG123', 'INV-2026-000041']) assert.equal(owedRowMatches(row, q, true), true, q);
+  // An ordinary customer: name, company, plate and numbers.
+  const plain = { ...row, isPrivate: false, privateRef: null, companyName: 'Fleet Ltd' };
+  for (const q of ['Adaeze', 'fleet', 'LAG123', 'INV-2026-000041']) assert.equal(owedRowMatches(plain, q, false), true, q);
+  // The action uses it with the viewer's find permission.
+  assert.match(read('lib/actions/receivables.ts'), /\(!q \|\| owedRowMatches\(r, q, find\)\)/);
 });

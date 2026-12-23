@@ -55,6 +55,9 @@ test.beforeAll(async () => {
     update: { isActive: true },
     select: { id: true },
   })).id;
+  // The technician picker offers staff with the Technician role, never arbitrary staff records.
+  const techRole = await db().role.findUniqueOrThrow({ where: { organisationId_slug: { organisationId: org.id, slug: 'technician' } }, select: { id: true } });
+  await db().userRole.upsert({ where: { userId_roleId: { userId: techId, roleId: techRole.id } }, create: { userId: techId, roleId: techRole.id }, update: {} });
   orgBefore = await readOrgSettings();
   await db().organisation.update({ where: { slug: ORGANISATION_SLUG }, data: { estimateNeedsMdApproval: false, frontDeskSeesMoney: true, depositRequired: false, releaseMinPaidPercent: 80, qcBy: 'MD' } });
   const fleet = await db().customer.upsert({
@@ -296,12 +299,15 @@ test('Owed and overdue: the MD only; by company and by invoice; a reminder by em
   await expect(page.getByTestId('owed-company-row').filter({ hasText: CUSTOMER.name })).toHaveCount(1);
   await expect(page.getByTestId('owed-pager')).toBeVisible();
   // The search narrows the list (by name, company, plate, invoice or job number), kept in the address.
-  await page.getByTestId('owed-search').fill(F.plate);
+  await page.getByTestId('owed-search').locator('input[name="q"]').fill(F.plate);
   await page.waitForURL(/[?&]q=/);
   await expect(page.getByTestId('owed-company-row').filter({ hasText: FLEET.name })).toHaveCount(1);
   await expect(page.getByTestId('owed-company-row').filter({ hasText: CUSTOMER.name })).toHaveCount(0);
+  // By invoice: a page of 25 at a time (the demo data has more than that); the search finds this one by its number.
   await open(page, '/workshop/owed?view=invoices&size=25');
   await expect(page.getByTestId('owed-pager')).toBeVisible();
+  expect(await page.locator('[data-testid="owed-invoice"][data-invoice]').count()).toBeLessThanOrEqual(25);
+  await open(page, `/workshop/owed?view=invoices&size=25&q=${encodeURIComponent(F.number)}`);
   await expect(page.locator(`[data-testid="owed-invoice"][data-invoice="${F.invoiceId}"]`)).toHaveCount(1);
   await open(page, '/workshop/owed');
   await phone(page, '/workshop/owed', 'stage5-owed-by-company');
