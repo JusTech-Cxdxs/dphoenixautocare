@@ -100,3 +100,32 @@ export function privateNumberMatch(q: string | null | undefined): { isPrivate: t
   const n = typedPrivateNumber(q);
   return n ? [{ isPrivate: true, privateNumber: n }] : [];
 }
+
+/**
+ * The same rule for a search done in code, over rows already loaded (round 3): the Service Tracker, Fleet, the
+ * gate lists. `open` holds what anyone may search by (name, phone, email, plate, VIN, fleet name); `own` holds the
+ * record's own numbers (Job Card or service number, workshop number). For someone who may not find private
+ * customers, a private row matches by its own numbers or its P-number only, never by `open`, whatever the page
+ * shows them. Every in-memory search over customer or vehicle fields goes through this (tests/private-search.test.ts).
+ */
+export type SearchRow = {
+  isPrivate: boolean;
+  privateNumber?: number | null;
+  open: readonly (string | null | undefined)[];
+  own?: readonly (string | null | undefined)[];
+};
+export function searchRowMatches(query: string | null | undefined, row: SearchRow, find: boolean): boolean {
+  const q = String(query ?? '').trim().toLowerCase();
+  if (!q) return true;
+  const has = (xs: readonly (string | null | undefined)[] | undefined) => (xs ?? []).some((x) => (x ?? '').toLowerCase().includes(q));
+  if (has(row.own)) return true;
+  if (row.isPrivate && !find) {
+    const n = typedPrivateNumber(q);
+    return n !== null && row.privateNumber === n;
+  }
+  if (row.isPrivate) {
+    const n = typedPrivateNumber(q);
+    if (n !== null && row.privateNumber === n) return true;
+  }
+  return has(row.open);
+}

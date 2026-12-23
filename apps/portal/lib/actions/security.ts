@@ -724,8 +724,8 @@ export async function listVehiclesClearedToLeave() {
     }),
   ]);
   return [
-    ...jcs.map((j: (typeof jcs)[number]) => ({ kind: 'JOB_CARD' as const, id: j.id, number: j.jobNumber, releasedAt: j.checkedOutAt, collectedBy: j.collectedByName, vehicle: j.vehicle, customer: customerName(j.customer, reveal), cancelled: false })),
-    ...vss.map((v: (typeof vss)[number]) => ({ kind: 'VEHICLE_SERVICE' as const, id: v.id, number: v.serviceNumber, releasedAt: v.collectedAt, collectedBy: v.collectedByName, vehicle: v.vehicle, customer: customerName(v.customer, reveal), cancelled: v.status === 'CANCELLED' })),
+    ...jcs.map((j: (typeof jcs)[number]) => ({ kind: 'JOB_CARD' as const, id: j.id, number: j.jobNumber, releasedAt: j.checkedOutAt, collectedBy: j.collectedByName, vehicle: j.vehicle, customer: customerName(j.customer, reveal), isPrivate: Boolean(j.customer.isPrivate || j.vehicle.isPrivate), privateNumber: j.customer.privateNumber ?? null, cancelled: false })),
+    ...vss.map((v: (typeof vss)[number]) => ({ kind: 'VEHICLE_SERVICE' as const, id: v.id, number: v.serviceNumber, releasedAt: v.collectedAt, collectedBy: v.collectedByName, vehicle: v.vehicle, customer: customerName(v.customer, reveal), isPrivate: Boolean(v.customer.isPrivate || v.vehicle.isPrivate), privateNumber: v.customer.privateNumber ?? null, cancelled: v.status === 'CANCELLED' })),
   ].sort((a, b) => (b.releasedAt?.getTime() ?? 0) - (a.releasedAt?.getTime() ?? 0));
 }
 

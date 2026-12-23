@@ -54,3 +54,48 @@ test('every search on a customer\'s name or a vehicle\'s plate or VIN carries th
   }
   assert.deepEqual(offenders, []);
 });
+
+test('a search done in code: a private row matches by its own numbers or P-number only, unless the person may find private clients', async () => {
+  const { searchRowMatches } = await import('../lib/private-mask');
+  const row = { isPrivate: true, privateNumber: 7, open: ['Okonkwo Vip', '08060000001', 'LND123KJ', 'JTMHV05J604000001', 'vip@example.test'], own: ['JC-2026-000042', 'DPX-V-0003'] };
+  for (const q of ['okonkwo', '0806', 'lnd123', 'JTMHV05J', 'vip@']) {
+    assert.equal(searchRowMatches(q, row, false), false, `${q}: never for someone who may not find private clients`);
+    assert.equal(searchRowMatches(q, row, true), true, `${q}: the MD finds them`);
+  }
+  for (const q of ['JC-2026-000042', 'dpx-v-0003', 'P-0007', 'p7']) assert.equal(searchRowMatches(q, row, false), true, q);
+  assert.equal(searchRowMatches('P-0008', row, false), false);
+  assert.equal(searchRowMatches('', row, false), true, 'no search: everything listed');
+  const ordinary = { ...row, isPrivate: false };
+  assert.equal(searchRowMatches('okonkwo', ordinary, false), true);
+});
+
+/**
+ * Round 3: a search done in code over loaded rows (the Service Tracker, Fleet, the gate lists) must go through
+ * searchRowMatches, never match the text on screen directly: the Administrator sees a private client's real name,
+ * and a plain text match would confirm them by it. Any `.filter(` line that matches text against customer or
+ * vehicle fields fails here unless it calls searchRowMatches. Lines over people who are not customers are listed
+ * with the reason.
+ */
+const NOT_CUSTOMERS: Record<string, string> = {
+  'app/(app)/security/overdue/page.tsx#visits': 'visitors at the gate (their own phone and plate), not customers',
+};
+test('every search done in code over customer or vehicle fields goes through the shared private rule', () => {
+  const FIELD = /\.(plate\w*|vehiclePlate|chassisNumber|vin|customer\w*|phone|altPhone|email|contact\.name)\b|vehicleTag\(/i;
+  const TEXT_MATCH = /toLowerCase\(\)\.includes\(|\bhit\(|\.includes\((?:q|query|needle|term|t|want|search)\)/;
+  const bad: string[] = [];
+  for (const f of files(PORTAL)) {
+    const src = readFileSync(f, 'utf8');
+    if (!/toLowerCase\(\)\.includes\(/.test(src)) continue;
+    const lines = src.split('\n');
+    lines.forEach((line, i) => {
+      if (!/\.filter\(/.test(line) || !TEXT_MATCH.test(line) || !FIELD.test(line) || /searchRowMatches/.test(line)) return;
+      const key = Object.keys(NOT_CUSTOMERS).find((k) => { const [file, word] = k.split('#'); return rel(f) === file && line.includes(word!); });
+      if (!key) bad.push(`${rel(f)}:${i + 1}: ${line.trim().slice(0, 140)}`);
+    });
+  }
+  assert.deepEqual(bad, [], `searches done in code over customer or vehicle fields, without searchRowMatches:\n${bad.join('\n')}`);
+  // The pages fixed in round 3 use the rule.
+  for (const page of ['app/(app)/workshop/service-tracker/page.tsx', 'app/(app)/fleet/page.tsx', 'app/(app)/security/vehicles/page.tsx', 'app/(app)/security/overdue/page.tsx']) {
+    assert.match(readFileSync(join(PORTAL, page), 'utf8'), /searchRowMatches\([\s\S]{0,400}(findPrivate|canFindPrivate)/, page);
+  }
+});

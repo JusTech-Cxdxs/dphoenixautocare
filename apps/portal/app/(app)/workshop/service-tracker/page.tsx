@@ -23,6 +23,8 @@ import { LiveSearchInput } from '@/components/LiveSearchInput';
 import { StopTrackingDialog } from '@/components/StopTrackingDialog';
 import { BackLink, PageTitle } from '@/components/ui';
 import { CustomerLink } from '@/components/CustomerLink';
+import { canFindPrivate } from '@/lib/private-customers';
+import { searchRowMatches } from '@/lib/private-mask';
 
 const STAGE_LABEL: Record<number, string> = { 1: '1st — Friendly', 2: '2nd — Follow-up', 3: '3rd — Due', 4: 'Overdue' };
 
@@ -70,6 +72,7 @@ export default async function ServiceTrackerPage({
   };
   const dueNow = vehicles.filter((v) => v.reminderDue).length;
   const query = q?.trim().toLowerCase();
+  const findPrivate = await canFindPrivate();
   const matchingVehicles = vehicles
     .filter((v) =>
       filter === 'all' ? true
@@ -80,7 +83,14 @@ export default async function ServiceTrackerPage({
               : filter === 'in_workshop' ? Boolean(v.inWorkshop)
                 : Boolean(v.attendedAt),
     )
-    .filter((v) => !query || [v.vehicleDescription, v.plateNumber ?? '', v.customerName, v.lastService.serviceNumber].join(' ').toLowerCase().includes(query));
+    // A private client is found by the service or Job Card number, the workshop number or the P-number only,
+    // unless the person may find private clients (lib/private-mask.ts searchRowMatches).
+    .filter((v) => searchRowMatches(query, {
+      isPrivate: v.privacy.isPrivate,
+      privateNumber: v.privacy.privateNumber,
+      open: [v.vehicleDescription, v.plateNumber, v.customerName, v.customerPhone, v.customerAltPhone, v.customerEmail, v.privacy.chassisNumber],
+      own: [v.lastService.serviceNumber, v.privacy.workshopNumber],
+    }, findPrivate));
   // One page at a time (25 or 50): every prediction is worked out in code, so the whole list is in memory and
   // the total is real; the page, the filter and the search stay in the address.
   const { items: shown, paging, total } = pageOf(matchingVehicles, readPaging(sp));

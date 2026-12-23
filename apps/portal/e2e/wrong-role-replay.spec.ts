@@ -24,7 +24,7 @@ const addresses = () => [
   `/print/job-cards/${job.id}`, `/print/job-cards/${job.id}/estimate`, `/print/job-cards/${job.id}/release`,
   `/vehicles/${job.vin}`, `/v/${job.vin}`, `/crm/customers/${job.customerId}`,
   // Phase 5: what customers owe (the MD's alone).
-  '/workshop/owed', `/workshop/owed?customer=${job.customerId}&view=invoices`,
+  '/workshop/owed', `/workshop/owed?customer=${job.customerId}&view=invoice`,
   // Stage 6: a job's purchases and costs, its reconciliation and profit, the MD's reports.
   `${job.url}/purchases`, `${job.url}/reconciliation`, '/workshop/profit', '/workshop/purchase-requests',
 ];

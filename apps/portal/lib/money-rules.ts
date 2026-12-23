@@ -1,3 +1,4 @@
+import { searchRowMatches } from './private-mask';
 /**
  * Stage 5 money rules (pure, shared by the release page, the actions, the
  * daily reminder run and the tests).
@@ -129,3 +130,24 @@ export const REWORK_CHARGE_LABEL: Record<string, string> = { FREE: 'Free (our wo
 
 /** How a free rework's estimate is marked when the work starts without the customer's approval (nothing is charged). */
 export const FREE_REWORK_VIA = 'FREE_REWORK';
+
+/** What the Owed and overdue search reads of a row (lib/receivables Receivable). */
+export type OwedSearchRow = {
+  invoiceNumber: string; jobNumber: string; customerName: string; companyName: string | null; plate: string | null;
+  isPrivate: boolean; privateRef: { privateNumber: number | null; workshopNumber: string | null } | null;
+};
+
+/**
+ * A search over the owed list: the invoice or job card number, the customer or company name, or the plate.
+ * A private client is found only by the Job Card number, their P-number or the workshop number by anyone who
+ * may not find private customers (the Phase 4 search rule), never by a name or plate they happen to see.
+ */
+export function owedRowMatches(r: OwedSearchRow, q: string, find: boolean): boolean {
+  // The shared rule for a search done in code (lib/private-mask searchRowMatches): the invoice and job numbers and the
+  // workshop number are the record's own; the name, company and plate only for those who may find the client.
+  return searchRowMatches(q, {
+    isPrivate: r.isPrivate, privateNumber: r.privateRef?.privateNumber ?? null,
+    own: [r.jobNumber, r.privateRef?.workshopNumber ?? null, ...(r.isPrivate ? [] : [r.invoiceNumber])],
+    open: [r.invoiceNumber, r.customerName, r.companyName, r.plate],
+  }, find);
+}
