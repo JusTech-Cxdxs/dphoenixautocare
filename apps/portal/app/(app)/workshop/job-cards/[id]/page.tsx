@@ -1,4 +1,5 @@
 import { addressee } from '@/lib/addressee';
+import { PaymentMethodChoice } from '@/components/PaymentMethodChoice';
 import { VehicleRecordLink } from '@/components/VehicleRecordLink';
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
@@ -483,7 +484,7 @@ export default async function JobCardDetailPage({
   // Round 1: everything that needs only the id, in parallel (each database
   // round trip crosses regions). An id the viewer can't see is a 404.
   if (!(await jobCardVisible(id, 'page'))) notFound();
-  const [jobCard, assignableStaff, isPlatformAdmin, viewerId, auditTrail, eligibleSupervisors, estimate, payments, cancellationRequests, closeRequests, sourcingFound, refunds, warranties, roadTests, billing, binOffer] = await Promise.all([
+  const [jobCard, assignableStaff, isPlatformAdmin, viewerId, auditTrail, eligibleSupervisors, estimate, payments, cancellationRequests, closeRequests, sourcingFound, refunds, warranties, roadTests, billing, binOffer, invoice, principal] = await Promise.all([
     getJobCard(id),
     listAssignableStaff(id).catch(() => []),
     currentUserIsMasterAdmin(),
@@ -500,15 +501,25 @@ export default async function JobCardDetailPage({
     listRoadTestsFor({ jobCardId: id }),
     getJobCardBilling(id),
     getRecycleBinOffer('JobCard', id),
+    getJobCardInvoice(id).catch(() => null),
+    getPrincipal(),
   ]);
-  const invoice = await getJobCardInvoice(id).catch(() => null);
-  const creditNotes = invoice ? await listCreditNotes(invoice.id).catch(() => null) : null;
   if (!jobCard) notFound();
   // The one-person workshop: a person who runs jobs alone has every step of
   // this job on their screen, as the platform's Master Administrator does.
-  const runsAlone = !isPlatformAdmin && (await actsForAnyRole(jobCard.branchId));
+  const [creditNotes, runsAloneHere, creditedHere, workshopContact, addressed, canRoadTest, mayNotifyHere, mayCreateOnBranch] = await Promise.all([
+    invoice ? listCreditNotes(invoice.id).catch(() => null) : Promise.resolve(null),
+    isPlatformAdmin ? Promise.resolve(false) : actsForAnyRole(jobCard.branchId),
+    creditedOnJobCard(id),
+    workshopContactFor(jobCard.branchId),
+    addressee(jobCard.customer),
+    canRequestRoadTestOn('JOB_CARD', jobCard.id),
+    can('workshop.customer.notify', { branchId: jobCard.branchId }).then((d) => d.allowed),
+    can('workshop.job_card.create', { branchId: jobCard.branchId }).then((d) => d.allowed),
+  ]);
+  const runsAlone = !isPlatformAdmin && runsAloneHere;
   const isMasterAdmin = isPlatformAdmin || runsAlone;
-  const viewerIsOwner = isPlatformAdmin || (await getPrincipal()).roleSlugs.includes('owner');
+  const viewerIsOwner = isPlatformAdmin || principal.roleSlugs.includes('owner');
   const flowStaff = runsAlone ? await listJobStaff(id).catch(() => []) : [];
   // Parts requests (PRS) need the Store; external procurement (EPR) needs its
   // approvals. Either switched off: nothing to raise, list or link to.
@@ -557,20 +568,19 @@ export default async function JobCardDetailPage({
   const mayRunTechnician = assignableStaff.length > 0;
   // The check-in Job Order and the photos (photos stay off until the storage is set up).
   // The check-in page and its print are the front desk's (and the Manager's): the card is offered only to someone they open for.
-  const mayOpenCheckIn = (await allows('workshop.job_card.create')) || (await allows('workshop.close.approve'));
-  const [checkIn, photoData, mayRemoveAnyPhoto] = await Promise.all([
-    mayOpenCheckIn ? checkInStatus(id).catch(() => null) : Promise.resolve(null),
-    listJobCardPhotos(id).catch(() => ({ photos: [], canAdd: false, storageReady: false })),
+  // Stage 3 (in the same round): the examination's findings, the repairs and old parts, QC and the MD's release.
+  const [mayCreateHere, mayRemoveAnyPhoto, photoData, examination, repairData, qcView, mayReleaseHere] = await Promise.all([
+    allows('workshop.job_card.create'),
     allows('workshop.close.approve'),
-  ]);
-  const isAssignedTechnician = isMasterAdmin || jobCard.assignedTechnician?.id === viewerId;
-  // Stage 3: the examination's findings, the repairs and old parts, QC and the MD's release.
-  const [examination, repairData, qcView, mayReleaseHere] = await Promise.all([
+    listJobCardPhotos(id).catch(() => ({ photos: [], canAdd: false, storageReady: false })),
     getExamination(id).catch(() => null),
     listRepairs(id).catch(() => ({ repairs: [], mayRecord: false })),
     getQualityCheck(id).catch(() => null),
     allows('workshop.vehicle.release', { branchId: jobCard.branchId }),
   ]);
+  const mayOpenCheckIn = mayCreateHere || mayRemoveAnyPhoto;
+  const checkIn = mayOpenCheckIn ? await checkInStatus(id).catch(() => null) : null;
+  const isAssignedTechnician = isMasterAdmin || jobCard.assignedTechnician?.id === viewerId;
   const qcPassedNow = Boolean(qcView?.passedAt) && (qcView?.result.notOk.length ?? 0) === 0;
   const qcNotOkNow = qcView?.result.notOk.length ?? 0;
   const workPhotoCounts: Record<string, number> = {};
@@ -612,7 +622,7 @@ export default async function JobCardDetailPage({
   const minimumDeposit = deposit.amount;
   // Stage 4: approved credit notes lower what is owed (the invoice itself never changes),
   // as in the payment check, the release and the close.
-  const owedTotal = Math.max(0, Math.round((estimateTotal - (await creditedOnJobCard(id))) * 100) / 100);
+  const owedTotal = Math.max(0, Math.round((estimateTotal - creditedHere) * 100) / 100);
   const depositPct = Math.round(deposit.fraction * 100);
   // The same figures on the lines as shown (a draft Store Part line follows its part's price).
   const liveTotals = jobCardTotals(estimate ? { discountAmount: estimate.discountAmount, vatRate: estimate.vatRate, lineItems: estimateLineItems.map((li: (typeof estimateLineItems)[number]) => ({ amount: getLiveLineAmount(li), billTo: li.billTo, discountAmount: li.discountAmount })) } : null, billingSettings);
@@ -650,8 +660,6 @@ export default async function JobCardDetailPage({
   const credit = mayMoney && !isPaidInFull && !isCancelled && jobCard.customer.customerType === 'ORGANIZATION' ? await creditStanding(id, outstanding) : null;
   const mayLeaveOnCredit = Boolean(credit?.onCredit && (jobCard.status === 'CLOSED' || credit.withinLimit));
   // "Send on WhatsApp" next to the emails: the message is written here, the colleague sends it from their own phone.
-  const workshopContact = await workshopContactFor(jobCard.branchId);
-  const addressed = await addressee(jobCard.customer);
   const asOrganisation = jobCard.customer.customerType === 'ORGANIZATION';
   const waVehicle = { make: jobCard.vehicle.make, model: jobCard.vehicle.model, plateNumber: vehicleTag(jobCard.vehicle, reveal) };
   const readyWhatsApp = mayMoney && jobCard.status === 'READY_FOR_COLLECTION'
@@ -676,11 +684,11 @@ export default async function JobCardDetailPage({
   };
   // The customer's own answer to the estimate (approved by link, portal, phone or at the counter; or declined).
   const awaitingAnswer = jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' && estimate?.status === 'MANAGER_APPROVED' && Boolean(estimate.customerNotifiedAt) && !estimate.customerApprovedAt;
-  const mayTakeAnswer = isMasterAdmin || isCreator || isApprover || isEligibleManager || (await can('workshop.customer.notify', { branchId: jobCard.branchId })).allowed;
+  const mayTakeAnswer = isMasterAdmin || isCreator || isApprover || isEligibleManager || mayNotifyHere;
   // Next steps for this viewer's role. Master Admin sees the normal steps;
   // the override dropdown is separate. Handing a cancelled vehicle back is
   // a front-desk step (the server checks the same).
-  const canFrontDesk = isCancelled ? (await can('workshop.job_card.create', { branchId: jobCard.branchId })).allowed : false;
+  const canFrontDesk = isCancelled ? mayCreateOnBranch : false;
   const nextSteps = isCancelled
     ? (canFrontDesk ? ['CHECKED_OUT'] : [])
     : (getSelectableJobCardStatuses(jobCard.status, {
@@ -698,7 +706,6 @@ export default async function JobCardDetailPage({
         isEligibleManager,
       }).filter((s) => s !== 'CHECKED_OUT');
 
-  const canRoadTest = await canRequestRoadTestOn('JOB_CARD', jobCard.id);
   // Where a refused payment's message goes: beside the payment form when it is on the page, else at the top (never lost).
   const paymentsSectionShown = mayMoney && (payments.length > 0 || jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' || (credit?.onCredit && Boolean(invoice)) || (estimateTotal > 0 && estimate?.status === 'MANAGER_APPROVED' && ['IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status)));
   const paymentFormMayShow = (['AWAITING_CUSTOMER_APPROVAL', 'IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status) || (['CLOSED', 'CHECKED_OUT'].includes(jobCard.status) && Boolean(invoice))) && isEligibleFinance;
@@ -1699,18 +1706,11 @@ export default async function JobCardDetailPage({
                             ]
                       }
                     />
-                    <select aria-label="Payment method"
-                      name="method"
-                      required
-                      defaultValue="BANK_TRANSFER"
-                      className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-2 py-2 text-xs text-[var(--ejo-text)]"
-                    >
-                      <option value="BANK_TRANSFER">Bank Transfer</option>
-                      <option value="CASH">Cash</option>
-                    </select>
+                    <PaymentMethodChoice />
                     <input
                       name="notes"
-                      placeholder="Reference / notes (optional)"
+                      placeholder="Transfer reference or note (optional)"
+                      aria-label="Transfer reference or note (optional)"
                       className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-2 py-2 text-xs text-[var(--ejo-text)]"
                     />
                     <SubmitButton

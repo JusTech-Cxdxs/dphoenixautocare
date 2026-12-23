@@ -317,7 +317,8 @@ export async function recordPayment(page: Page, amount: 'DEPOSIT' | 'FULL' | 'RE
     } else {
       await picker.selectOption(amount);
     }
-    await form.locator('select[name="method"]').selectOption(method);
+    // Bank transfer is chosen already; Cash is the other pill.
+    await form.locator(`input[name="method"][value="${method}"]`).check();
     if (notes) await form.locator('input[name="notes"]').fill(notes);
     const rowsBefore = await paymentRows(page).count();
     await form.getByRole('button', { name: 'Record payment' }).click();

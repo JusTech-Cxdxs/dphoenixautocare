@@ -350,7 +350,9 @@ test('an approved credit note lowers what must be paid everywhere: the release, 
   assert.match(ws, /const owedTotal = money \? Math\.max\(0, Math\.round\(\(jobCardTotals\(money\.estimate, billingOf\(money\)\)\.total - \(await creditedOnJobCard\(request\.jobCardId\)\)\)/, 'the close decision');
   assert.match(read('lib/actions/release.ts'), /const total = Math\.max\(0, Math\.round\(\(jobCardTotals\(j\.estimate, billingOf\(j\)\)\.total - \(await creditedOnJobCard\(j\.id\)\)\)/, 'the release');
   const page = read('app/(app)/workshop/job-cards/[id]/page.tsx');
-  assert.match(page, /const owedTotal = Math\.max\(0, Math\.round\(\(estimateTotal - \(await creditedOnJobCard\(id\)\)\) \* 100\) \/ 100\);/);
+  // The credited amount is read with the page's other lookups (one round), then taken off.
+  assert.match(page, /creditedHere[\s\S]*?creditedOnJobCard\(id\),/);
+  assert.match(page, /const owedTotal = Math\.max\(0, Math\.round\(\(estimateTotal - creditedHere\) \* 100\) \/ 100\);/);
   assert.match(page, /const isPaidInFull = paidInFull\(paymentsTotal, owedTotal\);/);
   assert.match(page, /const outstanding = Math\.max\(0, Math\.round\(\(owedTotal - paymentsTotal\) \* 100\) \/ 100\);/);
   // The Client Portal's balance on the job card follows it too.
