@@ -95,7 +95,7 @@ test('a technician finds only the vehicles and customers on their jobs (lists, v
   assert.match(read('app/(app)/workshop/job-cards/page.tsx'), /const canCreateJobCard = await allows\('workshop\.job_card\.create'\)/);
   assert.match(read('app/(app)/workshop/job-cards/page.tsx'), /canCreateJobCard \? await listStaffForNewJobCard\(\)/);
   assert.match(read('app/(app)/workshop/job-cards/page.tsx'), /\{canCreateJobCard \? \(/);
-  assert.match(read('lib/actions/vehicle-passport.ts'), /const onMine = await onMyJobsOnly\(\);[\s\S]{0,250}customerVehicle\.count\(\{ where: \{ id: vehicle\.id, \.\.\.onMine \} \}\)\)\) return null;/);
+  assert.match(read('lib/actions/vehicle-passport.ts'), /const onMine = await onMyOwnJobs\(\);[\s\S]{0,250}customerVehicle\.count\(\{ where: \{ id: vehicle\.id, \.\.\.onMine \} \}\)\)\) return null;/);
   const search = read('lib/actions/search.ts');
   assert.match(search, /find\(access !== 'none' && \{ customer: mineOrg, \.\.\.\(hidePrivate \? \{ isPrivate: false \} : \{\}\), \.\.\.\(access === 'own-jobs' \? \(onMine \?\? \{\}\) : \{\}\) \}, \{ text: \['make', 'model'\]/);
   assert.match(search, /find\(canCustomers && mineOrg && { \.\.\.mineOrg, \.\.\.\(hidePrivate \? \{ isPrivate: false \} : \{\}\), \.\.\.\(onMine && !allowed\('crm\.view'\) \? onMine : \{\}\) \}/);
@@ -166,4 +166,22 @@ test('workshop create panels and sensitive pages are not exposed without their a
   const service = read('lib/actions/vehicle-service.ts');
   assert.match(service, /getServiceTracker\(branchId: string\)[\s\S]{0,350}allows\('crm\.view'\)/);
   assert.match(service, /getVehicleServiceCustodySummary\(branchId: string, search\?: string\)[\s\S]{0,350}allows\('crm\.view'\)/);
+});
+
+test('roles add up for vehicles: a technician who is also in Accounts keeps the vehicle page of a car on their own jobs (round 2)', async () => {
+  const { worksOwnJobs } = await import('../lib/authz/catalogue');
+  const { vehicleAccessFor } = await import('../lib/authz/vehicle-link');
+  const { decide } = await import('../lib/authz/catalogue');
+  const who = (roleSlugs: string[]) => ({ userId: 'u', isSuperAdmin: false, roleSlugs, branchId: 'b', departmentId: null });
+  for (const roles of [['technician'], ['technician', 'finance-officer'], ['finance-officer', 'technician'], ['workshop-supervisor', 'finance-officer']]) {
+    const p = who(roles);
+    assert.equal(worksOwnJobs(p), true, roles.join('+'));
+    assert.equal(vehicleAccessFor((k) => decide(p, k).allowed, worksOwnJobs(p)), 'own-jobs', roles.join('+'));
+  }
+  // Accounts alone opens no vehicle; the platform account works no jobs.
+  assert.equal(vehicleAccessFor((k) => decide(who(['finance-officer']), k).allowed, worksOwnJobs(who(['finance-officer']))), 'none');
+  assert.equal(worksOwnJobs({ ...who(['technician']), isSuperAdmin: true }), false);
+  // A wider vehicle role still wins: the technician who is also Front Desk opens the workshop record.
+  const desk = who(['technician', 'receptionist']);
+  assert.equal(vehicleAccessFor((k) => decide(desk, k).allowed, worksOwnJobs(desk)), 'record');
 });

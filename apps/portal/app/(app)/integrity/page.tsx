@@ -16,7 +16,7 @@ const SEV: Record<Severity, string> = {
   MEDIUM: 'bg-[var(--ejo-warning)]/15 text-[var(--ejo-warning-text)] ring-[var(--ejo-warning)]/30',
   LOW: 'bg-[var(--ejo-bg)] text-[var(--ejo-text-muted)] ring-[var(--ejo-border)]',
 };
-const select = 'min-h-10 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-2.5 text-sm text-[var(--ejo-text)]';
+const select = 'min-h-10 min-w-0 max-w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-2.5 text-sm text-[var(--ejo-text)]';
 
 /**
  * The integrity watch: unusual or risky activity the daily checks found —
@@ -47,7 +47,7 @@ export default async function IntegrityPage({ searchParams }: { searchParams: Pr
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <SectionCard icon="list" title="Alerts" description={`${o.rows.length} shown`}
           actions={(
-            <form className="flex flex-wrap gap-2" action="/integrity">
+            <form className="flex min-w-0 max-w-full flex-wrap gap-2" action="/integrity">
               <label className="sr-only" htmlFor="f-status">Status</label>
               <select id="f-status" name="status" defaultValue={o.filter.status} className={select}>
                 <option value="open">Open</option><option value="NEW">New</option><option value="REVIEWING">Being looked at</option><option value="CONFIRMED">Confirmed</option><option value="DISMISSED">Dismissed</option><option value="all">All</option>

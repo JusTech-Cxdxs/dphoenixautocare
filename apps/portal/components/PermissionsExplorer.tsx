@@ -44,7 +44,7 @@ export function PermissionsExplorer({ roles, permissions, chains }: { roles: Exp
 
       {tab === 'role' ? (
         roleList.length === 0 ? <p className="mt-6 text-sm text-[var(--ejo-text-muted)]">No role matches “{raw}”.</p> : (
-          <div className="mt-4 grid gap-4 md:grid-cols-[15rem_minmax(0,1fr)]">
+          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-[15rem_minmax(0,1fr)]">
             <nav aria-label="Roles" className="flex flex-wrap gap-1.5 md:sticky md:top-20 md:block md:max-h-[calc(100vh-12rem)] md:space-y-1 md:self-start md:overflow-y-auto">
               {roleList.map((r) => (
                 <button key={r.slug} type="button" onClick={() => setPick(r.slug)} className={`rounded-[var(--ejo-radius-md)] px-3 py-1.5 text-left text-sm md:block md:w-full ${current?.slug === r.slug ? 'bg-[var(--ejo-primary)] text-white' : 'border border-[var(--ejo-border)] text-[var(--ejo-text)] hover:bg-[var(--ejo-surface)] md:border-0'}`}>

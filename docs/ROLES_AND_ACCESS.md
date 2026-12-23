@@ -220,13 +220,18 @@ page any of them opens. The Administrator's held-back areas (the MD's own:
 people and roles, the Recycle bin, Terms and Conditions, release, revisions and
 credit notes) stay held back only where no other role of theirs grants them;
 no role but the MD's grants release, so release stays the MD's alone. The
-Front Desk still cannot give a login wider than Technician: on Staff records
-each role chosen, the main one and every **Also does** one, is checked on the
-server, and a staff record holding a role the Front Desk may not give is not
-theirs to change. `tests/page-access-table.test.ts` checks the union for every
-pair of roles in the table. One known edge: a role that sees only its own jobs
-(Supervisor, Technician) paired with Accounts (which sees every job card but no
-vehicle page) gets no vehicle page, rather than every vehicle's.
+Front Desk gives no role wider than Technician, as the main role or under
+**Also does**, with or without a login (round 2): the form offers only those
+roles, each role chosen is checked again on the server, and a staff record
+holding a role the Front Desk may not give is not theirs to change. "No wider
+than Technician" means everything the role allows, Technician allows too, as
+widely (its defaults and anything added on the Roles page); in this edition
+that is Technician alone. `tests/page-access-table.test.ts` checks the union
+for every pair of roles in the table. Vehicles add up the same way: a role that
+works its own jobs (Supervisor, Technician) opens the page of a vehicle on one
+of their own jobs; paired with Accounts (which sees every job card but opens no
+vehicle page) the person keeps exactly that, and a plate on someone else's job
+is plain text for them, not a link.
 
 **Job title and staff ID.** The staff pickers (supervisor, technician, QC,
 service consultant) read "Name (Job title, Department) · Staff ID"; the staff

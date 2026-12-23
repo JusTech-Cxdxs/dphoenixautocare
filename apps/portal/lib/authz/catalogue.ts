@@ -483,6 +483,18 @@ export function scopeFor(p: Principal, key: PermissionKey): Scope | null {
   return best;
 }
 
+/**
+ * Whether one of this person's roles works its own jobs only (a technician, a supervisor: Job Cards with the
+ * ASSIGNED scope), whatever wider reach another role adds. Phase 4, round 2: someone who is a technician AND
+ * in Accounts keeps the technician's way to a vehicle (the page of a vehicle on one of their own jobs), on top
+ * of what Accounts gives; roles add up, never take away.
+ */
+export function worksOwnJobs(p: Principal): boolean {
+  const key: PermissionKey = 'workshop.job_card.view';
+  if (p.isSuperAdmin || p.withheld?.includes(key)) return false;
+  return p.roleSlugs.some((slug) => ROLE_GRANTS[slug]?.[key] === 'ASSIGNED') || p.extraGrants?.[key] === 'ASSIGNED';
+}
+
 /** Allow or deny, with the reason — the single rule used everywhere. */
 export function decide(p: Principal, key: PermissionKey, record?: RecordContext): Decision {
   if (!(key in PERMISSIONS)) return { allowed: false, scope: null, reason: `Unknown permission ${key}` };

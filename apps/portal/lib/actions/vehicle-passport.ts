@@ -21,7 +21,7 @@ import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { modelByCode } from '@/lib/plant/pdi';
 import { prisma } from '@ejo/database';
-import { allows, authorize, getPrincipal, myOrganisationId, onMyJobsOnly, orgWhere, jobReach, reachWhere, refuseDuringAssist, vehicleAccess } from '@/lib/authz/server';
+import { allows, authorize, getPrincipal, myOrganisationId, onMyOwnJobs, orgWhere, jobReach, reachWhere, refuseDuringAssist, vehicleAccess } from '@/lib/authz/server';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { requireUser } from '@/lib/actions/workshop';
 import { buildLife, currentStage, type LifeStage } from '@/lib/vehicle-life';
@@ -84,8 +84,8 @@ export async function getVehiclePassport(raw: string): Promise<VehiclePassport |
   if (vehicle?.customer?.isPrivate && !reveal) return null;
   // A person who works only their own jobs (and has no other way in) opens only a vehicle on one of their jobs.
   if (access === 'own-jobs') {
-    const onMine = await onMyJobsOnly();
-    if (!onMine || !vehicle || !(await prisma.customerVehicle.count({ where: { id: vehicle.id, ...onMine } }))) return null;
+    const onMine = await onMyOwnJobs();
+    if (!vehicle || !(await prisma.customerVehicle.count({ where: { id: vehicle.id, ...onMine } }))) return null;
   }
   const plantVehicle = await prisma.plantVehicle.findFirst({
     where: { ...fence, vinKey: vin },

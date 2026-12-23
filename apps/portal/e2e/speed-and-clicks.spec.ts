@@ -290,6 +290,18 @@ test('the staff pickers show the job title and the staff ID', async ({ page }) =
   expect(label).toContain(STAFF_ID);
 });
 
+/** A job of the technician's own with a car that has a VIN: one of theirs, or another job lent to them for the check. */
+async function ownJob(techId: string, organisationId: string): Promise<{ vin: string; restore: () => Promise<void> } | null> {
+  const vinLike = (v: string | null | undefined) => Boolean(v && /^(?=.*\d)[A-Z0-9]{6,25}$/.test(v.toUpperCase().replace(/[^A-Z0-9]/g, '')));
+  const mine = await db().jobCard.findMany({ where: { assignedTechnicianId: techId, vehicle: { chassisNumber: { not: null }, isPrivate: false } }, select: { vehicle: { select: { chassisNumber: true } } }, take: 20 });
+  const own = mine.find((j) => vinLike(j.vehicle.chassisNumber));
+  if (own) return { vin: own.vehicle.chassisNumber!, restore: async () => undefined };
+  const lent = (await db().jobCard.findMany({ where: { branch: { businessUnit: { organisationId } }, status: { notIn: ['CANCELLED'] }, vehicle: { chassisNumber: { not: null }, isPrivate: false, customer: { isPrivate: false } } }, select: { id: true, assignedTechnicianId: true, vehicle: { select: { chassisNumber: true } } }, take: 50 })).find((j) => vinLike(j.vehicle.chassisNumber));
+  if (!lent) return null;
+  await db().jobCard.update({ where: { id: lent.id }, data: { assignedTechnicianId: techId } });
+  return { vin: lent.vehicle.chassisNumber!, restore: async () => { await db().jobCard.update({ where: { id: lent.id }, data: { assignedTechnicianId: lent.assignedTechnicianId } }); } };
+}
+
 test('several roles on one person: what the roles allow together; the Front Desk still gives no login wider than Technician', async ({ page }) => {
   // The technician also does Accounts: their own jobs and the refunds, and still no customer list.
   const tech = await db().user.findUniqueOrThrow({ where: { email: P4_TECH.email }, select: { id: true, organisationId: true } });
@@ -307,6 +319,20 @@ test('several roles on one person: what the roles allow together; the Front Desk
     await expect(page.getByRole('heading', { name: "You don't have access to this page" })).toBeVisible();
     await page.goto('/workshop/job-cards/x/release');
     await expect(page.getByRole('heading', { name: "You don't have access to this page" }).or(page.getByText(/not found/i)).first()).toBeVisible();
+    // Roles add up for vehicles too (round 2): the page of a car on one of THEIR jobs opens, as it does for a
+    // technician alone; a car on someone else's job does not (Accounts alone opens no vehicle page).
+    const theirs = await ownJob(tech.id, tech.organisationId!);
+    if (theirs) {
+      await page.goto(`/vehicles/${encodeURIComponent(theirs.vin)}`);
+      await expect(page.getByRole('heading', { name: "You don't have access to this page" })).toHaveCount(0);
+      await expect(page.locator('main h1').filter({ visible: true }).first()).toContainText(theirs.vin);
+      const other = await db().jobCard.findFirst({ where: { branch: { businessUnit: { organisationId: tech.organisationId! } }, vehicle: { chassisNumber: { not: null }, isPrivate: false, jobCards: { none: { OR: [{ assignedTechnicianId: tech.id }, { supervisorId: tech.id }, { createdById: tech.id }] } }, vehicleServices: { none: { OR: [{ assignedTechnicianId: tech.id }, { createdById: tech.id }] } } } }, select: { vehicle: { select: { chassisNumber: true } } } });
+      if (other?.vehicle.chassisNumber) {
+        await page.goto(`/vehicles/${encodeURIComponent(other.vehicle.chassisNumber)}`);
+        await expect(page.getByRole('heading', { name: "You don't have access to this page" }).or(page.getByText(/not found|could not be found/i)).first()).toBeVisible();
+      }
+      await theirs.restore();
+    }
   } finally {
     await db().userRole.deleteMany({ where: { userId: tech.id, roleId: accounts.id } });
   }

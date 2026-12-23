@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { prisma } from '@ejo/database';
 import { requireUser } from '@/lib/actions/workshop';
 import { writeAuditLog } from '@/lib/workshop-core';
-import { decide as catalogueDecide, grantScopes, roleInUse, hasBranchLens, scopeFor, withheldFor, type Decision, type PermissionKey, type Principal, type RecordContext, PERMISSIONS } from './catalogue';
+import { decide as catalogueDecide, worksOwnJobs, grantScopes, roleInUse, hasBranchLens, scopeFor, withheldFor, type Decision, type PermissionKey, type Principal, type RecordContext, PERMISSIONS } from './catalogue';
 import { isOffPermission } from '@/lib/edition';
 import { featureOn } from '@/lib/modules';
 import { signedInContext, type ActiveAssist } from '@/lib/assist/server';
@@ -553,6 +553,18 @@ export async function jobReach(opts: { lens?: boolean } = {}): Promise<JobReach>
   return { ...reach, AND: [{ OR: [{ assignedTechnicianId: p.userId }, { supervisorId: p.userId }, { createdById: p.userId }, { approvalStatus: 'REJECTED', approvedById: p.userId }] }] };
 }
 
+/**
+ * The vehicles on this person's OWN jobs (assigned to them, supervised or opened by them), for the vehicle page
+ * of someone whose roles reach vehicles only that way (vehicleAccess 'own-jobs'). Unlike onMyJobsOnly, it holds
+ * for a technician who also has a wider role (Accounts): the jobs are their own, whatever else they may see.
+ */
+export async function onMyOwnJobs(): Promise<{ AND: [{ OR: [{ jobCards: { some: JobReach } }, { vehicleServices: { some: JobReach } }] }] }> {
+  const p = await getPrincipal();
+  const reach = await reachWhere('workshop.job_card.view', { lens: false });
+  const own: JobReach = { ...reach, AND: [{ OR: [{ assignedTechnicianId: p.userId }, { supervisorId: p.userId }, { createdById: p.userId }] }] };
+  return { AND: [{ OR: [{ jobCards: { some: own } }, { vehicleServices: { some: own } }] }] };
+}
+
 /** Records that belong to a branch directly (parts, goods receipts, slips …). */
 export async function seeBranch(key: PermissionKey, branchId: string | null | undefined, where: string): Promise<void> {
   if (!(await canSeeRecord(key, { branchId: branchId ?? null }, where))) throw new Error(NOT_AVAILABLE);
@@ -587,13 +599,21 @@ export async function seeVehicle(vehicleId: string, where: string): Promise<void
 export const vehicleAccess = perRequest('vehicleAccess', async (): Promise<VehicleAccess> => {
   const p = await getPrincipal();
   const allowed = (k: PermissionKey) => decide(p, k).allowed;
-  return vehicleAccessFor(allowed, decide(p, 'workshop.job_card.view').scope === 'ASSIGNED');
+  return vehicleAccessFor(allowed, worksOwnJobs(p));
 });
 
 /** The address of a vehicle for the signed-in person, or null when they may not open it (so no link is drawn). */
 export async function vehicleHref(v: VehicleLinkRef): Promise<string | null> {
-  return vehicleHrefFor(await vehicleAccess(), v);
+  const access = await vehicleAccess();
+  // Someone who opens vehicles only through their own jobs but sees more jobs than their own (a technician who is
+  // also in Accounts): a link only for a vehicle on one of THEIR jobs, so no link leads to a refusal.
+  if (access === 'own-jobs' && !(await jobsAssignedOnly()) && !(await myOwnJobVehicleIds()).has(v.id)) return null;
+  return vehicleHrefFor(access, v);
 }
+const myOwnJobVehicleIds = perRequest('myOwnJobVehicleIds', async (): Promise<Set<string>> => {
+  const rows = await prisma.customerVehicle.findMany({ where: await onMyOwnJobs(), select: { id: true }, take: 2000 });
+  return new Set(rows.map((r: { id: string }) => r.id));
+});
 
 /** A Store part: its branch must be within reach for viewing the Store. */
 export async function seePart(partId: string, where: string): Promise<void> {
