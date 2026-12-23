@@ -89,10 +89,14 @@ export async function openJobCard(page: Page, opts: { plate: string; customer?: 
         await expect(service).toBeChecked({ timeout: 1000 });
       }).toPass({ timeout: 30_000 });
     }
-    await form.getByPlaceholder('Search by name, email, or phone…').fill(opts.customer ?? CUSTOMER.name);
-    await page.getByRole('option', { name: new RegExp(opts.customer ?? CUSTOMER.name) }).first().click();
+    // The list first shows recent customers, then the search's answer: a pick made as it changes can be lost.
+    // Pick again until the customer's vehicles are listed.
     const vehicle = form.locator('select[name="vehicleId"]');
-    await expect(vehicle.locator('option', { hasText: opts.plate })).toHaveCount(1);
+    await expect(async () => {
+      await form.getByPlaceholder('Search by name, email, or phone…').fill(opts.customer ?? CUSTOMER.name);
+      await page.getByRole('option', { name: new RegExp(opts.customer ?? CUSTOMER.name) }).first().click({ timeout: 5_000 });
+      await expect(vehicle.locator('option', { hasText: opts.plate })).toHaveCount(1, { timeout: 8_000 });
+    }).toPass({ timeout: 45_000 });
     const value = await vehicle.locator('option', { hasText: opts.plate }).first().getAttribute('value');
     await vehicle.selectOption(value!);
     const supervisor = form.locator('select[name="supervisorId"]');
