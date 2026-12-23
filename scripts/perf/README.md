@@ -5,7 +5,7 @@ How the Phase 4 numbers were taken. Everything here is for a test machine with a
 ## What it measures
 
 - **Pages**: each page is loaded once to warm it, then 5 times. It records the median server time (the whole answer, read on the same machine), the number of database queries in that request, and the slowest query. The pages are read as the demo organisation's MD, Front Desk and a technician, plus the demo customer in the Client Portal.
-- **Actions**: the daily jobs done in the browser: a walk-in checked in, the Job Order saved, the estimate saved, approved and sent, a payment recorded, and the release. The clock starts when the button can be pressed (the page has loaded) and stops when the answer shows; every query in between is counted. Three rounds (`PERF_ACTION_RUNS`), each with a new walk-in; the table shows the median.
+- **Actions**: the daily jobs done in the browser: a walk-in checked in, the Job Order saved, the estimate saved, approved and sent, a payment recorded, and the release. The clock starts when the button can be pressed (the page has loaded) and stops when the answer shows on screen (watched inside the page, so the test runner's polling does not add to it); every query in between is counted. `PERF_TRACE_ACTIONS=1` prints each action's distinct queries. Three rounds (`PERF_ACTION_RUNS`), each with a new walk-in; the table shows the median.
 
 ## Counting the queries
 

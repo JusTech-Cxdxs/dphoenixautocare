@@ -181,11 +181,29 @@ async function timeAction(who: string, what: string, page: Page, button: Locator
     seen.push(`${Math.round(t.startTime - performance.timeOrigin - t0)}ms +${Math.round(t.responseEnd)}ms ${r.method()} ${r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 90)}`);
   };
   if (process.env.PERF_NET) page.on('requestfinished', onDone);
+  // In the page: when the page last changed and when the address changed. The time is the moment the answer
+  // showed on screen, not when the test runner's next check noticed it (those checks are 100 ms to 1 s apart).
+  await page.evaluate(() => {
+    const w = window as unknown as { __perf: { t0: number; urls: string[]; last: number } };
+    w.__perf = { t0: performance.now(), urls: [], last: 0 };
+    for (const k of ['pushState', 'replaceState'] as const) {
+      const orig = history[k].bind(history);
+      history[k] = (...a: Parameters<typeof history.pushState>) => { w.__perf.urls.push(`${Math.round(performance.now() - w.__perf.t0)}ms ${k} ${String(a[2] ?? '').slice(-60)}`); return orig(...a); };
+    }
+    new MutationObserver(() => { w.__perf.last = Math.round(performance.now() - w.__perf.t0); }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+  });
   await button.click();
   await done();
-  const ms = performance.now() - t0;
-  if (process.env.PERF_NET) { page.off('requestfinished', onDone); console.log(`\n${what} (${Math.round(ms)} ms):\n  ${seen.join('\n  ')}`); }
+  const polled = performance.now() - t0;
+  // A full page load (the walk-in opens a new page) loses the marker: the runner's own time is kept then.
+  const inPage = await page.evaluate(() => (window as unknown as { __perf?: { urls: string[]; last: number } }).__perf ?? null).catch(() => null);
+  const ms = inPage && inPage.last > 0 ? Math.min(polled, inPage.last) : polled;
+  if (process.env.PERF_NET) {
+    page.off('requestfinished', onDone);
+    console.log(`\n${what} (${Math.round(ms)} ms; the runner saw it at ${Math.round(polled)} ms):\n  ${seen.join('\n  ')}\n  in page: last change ${inPage?.last ?? '?'}ms; ${inPage?.urls.join(', ') ?? ''}`);
+  }
   const q = await queriesSince(m);
+  if (process.env.PERF_TRACE_ACTIONS) printQueries(what, m);
   rows.push({ kind: 'action', who, what, url: new URL(page.url()).pathname, ms: Math.round(ms), queries: q.count, slowestMs: q.slowestMs, slowest: q.slowest });
 }
 
@@ -264,7 +282,9 @@ async function actionRound(page: Page) {
     await open(page, `/workshop/job-cards/${id}`);
     const pay = page.locator('form').filter({ visible: true }).filter({ has: page.getByRole('button', { name: 'Record payment' }) });
     await pay.locator('select').first().selectOption('FULL');
-    await pay.locator('select[name="method"]').selectOption('BANK_TRANSFER');
+    // Bank transfer is chosen already (the pills, or the old dropdown on an older build).
+    if (await pay.locator('select[name="method"]').count()) await pay.locator('select[name="method"]').selectOption('BANK_TRANSFER');
+    else await pay.locator('input[name="method"][value="BANK_TRANSFER"]').check();
     const paid = page.getByRole('heading', { name: 'Payments', exact: true }).filter({ visible: true }).locator('xpath=ancestor::div[contains(@class,"p-6") or contains(@class,"p-5")][1]').getByText(/— (Bank Transfer|Cash)$/);
     const before = await paid.count();
     await timeAction('Front Desk', 'Record a payment (full, bank transfer)', page, pay.getByRole('button', { name: 'Record payment' }), () => expect(paid).toHaveCount(before + 1, { timeout: 60_000 }));
@@ -294,15 +314,20 @@ test('trace one page', async ({ browser }) => {
   const res = await who.request.get(url!, { maxRedirects: 0 });
   await res.body();
   await queriesSince(m);
+  printQueries(`${url}: HTTP ${res.status()}`, m);
+});
+
+/** Each distinct query since `m`, with how many times it ran, most repeated first. */
+function printQueries(title: string, m: Mark) {
   const lines = [...linesSince(process.env.PERF_PORTAL_LOG, m.portal)].map((l) => /\[prisma-query\] (\d+) (.*)$/.exec(l)).filter(Boolean) as RegExpExecArray[];
   const groups = new Map<string, number>();
   for (const q of lines) {
     const key = q[2]!.replace(/\$\d+/g, '?').replace(/"public"\./g, '').slice(0, 220);
     groups.set(key, (groups.get(key) ?? 0) + 1);
   }
-  console.log(`\n${url}: ${lines.length} queries, HTTP ${res.status()}`);
-  for (const [k, n] of [...groups.entries()].sort((a, b) => b[1] - a[1])) console.log(`${String(n).padStart(4)}  ${k}`);
-});
+  console.log(`\n${title}: ${lines.length} queries`);
+  for (const [k, n] of [...groups.entries()].sort((a, b) => b[1] - a[1]).slice(0, Number(process.env.PERF_TRACE_TOP ?? 40))) console.log(`${String(n).padStart(4)}  ${k}`);
+}
 
 test.afterAll(async () => {
   if (!rows.length) return;

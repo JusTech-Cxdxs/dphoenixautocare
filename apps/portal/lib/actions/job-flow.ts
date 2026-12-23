@@ -1,5 +1,6 @@
 'use server';
 
+import { organisationOfBranchId } from '@/lib/branch-org';
 import { revalidatePath } from 'next/cache';
 import { prisma, JobCardStatus } from '@ejo/database';
 import { authorize, refuseDuringAssist } from '@/lib/authz/server';
@@ -35,8 +36,8 @@ function done(jobCardId: string) {
 /** The organisation's staff record by id (any staff record: a login is not needed), or an error. */
 async function staffOf(branchId: string, id: string | null | undefined): Promise<{ id: string; fullName: string } | null> {
   if (!id) return null;
-  const org = await prisma.branch.findUnique({ where: { id: branchId }, select: { businessUnit: { select: { organisationId: true } } } });
-  const s = await prisma.user.findFirst({ where: { id, organisationId: org?.businessUnit.organisationId ?? '__none__', accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null }, select: { id: true, fullName: true } });
+  const org = await organisationOfBranchId(branchId);
+  const s = await prisma.user.findFirst({ where: { id, organisationId: org ?? '__none__', accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null }, select: { id: true, fullName: true } });
   if (!s) throw new JobFlowError('Choose someone from the staff list.');
   return s;
 }
@@ -137,10 +138,10 @@ export async function collectAndClose(jobCardId: string, collectedByName: string
 
 /** The staff records to pick a supervisor or technician from (no login needed), for the person running the job. */
 export async function listJobStaff(jobCardId: string): Promise<{ id: string; fullName: string; department: string | null; jobTitle: string | null; hasLogin: boolean }[]> {
-  const job = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true, branch: { select: { businessUnit: { select: { organisationId: true } } } } } });
+  const job = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true } });
   if (!job) return [];
   await authorize('workshop.job.run_alone', { branchId: job.branchId }, 'jobFlow.listJobStaff', 'Only the person running the job can see the staff list here.');
-  const organisationId = job?.branch.businessUnit.organisationId;
+  const organisationId = await organisationOfBranchId(job.branchId);
   if (!organisationId) return [];
   const rows = await prisma.user.findMany({
     // The platform team is invisible to organisations.

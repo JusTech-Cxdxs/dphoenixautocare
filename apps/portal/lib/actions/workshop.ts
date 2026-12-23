@@ -1,5 +1,6 @@
 'use server';
 
+import { organisationOfBranchId } from '@/lib/branch-org';
 import { vehicleWithPlate, customerIdsByPhone, vehicleIdsByPlate } from '@/lib/match-keys-server';
 import { perRequest } from '@/lib/request-memo';
 import { looksLikePhone, plateKey } from '@ejo/utils/match-keys';
@@ -514,7 +515,8 @@ export async function findOrCreateCustomer(input: CreateCustomerInput) {
   if (!(await allows('workshop.customer.manage'))) await authorize('crm.manage', undefined, 'findOrCreateCustomer', 'Only front desk, managers and administrators can register customers.');
   const currentUser = await requireUser();
   if (input.isPrivate && !(await canRevealPrivate())) throw new WorkshopActionError('Only the MD and the Administrator can mark a customer as private.');
-  const organisationId = (await myOrganisationId()) ?? (await prisma.branch.findUniqueOrThrow({ where: { id: await getWorkshopBranchId() }, select: { businessUnit: { select: { organisationId: true } } } })).businessUnit.organisationId;
+  const organisationId = (await myOrganisationId()) ?? (await organisationOfBranchId(await getWorkshopBranchId()));
+  if (!organisationId) throw new WorkshopActionError('The workshop could not be found.');
   const { customer, wasExisting, portal } = await registerCustomerCore(currentUser.id, { ...input, organisationId });
   if (wasExisting && !(await inMyOrganisation(customer.organisationId))) throw new WorkshopActionError('That email address is already registered on the platform — use a different email for this customer.');
   // The welcome email only when there is an address of the customer's own and the customer is not private.
@@ -1922,10 +1924,10 @@ async function mayRunAssignment(job: { supervisorId: string | null; branchId: st
 
 /** Any active staff record of the job's organisation: a login is not needed. */
 async function assignableStaff(branchId: string, staffId: string) {
-  const org = await prisma.branch.findUnique({ where: { id: branchId }, select: { businessUnit: { select: { organisationId: true } } } });
+  const organisationId = await organisationOfBranchId(branchId);
   return prisma.user.findFirst({
     // The staff record's role decides: a Technician or Workshop Supervisor (or an older record whose role is not set yet).
-    where: { id: staffId, organisationId: org?.businessUnit.organisationId ?? '__none__', accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, ...technicianPickerWhere() },
+    where: { id: staffId, organisationId: organisationId ?? '__none__', accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, ...technicianPickerWhere() },
     select: { id: true, fullName: true, email: true, hasLogin: true, emailVerified: true },
   });
 }
@@ -2163,7 +2165,7 @@ export async function rejectTechnicianAssignment(jobCardId: string, reason?: str
 
 /** The staff records a technician can be picked from: active, with the Technician or Workshop Supervisor role (or no role set yet); a login is not needed. */
 export async function listAssignableStaff(jobCardId: string): Promise<{ id: string; fullName: string; department: string | null; jobTitle: string | null; verified: boolean; employeeId: string | null }[]> {
-  const job = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true, branch: { select: { businessUnit: { select: { organisationId: true } } } } } });
+  const job = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true } });
   if (!job) return [];
   const user = await requireUser();
   // Fenced to the job's own branch (and so its organisation); a supervisor's reach is the jobs they supervise.
@@ -2171,7 +2173,7 @@ export async function listAssignableStaff(jobCardId: string): Promise<{ id: stri
   if (!(await mayRunAssignment(job, user.id))) return [];
   const rows = await prisma.user.findMany({
     // The platform team is invisible to organisations; the role decides who is offered (lib/staff-roles.ts).
-    where: { organisationId: job.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } }, ...technicianPickerWhere() },
+    where: { organisationId: (await organisationOfBranchId(job.branchId)) ?? '__none__', accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } }, ...technicianPickerWhere() },
     orderBy: { fullName: 'asc' },
     select: { id: true, fullName: true, email: true, employeeId: true, hasLogin: true, emailVerified: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
     take: 500,
@@ -2704,12 +2706,12 @@ export async function setEstimateDiscount(jobCardId: string, amount: number, rea
 export async function estimateLineSuggestions(jobCardId: string): Promise<LineSuggestion[]> {
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
-    select: { branchId: true, supervisorId: true, assignedTechnicianId: true, branch: { select: { businessUnit: { select: { organisationId: true } } } } },
+    select: { branchId: true, supervisorId: true, assignedTechnicianId: true },
   });
   if (!jobCard) throw new WorkshopActionError('Job Card not found.');
   await requireEstimateContributor(jobCard);
-  const organisationId = jobCard.branch.businessUnit.organisationId;
-  if (!(await inMyOrganisation(organisationId))) return [];
+  const organisationId = await organisationOfBranchId(jobCard.branchId);
+  if (!organisationId || !(await inMyOrganisation(organisationId))) return [];
   const rows = await prisma.estimateLineItem.findMany({
     where: { type: { not: 'STORE_PART' }, estimate: { jobCard: { branch: { businessUnit: { organisationId } } } } },
     orderBy: { createdAt: 'desc' },
