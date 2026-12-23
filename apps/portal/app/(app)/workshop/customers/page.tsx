@@ -1,6 +1,6 @@
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { ListPager } from '@/components/ListPager';
-import { pageOf, readPaging } from '@/lib/list-paging';
+import { readPaging } from '@/lib/list-paging';
 import { PageRedirect } from '@/components/PageRedirect';
 import { FormJumpLink } from '@/components/ui/FormJumpLink';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
@@ -45,17 +45,19 @@ export default async function WorkshopCustomersPage({
     if (justCreated) return <PageRedirect to={`/crm/customers/${encodeURIComponent(createdId!)}?status=${status === 'customer_created_emailed' ? 'registered' : status === 'customer_created_no_portal' ? 'registered_no_portal' : status === 'customer_created_private' ? 'registered_private' : 'registered_no_email'}`} />;
     const qs = new URLSearchParams();
     if (q) qs.set('q', q);
+    // The page and the page size go along too (/workshop/customers?page=2 opens page 2 of the hub).
+    if (sp.page) qs.set('page', String(sp.page).slice(0, 6));
+    if (sp.size) qs.set('size', String(sp.size).slice(0, 3));
     if (status) qs.set('status', status);
     if (error) qs.set('error', error);
     return <PageRedirect to={`/crm${qs.size ? `?${qs.toString()}` : ''}`} />;
   }
-  const everyone = await listCustomers(q);
-  // One page at a time (25 or 50), the page and the search in the address.
-  const { items: customers, paging, total } = pageOf(everyone, readPaging(sp));
+  // One page at a time (25 or 50), read from the database with the real total; the page and the search in the address.
+  const { rows: customers, paging, total } = await listCustomers(q, readPaging(sp));
   const canPrivate = await canRevealPrivate();
   const statusInfo = status ? STATUS_MESSAGES[status] : undefined;
   // "Send the welcome on WhatsApp" beside the welcome email, when their phone can take it.
-  const created = justCreated ? everyone.find((c) => c.id === createdId) ?? null : null;
+  const created = justCreated ? customers.find((c) => c.id === createdId) ?? null : null;
   const offerWelcome = Boolean(created && created.isActive && hasEmail(created.email) && customerCanWhatsApp(created));
 
   return (

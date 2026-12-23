@@ -1,5 +1,5 @@
 import { ListPager } from '@/components/ListPager';
-import { pageOf, readPaging } from '@/lib/list-paging';
+import { readPaging } from '@/lib/list-paging';
 import { VehicleRecordLink } from '@/components/VehicleRecordLink';
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
@@ -12,11 +12,11 @@ import { allows } from '@/lib/authz/server';
 import { headers } from 'next/headers';
 import { getVehicleServiceOutcomes } from '@/lib/actions/visit-outcomes';
 import { OutcomeFilterTabs } from '@/components/OutcomeFilterTabs';
-import { matchesOutcomeFilter, outcomeBadge, parseOutcomeFilter, OUTCOME_FILTERS } from '@/lib/visit-outcome';
+import { outcomeBadge, parseOutcomeFilter, OUTCOME_FILTERS } from '@/lib/visit-outcome';
 import { pluralize } from '@/lib/utils/pluralize';
 import { auth } from '@/lib/auth';
 import { prisma } from '@ejo/database';
-import { listVehicleServices, listVehiclesDueForService } from '@/lib/actions/vehicle-service';
+import { listVehicleServicePage, listVehiclesDueForService } from '@/lib/actions/vehicle-service';
 import { currentUserIsMasterAdmin } from '@/lib/actions/workshop';
 import { getWorkshopBranchId } from '@/lib/workshop-core';
 import { createVehicleServiceFormAction, updatePrimaryServiceIntervalFormAction } from '@/lib/actions/vehicle-service-form-handlers';
@@ -82,19 +82,19 @@ export default async function VehicleServicePage({
         )
       : Promise.resolve(null),
   ]);
-  const [services, dueVehicles] = await Promise.all([
-    branchId ? listVehicleServices(branchId, q, vehicleType) : Promise.resolve([]),
+  // One page at a time (25 or 50 rows), read from the database with the real total and the real count behind
+  // each outcome tab; the page, the search and the filters stay in the address.
+  const [listed, dueVehicles] = await Promise.all([
+    branchId ? listVehicleServicePage({ branchId, search: q, vehicleType, outcome: outcomeFilter, paging: readPaging(sp) }) : Promise.resolve(null),
     branchId && canSeeCustomerRecords ? listVehiclesDueForService(branchId) : Promise.resolve([]),
   ]);
-  // How each service ended — completed normally, cancelled (refunded or
-  // not), or escalated. Works alongside the Passenger / Commercial filter.
-  const outcomes = await getVehicleServiceOutcomes(services.map((s: (typeof services)[number]) => s.id));
-  const outcomeCounts = Object.fromEntries(
-    OUTCOME_FILTERS.map((f) => [f.key, services.filter((s: (typeof services)[number]) => outcomes[s.id] && matchesOutcomeFilter(f.key, outcomes[s.id]!.outcome, outcomes[s.id]!.refund)).length]),
-  );
-  const matching = outcomeFilter ? services.filter((s: (typeof services)[number]) => outcomes[s.id] && matchesOutcomeFilter(outcomeFilter, outcomes[s.id]!.outcome, outcomes[s.id]!.refund)) : services;
-  // One page at a time (25 or 50 rows); the page and the search stay in the address.
-  const { items: shown, paging, total } = pageOf(matching, readPaging(sp));
+  const shown = listed?.rows ?? [];
+  const services = shown;
+  const total = listed?.total ?? 0;
+  const paging = listed?.paging ?? readPaging(sp);
+  const outcomeCounts = listed?.outcomeCounts ?? Object.fromEntries(OUTCOME_FILTERS.map((f) => [f.key, 0]));
+  // How each service on this page ended — completed normally, cancelled (refunded or not), or escalated.
+  const outcomes = await getVehicleServiceOutcomes(shown.map((s: (typeof shown)[number]) => s.id));
 
   return (
     <div className="p-8">

@@ -8,7 +8,7 @@ import { SubmitButton } from '@/components/SubmitButton';
 import { LiveSearchInput } from '@/components/LiveSearchInput';
 import { PageHeader } from '@/components/ui';
 import { ListPager } from '@/components/ListPager';
-import { pageOf, readPaging } from '@/lib/list-paging';
+import { readPaging } from '@/lib/list-paging';
 import { ROLE_NOT_SET } from '@/lib/staff-roles';
 
 export const metadata = { title: 'Staff records' };
@@ -35,9 +35,9 @@ export default async function StaffRecordsPage({ searchParams }: { searchParams:
   if (refused) return refused;
   const sp = await searchParams;
   const q = (sp.q ?? '').slice(0, 80);
-  const { staff: everyone, departments, roles, managesPeople } = await listStaffRecords(q);
-  // One page at a time (25 or 50 people); the page and the search stay in the address.
-  const { items: staff, paging, total } = pageOf(everyone, readPaging(sp));
+  // One page at a time (25 or 50 people), read from the database with the real total; the page and the search stay in the address.
+  const { staff, departments, roles, managesPeople, total, paging: pagingOrNull } = await listStaffRecords(q, readPaging(sp));
+  const paging = pagingOrNull ?? readPaging(sp);
   const status = sp.status ? STATUS[sp.status] : undefined;
   return (
     <div className="w-full max-w-5xl p-4 pb-24 sm:p-8">

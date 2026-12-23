@@ -7,7 +7,8 @@ import { after } from 'next/server';
 import { issueSetPasswordLink, nextEmployeeId, sendStaffAccessEmail, SET_PASSWORD_HOURS } from '@/lib/staff-onboarding';
 import { frontDeskMayGiveRole, loginRoleRefusal, roleRefusal, noWiderThanTechnician } from '@/lib/staff-roles';
 import { revalidatePath } from 'next/cache';
-import { prisma } from '@ejo/database';
+import { prisma, type Prisma } from '@ejo/database';
+import { clampPaging, type Paging } from '@/lib/list-paging';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { eraseStaffAccount } from '@/lib/staff-delete';
 import { allows, authorize, getPrincipal, inMyOrganisation } from '@/lib/authz/server';
@@ -52,10 +53,10 @@ const offered = (slug: string, extra: string[] | null) => extra === null || role
 const ADMIN_ROLE_SLUGS = ['administrator', 'branch-administrator'];
 
 /** Users of the person's organisation (search by name, email or employee ID). */
-export type UserFilters = { status?: string; branchId?: string; roleId?: string; departmentId?: string; /** Every matching person (an export), not the first 300. */ all?: boolean };
+export type UserFilters = { status?: string; branchId?: string; roleId?: string; departmentId?: string; /** Every matching person (an export). */ all?: boolean; /** One page, read from the database (the Users page): `total` is every match. */ paging?: Paging };
 export type UserCounts = { total: number; active: number; off: number; withoutId: number; notVerified: number };
 
-export async function listUsersForAdmin(q?: string, filters: UserFilters = {}): Promise<{ users: AdminUserRow[]; roles: AssignableRole[]; isPlatformTeam: boolean; isMd: boolean; me: string; counts: UserCounts }> {
+export async function listUsersForAdmin(q?: string, filters: UserFilters = {}): Promise<{ users: AdminUserRow[]; roles: AssignableRole[]; isPlatformTeam: boolean; isMd: boolean; me: string; counts: UserCounts; total: number; paging: Paging | null }> {
   await authorize('admin.users.manage', undefined, 'users.list');
   const { p, organisationId, branchOnly } = await actorOrg();
   const term = q?.trim().slice(0, 80);
@@ -70,12 +71,17 @@ export async function listUsersForAdmin(q?: string, filters: UserFilters = {}): 
   const branch = wanted && !branchOnly ? { branchId: wanted.slice(0, 40) } : {};
   const role = filters.roleId ? { roles: { some: { roleId: filters.roleId.slice(0, 40) } } } : {};
   const dept = filters.departmentId ? { departmentId: filters.departmentId.slice(0, 40) } : {};
+  // The platform team is invisible to organisations.
+  const where: Prisma.UserWhereInput = { ...scope, ...status, ...branch, ...role, ...dept, ...(term ? { OR: [{ fullName: { contains: term, mode: 'insensitive' } }, { email: { contains: term, mode: 'insensitive' } }, { employeeId: { contains: term, mode: 'insensitive' } }] } : {}) };
+  // One page from the database, with the real total (a page past the end moves back to the last one).
+  const total = await prisma.user.count({ where });
+  const paging = filters.paging ? clampPaging(filters.paging, total) : null;
   const [users, roles, byActive, withoutId, notVerified] = await Promise.all([
     prisma.user.findMany({
-      // The platform team is invisible to organisations.
-      where: { ...scope, ...status, ...branch, ...role, ...dept, ...(term ? { OR: [{ fullName: { contains: term, mode: 'insensitive' } }, { email: { contains: term, mode: 'insensitive' } }, { employeeId: { contains: term, mode: 'insensitive' } }] } : {}) },
+      where,
       orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
-      take: filters.all ? 20_000 : 300,
+      skip: paging ? paging.skip : 0,
+      take: paging ? paging.take : filters.all ? 20_000 : 300,
       select: { id: true, fullName: true, email: true, emailVerified: true, companyEmail: true, employeeId: true, phone: true, isActive: true, hasLogin: true, lastLoginAt: true, accessGrants: true, employeeProfile: { select: { jobTitle: true, secondPhone: true, address: true } }, departmentId: true, branch: { select: { name: true } }, department: { select: { name: true } }, roles: { select: { role: { select: { id: true, name: true, isSuperAdmin: true } } } } },
     }),
     prisma.role.findMany({ where: { ...(organisationId ? { organisationId } : {}), ...(branchOnly ? { slug: { notIn: ADMIN_ROLE_SLUGS } } : {}) }, orderBy: { name: 'asc' }, select: { id: true, name: true, slug: true, isSuperAdmin: true } }),
@@ -89,6 +95,8 @@ export async function listUsersForAdmin(q?: string, filters: UserFilters = {}): 
     me: p.userId,
     isPlatformTeam: p.isSuperAdmin,
     isMd: p.roleSlugs.includes('owner'),
+    total,
+    paging,
     counts: { total: active + off, active, off, withoutId, notVerified },
     users: users.map((u: (typeof users)[number]) => ({ id: u.id, fullName: u.fullName, email: u.hasLogin || !isNoLoginEmail(u.email) ? u.email : '', companyEmail: u.companyEmail, employeeId: u.employeeId, phone: u.phone, secondPhone: u.employeeProfile?.secondPhone ?? null, address: u.employeeProfile?.address ?? null, jobTitle: u.employeeProfile?.jobTitle ?? null, isActive: u.isActive, hasLogin: u.hasLogin, verification: staffStatusLabel(u), accessGrants: u.accessGrants, branch: u.branch?.name ?? null, department: u.department?.name ?? null, departmentId: u.departmentId, roles: u.roles.map((r: { role: { id: string; name: string; isSuperAdmin: boolean } }) => ({ id: r.role.id, name: r.role.name, isPlatform: r.role.isSuperAdmin })), neverSignedIn: u.hasLogin && !u.lastLoginAt })),
     // Organisation administrators never see the platform role as an option.
@@ -583,17 +591,22 @@ async function rolesForRecords(organisationId: string | null, managesPeople = tr
 }
 
 /** The workshop's staff, for the Front Desk: who is who, and which records have no login yet. */
-export async function listStaffRecords(q?: string): Promise<{ staff: StaffRecordRow[]; departments: { id: string; name: string }[]; technicianRole: string | null; roles: { id: string; name: string; slug: string }[]; managesPeople: boolean }> {
+export async function listStaffRecords(q?: string, pageAsked?: Paging): Promise<{ staff: StaffRecordRow[]; departments: { id: string; name: string }[]; technicianRole: string | null; roles: { id: string; name: string; slug: string }[]; managesPeople: boolean; total: number; paging: Paging | null }> {
   await authorize('staff.records.manage', undefined, 'staff_records.list');
   const { organisationId } = await actorOrg();
   const term = q?.trim().slice(0, 80);
   const org = organisationId ?? '__none__';
   const managesPeople = await allows('admin.users.manage');
+  const where: Prisma.UserWhereInput = { organisationId: org, accountType: 'EMPLOYEE', isActive: true, binnedAt: null, erasedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } }, ...(term ? { OR: [{ fullName: { contains: term, mode: 'insensitive' } }, { phone: { contains: term } }, { employeeId: { contains: term, mode: 'insensitive' } }, { employeeProfile: { jobTitle: { contains: term, mode: 'insensitive' } } }] } : {}) };
+  // One page from the database, with the real total.
+  const total = await prisma.user.count({ where });
+  const paging = pageAsked ? clampPaging(pageAsked, total) : null;
   const [users, departments, role, offeredRoles] = await Promise.all([
     prisma.user.findMany({
-      where: { organisationId: org, accountType: 'EMPLOYEE', isActive: true, binnedAt: null, erasedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } }, ...(term ? { OR: [{ fullName: { contains: term, mode: 'insensitive' } }, { phone: { contains: term } }, { employeeId: { contains: term, mode: 'insensitive' } }, { employeeProfile: { jobTitle: { contains: term, mode: 'insensitive' } } }] } : {}) },
+      where,
       orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
-      take: 300,
+      skip: paging ? paging.skip : 0,
+      take: paging ? paging.take : 300,
       select: { id: true, employeeId: true, fullName: true, email: true, emailVerified: true, phone: true, hasLogin: true, departmentId: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true, secondPhone: true, address: true } }, roles: { select: { role: { select: { id: true, name: true, slug: true } } } } },
     }),
     prisma.department.findMany({ where: { isActive: true, branch: { businessUnit: { organisationId: org } } }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
@@ -603,6 +616,8 @@ export async function listStaffRecords(q?: string): Promise<{ staff: StaffRecord
   const giveable = new Set(offeredRoles.map((r) => r.id));
   return {
     managesPeople,
+    total,
+    paging,
     technicianRole: role?.name ?? null,
     departments,
     roles: offeredRoles,

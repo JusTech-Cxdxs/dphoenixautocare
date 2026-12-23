@@ -1,6 +1,6 @@
 import { layoutGuard } from '@/lib/authz/layout-guard';
 import { ListPager } from '@/components/ListPager';
-import { pageOf, readPaging } from '@/lib/list-paging';
+import { readPaging } from '@/lib/list-paging';
 import { PageRedirect } from '@/components/PageRedirect';
 import { listUsersForAdmin, staffPlacementOptions } from '@/lib/actions/users-admin';
 import { assignRoleFormAction, removeRoleFormAction, setStaffActiveFormAction, resendWelcomeFormAction, assignMissingEmployeeIdsFormAction, deleteStaffFormAction, setCompanyEmailFormAction, giveStaffLoginFormAction, setStaffDepartmentFormAction, setAccessGrantsFormAction, setStaffDetailsFormAction } from '@/lib/actions/users-admin-form-handlers';
@@ -55,12 +55,13 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const { q, error, status } = sp;
   // Only something shaped like an employee ID is ever shown back.
   const id = sp.id && /^[A-Z0-9-]{3,24}$/.test(sp.id) ? sp.id : undefined;
-  const [{ users: everyone, roles, me, isPlatformTeam, isMd, counts }, placement] = await Promise.all([
-    listUsersForAdmin(q, { status: sp.show, branchId: sp.branch, roleId: sp.role, departmentId: sp.department }),
+  const [{ users: everyone, roles, me, isPlatformTeam, isMd, counts, total, paging: pagingOrNull }, placement] = await Promise.all([
+    listUsersForAdmin(q, { status: sp.show, branchId: sp.branch, roleId: sp.role, departmentId: sp.department, paging: readPaging(sp) }),
     staffPlacementOptions(),
   ]);
-  // One page at a time (25 or 50 people); the page and every filter stay in the address.
-  const { items: users, paging, total } = pageOf(everyone, readPaging(sp));
+  // One page at a time (25 or 50 people), read from the database with the real total; the page and every filter stay in the address.
+  const users = everyone;
+  const paging = pagingOrNull ?? readPaging(sp);
   const idsGiven = status?.startsWith('ids_') ? Number(status.slice(4)) : null;
   const filtered = Boolean(q || sp.show || sp.branch || sp.role || sp.department);
 

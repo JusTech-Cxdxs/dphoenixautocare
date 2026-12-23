@@ -57,6 +57,7 @@ import { moduleIsOn } from '@/lib/modules';
 import { cleanEntry, diffLines, entryTotals, lineTotal, placementChanges, EstimateEntryError, ENTRY_TYPE_LABEL, type EntryType, type SavedLine } from '@/lib/estimate-entry';
 import { estimateLineOrder, pastLineSuggestions, MAX_SUGGESTIONS, type LineSuggestion } from '@/lib/estimate-sections';
 import { prisma, JobCardStatus, setAuditActor, setAuditActorResolver, type Prisma } from '@ejo/database';
+import { clampPaging, type Paging } from '@/lib/list-paging';
 import { claimed, lockExisting } from '@/lib/integrity';
 import { exceedsBalance, NUMBER_CLASH_TRIES, numberClashPause, retryOnNumberClash } from '@/lib/integrity-core';
 import { APPROVAL_DEADLINE_WORKING_DAYS, APPROVAL_REMINDER_WORKING_DAYS, CANCELLED_COLLECTION_GRACE_WORKING_DAYS, READY_FOR_COLLECTION_GRACE_WORKING_DAYS } from '@/lib/workshop-constants';
@@ -379,30 +380,35 @@ async function authorizeCustomerLookup(where: string): Promise<void> {
   await authorize('crm.view', undefined, where, 'Customer records are not part of your role.');
 }
 
-export async function listCustomers(search?: string) {
+export async function listCustomers(search?: string, pageAsked?: Paging) {
   await requireUser();
   await authorizeCustomerLookup('listCustomers');
   // A technician lists only customers and related counts for their assigned work.
   const mine = await onMyJobsOnly();
   const assignedJobs = mine ? await jobReach({ lens: false }) : null;
+  const where: Prisma.CustomerWhereInput = search
+    ? {
+        ...(await orgWhere()),
+        ...(mine ?? {}),
+        // A private customer is found by name, email or phone only by someone who may find them; anyone else finds them by their P-number.
+        OR: [
+          { AND: [await withoutPrivateCustomers(), { OR: [
+            { fullName: { contains: search, mode: 'insensitive' } },
+            { email: { contains: search, mode: 'insensitive' } },
+            { phone: { contains: search, mode: 'insensitive' } },
+          ] }] },
+          ...privateNumberMatch(search),
+        ],
+      }
+    : { ...(await orgWhere()), ...(mine ?? {}) };
+  // One page from the database, with the real total (Phase 4, round 2).
+  const total = await prisma.customer.count({ where });
+  const paging = clampPaging(pageAsked ?? { page: 1, size: 100, skip: 0, take: 100 }, total);
   const rows = await prisma.customer.findMany({
-    where: search
-      ? {
-          ...(await orgWhere()),
-          ...(mine ?? {}),
-          // A private customer is found by name, email or phone only by someone who may find them; anyone else finds them by their P-number.
-          OR: [
-            { AND: [await withoutPrivateCustomers(), { OR: [
-              { fullName: { contains: search, mode: 'insensitive' } },
-              { email: { contains: search, mode: 'insensitive' } },
-              { phone: { contains: search, mode: 'insensitive' } },
-            ] }] },
-            ...privateNumberMatch(search),
-          ],
-        }
-      : { ...(await orgWhere()), ...(mine ?? {}) },
-    orderBy: { createdAt: 'desc' },
-    take: 100,
+    where,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    skip: paging.skip,
+    take: paging.take,
     include: {
       _count: {
         select: {
@@ -413,7 +419,7 @@ export async function listCustomers(search?: string) {
       createdBy: { select: { fullName: true } },
     },
   });
-  return presentPrivate(rows);
+  return { rows: await presentPrivate(rows), total, paging };
 }
 
 export type CustomerSearchResult = {

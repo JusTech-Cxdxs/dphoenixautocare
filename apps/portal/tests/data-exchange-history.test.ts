@@ -160,6 +160,6 @@ test('history is read-only and recoverable: undo voids, a reload restores, nothi
 });
 
 test('new customers are new to the business: SAP’s creation date when known', () => {
-  assert.match(read('lib/actions/crm.ts'), /newThisMonth: all\.filter\(\(r\) => \+\(r\.customerSince \?\? r\.createdAt\) >= \+monthStart\)/);
+  assert.match(read('lib/actions/crm.ts'), /COUNT\(\*\) FILTER \(WHERE COALESCE\(c\."customerSince", c\."createdAt"\) >= \$\{monthStart\}\)::int AS "newThisMonth"/);
   assert.match(read('lib/actions/headquarters.ts'), /OR: \[\{ customerSince: \{ gte: lagosDay\(period\.from\), lt: lagosDay\(period\.to\) \} \}, \{ customerSince: null, createdAt: range \}\]/);
 });

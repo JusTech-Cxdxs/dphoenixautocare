@@ -1,5 +1,7 @@
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
+import { ListPager } from '@/components/ListPager';
+import { readPaging } from '@/lib/list-paging';
 import { listExternalProcurementRequests } from '@/lib/actions/sourcing';
 import { getStoreBranchId } from '@/lib/actions/store';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -26,13 +28,16 @@ const STATUS_BADGE_CLASS: Record<string, string> = {
 export default async function ExternalProcurementPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; size?: string }>;
 }) {
   const refused = await layoutGuardRoute('/workshop/external-procurement');
   if (refused) return refused;
-  const { q } = await searchParams;
+  const sp = await searchParams;
+  const { q } = sp;
   const branchId = await getStoreBranchId();
-  const requests = await listExternalProcurementRequests(branchId, q);
+  // One page at a time (25 or 50), read from the database with the real total.
+  const listed = await listExternalProcurementRequests(branchId, q, readPaging(sp));
+  const requests = listed.rows;
 
   return (
     <div className="p-8">
@@ -106,6 +111,7 @@ export default async function ExternalProcurementPage({
           </table>
         </ResponsiveTable>
       )}
+      <ListPager basePath="/workshop/external-procurement" params={{ q }} paging={listed.paging} total={listed.total} noun="requests" testId="external-procurement-pager" />
     </div>
   );
 }

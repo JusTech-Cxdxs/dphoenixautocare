@@ -161,7 +161,7 @@ test('workshop create panels and sensitive pages are not exposed without their a
   assert.match(reminders, /sendManualServiceReminder\(vehicleId: string\)[\s\S]{0,250}authorize\('workshop\.customer\.notify'/);
 
   const refunds = read('lib/actions/refunds.ts');
-  assert.match(refunds, /listAllRefunds\(search\?: string\)[\s\S]{0,150}authorize\('workshop\.refund\.record'/);
+  assert.match(refunds, /listAllRefunds\(search\?: string, pageAsked\?: Paging\)[\s\S]{0,150}authorize\('workshop\.refund\.record'/);
 
   const service = read('lib/actions/vehicle-service.ts');
   assert.match(service, /getServiceTracker\(branchId: string\)[\s\S]{0,350}allows\('crm\.view'\)/);

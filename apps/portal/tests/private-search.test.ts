@@ -46,7 +46,7 @@ test('every search on a customer\'s name or a vehicle\'s plate or VIN carries th
     const name = rel(f);
     for (const m of text.matchAll(/\{ (customer|vehicle): \{ (fullName|phone|email|plateNumber|chassisNumber): \{ (contains|startsWith|equals):[^}]*\}([^}]*)\}/g)) {
       const rest = m[4] ?? '';
-      if (/privateSearchFence|\bf\.(customer|vehicle)\b|isPrivate: false/.test(rest)) continue;
+      if (/privateSearchFence|\b(f|fence)\.(customer|vehicle)\b|isPrivate: false/.test(rest)) continue;
       const whole = WHOLE_QUERY_FENCED[name];
       if (whole && text.includes(whole)) continue;
       offenders.push(`${name}: ${m[0].slice(0, 90)}`);
