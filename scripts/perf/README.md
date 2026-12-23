@@ -30,7 +30,7 @@ The shared Prisma client (`packages/database/src/index.ts`) writes one `[prisma-
 
    It prints a table and writes the rows to `PERF_OUT` as JSON. `PERF_RUNS` changes the number of timed loads (default 5).
 
-3. To see where one page's queries go, `PERF_TRACE=/workshop` (and `PERF_TRACE_AS=frontdesk`, default `md`) with `-g "trace one page"` prints each distinct query and how many times it ran. `PERF_NET=1` prints every request an action's tap makes, with its timing.
+3. To see where one page's queries go, `PERF_TRACE=/workshop` (and `PERF_TRACE_AS=frontdesk`, default `md`) with `-g "trace one page"` prints each distinct query and how many times it ran. `PERF_NET=1` prints every request an action's tap makes, with its timing. `PERF_APPROVE_AND_SEND=1` times the one-tap "Approve and send to the customer" in place of the two steps. `PERF_NO_NUDGE=1` switches off the page's commit nudge (`apps/portal/components/CommitNudge.tsx`), to show what it changes: without it, an answer that is already in can wait 2 to 5 seconds for the next unrelated update before React shows it.
 
 ## With the live site's round trips
 

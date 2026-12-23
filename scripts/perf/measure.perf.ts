@@ -220,6 +220,8 @@ async function actionRound(page: Page) {
   // The page's own background requests (the live pulse, the bell) are held back while measuring, so the
   // queries counted are the action's own.
   await page.route(/\/api\/live\//, (r) => r.abort());
+  // PERF_NO_NUDGE=1: the page's commit nudge (components/CommitNudge.tsx) switched off, to measure what it changes.
+  if (process.env.PERF_NO_NUDGE) await page.addInitScript(() => { (window as { __ejoNoCommitNudge?: boolean }).__ejoNoCommitNudge = true; });
   const people = [SOLO_DESK.email, SOLO_OWNER.email];
   await db().user.updateMany({ where: { email: { in: people } }, data: { isActive: true } });
   await db().organisation.update({ where: { slug: ORGANISATION_SLUG }, data: { estimateNeedsMdApproval: false, frontDeskSeesMoney: true } });
@@ -265,9 +267,14 @@ async function actionRound(page: Page) {
     await editor.getByLabel('Line 1 quantity').fill('1');
     await editor.getByLabel('Line 1 unit price').fill('45000');
     await timeAction('Front Desk', 'Save the estimate', page, editor.getByRole('button', { name: 'Save estimate' }), () => expect(editor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible({ timeout: 60_000 }));
-    const approve = page.getByRole('button', { name: 'Approve estimate', exact: true }).filter({ visible: true });
-    await timeAction('Front Desk', 'Approve the estimate', page, approve, () => waitOutcome(page, /status=estimate-approved-alone/));
-    await timeAction('Front Desk', 'Send the estimate', page, page.getByRole('button', { name: 'Send estimate', exact: true }).filter({ visible: true }), () => expect(page.getByTestId('estimate-sent').filter({ visible: true })).toBeVisible({ timeout: 60_000 }));
+    if (process.env.PERF_APPROVE_AND_SEND) {
+      // One tap for both (Phase 4): "Approve and send to the customer".
+      await timeAction('Front Desk', 'Approve and send (one tap)', page, page.getByTestId('approve-and-send').filter({ visible: true }), () => waitOutcome(page, /status=estimate-approved-sent/));
+    } else {
+      const approve = page.getByRole('button', { name: 'Approve estimate', exact: true }).filter({ visible: true });
+      await timeAction('Front Desk', 'Approve the estimate', page, approve, () => waitOutcome(page, /status=estimate-approved-alone/));
+      await timeAction('Front Desk', 'Send the estimate', page, page.getByRole('button', { name: 'Send estimate', exact: true }).filter({ visible: true }), () => expect(page.getByTestId('estimate-sent').filter({ visible: true })).toBeVisible({ timeout: 60_000 }));
+    }
 
     // The job moves on (not measured): the customer's yes by phone, work done, QC by the MD, ready.
     await open(page, `/workshop/job-cards/${id}`);
