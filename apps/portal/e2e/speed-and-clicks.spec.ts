@@ -367,10 +367,14 @@ test('several roles on one person: what the roles allow together; the Front Desk
   expect(offered, 'the Front Desk is offered Technician alone').toEqual(['Technician']);
   await expect(add.getByTestId('staff-record-also')).toHaveCount(0);
   const name = `Twohats Staff ${TAG}`;
-  await add.getByLabel('Full name').fill(name);
-  await add.getByTestId('staff-record-role').selectOption({ label: 'Technician' });
+  // Each forged role on a freshly loaded form, so one refusal's message is never read as the next one's.
   const forge = async (slug: string) => {
     const role = await db().role.findFirstOrThrow({ where: { organisationId: tech.organisationId!, slug }, select: { id: true, name: true } });
+    await page.goto('/workshop/staff');
+    await expect(add.getByRole('button', { name: 'Add the staff record' })).toBeEnabled({ timeout: 30_000 });
+    await expect(add.getByRole('alert')).toHaveCount(0);
+    await add.getByLabel('Full name').fill(name);
+    await add.getByTestId('staff-record-role').selectOption({ label: 'Technician' });
     await add.evaluate((f, id) => { (f.querySelectorAll('input[data-forged]')).forEach((x) => x.remove()); const i = document.createElement('input'); i.type = 'hidden'; i.name = 'roleIds'; i.value = id; i.dataset.forged = '1'; (f.querySelector('form') ?? f).appendChild(i); }, role.id);
     await add.getByRole('button', { name: 'Add the staff record' }).click();
     return role.name;
