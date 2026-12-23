@@ -1,4 +1,4 @@
-import { typedPrivateNumber } from './private-mask';
+import { searchRowMatches } from './private-mask';
 /**
  * Stage 5 money rules (pure, shared by the release page, the actions, the
  * daily reminder run and the tests).
@@ -143,12 +143,11 @@ export type OwedSearchRow = {
  * may not find private customers (the Phase 4 search rule), never by a name or plate they happen to see.
  */
 export function owedRowMatches(r: OwedSearchRow, q: string, find: boolean): boolean {
-  const n = q.toLowerCase();
-  if (r.isPrivate && !find) {
-    const typed = typedPrivateNumber(q);
-    return r.jobNumber.toLowerCase().includes(n)
-      || (typed !== null && typed === r.privateRef?.privateNumber)
-      || Boolean(r.privateRef?.workshopNumber && r.privateRef.workshopNumber.toLowerCase().includes(n));
-  }
-  return [r.invoiceNumber, r.jobNumber, r.customerName, r.companyName ?? '', r.plate ?? ''].some((v) => v.toLowerCase().includes(n));
+  // The shared rule for a search done in code (lib/private-mask searchRowMatches): the invoice and job numbers and the
+  // workshop number are the record's own; the name, company and plate only for those who may find the client.
+  return searchRowMatches(q, {
+    isPrivate: r.isPrivate, privateNumber: r.privateRef?.privateNumber ?? null,
+    own: [r.jobNumber, r.privateRef?.workshopNumber ?? null, ...(r.isPrivate ? [] : [r.invoiceNumber])],
+    open: [r.invoiceNumber, r.customerName, r.companyName, r.plate],
+  }, find);
 }
