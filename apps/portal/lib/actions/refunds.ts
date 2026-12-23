@@ -1,5 +1,6 @@
 'use server';
 import { addressee } from '@/lib/addressee';
+import { privateSearchFence } from '@/lib/private-customers';
 import { websiteBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
 
@@ -393,8 +394,8 @@ export async function listAllRefunds(search?: string) {
             { paidToName: { contains: q, mode: 'insensitive' } },
             { jobCard: { jobNumber: { contains: q, mode: 'insensitive' } } },
             { vehicleService: { serviceNumber: { contains: q, mode: 'insensitive' } } },
-            { jobCard: { customer: { fullName: { contains: q, mode: 'insensitive' } } } },
-            { vehicleService: { customer: { fullName: { contains: q, mode: 'insensitive' } } } },
+            { jobCard: { customer: { fullName: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).customer } } },
+            { vehicleService: { customer: { fullName: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).customer } } },
           ],
         }
       : {},

@@ -7,7 +7,7 @@ import { inEdition } from './edition';
 /**
  * Phase 4, phone first: every page each role can open (its whole menu, as the role sees it), at the two
  * common phone widths, 360 and 390 px. On each one:
- *   - nothing scrolls sideways;
+ *   - nothing scrolls sideways, and nothing is wider than the screen even where its overflow is hidden;
  *   - every button, field and fold-out in the page is at least 44 px tall (a thumb hits it);
  *   - nothing sits under the assistant's launcher once the page is scrolled to the end.
  * Read only: the pages are opened, never submitted.
@@ -26,6 +26,35 @@ async function smallTaps(page: Page): Promise<string[]> {
       .filter((el) => !el.closest('[data-enyo-launcher], [aria-hidden="true"], [hidden]') && el.checkVisibility?.() !== false)
       .filter((el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none' && r.height < 43.5; })
       .map((el) => `${(el.getAttribute('aria-label') || el.textContent || el.getAttribute('name') || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 50)} (${Math.round(el.getBoundingClientRect().height)} px)`);
+  });
+}
+
+/**
+ * Content wider than the screen, even where an ancestor hides the overflow (the page itself then does not
+ * scroll sideways, but the card's right edge, its text or buttons are cut off). A box inside a part meant
+ * to scroll sideways (a wide table in its own scroll area) is fine; so is anything fixed to the screen.
+ * Only the outermost box that sticks out is named.
+ */
+async function widerThanScreen(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const main = document.getElementById('main') ?? document.querySelector('main') ?? document.body;
+    const w = document.documentElement.clientWidth;
+    const scrolls = (el: Element | null): boolean => {
+      for (let a = el; a && a !== main; a = a.parentElement) { const o = getComputedStyle(a).overflowX; if (o === 'auto' || o === 'scroll') return true; }
+      return false;
+    };
+    const out = (el: Element) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 && (r.right > w + 1 || r.left < -1); };
+    const found: string[] = [];
+    for (const el of main.querySelectorAll<HTMLElement>('*')) {
+      if (found.length >= 6) break;
+      if (!out(el) || el.checkVisibility?.() === false || el.closest('[aria-hidden="true"], [data-enyo-launcher]')) continue;
+      if (getComputedStyle(el).position === 'fixed' || scrolls(el.parentElement)) continue;
+      if (el.parentElement && el.parentElement !== main && out(el.parentElement) && !scrolls(el.parentElement.parentElement)) continue;
+      const r = el.getBoundingClientRect();
+      const name = (el.getAttribute('data-testid') || el.getAttribute('aria-label') || el.textContent || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 50);
+      found.push(`<${el.tagName.toLowerCase()}> ${name} (${Math.round(r.left)}–${Math.round(r.right)} px)`);
+    }
+    return found;
   });
 }
 
@@ -53,6 +82,8 @@ for (const person of ACCOUNTS) {
           await expect(page, `${href} is in the menu, so it must open`).not.toHaveURL(/\/access-denied/);
           await expectHealthy(page, href);
           await noSidewaysScroll(page, `${href} at ${width} px`);
+          const wide = await widerThanScreen(page);
+          if (wide.length) problems.push(`${href} at ${width} px: wider than the screen: ${wide.join('; ')}`);
           const small = await smallTaps(page);
           if (small.length) problems.push(`${href} at ${width} px: smaller than 44 px: ${small.slice(0, 6).join('; ')}`);
           if (await page.locator('[data-enyo-launcher]').count()) {

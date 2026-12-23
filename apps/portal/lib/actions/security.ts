@@ -1,6 +1,6 @@
 'use server';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
-import { canRevealPrivate, presentPrivate } from '@/lib/private-customers';
+import { canRevealPrivate, presentPrivate, privateSearchFence } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { masterAdminsFor, orMasterAdmins } from '@/lib/master-fallback';
 import { cleanForLog } from '@/lib/errors';
@@ -1202,7 +1202,7 @@ export async function listVehicleExits(q?: string) {
   const reach = await reachWhere('security.view');
   const t = q?.trim();
   return prisma.vehicleGateExit.findMany({
-    where: { ...reach, ...(t ? { OR: [{ exitNumber: { contains: t, mode: 'insensitive' } }, { driverName: { contains: t, mode: 'insensitive' } }, { vehicle: { plateNumber: { contains: t, mode: 'insensitive' } } }, { jobCard: { jobNumber: { contains: t, mode: 'insensitive' } } }, { vehicleService: { serviceNumber: { contains: t, mode: 'insensitive' } } }] } : {}) },
+    where: { ...reach, ...(t ? { OR: [{ exitNumber: { contains: t, mode: 'insensitive' } }, { driverName: { contains: t, mode: 'insensitive' } }, { vehicle: { plateNumber: { contains: t, mode: 'insensitive' }, ...(await privateSearchFence()).vehicle } }, { jobCard: { jobNumber: { contains: t, mode: 'insensitive' } } }, { vehicleService: { serviceNumber: { contains: t, mode: 'insensitive' } } }] } : {}) },
     orderBy: { exitedAt: 'desc' },
     take: 300,
     select: {
@@ -1472,7 +1472,7 @@ export async function listRoadTests(scope: 'to_decide' | 'approved' | 'out' | 'a
   const rows = await prisma.roadTestPermit.findMany({
     where: { ...reach,
       ...(status ? { status } : {}),
-      ...(t ? { OR: [{ permitNumber: { contains: t, mode: 'insensitive' } }, { purpose: { contains: t, mode: 'insensitive' } }, { vehicle: { plateNumber: { contains: t, mode: 'insensitive' } } }, { jobCard: { jobNumber: { contains: t, mode: 'insensitive' } } }, { vehicleService: { serviceNumber: { contains: t, mode: 'insensitive' } } }, { driver: { fullName: { contains: t, mode: 'insensitive' } } }] } : {}),
+      ...(t ? { OR: [{ permitNumber: { contains: t, mode: 'insensitive' } }, { purpose: { contains: t, mode: 'insensitive' } }, { vehicle: { plateNumber: { contains: t, mode: 'insensitive' }, ...(await privateSearchFence()).vehicle } }, { jobCard: { jobNumber: { contains: t, mode: 'insensitive' } } }, { vehicleService: { serviceNumber: { contains: t, mode: 'insensitive' } } }, { driver: { fullName: { contains: t, mode: 'insensitive' } } }] } : {}),
     },
     orderBy: { createdAt: 'desc' },
     take: 300,

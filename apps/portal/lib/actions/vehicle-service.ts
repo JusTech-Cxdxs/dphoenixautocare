@@ -2,7 +2,7 @@
 
 import { addressee } from '@/lib/addressee';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
-import { canRevealPrivate, presentPrivate, privateContactRefusal, privateContactRefusalVehicleService, type ContactRefused } from '@/lib/private-customers';
+import { canRevealPrivate, presentPrivate, privateContactRefusal, privateContactRefusalVehicleService, type ContactRefused, privateSearchFence } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { NO_CUSTOMER_EMAIL } from '@/lib/customer-email';
@@ -954,8 +954,8 @@ async function listCancelledAwaitingHandBack(branchId: string, search?: string):
         ? {
             OR: [
               { serviceNumber: { contains: q, mode: 'insensitive' } },
-              { customer: { fullName: { contains: q, mode: 'insensitive' } } },
-              { vehicle: { plateNumber: { contains: q, mode: 'insensitive' } } },
+              { customer: { fullName: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).customer } },
+              { vehicle: { plateNumber: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).vehicle } },
             ],
           }
         : {}),
@@ -1032,8 +1032,8 @@ async function listVehicleServicesByStatuses(branchId: string, statuses: string[
         ? {
             OR: [
               { serviceNumber: { contains: q, mode: 'insensitive' } },
-              { customer: { fullName: { contains: q, mode: 'insensitive' } } },
-              { vehicle: { plateNumber: { contains: q, mode: 'insensitive' } } },
+              { customer: { fullName: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).customer } },
+              { vehicle: { plateNumber: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).vehicle } },
             ],
           }
         : {}),
@@ -1116,9 +1116,9 @@ export async function listVehicleServices(branchId: string, search?: string, veh
         ? {
             OR: [
               { serviceNumber: { contains: q, mode: 'insensitive' } },
-              { customer: { fullName: { contains: q, mode: 'insensitive' } } },
-              { vehicle: { plateNumber: { contains: q, mode: 'insensitive' } } },
-              { vehicle: { chassisNumber: { contains: q, mode: 'insensitive' } } },
+              { customer: { fullName: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).customer } },
+              { vehicle: { plateNumber: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).vehicle } },
+              { vehicle: { chassisNumber: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).vehicle } },
               { assignedTechnician: { fullName: { contains: q, mode: 'insensitive' } } },
               // Brought in at the cut-over (P6b): the old booking or service number finds it too.
               { externalId: { equals: q, mode: 'insensitive' } },

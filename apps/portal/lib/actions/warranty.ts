@@ -1,6 +1,6 @@
 'use server';
 import { addressee } from '@/lib/addressee';
-import { presentPrivate, privateContactRefusal, type ContactRefused } from '@/lib/private-customers';
+import { presentPrivate, privateContactRefusal, type ContactRefused, privateSearchFence } from '@/lib/private-customers';
 import { highestSequence } from '@/lib/recycle-bin/numbers';
 import { masterAdminsFor } from '@/lib/master-fallback';
 import { actorLabel } from '@/lib/assist/rules';
@@ -613,9 +613,9 @@ export async function listWarranties(search?: string) {
           OR: [
             { warrantyNumber: { contains: q, mode: 'insensitive' } },
             { subjectDescription: { contains: q, mode: 'insensitive' } },
-            { customer: { fullName: { contains: q, mode: 'insensitive' } } },
-            { vehicle: { plateNumber: { contains: q, mode: 'insensitive' } } },
-            { vehicle: { chassisNumber: { contains: q, mode: 'insensitive' } } },
+            { customer: { fullName: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).customer } },
+            { vehicle: { plateNumber: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).vehicle } },
+            { vehicle: { chassisNumber: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).vehicle } },
           ],
         }
       : { customer: await orgWhere() },

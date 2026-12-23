@@ -76,3 +76,27 @@ export function leaksPrivate(value: unknown, needles: string[]): boolean {
   const text = JSON.stringify(value) ?? '';
   return needles.some((n) => n && text.includes(n));
 }
+
+/**
+ * Search and filters (Phase 4, round 2): what a search may match for someone who may (find = true) or may
+ * not find private customers. See privateSearchFence in lib/private-customers.ts.
+ */
+export type PrivateSearchFence = {
+  customer: { isPrivate?: false };
+  vehicle: { isPrivate?: false; NOT?: { customer: { isPrivate: true } } };
+};
+export function searchFenceFor(find: boolean): PrivateSearchFence {
+  return find ? { customer: {}, vehicle: {} } : { customer: { isPrivate: false }, vehicle: { isPrivate: false, NOT: { customer: { isPrivate: true } } } };
+}
+
+/** The private-client number typed into a search ("P-0001", "p12", "P 7"), or null. */
+export function typedPrivateNumber(q: string | null | undefined): number | null {
+  const m = /^p[-\s]?0*(\d{1,6})$/i.exec(String(q ?? '').trim());
+  return m && Number(m[1]) > 0 ? Number(m[1]) : null;
+}
+
+/** A customer condition for the P-number typed into a search: none when nothing like one was typed. */
+export function privateNumberMatch(q: string | null | undefined): { isPrivate: true; privateNumber: number }[] {
+  const n = typedPrivateNumber(q);
+  return n ? [{ isPrivate: true, privateNumber: n }] : [];
+}

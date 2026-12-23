@@ -22,7 +22,7 @@ import { historyWithoutMoney, withoutContact, withoutEstimatePrices } from '@/li
 import { allows, authorize, authorizeOnJobCard, getPrincipal, authorizeOnService, canSeeRecord, inMyOrganisation, jobReach, mayOpenJobCard, onMyJobsOnly, myOrganisationId, orgWhere, reachWhere, refuse, seeJobCard, seeVehicle, seePart, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
 import { givesFinalEstimateWord } from '@/lib/authz/catalogue';
 import { registerCustomerCore, registerVehicleCore, checkVehicleFields, normalizePlate } from '@/lib/register-customer';
-import { canFindPrivate, canRevealPrivate, isContactRefused, nextWorkshopNumber, presentPrivate, withoutPrivateCustomers, withoutPrivateVehicles, privateContactRefusal, privateContactRefusalJobCard, type ContactRefused } from '@/lib/private-customers';
+import { canFindPrivate, canRevealPrivate, isContactRefused, nextWorkshopNumber, presentPrivate, withoutPrivateCustomers, privateContactRefusal, privateContactRefusalJobCard, privateNumberMatch, privateSearchFence, type ContactRefused, type PrivateSearchFence } from '@/lib/private-customers';
 import { sendCustomerAccessEmail } from '@/lib/customer-access';
 import { withdrawOpenSourcing } from '@/lib/sourcing-lifecycle';
 import { ESCALATION_CLAIM_MS } from '@/lib/vehicle-service-cycle';
@@ -390,12 +390,14 @@ export async function listCustomers(search?: string) {
       ? {
           ...(await orgWhere()),
           ...(mine ?? {}),
-          // A private customer is found by name or phone only by someone who may find them.
-          ...(await withoutPrivateCustomers()),
+          // A private customer is found by name, email or phone only by someone who may find them; anyone else finds them by their P-number.
           OR: [
-            { fullName: { contains: search, mode: 'insensitive' } },
-            { email: { contains: search, mode: 'insensitive' } },
-            { phone: { contains: search, mode: 'insensitive' } },
+            { AND: [await withoutPrivateCustomers(), { OR: [
+              { fullName: { contains: search, mode: 'insensitive' } },
+              { email: { contains: search, mode: 'insensitive' } },
+              { phone: { contains: search, mode: 'insensitive' } },
+            ] }] },
+            ...privateNumberMatch(search),
           ],
         }
       : { ...(await orgWhere()), ...(mine ?? {}) },
@@ -568,6 +570,7 @@ async function vehicleListWhere(fence: Awaited<ReturnType<typeof orgWhere>>, sea
   const plateIds = q && /^[A-Za-z0-9 -]+$/.test(q) && plateKey(q).length >= 3 ? await vehicleIdsByPlate(q, fence.organisationId ?? null, await canFindPrivate()) : [];
   // A technician lists only the vehicles on the jobs assigned to them.
   const mine = (await onMyJobsOnly()) ?? {};
+  const vehicleFence = (await privateSearchFence()).vehicle;
   return {
     customer: fence,
     ...mine,
@@ -575,17 +578,19 @@ async function vehicleListWhere(fence: Awaited<ReturnType<typeof orgWhere>>, sea
     ...(vehicleType ? { vehicleType } : {}),
     ...(q
       ? {
-          // Searching never finds a private customer's vehicle unless the person may find them.
-          ...(await withoutPrivateVehicles()),
+          // A private customer's vehicle is found by its plate, VIN or make only by someone who may find them;
+          // anyone else finds it by its workshop number alone (privateSearchFence).
           OR: [
-            { plateNumber: { contains: q, mode: 'insensitive' } },
-            ...(plateIds.length ? [{ id: { in: plateIds } }] : []),
+            { AND: [vehicleFence, { OR: [
+              { plateNumber: { contains: q, mode: 'insensitive' } },
+              ...(plateIds.length ? [{ id: { in: plateIds } }] : []),
+              { chassisNumber: { contains: q, mode: 'insensitive' } },
+              { make: { contains: q, mode: 'insensitive' } },
+              { model: { contains: q, mode: 'insensitive' } },
+              // The SAP equipment number (EQUNR), with or without its leading zeros.
+              { externalId: { in: [q, q.replace(/^0+(?=\w)/, '')] } },
+            ] }] },
             { workshopNumber: { contains: q, mode: 'insensitive' } },
-            { chassisNumber: { contains: q, mode: 'insensitive' } },
-            { make: { contains: q, mode: 'insensitive' } },
-            { model: { contains: q, mode: 'insensitive' } },
-            // The SAP equipment number (EQUNR), with or without its leading zeros.
-            { externalId: { in: [q, q.replace(/^0+(?=\w)/, '')] } },
           ],
         }
       : {}),
@@ -841,23 +846,30 @@ async function generateJobNumber(): Promise<string> {
   return `${prefix}${String(nextSequence).padStart(6, '0')}`;
 }
 
-function jobCardListWhere(reach: Prisma.JobCardWhereInput, status?: JobCardStatus, search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', statuses?: readonly JobCardStatus[]): Prisma.JobCardWhereInput {
+/**
+ * The search of a job list (Job Cards, Custody): its number, the customer's name, the plate or VIN, the
+ * workshop number, the private-client number, the technician. A private customer's name, plate and VIN are
+ * matched only for someone who may find private customers (privateSearchFence).
+ */
+function jobSearchOr(q: string, f: PrivateSearchFence, numberField: 'jobNumber' | 'serviceNumber' = 'jobNumber', withTechnician = true): Record<string, unknown>[] {
+  return [
+    { [numberField]: { contains: q, mode: 'insensitive' } },
+    { customer: { fullName: { contains: q, mode: 'insensitive' }, ...f.customer } },
+    ...privateNumberMatch(q).map((c) => ({ customer: c })),
+    { vehicle: { plateNumber: { contains: q, mode: 'insensitive' }, ...f.vehicle } },
+    { vehicle: { chassisNumber: { contains: q, mode: 'insensitive' }, ...f.vehicle } },
+    { vehicle: { workshopNumber: { contains: q, mode: 'insensitive' } } },
+    ...(withTechnician ? [{ assignedTechnician: { fullName: { contains: q, mode: 'insensitive' } } }] : []),
+  ];
+}
+
+function jobCardListWhere(reach: Prisma.JobCardWhereInput, f: PrivateSearchFence, status?: JobCardStatus, search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', statuses?: readonly JobCardStatus[]): Prisma.JobCardWhereInput {
   const q = search?.trim();
   return {
     ...reach,
     ...(status ? { status } : statuses ? { status: { in: [...statuses] } } : {}),
     ...(vehicleType ? { vehicle: { vehicleType } } : {}),
-    ...(q
-      ? {
-          OR: [
-            { jobNumber: { contains: q, mode: 'insensitive' } },
-            { customer: { fullName: { contains: q, mode: 'insensitive' } } },
-            { vehicle: { plateNumber: { contains: q, mode: 'insensitive' } } },
-            { vehicle: { chassisNumber: { contains: q, mode: 'insensitive' } } },
-            { assignedTechnician: { fullName: { contains: q, mode: 'insensitive' } } },
-          ],
-        }
-      : {}),
+    ...(q ? { OR: jobSearchOr(q, f) as Prisma.JobCardWhereInput[] } : {}),
   };
 }
 
@@ -870,10 +882,10 @@ const JOB_CARD_LIST_INCLUDE = {
 
 export async function listJobCards(status?: JobCardStatus, search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', statuses?: readonly JobCardStatus[]) {
   await requireUser();
-  const [reach, mayContact] = await Promise.all([jobReach(), allows('workshop.customer.contact')]);
+  const [reach, mayContact, fence] = await Promise.all([jobReach(), allows('workshop.customer.contact'), privateSearchFence()]);
 
   const rows = await prisma.jobCard.findMany({
-    where: jobCardListWhere(reach, status, search, vehicleType, statuses),
+    where: jobCardListWhere(reach, fence, status, search, vehicleType, statuses),
     orderBy: { createdAt: 'desc' },
     // A list behind a figure (statuses) shows every job it counts.
     take: statuses ? 2000 : 100,
@@ -890,9 +902,9 @@ export async function listJobCards(status?: JobCardStatus, search?: string, vehi
  */
 export async function listJobCardPage(o: { search?: string; vehicleType?: 'PASSENGER' | 'COMMERCIAL'; statuses?: readonly JobCardStatus[]; onlyIds?: string[]; page: number; size: number }) {
   await requireUser();
-  const [reach, mayContact] = await Promise.all([jobReach(), allows('workshop.customer.contact')]);
+  const [reach, mayContact, fence] = await Promise.all([jobReach(), allows('workshop.customer.contact'), privateSearchFence()]);
   const size = o.size === 50 ? 50 : 25;
-  const where: Prisma.JobCardWhereInput = { ...jobCardListWhere(reach, undefined, o.search, o.vehicleType, o.statuses), ...(o.onlyIds ? { id: { in: o.onlyIds.slice(0, 2000) } } : {}) };
+  const where: Prisma.JobCardWhereInput = { ...jobCardListWhere(reach, fence, undefined, o.search, o.vehicleType, o.statuses), ...(o.onlyIds ? { id: { in: o.onlyIds.slice(0, 2000) } } : {}) };
   const total = await prisma.jobCard.count({ where });
   const pages = Math.max(1, Math.ceil(total / size));
   const page = Math.min(Math.max(1, Math.floor(o.page) || 1), pages);
@@ -903,9 +915,9 @@ export async function listJobCardPage(o: { search?: string; vehicleType?: 'PASSE
 /** The finished Job Cards (checked out, cancelled, or with an approved cancellation) the list's search and filters match: ids only, newest first, at most 2,000. */
 export async function listFinishedJobCardIds(o: { search?: string; vehicleType?: 'PASSENGER' | 'COMMERCIAL'; statuses?: readonly JobCardStatus[] }): Promise<string[]> {
   await requireUser();
-  const reach = await jobReach();
+  const [reach, fence] = await Promise.all([jobReach(), privateSearchFence()]);
   const rows = await prisma.jobCard.findMany({
-    where: { AND: [jobCardListWhere(reach, undefined, o.search, o.vehicleType, o.statuses), { OR: [{ status: { in: [JobCardStatus.CHECKED_OUT, JobCardStatus.CANCELLED] } }, { cancellationRequests: { some: { status: 'APPROVED' } } }] }] },
+    where: { AND: [jobCardListWhere(reach, fence, undefined, o.search, o.vehicleType, o.statuses), { OR: [{ status: { in: [JobCardStatus.CHECKED_OUT, JobCardStatus.CANCELLED] } }, { cancellationRequests: { some: { status: 'APPROVED' } } }] }] },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: 2000,
     select: { id: true },
@@ -4859,12 +4871,7 @@ export async function getWorkshopCustodySummary(search?: string): Promise<{
       ...(await jobReach()),
       ...(trimmedSearch
         ? {
-            OR: [
-              { jobNumber: { contains: trimmedSearch, mode: 'insensitive' } },
-              { customer: { fullName: { contains: trimmedSearch, mode: 'insensitive' } } },
-              { vehicle: { plateNumber: { contains: trimmedSearch, mode: 'insensitive' } } },
-              { vehicle: { chassisNumber: { contains: trimmedSearch, mode: 'insensitive' } } },
-            ],
+            OR: jobSearchOr(trimmedSearch, await privateSearchFence(), 'jobNumber', false) as Prisma.JobCardWhereInput[],
           }
         : {}),
     },
