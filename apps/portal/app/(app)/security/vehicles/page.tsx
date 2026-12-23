@@ -1,5 +1,6 @@
 import { layoutGuardAny } from '@/lib/authz/layout-guard';
-import { canRevealPrivate } from '@/lib/private-customers';
+import { canFindPrivate, canRevealPrivate } from '@/lib/private-customers';
+import { searchRowMatches } from '@/lib/private-mask';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { JobRef } from '@/components/JobRef';
 import { listVehiclesClearedToLeave } from '@/lib/actions/security';
@@ -18,7 +19,14 @@ export default async function ClearedToLeavePage({ searchParams }: { searchParam
   const { q, kind } = await searchParams;
   const all = await listVehiclesClearedToLeave();
   const term = (q ?? '').trim().toLowerCase();
-  const matched = all.filter((v) => !term || [v.number, vehicleTag(v.vehicle, reveal), v.vehicle.chassisNumber, v.customer, v.collectedBy, v.vehicle.make, v.vehicle.model].some((x) => (x ?? '').toLowerCase().includes(term)));
+  // A private client: found by the record's number, the workshop number or the P-number only (lib/private-mask.ts).
+  const findPrivate = await canFindPrivate();
+  const matched = all.filter((v) => searchRowMatches(term, {
+    isPrivate: v.isPrivate,
+    privateNumber: v.privateNumber,
+    open: [vehicleTag(v.vehicle, reveal), v.vehicle.chassisNumber, v.customer, v.collectedBy, v.vehicle.make, v.vehicle.model],
+    own: [v.number, v.vehicle.workshopNumber],
+  }, findPrivate));
   const k = kind === 'job-card' ? 'JOB_CARD' : kind === 'vehicle-service' ? 'VEHICLE_SERVICE' : null;
   const rows = matched.filter((v) => !k || v.kind === k);
   const tabs: [string, string, number][] = [['all', 'All', matched.length], ['job-card', 'Job Cards', matched.filter((v) => v.kind === 'JOB_CARD').length], ['vehicle-service', 'Vehicle Services', matched.filter((v) => v.kind === 'VEHICLE_SERVICE').length]];

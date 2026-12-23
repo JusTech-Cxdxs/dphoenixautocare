@@ -10,6 +10,7 @@ import { writeAuditLog } from '@/lib/workshop-core';
 import { syncJobPartsStatus } from '@/lib/job-parts-status';
 import { logError } from '@/lib/errors';
 import { canFindPrivate } from '@/lib/private-customers';
+import { searchRowMatches } from '@/lib/private-mask';
 import { pageOf, type Paging } from '@/lib/list-paging';
 import { emailColleaguesLater } from '@/lib/workflow-notify';
 import { assertJobStillOpen } from '@/lib/sourcing-lifecycle';
@@ -189,11 +190,13 @@ export async function listPurchaseRequests(show: PurchaseListShow = 'waiting', q
   const [seeCost, seeProfit] = await Promise.all([allows('workshop.cost.view'), allows('finance.profit.view')]);
   // The locked selling price for those who see cost prices; profit only for the MD (finance.profit.view).
   // The search reads what this person is shown: a private client's name only matches for someone who may find them.
-  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  // Each word must match (lib/private-mask searchRowMatches): a private client's request by its own numbers
+  // (reference, Job Card, workshop number) or P-number only, for anyone who may not find private clients.
+  const words = q.trim().split(/\s+/).filter(Boolean);
   const matches = (r: PurchaseView) => {
     if (!words.length) return true;
-    const hay = [r.referenceNumber, r.description, r.job.jobNumber, r.job.plate, r.job.vehicle, find || !r.job.private ? r.job.customer : null, r.collectedByName].filter(Boolean).join(' ').toLowerCase();
-    return words.every((w) => hay.includes(w));
+    const row = { isPrivate: r.job.private, privateNumber: r.job.privateNumber, own: [r.referenceNumber, r.description, r.job.jobNumber, r.job.workshopNumber, r.collectedByName], open: [r.job.plate, r.job.vehicle, r.job.customer] };
+    return searchRowMatches(q, row, find) || words.every((w) => searchRowMatches(w, row, find));
   };
   const rows = all.filter(is[show]).filter(matches).map((r) => ({ ...r, sellingPrice: seeCost ? r.sellingPrice : null, profit: seeProfit ? requestProfit(r) : null }));
   return { rows: pageOf(rows, paging), counts: { waiting: all.filter(is.waiting).length, cash: all.filter(is.cash).length, out: all.filter(is.out).length, all: all.length } };

@@ -1001,7 +1001,7 @@ const headquarters: ExportKind<import('@/lib/actions/headquarters').HqRow> = {
 
 // ── Stage 6: profit and cash (the MD) ─────────────────────────────────
 
-type ProfitExportRow = import('@/lib/purchase-requests/server').ProfitRow & { by: string };
+type ProfitExportRow = Omit<import('@/lib/purchase-requests/server').ProfitRow, 'search'> & { by: string };
 const profit: ExportKind<ProfitExportRow> = {
   key: 'profit', label: 'Profit', view: ['finance.profit.view'], sensitive: true, page: '/workshop/profit',
   note: 'Jobs invoiced in the period (Lagos days), per job, vehicle, customer or month as on the page, then a total row. Charged is after line discounts, the whole-estimate discount and credit notes; VAT is left out. A line with no cost price counts as ₦0.00.',

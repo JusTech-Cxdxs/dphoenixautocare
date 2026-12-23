@@ -314,7 +314,9 @@ client company with its vehicles in one view.
   `finance.receivables.view`: the MD's alone, never handed to the
   Administrator, and to another role only if switched on. It lists what is
   owed by company and by invoice, 25 or 50 to a page, with a search by name,
-  company, plate, invoice or job number. A reminder goes by email or by
+  company, plate, invoice or job number (a private client is found only by
+  Job Card number, P-number or workshop number by anyone who may not find
+  private customers). A reminder goes by email or by
   one-tap WhatsApp (`wa.me`), and each is logged with who sent it. The daily
   run (`/api/cron/pricing-alerts`, recorded as `payment-reminders`) emails
   the reminder due that day once per stage. A private customer is listed

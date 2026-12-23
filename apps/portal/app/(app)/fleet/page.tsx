@@ -1,6 +1,8 @@
 import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
 import { getFleets } from '@/lib/actions/fleet';
+import { canFindPrivate } from '@/lib/private-customers';
+import { searchRowMatches } from '@/lib/private-mask';
 import { ListPager } from '@/components/ListPager';
 import { pageOf, readPaging } from '@/lib/list-paging';
 import { naira } from '@/lib/crm';
@@ -22,7 +24,9 @@ export default async function FleetPage({ searchParams }: { searchParams: Promis
   const q = (sp.q ?? '').trim().slice(0, 80);
   // The figures are over every fleet; the list below is searched (company, contact, a plate) and shown 25 or 50 at a time.
   const needle = q.toLowerCase();
-  const matching = needle ? fleets.filter((f) => [f.name, f.contact.name, ...f.rows.map((r) => r.plate ?? '')].join(' ').toLowerCase().includes(needle)) : fleets;
+  // Private fleets are listed only for someone who may find them; the search follows the same rule (lib/private-mask.ts).
+  const findPrivate = await canFindPrivate();
+  const matching = fleets.filter((f) => searchRowMatches(needle, { isPrivate: f.isPrivate, privateNumber: f.privateNumber, open: [f.name, f.contact.name, ...f.rows.map((r) => r.plate)] }, findPrivate));
   const { items: shownFleets, paging, total } = pageOf(matching, readPaging(sp));
   const sum = (pick: (f: (typeof fleets)[number]) => number) => fleets.reduce((s, f) => s + pick(f), 0);
 

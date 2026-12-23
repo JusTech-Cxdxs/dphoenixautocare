@@ -8,6 +8,7 @@ import { websiteBaseUrl } from '@/lib/portal-url';
 import { customerLinks } from '@/lib/customer-links-core';
 import { customerWhatsAppUrl, paymentReminderMessage } from '@/lib/whatsapp-messages';
 import { byCustomer, emailPaymentReminder, receivable, receivables, type Receivable } from '@/lib/receivables';
+import { owedRowMatches } from '@/lib/money-rules';
 import { requireUser } from './workshop';
 import { addressee } from '@/lib/addressee';
 import { canFindPrivate, canRevealPrivate, privateContactRefusal } from '@/lib/private-customers';
@@ -22,11 +23,6 @@ import { pageOf, type Paging } from '@/lib/list-paging';
 
 const KEY = 'finance.receivables.view' as const;
 
-/** A search over the owed list: the invoice or job card number, the customer or company name, or the plate. */
-function matches(r: Receivable, q: string): boolean {
-  const n = q.toLowerCase();
-  return [r.invoiceNumber, r.jobNumber, r.customerName, r.companyName ?? '', r.plate ?? ''].some((v) => v.toLowerCase().includes(n));
-}
 
 /**
  * The page: the totals over everything owed, and one page (25 or 50) of companies or of invoices,
@@ -40,7 +36,7 @@ export async function getOwedAndOverdue(opts: { customerId?: string; q?: string;
   const all = await receivables({ ...org, ...reach, jobCard: jobs, ...(opts.customerId ? { customerId: opts.customerId } : {}), ...(find ? {} : { customer: { isPrivate: false } }) }, new Date(), reveal);
   const total = (f: (r: Receivable) => boolean) => Math.round(all.filter(f).reduce((s, r) => s + r.balance, 0) * 100) / 100;
   const q = (opts.q ?? '').trim().slice(0, 80);
-  const rows = all.filter((r) => (!opts.onlyOverdue || r.overdue) && (!q || matches(r, q)));
+  const rows = all.filter((r) => (!opts.onlyOverdue || r.overdue) && (!q || owedRowMatches(r, q, find)));
   const companies = byCustomer(rows);
   const paging = opts.paging ?? { page: 1, size: 25, skip: 0, take: 25 };
   return {

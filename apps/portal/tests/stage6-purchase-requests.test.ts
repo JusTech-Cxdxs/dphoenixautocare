@@ -594,9 +594,13 @@ test('the Purchase Requests list and the profit lists page at 25 or 50 with a se
   assert.ok(list.includes('<ListPager basePath="/workshop/purchase-requests"'));
   assert.ok(list.includes('<LiveSearchInput id="purchase-q"'));
   const get = body(read('lib/actions/purchase-requests.ts'), 'listPurchaseRequests');
-  assert.match(get, /rows: pageOf\(rows, paging\)/);
-  assert.match(get, /find \|\| !r\.job\.private \? r\.job\.customer : null/, 'a private client is found by name only by someone who may find them');
   const profit = read('app/(app)/workshop/profit/page.tsx');
+  assert.match(get, /rows: pageOf\(rows, paging\)/);
+  // A private client's request is found by its own numbers or P-number only, without customer.private.find (the shared rule).
+  assert.match(get, /const row = \{ isPrivate: r\.job\.private, privateNumber: r\.job\.privateNumber, own: \[r\.referenceNumber, r\.description, r\.job\.jobNumber, r\.job\.workshopNumber, r\.collectedByName\], open: \[r\.job\.plate, r\.job\.vehicle, r\.job\.customer\] \};/);
+  assert.match(get, /return searchRowMatches\(q, row, find\) \|\| words\.every\(\(w\) => searchRowMatches\(w, row, find\)\);/);
+  assert.match(profit, /const found = search \? r\.rows\.filter\(\(row\) => searchRowMatches\(search, r\.by === 'month' \? \{ isPrivate: false, open: \[row\.label, monthLabel\(row\.label\)\] \} : row\.search, find\)\) : r\.rows;/);
+  assert.match(body(read('lib/purchase-requests/server.ts'), 'profitReport'), /\{ isPrivate: c\.isPrivate \|\| v\.isPrivate, privateNumber: c\.privateNumber \?\? null, own: \[o\.by === 'job' \? i\.jobCard\.jobNumber : null, v\.workshopNumber\], open: \[plate, who, v\.make, v\.model\] \}/);
   for (const id of ['profit-pager', 'cash-pager', 'outstanding-pager']) assert.ok(profit.includes(`testId="${id}"`), id);
   assert.ok(profit.includes('<LiveSearchInput id="profit-q"'));
   assert.doesNotMatch(profit, /entries\.slice\(0, 200\)/, 'every movement can be reached, a page at a time');

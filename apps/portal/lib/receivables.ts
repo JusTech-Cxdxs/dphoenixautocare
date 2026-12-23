@@ -59,6 +59,8 @@ export type Receivable = {
   customerId: string; customerName: string; companyName: string | null; organisation: boolean; email: string | null; phone: string | null; altPhone: string | null; paymentTermsDays: number | null;
   /** A private (VIP) customer; remindersOn: the daily run may write to them (the MD switched reminders on for them). */
   isPrivate: boolean; remindersOn: boolean;
+  /** A private client's references, the only things a search may match for someone who may not find private customers: P-number and workshop number. */
+  privateRef: { privateNumber: number | null; workshopNumber: string | null } | null;
   reminders: ReceivableReminder[];
 };
 
@@ -85,9 +87,11 @@ function toReceivable(r: Row, names: Map<string, string>, now: Date, reveal: boo
     companyName: hidden ? null : c.customerCompany?.companyName ?? null, organisation: String(c.customerType) === 'ORGANIZATION',
     email: hidden ? null : c.email, phone: hidden ? null : c.phone, altPhone: hidden ? null : c.altPhone, paymentTermsDays: c.customerCompany?.paymentTermsDays ?? null,
     isPrivate: c.isPrivate, remindersOn: !c.isPrivate || c.privateReminders,
+    privateRef: c.isPrivate ? { privateNumber: c.privateNumber ?? null, workshopNumber: v.workshopNumber ?? null } : null,
     reminders: r.reminders.map((m) => ({ id: m.id, stage: m.stage, channel: m.channel, sentAt: m.sentAt, sentTo: m.sentTo, sentBy: m.sentById ? names.get(m.sentById) ?? 'Former staff member' : null })),
   };
 }
+
 
 /** Every invoice with a balance within `where`, most overdue first. `reveal`: the viewer may see private customers (the daily run and the senders do). */
 export async function receivables(where: Prisma.InvoiceWhereInput, now = new Date(), reveal = true): Promise<Receivable[]> {
