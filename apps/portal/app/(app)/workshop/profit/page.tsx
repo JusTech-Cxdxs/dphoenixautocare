@@ -13,6 +13,8 @@ import { Empty } from '@/components/crm/ui';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { ExportAction } from '@/components/ExportAction';
 import { card, Figure, input, lbl, money, plain, primary, ProfitText, td, th } from '@/components/purchase-requests/ui';
+import { canFindPrivate } from '@/lib/private-customers';
+import { searchRowMatches } from '@/lib/private-mask';
 
 export const metadata = { title: 'Profit and cash' };
 
@@ -88,8 +90,10 @@ async function ProfitTab({ sp, q, pill }: { sp: Record<string, string | undefine
   const t = r.total;
   const head = BY.find((b) => b.key === r.by)!.head;
   // Phase 4: 25 or 50 rows to a page, with a search by job card, plate, customer or month.
-  const search = (sp.q ?? '').trim().toLowerCase();
-  const found = search ? r.rows.filter((row) => [row.label, row.sub, r.by === 'month' ? monthLabel(row.label) : null].filter(Boolean).join(' ').toLowerCase().includes(search)) : r.rows;
+  // A private client's row is found by its own numbers or P-number only for anyone who may not find private clients (lib/private-mask).
+  const search = (sp.q ?? '').trim();
+  const find = await canFindPrivate();
+  const found = search ? r.rows.filter((row) => searchRowMatches(search, r.by === 'month' ? { isPrivate: false, open: [row.label, monthLabel(row.label)] } : row.search, find)) : r.rows;
   const shown = pageOf(found, readPaging(sp));
   const params = Object.fromEntries(Object.entries({ ...sp, tab: 'profit', page: undefined, size: undefined }).filter(([, v]) => Boolean(v)));
   return (

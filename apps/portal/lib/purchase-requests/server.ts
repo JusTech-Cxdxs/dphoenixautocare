@@ -4,6 +4,7 @@ import { lineQuantity } from '@ejo/utils/billing';
 import { isCustomerLine } from '@/lib/estimate-billing';
 import { jobOrServiceReach, jobReach, type JobReach } from '@/lib/authz/server';
 import { canRevealPrivate } from '@/lib/private-customers';
+import type { SearchRow } from '@/lib/private-mask';
 import { customerName } from '@ejo/utils/customer-name';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import {
@@ -76,7 +77,7 @@ export function toPurchaseView(r: Row, reveal: boolean) {
     excessStatus: r.excessStatus, excessDecidedAt: r.excessDecidedAt, excessNote: r.excessNote,
     lineId: r.lines[0]?.estimateLineItemId ?? null,
     quantity: r.lines[0] ? Number(r.lines[0].quantity) : null, unitOfMeasure: r.lines[0]?.unitOfMeasure ?? null,
-    job: { id: r.jobCard.id, jobNumber: r.jobCard.jobNumber, status: r.jobCard.status as string, plate: vehicleTag(r.jobCard.vehicle, reveal), vehicle: [r.jobCard.vehicle.make, r.jobCard.vehicle.model].filter(Boolean).join(' '), customer: customerName(r.jobCard.customer, reveal), private: r.jobCard.customer.isPrivate },
+    job: { id: r.jobCard.id, jobNumber: r.jobCard.jobNumber, status: r.jobCard.status as string, plate: vehicleTag(r.jobCard.vehicle, reveal), vehicle: [r.jobCard.vehicle.make, r.jobCard.vehicle.model].filter(Boolean).join(' '), customer: customerName(r.jobCard.customer, reveal), private: r.jobCard.customer.isPrivate || r.jobCard.vehicle.isPrivate, privateNumber: r.jobCard.customer.privateNumber ?? null, workshopNumber: r.jobCard.vehicle.workshopNumber ?? null },
     movements: r.cashMovements.map((m) => ({ id: m.id, kind: m.kind, amount: Number(m.amount), personName: m.personName, method: m.method, at: m.at, note: m.note })),
     outstanding,
     statusLabel: purchaseStatusLabel(state),
@@ -186,7 +187,8 @@ export type ProfitBy = 'job' | 'vehicle' | 'customer' | 'month';
 export const PROFIT_BY: readonly ProfitBy[] = ['job', 'vehicle', 'customer', 'month'];
 export const isProfitBy = (v: unknown): v is ProfitBy => typeof v === 'string' && (PROFIT_BY as readonly string[]).includes(v);
 
-export type ProfitRow = { key: string; label: string; sub: string | null; href: string | null; jobs: number; profit: JobProfit };
+/** `search`: what the profit search may match (lib/private-mask searchRowMatches): a private client's row by its own numbers or P-number only for someone who may not find them. */
+export type ProfitRow = { key: string; label: string; sub: string | null; href: string | null; jobs: number; profit: JobProfit; search: SearchRow };
 
 /**
  * Profit on the jobs invoiced in the period (the invoice date, Lagos time):
@@ -221,7 +223,7 @@ export async function profitReport(o: { gte: Date; lt: Date; reach: JobReach; by
     const deductions = Number(i.discountAmount) + i.creditNotes.reduce((s, c) => s + Number(c.amount), 0);
     return { i, profit: jobProfit(lines, deductions) };
   });
-  const groups = new Map<string, { label: string; sub: string | null; href: string | null; items: JobProfit[] }>();
+  const groups = new Map<string, { label: string; sub: string | null; href: string | null; items: JobProfit[]; search: SearchRow }>();
   const reveal = await canRevealPrivate();
   for (const { i, profit } of perJob) {
     const v = i.jobCard.vehicle;
@@ -232,11 +234,15 @@ export async function profitReport(o: { gte: Date; lt: Date; reach: JobReach; by
       : o.by === 'vehicle' ? [i.jobCard.vehicleId, plate ?? ([v.make, v.model].filter(Boolean).join(' ') || 'Vehicle'), [v.make, v.model].filter(Boolean).join(' ') || null, `/workshop/vehicles/${i.jobCard.vehicleId}`]
       : o.by === 'customer' ? [i.jobCard.customerId, who, null, `/crm/customers/${i.jobCard.customerId}`]
       : [lagosMonth(i.issuedAt), lagosMonth(i.issuedAt), null, null];
-    const g = groups.get(key) ?? { label, sub, href, items: [] as JobProfit[] };
+    const c = i.jobCard.customer;
+    const search: SearchRow = o.by === 'month'
+      ? { isPrivate: false, open: [label] }
+      : { isPrivate: c.isPrivate || v.isPrivate, privateNumber: c.privateNumber ?? null, own: [o.by === 'job' ? i.jobCard.jobNumber : null, v.workshopNumber], open: [plate, who, v.make, v.model] };
+    const g = groups.get(key) ?? { label, sub, href, items: [] as JobProfit[], search };
     g.items.push(profit);
     groups.set(key, g);
   }
-  const rows = [...groups.entries()].map(([key, g]) => ({ key, label: g.label, sub: g.sub, href: g.href, jobs: g.items.length, profit: sumProfits(g.items) }));
+  const rows = [...groups.entries()].map(([key, g]) => ({ key, label: g.label, sub: g.sub, href: g.href, jobs: g.items.length, profit: sumProfits(g.items), search: g.search }));
   if (o.by === 'month') rows.sort((a, b) => (a.key < b.key ? 1 : -1));
   else if (o.by !== 'job') rows.sort((a, b) => b.profit.profit - a.profit.profit);
   return { rows, total: sumProfits(perJob.map((p) => p.profit)), jobs: perJob.length };
