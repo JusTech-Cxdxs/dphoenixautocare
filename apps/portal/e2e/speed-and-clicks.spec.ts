@@ -50,6 +50,7 @@ async function timed(what: string, ceilingMs: number, tap: () => Promise<unknown
   await shown();
   const ms = Date.now() - t0;
   test.info().annotations.push({ type: 'tap-to-result', description: `${what}: ${ms} ms (ceiling ${ceilingMs} ms)` });
+  console.log(`tap-to-result ${what}: ${ms} ms (ceiling ${ceilingMs} ms)`);
   expect(ms, `${what}: ${ms} ms from the tap to the result on screen`).toBeLessThan(ceilingMs);
   return ms;
 }
