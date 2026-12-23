@@ -39,6 +39,21 @@ class Taps {
   get said() { return `${this.n} taps: ${this.log.join(', ')}`; }
 }
 
+/**
+ * Tap to result on screen (round 2): from the tap until the result shows. The server answers in a few hundred ms;
+ * the result used to wait 3.4–4 s for the page's next unrelated update (components/CommitNudge.tsx). Generous
+ * ceilings, well under the old stall: 2 s for an answer on the same page, 4 s for one that opens another page.
+ */
+async function timed(what: string, ceilingMs: number, tap: () => Promise<unknown>, shown: () => Promise<unknown>): Promise<number> {
+  const t0 = Date.now();
+  await tap();
+  await shown();
+  const ms = Date.now() - t0;
+  test.info().annotations.push({ type: 'tap-to-result', description: `${what}: ${ms} ms (ceiling ${ceilingMs} ms)` });
+  expect(ms, `${what}: ${ms} ms from the tap to the result on screen`).toBeLessThan(ceilingMs);
+  return ms;
+}
+
 test.beforeAll(async () => {
   await db().user.updateMany({ where: { email: { in: people } }, data: { isActive: true } });
   // The technician's staff record: a job title and a staff ID, for the pickers.
@@ -106,9 +121,11 @@ test('checking a car in, a new walk-in: 4 taps and the customer’s tick boxes (
   const ticks = await tickRequired(form, taps);
   // A fast double tap: the button greys out on the first ("Checking in…"), and the server answers a repeat once.
   const button = form.getByRole('button', { name: 'Check in and open the Job Card' });
-  await button.dblclick();
+  await timed('check in (walk-in)', 4000, () => button.dblclick(), async () => {
+    await page.waitForURL(/\/workshop\/job-cards\/[^/?]+\?status=job_card_created/, { timeout: 60_000 });
+    await expect(page.locator('main h1').filter({ visible: true }).first()).toBeVisible({ timeout: 60_000 });
+  });
   taps.n += 1; taps.log.push('check in (double tapped)');
-  await page.waitForURL(/\/workshop\/job-cards\/[^/?]+\?status=job_card_created/, { timeout: 60_000 });
   C.jobId = /\/workshop\/job-cards\/([^/?#]+)/.exec(page.url())![1]!;
   const c = await db().customer.findFirstOrThrow({ where: { fullName: C.name }, select: { id: true, vehicles: { select: { id: true } } } });
   C.customerId = c.id;
@@ -129,11 +146,10 @@ test('writing and sending an estimate: 2 taps (was 3: save, approve, send); a do
   await editor.getByLabel('Line 1 quantity').fill('1');
   await editor.getByLabel('Line 1 unit price').fill('45000');
   await expect(editor.getByRole('button', { name: 'Save estimate' })).toBeEnabled();
-  await taps.tap(editor.getByRole('button', { name: 'Save estimate' }), 'save the estimate');
-  await expect(editor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible({ timeout: 45_000 });
+  await timed('save estimate', 2000, () => taps.tap(editor.getByRole('button', { name: 'Save estimate' }), 'save the estimate'), () => expect(editor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible({ timeout: 45_000 }));
   const send = page.getByTestId('approve-and-send').filter({ visible: true });
   await expect(send).toBeEnabled();
-  await send.dblclick();
+  await timed('approve and send', 2000, () => send.dblclick(), () => expect(page.getByTestId('estimate-approved-sent')).toBeVisible({ timeout: 60_000 }));
   taps.n += 1; taps.log.push('approve and send (double tapped)');
   await page.waitForURL(/status=estimate-approved-sent/, { timeout: 60_000 });
   expect(new URL(page.url()).searchParams.get('error'), 'no error from the second tap').toBeNull();
@@ -163,7 +179,7 @@ test('recording a payment: bank transfer is chosen already, the reference is opt
   // Paid in full, so the vehicle may go (an individual pays everything before release).
   await taps.choose(amount, values.includes('FULL') ? 'FULL' : values.find((v) => v && v !== 'OTHER')!, 'the amount');
   await pay.getByPlaceholder('Transfer reference or note (optional)').fill(`TRF-${TAG}`);
-  await pay.getByRole('button', { name: 'Record payment' }).dblclick();
+  await timed('record payment', 2000, () => pay.getByRole('button', { name: 'Record payment' }).dblclick(), () => expect(page.getByText('Paid in full — nothing further to record.').filter({ visible: true }).first()).toBeVisible({ timeout: 45_000 }));
   taps.n += 1; taps.log.push('record payment (double tapped)');
   await expect.poll(() => db().payment.count({ where: { jobCardId: C.jobId } }), { timeout: 45_000 }).toBe(1);
   await page.waitForTimeout(1500);
@@ -211,9 +227,8 @@ test('releasing a vehicle: the MD only, 2 taps (the collector’s name is filled
   const release = page.getByTestId('release-form').filter({ visible: true });
   await expect(release.getByLabel('Name of the person collecting the vehicle')).not.toHaveValue('');
   await expect(release.getByRole('button', { name: 'Release the vehicle' })).toBeEnabled();
-  await release.getByRole('button', { name: 'Release the vehicle' }).dblclick();
+  await timed('release', 4000, () => release.getByRole('button', { name: 'Release the vehicle' }).dblclick(), () => waitOutcome(page, /status=released/));
   taps.n += 1; taps.log.push('release (double tapped)');
-  await waitOutcome(page, /status=released/);
   expect(await db().jobCardRelease.count({ where: { jobCardId: C.jobId } }), 'one release').toBe(1);
   expect(taps.n, taps.said).toBe(2);
 });

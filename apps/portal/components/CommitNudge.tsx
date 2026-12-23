@@ -16,7 +16,9 @@ import { useEffect, useState } from 'react';
  * re-renders this component alone; where something is held, it is shown at
  * the next update instead of seconds later. Mounted once in the root layout.
  */
-const AFTER_MS = [120, 250, 400, 600, 850, 1100, 1400, 1800, 2300, 2900, 3600, 4500, 6000];
+// Every 100 ms for the first 3 s (an answer shows within 100 ms of arriving), then every 500 ms up to 8 s for a slow
+// connection. Each nudge re-renders this component alone (it draws nothing), so 50 of them cost next to nothing.
+const AFTER_MS = [...Array.from({ length: 30 }, (_, i) => (i + 1) * 100), ...Array.from({ length: 10 }, (_, i) => 3500 + i * 500)];
 
 export function CommitNudge() {
   const [, setTick] = useState(0);
