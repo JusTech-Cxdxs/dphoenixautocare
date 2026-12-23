@@ -26,6 +26,7 @@
     "vercel:website": "npm install --include=dev --no-audit --no-fund && npx prisma generate --schema=packages/database/prisma/schema.prisma && npm run build --workspace=packages/database && npm run build --workspace=apps/website"
   },
   "devDependencies": {
+    "nodemailer": "10.3.1",
     "prettier": "^3.9.10",
     "typescript": "5.9.3"
   },
