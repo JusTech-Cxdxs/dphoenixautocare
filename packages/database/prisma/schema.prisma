@@ -824,6 +824,8 @@ model Customer {
   @@index([organisationId])
   @@unique([organisationId, privateNumber])
   @@index([organisationId, isPrivate])
+  // Phase 4 (speed): the Customers list, newest first within the organisation.
+  @@index([organisationId, createdAt])
   @@unique([organisationId, externalSource, externalId])
   @@index([importJobId])
   // Search by the SAP / old-system number alone.
@@ -914,6 +916,8 @@ model CustomerVehicle {
   reminderLogs ServiceReminderLog[]
 
   @@index([customerId])
+  // Phase 4 (speed): the Vehicles list, newest first.
+  @@index([createdAt])
   @@index([workshopNumber])
   @@unique([workshopOrganisationId, workshopNumber])
   @@index([isPrivate])
@@ -2242,6 +2246,10 @@ model AuditLog {
   @@index([userId, createdAt])
   // Each organisation's audit trail and activity feed, newest first.
   @@index([organisationId, createdAt])
+  // Phase 4 (speed): the dashboard counts one action of one organisation since a date; the scheduled-job
+  // health and "first owner" checks look an action up by its record.
+  @@index([organisationId, action, createdAt])
+  @@index([action, entityType, entityId, createdAt])
   @@map("audit_logs")
 }
 
