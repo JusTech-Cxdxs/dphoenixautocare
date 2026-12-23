@@ -23,7 +23,7 @@ async function smallTaps(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const main = document.getElementById('main') ?? document.querySelector('main') ?? document.body;
     return [...main.querySelectorAll<HTMLElement>('button, summary, [role="button"], select, input:not([type=hidden], [type=checkbox], [type=radio], [type=range], [type=color], [type=file])')]
-      .filter((el) => !el.closest('[data-enyo-launcher], [aria-hidden="true"], [hidden]'))
+      .filter((el) => !el.closest('[data-enyo-launcher], [aria-hidden="true"], [hidden]') && el.checkVisibility?.() !== false)
       .filter((el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none' && r.height < 43.5; })
       .map((el) => `${(el.getAttribute('aria-label') || el.textContent || el.getAttribute('name') || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 50)} (${Math.round(el.getBoundingClientRect().height)} px)`);
   });

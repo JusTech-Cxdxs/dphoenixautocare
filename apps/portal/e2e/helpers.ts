@@ -298,6 +298,8 @@ export async function underLauncher(page: Page): Promise<string[]> {
     const l = document.querySelector('[data-enyo-launcher]')!.getBoundingClientRect();
     return [...(main ?? document.body).querySelectorAll<HTMLElement>('button, a[href], input:not([type=hidden]), select, textarea')]
       .filter((el) => !el.closest('[data-enyo-launcher]'))
+      // Not on screen: inside a closed fold-out (<details>), or otherwise hidden; those still report a box.
+      .filter((el) => el.checkVisibility?.() !== false)
       .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 && r.left < l.right && r.right > l.left && r.top < l.bottom && r.bottom > l.top; })
       .map((el) => (el.getAttribute('aria-label') || el.textContent || el.getAttribute('name') || el.tagName).trim().slice(0, 60));
   });
