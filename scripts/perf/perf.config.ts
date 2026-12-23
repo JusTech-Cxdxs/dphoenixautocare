@@ -8,6 +8,7 @@ export default defineConfig({
   testDir: '.',
   testMatch: /.*\.perf\.ts/,
   timeout: 40 * 60_000,
+  expect: { timeout: 15_000 },
   workers: 1,
   retries: 0,
   reporter: [['list']],

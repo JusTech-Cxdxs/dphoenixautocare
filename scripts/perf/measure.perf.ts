@@ -10,20 +10,21 @@
  * by PERF_PORTAL_LOG (and PERF_WEB_LOG): each query is one "[prisma-query] <ms> <sql>" line there.
  * Results: PERF_OUT (JSON), and a table printed at the end.
  */
-import { test, expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
-import { closeSync, openSync, readSync, statSync, writeFileSync } from 'node:fs';
+import { test, expect, type APIRequestContext, type Browser, type Locator, type Page } from '@playwright/test';
+import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { DEMO_E2E_PASSWORD, SOLO_DESK, SOLO_OWNER, ORGANISATION_SLUG } from '../../apps/portal/e2e/people';
-import { as, signIn, waitOutcome } from '../../apps/portal/e2e/helpers';
+import { as, open, signIn, waitOutcome } from '../../apps/portal/e2e/helpers';
 import { db } from '../../apps/portal/e2e/db';
 import { fillCustomer } from '../../apps/portal/e2e/customer-form';
-import { passQc, recordPayment } from '../../apps/portal/e2e/workflows';
+import { expectStatus, passQc, statusPanel } from '../../apps/portal/e2e/workflows';
 
 test.describe.configure({ mode: 'serial' });
 
 const RUNS = Number(process.env.PERF_RUNS ?? 5);
 const WEB = process.env.E2E_WEBSITE_URL ?? 'http://localhost:3002';
 const DEMO = 'demo.dphoenix.example';
-type Row = { kind: 'page' | 'action'; who: string; what: string; url: string; ms: number; queries: number; slowestMs: number; slowest: string; status?: number };
+type Row = { kind: 'page' | 'action'; who: string; what: string; url: string; ms: number; queries: number; slowestMs: number; slowest: string; status?: number; runs?: number[] };
 const rows: Row[] = [];
 
 /* ---------- the query log ---------- */
@@ -43,7 +44,16 @@ function linesSince(file: string | undefined, from: number): string[] {
 type Mark = { portal: number; web: number };
 const mark = (): Mark => ({ portal: size(process.env.PERF_PORTAL_LOG), web: size(process.env.PERF_WEB_LOG) });
 async function queriesSince(m: Mark): Promise<{ count: number; slowestMs: number; slowest: string }> {
-  await new Promise((r) => setTimeout(r, 120)); // the last lines of the answer
+  // Work the request finishes after its answer (emails, the audit journal) still belongs to it: wait until the
+  // logs have been quiet for 400 ms (at most 8 s).
+  const until = Date.now() + 8000;
+  let last = -1;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 400));
+    const now = size(process.env.PERF_PORTAL_LOG) + size(process.env.PERF_WEB_LOG);
+    if (now === last || Date.now() > until) break;
+    last = now;
+  }
   const lines = [...linesSince(process.env.PERF_PORTAL_LOG, m.portal), ...linesSince(process.env.PERF_WEB_LOG, m.web)];
   let count = 0, slowestMs = 0, slowest = '';
   for (const l of lines) {
@@ -84,18 +94,19 @@ async function demoSession(browser: Browser, email: string): Promise<{ page: Pag
   return { page, request: context.request };
 }
 
-/** The id a server action is known by in the built client code (createServerReference(id, …, "name")). */
-async function actionId(page: Page, name: string): Promise<string | null> {
-  const ids = await page.evaluate(async (wanted) => {
-    const srcs = [...document.querySelectorAll('script[src]')].map((s) => (s as HTMLScriptElement).src);
-    for (const src of srcs) {
-      const text = await (await fetch(src)).text();
-      const m = new RegExp(`createServerReference\\)\\("([0-9a-f]{40,42})",[^)]*?"${wanted}"\\)`).exec(text);
-      if (m) return m[1];
+/** The id a server action is known by in the built client code (createServerReference(id, …, "name")), read from the build. */
+function actionId(name: string): string | null {
+  const dir = join(__dirname, '..', '..', 'apps', 'portal', '.next', 'static', 'chunks');
+  const re = new RegExp(`createServerReference\\)\\("([0-9a-f]{40,42})",[^)]*?"${name}"\\)`);
+  const walk = (d: string): string | null => {
+    for (const f of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, f.name);
+      if (f.isDirectory()) { const hit = walk(p); if (hit) return hit; }
+      else if (f.name.endsWith('.js')) { const m = re.exec(readFileSync(p, 'utf8')); if (m) return m[1]!; }
     }
     return null;
-  }, name);
-  return ids;
+  };
+  try { return walk(dir); } catch { return null; }
 }
 
 test('pages: the demo organisation as the MD, the Front Desk and a technician', async ({ browser }) => {
@@ -127,8 +138,7 @@ test('pages: the demo organisation as the MD, the Front Desk and a technician', 
   ];
   for (const [what, url] of pages) await measureGet(md.request, 'MD', what, url);
   // The bell: the notification summary every page asks for (a server action).
-  await md.page.goto('/dashboard');
-  const bell = await actionId(md.page, 'getNotificationSummary');
+  const bell = actionId('getNotificationSummary');
   if (bell) await measureGet(md.request, 'MD', 'Notifications bell', '/dashboard', { post: { action: bell, body: '[]' } });
 
   const desk = await demoSession(browser, `frontdesk@${DEMO}`);
@@ -158,17 +168,33 @@ test('pages: the Client Portal, as the demo customer', async ({ browser }) => {
 
 /* ---------- actions ---------- */
 /** Times one tap: from the click to `done`, with every query in between. */
-async function timeAction(who: string, what: string, page: Page, tap: () => Promise<void>, done: () => Promise<void>) {
+/** Times one tap: from the moment the button can be pressed (the page has loaded) until the answer shows. */
+async function timeAction(who: string, what: string, page: Page, button: Locator, done: () => Promise<void>) {
+  await expect(button).toBeEnabled({ timeout: 60_000 });
+  await queriesSince(mark()); // what the page load left running has finished
   const m = mark();
   const t0 = performance.now();
-  await tap();
+  // PERF_NET=1: every request the tap makes, with when it started and how long it took.
+  const seen: string[] = [];
+  const onDone = (r: import('@playwright/test').Request) => {
+    const t = r.timing();
+    seen.push(`${Math.round(t.startTime - performance.timeOrigin - t0)}ms +${Math.round(t.responseEnd)}ms ${r.method()} ${r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 90)}`);
+  };
+  if (process.env.PERF_NET) page.on('requestfinished', onDone);
+  await button.click();
   await done();
   const ms = performance.now() - t0;
+  if (process.env.PERF_NET) { page.off('requestfinished', onDone); console.log(`\n${what} (${Math.round(ms)} ms):\n  ${seen.join('\n  ')}`); }
   const q = await queriesSince(m);
   rows.push({ kind: 'action', who, what, url: new URL(page.url()).pathname, ms: Math.round(ms), queries: q.count, slowestMs: q.slowestMs, slowest: q.slowest });
 }
 
 test('actions: a walk-in checked in, its Job Order saved, the estimate saved and sent, a payment, the release', async ({ page }) => {
+  // Three rounds (PERF_ACTION_RUNS), each with a new walk-in; the table shows the median of each step.
+  for (let i = 0; i < Number(process.env.PERF_ACTION_RUNS ?? 3); i++) await actionRound(page);
+});
+
+async function actionRound(page: Page) {
   // The page's own background requests (the live pulse, the bell) are held back while measuring, so the
   // queries counted are the action's own.
   await page.route(/\/api\/live\//, (r) => r.abort());
@@ -189,7 +215,7 @@ test('actions: a walk-in checked in, its Job Order saved, the estimate saved and
     await plate.click();
     await page.keyboard.type(`PRF${tag.slice(0, 3)}XX`.slice(0, 8));
     await form.locator('input[name="complaints"]').first().fill('Brakes squeal');
-    await timeAction('Front Desk', 'Walk-in: check in and open the Job Card', page, () => form.getByRole('button', { name: 'Check in and open the Job Card' }).click(), () => page.waitForURL(/\/workshop\/job-cards\/[^/?]+\?status=job_card_created/, { timeout: 60_000 }));
+    await timeAction('Front Desk', 'Walk-in: check in and open the Job Card', page, form.getByRole('button', { name: 'Check in and open the Job Card' }), () => page.waitForURL(/\/workshop\/job-cards\/[^/?]+\?status=job_card_created/, { timeout: 60_000 }));
     const id = /\/workshop\/job-cards\/([^/?#]+)/.exec(page.url())![1]!;
 
     // The Job Order (check-in).
@@ -199,7 +225,7 @@ test('actions: a walk-in checked in, its Job Order saved, the estimate saved and
     for (const s of ['A', 'B', 'C', 'D']) await page.getByTestId(`inventory-${s}`).filter({ visible: true }).getByRole('button', { name: 'Mark all present' }).click();
     await jobOrder.getByLabel('Odometer (km)').fill('84210');
     for (const box of await page.locator('[data-testid="check-in-ticks"] input[type="checkbox"]').all()) await box.check().catch(() => undefined);
-    await timeAction('Front Desk', 'Save the check-in (Job Order)', page, () => jobOrder.getByRole('button', { name: 'Save the Job Order' }).click(), () => expect(jobOrder.getByText('Job Order saved.')).toBeVisible({ timeout: 60_000 }));
+    await timeAction('Front Desk', 'Save the check-in (Job Order)', page, jobOrder.getByRole('button', { name: 'Save the Job Order' }), () => expect(jobOrder.getByText('Job Order saved.')).toBeVisible({ timeout: 60_000 }));
 
     // The estimate: saved, approved, sent.
     await page.goto(`/workshop/job-cards/${id}`);
@@ -210,47 +236,85 @@ test('actions: a walk-in checked in, its Job Order saved, the estimate saved and
     await editor.getByLabel('Line 1 description').fill('Front brake pads (set)');
     await editor.getByLabel('Line 1 quantity').fill('1');
     await editor.getByLabel('Line 1 unit price').fill('45000');
-    await timeAction('Front Desk', 'Save the estimate', page, () => editor.getByRole('button', { name: 'Save estimate' }).click(), () => expect(editor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible({ timeout: 60_000 }));
+    await timeAction('Front Desk', 'Save the estimate', page, editor.getByRole('button', { name: 'Save estimate' }), () => expect(editor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible({ timeout: 60_000 }));
     const approve = page.getByRole('button', { name: 'Approve estimate', exact: true }).filter({ visible: true });
-    await timeAction('Front Desk', 'Approve the estimate', page, () => approve.click(), () => waitOutcome(page, /status=estimate-approved-alone/));
-    await timeAction('Front Desk', 'Send the estimate', page, () => page.getByRole('button', { name: 'Send estimate', exact: true }).filter({ visible: true }).click(), () => expect(page.getByTestId('estimate-sent').filter({ visible: true })).toBeVisible({ timeout: 60_000 }));
+    await timeAction('Front Desk', 'Approve the estimate', page, approve, () => waitOutcome(page, /status=estimate-approved-alone/));
+    await timeAction('Front Desk', 'Send the estimate', page, page.getByRole('button', { name: 'Send estimate', exact: true }).filter({ visible: true }), () => expect(page.getByTestId('estimate-sent').filter({ visible: true })).toBeVisible({ timeout: 60_000 }));
 
     // The job moves on (not measured): the customer's yes by phone, work done, QC by the MD, ready.
-    await page.goto(`/workshop/job-cards/${id}?editStatus=true`);
-    const move = page.locator('form').filter({ has: page.getByLabel('New status') }).filter({ visible: true });
+    await open(page, `/workshop/job-cards/${id}`);
+    await page.getByRole('link', { name: 'Move to another step, or skip one' }).filter({ visible: true }).click();
+    await page.waitForURL(/editStatus=true/);
+    const move = statusPanel(page).locator('form').filter({ has: page.getByLabel('New status') });
     await move.getByLabel('New status').selectOption('IN_PROGRESS');
     await move.getByLabel('Reason, if this skips a step').fill('Customer said yes on the phone');
     await move.getByRole('button', { name: 'Update status' }).click();
-    await expect(page.getByText('In Progress').first()).toBeVisible({ timeout: 60_000 });
-    await page.goto(`/workshop/job-cards/${id}`);
+    await expectStatus(page, 'In Progress');
+    await open(page, `/workshop/job-cards/${id}`);
     await page.getByTestId('flow-send-to-qc').filter({ visible: true }).getByRole('button', { name: 'Work done: send to QC' }).click();
     await waitOutcome(page, /status=flow-qc-sent/);
     await as(page, SOLO_OWNER);
     await passQc(page, id);
     await as(page, SOLO_DESK);
-    await page.goto(`/workshop/job-cards/${id}`);
+    await open(page, `/workshop/job-cards/${id}`);
     await page.getByTestId('flow-ready').filter({ visible: true }).getByRole('button', { name: 'QC passed: ready for collection' }).click();
     await waitOutcome(page, /status=flow-ready/);
 
-    // The payment (measured inside the helper's own wait: from the tap until the new row is listed).
-    const m = mark();
-    const t0 = performance.now();
-    await recordPayment(page, 'FULL', 'BANK_TRANSFER');
-    const q = await queriesSince(m);
-    rows.push({ kind: 'action', who: 'Front Desk', what: 'Record a payment (full, bank transfer)', url: `/workshop/job-cards/${id}`, ms: Math.round(performance.now() - t0), queries: q.count, slowestMs: q.slowestMs, slowest: q.slowest });
+    // The payment: the form is filled first, then timed from the tap until the new row is listed.
+    await open(page, `/workshop/job-cards/${id}`);
+    const pay = page.locator('form').filter({ visible: true }).filter({ has: page.getByRole('button', { name: 'Record payment' }) });
+    await pay.locator('select').first().selectOption('FULL');
+    await pay.locator('select[name="method"]').selectOption('BANK_TRANSFER');
+    const paid = page.getByRole('heading', { name: 'Payments', exact: true }).filter({ visible: true }).locator('xpath=ancestor::div[contains(@class,"p-6") or contains(@class,"p-5")][1]').getByText(/— (Bank Transfer|Cash)$/);
+    const before = await paid.count();
+    await timeAction('Front Desk', 'Record a payment (full, bank transfer)', page, pay.getByRole('button', { name: 'Record payment' }), () => expect(paid).toHaveCount(before + 1, { timeout: 60_000 }));
 
     // The release, by the MD.
     await as(page, SOLO_OWNER);
     await page.goto(`/workshop/job-cards/${id}/release`);
     const release = page.getByTestId('release-form').filter({ visible: true });
     await release.getByLabel('Name of the person collecting the vehicle').fill('Perf Driver');
-    await timeAction('MD', 'Release the vehicle', page, () => release.getByRole('button', { name: 'Release the vehicle' }).click(), () => waitOutcome(page, /status=released/));
+    await timeAction('MD', 'Release the vehicle', page, release.getByRole('button', { name: 'Release the vehicle' }), () => waitOutcome(page, /status=released/));
   } finally {
     await db().user.updateMany({ where: { email: { in: people } }, data: { isActive: false } });
   }
+}
+
+/**
+ * One page's queries, grouped: PERF_TRACE=<path> (and PERF_TRACE_AS=<demo email local part>, default md) prints
+ * each distinct query with how many times it ran. Skipped unless PERF_TRACE is set.
+ */
+test('trace one page', async ({ browser }) => {
+  const url = process.env.PERF_TRACE;
+  test.skip(!url, 'PERF_TRACE is not set');
+  const who = await demoSession(browser, `${process.env.PERF_TRACE_AS ?? 'md'}@${DEMO}`);
+  await who.request.get(url!);
+  await queriesSince(mark()); // whatever the sign-in left running has finished
+  const m = mark();
+  const res = await who.request.get(url!, { maxRedirects: 0 });
+  await res.body();
+  await queriesSince(m);
+  const lines = [...linesSince(process.env.PERF_PORTAL_LOG, m.portal)].map((l) => /\[prisma-query\] (\d+) (.*)$/.exec(l)).filter(Boolean) as RegExpExecArray[];
+  const groups = new Map<string, number>();
+  for (const q of lines) {
+    const key = q[2]!.replace(/\$\d+/g, '?').replace(/"public"\./g, '').slice(0, 220);
+    groups.set(key, (groups.get(key) ?? 0) + 1);
+  }
+  console.log(`\n${url}: ${lines.length} queries, HTTP ${res.status()}`);
+  for (const [k, n] of [...groups.entries()].sort((a, b) => b[1] - a[1])) console.log(`${String(n).padStart(4)}  ${k}`);
 });
 
 test.afterAll(async () => {
+  if (!rows.length) return;
+  // Repeated actions: one row each, the median of the rounds.
+  const merged: Row[] = [];
+  for (const r of rows) {
+    if (merged.some((x) => x.who === r.who && x.what === r.what)) continue;
+    const same = rows.filter((x) => x.who === r.who && x.what === r.what);
+    const mid = <T,>(xs: T[], by: (x: T) => number) => [...xs].sort((a, b) => by(a) - by(b))[Math.floor(xs.length / 2)]!;
+    merged.push(same.length === 1 ? r : { ...mid(same, (x) => x.ms), queries: mid(same, (x) => x.queries).queries, runs: same.map((x) => x.ms) } as Row);
+  }
+  rows.splice(0, rows.length, ...merged);
   if (process.env.PERF_OUT) writeFileSync(process.env.PERF_OUT, JSON.stringify({ at: new Date().toISOString(), label: process.env.PERF_LABEL ?? '', rows }, null, 2));
   const table = ['| Who | Page or action | ms | queries | slowest query ms |', '|---|---|---:|---:|---:|', ...rows.map((r) => `| ${r.who} | ${r.what}${r.status && r.status >= 300 ? ` (HTTP ${r.status})` : ''} | ${r.ms} | ${r.queries} | ${r.slowestMs} |`)];
   console.log(`\n${table.join('\n')}\n`);
