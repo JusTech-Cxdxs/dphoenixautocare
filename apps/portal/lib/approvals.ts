@@ -26,6 +26,7 @@ const PREFIXES: [string, ApprovalArea][] = [
   ['prs-store-', 'Store'],
   ['epr-fin-', 'Money'],
   ['epr-mgr-', 'Money'],
+  ['epr-exc-', 'Money'],
   ['warranty-verify-', 'Warranty'],
   ['policy-delete-', 'Warranty'],
   ['provider-delete-', 'Warranty'],

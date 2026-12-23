@@ -176,14 +176,21 @@ the table for any other page.
 | `/workshop` | Opens | Opens | Opens | Opens | – | Opens | Opens | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
 | `/workshop/custody` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
 | `/workshop/customers` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/workshop/external-procurement` | Opens | Opens | Opens | Opens | – | Opens | Opens | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/workshop/external-procurement/[id]` | Opens | Opens | Opens | Opens | – | Opens | Opens | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
 | `/workshop/job-cards` | Opens | Opens | Opens | Opens | – | Opens | Opens | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]` | Opens | Opens | Opens | Opens | – | Opens | Opens | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/check-in` | Opens | Opens | – | – | – | Opens | – | – | – | Opens | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/examination` | Opens | Opens | – | – | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – |
+| `/workshop/job-cards/[id]/purchases` | Opens | Opens | – | – | – | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/qc` | Opens | Opens | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| `/workshop/job-cards/[id]/reconciliation` | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/release` | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/revisions` | Opens | Opens | – | – | – | – | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – |
 | `/workshop/owed` | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| `/workshop/profit` | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| `/workshop/purchase-requests` | Opens | Opens | – | – | – | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – |
+| `/workshop/purchase-requests/[id]` | Opens | Opens | – | – | – | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/qc` | Opens | If set | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/refunds` | Opens | Opens | – | – | – | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/service-tracker` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
@@ -198,7 +205,7 @@ the table for any other page.
 
 **Open to everyone signed in** (each person sees only their own): `/access-denied`, `/approvals`, `/dashboard`, `/mail`, `/mail/compose`, `/mail/connect`, `/mail/consent`, `/mail/settings`, `/notifications`, `/profile`, `/profile/enyo`, `/reminders`, `/reminders/[id]/edit`, `/reminders/new`, `/support/features`, `/support/help`, `/support/help/[id]`.
 
-**Switched off in this edition, not found for anyone** (the Store, Warranty, Security and assembly-plant modules and the features this edition does not have): `/branches`, `/branches/[id]`, `/data-exchange/sap`, `/data-exchange/sap/[id]`, `/data-requests`, `/data-requests/[id]`, `/data-requests/new`, `/headquarters`, `/headquarters/team`, `/inventory`, `/inventory/analytics`, `/inventory/estimate-matching`, `/inventory/estimate-matching/[jobCardId]`, `/inventory/goods-receipts`, `/inventory/goods-receipts/[id]`, `/inventory/goods-receipts/new`, `/inventory/part-types`, `/inventory/parts`, `/inventory/parts/[id]`, `/inventory/parts/[id]/edit`, `/inventory/pricing`, `/inventory/reorder`, `/inventory/service-estimate-matching/[vehicleServiceId]`, `/inventory/suppliers`, `/news`, `/news/[id]`, `/news/new`, `/plant`, `/plant/kits`, `/plant/kits/[id]`, `/plant/line`, `/plant/line/[id]`, `/plant/pdi/[id]`, `/plant/qa`, `/plant/qa/[id]`, `/plant/routes`, `/plant/shipments`, `/plant/shipments/[id]`, `/plant/shipments/new`, `/plant/vehicles`, `/roadmap`, `/roadmap/[module]`, `/security`, `/security/contractors`, `/security/contractors/[id]`, `/security/contractors/new`, `/security/deliveries`, `/security/deliveries/[id]`, `/security/deliveries/new`, `/security/exit-passes`, `/security/exit-passes/[id]`, `/security/exit-passes/new`, `/security/incidents`, `/security/incidents/[id]`, `/security/incidents/new`, `/security/my-visitors`, `/security/on-premises`, `/security/overdue`, `/security/people-out`, `/security/register`, `/security/road-tests`, `/security/road-tests/[id]`, `/security/road-tests/new`, `/security/vehicles`, `/security/vehicles-inside`, `/security/vehicles/exits`, `/security/vehicles/exits/[id]`, `/security/vehicles/release/[kind]/[id]`, `/security/visitors`, `/security/visitors/[id]`, `/security/visitors/[id]/edit`, `/support/assist`, `/support/speak-up`, `/warranty`, `/warranty/[id]`, `/warranty/analytics`, `/warranty/claims`, `/warranty/claims/[id]`, `/warranty/claims/new`, `/warranty/policies`, `/warranty/policies/[id]`, `/warranty/providers`, `/warranty/providers/[id]`, `/warranty/register`, `/workshop/external-procurement`, `/workshop/external-procurement/[id]`, `/workshop/job-cards/[id]/request-parts`, `/workshop/job-cards/[id]/request-procurement`, `/workshop/parts-requests`, `/workshop/parts-requests/[id]`, `/workshop/vehicle-service/[id]/request-parts`, `/workshop/vehicle-service/book`.
+**Switched off in this edition, not found for anyone** (the Store, Warranty, Security and assembly-plant modules and the features this edition does not have): `/branches`, `/branches/[id]`, `/data-exchange/sap`, `/data-exchange/sap/[id]`, `/data-requests`, `/data-requests/[id]`, `/data-requests/new`, `/headquarters`, `/headquarters/team`, `/inventory`, `/inventory/analytics`, `/inventory/estimate-matching`, `/inventory/estimate-matching/[jobCardId]`, `/inventory/goods-receipts`, `/inventory/goods-receipts/[id]`, `/inventory/goods-receipts/new`, `/inventory/part-types`, `/inventory/parts`, `/inventory/parts/[id]`, `/inventory/parts/[id]/edit`, `/inventory/pricing`, `/inventory/reorder`, `/inventory/service-estimate-matching/[vehicleServiceId]`, `/inventory/suppliers`, `/news`, `/news/[id]`, `/news/new`, `/plant`, `/plant/kits`, `/plant/kits/[id]`, `/plant/line`, `/plant/line/[id]`, `/plant/pdi/[id]`, `/plant/qa`, `/plant/qa/[id]`, `/plant/routes`, `/plant/shipments`, `/plant/shipments/[id]`, `/plant/shipments/new`, `/plant/vehicles`, `/roadmap`, `/roadmap/[module]`, `/security`, `/security/contractors`, `/security/contractors/[id]`, `/security/contractors/new`, `/security/deliveries`, `/security/deliveries/[id]`, `/security/deliveries/new`, `/security/exit-passes`, `/security/exit-passes/[id]`, `/security/exit-passes/new`, `/security/incidents`, `/security/incidents/[id]`, `/security/incidents/new`, `/security/my-visitors`, `/security/on-premises`, `/security/overdue`, `/security/people-out`, `/security/register`, `/security/road-tests`, `/security/road-tests/[id]`, `/security/road-tests/new`, `/security/vehicles`, `/security/vehicles-inside`, `/security/vehicles/exits`, `/security/vehicles/exits/[id]`, `/security/vehicles/release/[kind]/[id]`, `/security/visitors`, `/security/visitors/[id]`, `/security/visitors/[id]/edit`, `/support/assist`, `/support/speak-up`, `/warranty`, `/warranty/[id]`, `/warranty/analytics`, `/warranty/claims`, `/warranty/claims/[id]`, `/warranty/claims/new`, `/warranty/policies`, `/warranty/policies/[id]`, `/warranty/providers`, `/warranty/providers/[id]`, `/warranty/register`, `/workshop/job-cards/[id]/request-parts`, `/workshop/job-cards/[id]/request-procurement`, `/workshop/parts-requests`, `/workshop/parts-requests/[id]`, `/workshop/vehicle-service/[id]/request-parts`, `/workshop/vehicle-service/book`.
 
 <!-- page-table:end -->
 
@@ -323,6 +330,39 @@ client company with its vehicles in one view.
   starts the work with one press, nothing is charged and nothing is sent to
   the customer (`estimate.customer_approval_not_needed` in the history). Its
   invoice comes out at no charge.
+
+### Purchase Requests, cost prices and profit (Phase 5, Stage 6)
+
+- **A Purchase Request** is cash for a part bought outside or an outside
+  job, raised on the job from an approved estimate line (*Purchases and
+  costs*, `/workshop/job-cards/[id]/purchases`) by the front desk
+  (`procurement.epr.request`). Raising one locks that line's selling price.
+  Before the customer approves, only the MD can raise one, giving a reason
+  (`procurement.epr.override`). While it is open, a job in progress reads
+  *Awaiting parts*.
+- **The MD approves** (`procurement.epr.approve`, the MD's alone). Where
+  *Finance reviews Purchase Requests* is switched on, Accounts reviews first
+  (`procurement.epr.review`).
+- **The cash** is given by the front desk or Accounts
+  (`procurement.epr.disburse`), naming who collected it; the *Purchase
+  Slip* prints for signatures (`/print/purchase-requests/[id]`). The
+  purchase is retired with what was actually spent, the change brought back
+  and a photo of the receipt. A cost above the cash given waits for the MD
+  (`procurement.epr.excess_approve`).
+- **Cost prices** on estimate lines (`workshop.cost.view`) are staff only:
+  a line bought through a Purchase Request takes its cost from the
+  purchase. Customers never see a cost, a purchase or a Purchase Request.
+- **Profit is the MD's alone** (`finance.profit.view`): the expected and
+  actual profit on a request, the reconciliation and profit on a job
+  (`/workshop/job-cards/[id]/reconciliation`), and *Profit and cash*
+  (`/workshop/profit`): profit per job, vehicle, customer and month, the
+  daily cash summary and the cash still out with each person, on screen, in
+  Excel and as a PDF. The Front Desk never sees profit; a technician sees no
+  money, no Purchase Request and no cost.
+- The list (`/workshop/purchase-requests`, a card on the Workshop hub for
+  those who work them) and the profit lists page at 25 or 50 with a search;
+  a private customer is named as "Private client P-…" for anyone who may
+  not see them. The old outside-purchase addresses open the new pages.
 
 ### Bringing records in and taking them out
 

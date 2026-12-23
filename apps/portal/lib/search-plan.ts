@@ -11,7 +11,7 @@ export const REFERENCE_TYPES = [
   { prefix: 'JC', model: 'JobCard', group: 'Job Cards', path: (id: string) => `/workshop/job-cards/${id}` },
   { prefix: 'SV', model: 'VehicleService', group: 'Vehicle Services', path: (id: string) => `/workshop/vehicle-service/${id}` },
   { prefix: 'PRS', model: 'PartRequestSlip', group: 'Parts requests', path: (id: string) => `/workshop/parts-requests/${id}` },
-  { prefix: 'EPR', model: 'ExternalProcurementRequest', group: 'External procurement', path: (id: string) => `/workshop/external-procurement/${id}` },
+  { prefix: 'EPR', model: 'ExternalProcurementRequest', group: 'Purchase Requests', path: (id: string) => `/workshop/purchase-requests/${id}` },
   { prefix: 'GRN', model: 'GoodsReceipt', group: 'Goods receipts', path: (id: string) => `/inventory/goods-receipts/${id}` },
   // A refund has no page of its own: the id given is its Job Card's or Vehicle Service's page.
   { prefix: 'RF', model: 'Refund', group: 'Refunds', path: (parentUrl: string) => parentUrl },

@@ -13,6 +13,7 @@ import { logFailure } from '@/lib/log';
 import { websiteBaseUrl } from '@/lib/portal-url';
 import { customerLinks } from '@/lib/customer-links-core';
 import { billingOf, BILLING_SETTINGS_SELECT, depositDueOn, ESTIMATE_TOTALS_SELECT, jobCardTotals } from '@/lib/estimate-billing';
+import { syncJobPartsStatusQuietly } from '@/lib/job-parts-status';
 import { issueApprovalLink, revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
 import { tellCustomerWorkStartedLater } from '@/lib/workshop/work-started';
 import { sameStaffApproval } from '@/lib/approval-repeat';
@@ -133,6 +134,8 @@ export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith
   if (workStarted) await writeAuditLog({ userId: user.id, action: 'job_card.status_updated', entityType: 'JobCard', entityId: jobCardId, metadata: { from: 'AWAITING_CUSTOMER_APPROVAL', to: 'IN_PROGRESS', reason: `The customer approved ${how}` } });
   // The work started at once: the customer hears it, as when a colleague starts it.
   if (firstStart) tellCustomerWorkStartedLater(jobCardId);
+  // A part already being bought (the MD's request before this approval): the job waits for it.
+  if (workStarted) await syncJobPartsStatusQuietly(jobCardId, 'estimate.customer_approved.parts_status');
   emailColleaguesLater({
     branchId: jc.branchId,
     userIds: [jc.createdById, jc.supervisorId, jc.assignedTechnicianId],

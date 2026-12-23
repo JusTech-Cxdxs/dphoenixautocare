@@ -25,7 +25,7 @@ export async function getMyPending(): Promise<PendingItem[]> {
   const me = await requireUser();
   const p = await getPrincipal();
   const mine = me.id;
-  // Parts requests (Store), outside purchases (EPR) and warranty claims only where this edition has them (lib/modules.ts).
+  // Parts requests (Store), Purchase Requests and warranty claims only where this edition has them (lib/modules.ts).
   const storeOn = moduleIsOn('inventory'), eprOn = featureOn('externalProcurement'), warrantyOn = moduleIsOn('warranty');
   const [jcs, svs, ests, svEsts, prs, eprs, passes, claims, closes, cancels, svCloses, svCancels, tests, help, contractors] = await Promise.all([
     prisma.jobCard.findMany({ where: { createdById: mine, approvalStatus: 'PENDING', status: { notIn: [...JC_CLOSED] } }, take: 30, select: { id: true, jobNumber: true, createdAt: true, branchId: true, supervisor: { select: { id: true, fullName: true } } } }),
@@ -103,9 +103,9 @@ export async function getMyPending(): Promise<PendingItem[]> {
   });
   for (const e of eprs) out.push({
     id: `epr-${e.id}`, area: 'Purchasing', number: e.referenceNumber,
-    title: e.status === 'PENDING_FINANCE_REVIEW' ? 'Outside purchase waiting for Finance review' : e.status === 'PENDING_MANAGER_APPROVAL' ? 'Outside purchase waiting for the Manager' : 'Outside purchase approved — waiting to be paid out',
-    waitingOn: e.status === 'PENDING_MANAGER_APPROVAL' ? await managerOf(e.branchId) : await financeOf(e.branchId),
-    since: e.managerApprovedAt ?? e.financeReviewedAt ?? e.createdAt, url: `/workshop/external-procurement/${e.id}`,
+    title: e.status === 'PENDING_FINANCE_REVIEW' ? 'Purchase Request waiting for the Finance check' : e.status === 'PENDING_MANAGER_APPROVAL' ? 'Purchase Request waiting for the MD' : 'Purchase Request approved — waiting for the cash',
+    waitingOn: e.status === 'PENDING_MANAGER_APPROVAL' ? 'the MD' : e.status === 'PENDING_FINANCE_REVIEW' ? await financeOf(e.branchId) : 'Front Desk',
+    since: e.managerApprovedAt ?? e.financeReviewedAt ?? e.createdAt, url: `/workshop/purchase-requests/${e.id}`,
   });
   for (const x of passes) out.push({ id: `ep-${x.id}`, area: 'Security', number: x.passNumber, title: x.status === 'PENDING_HEAD' ? 'Exit pass waiting for your head of department' : 'Exit pass waiting for final approval', waitingOn: approvesOwn ? onMe : x.status === 'PENDING_HEAD' ? 'your head of department' : senior ? await aboveMe() : await managerOf(x.branchId), since: x.headApprovedAt ?? x.createdAt, url: `/security/exit-passes/${x.id}` });
   for (const c of claims) out.push({ id: `wc-${c.id}`, area: 'Warranty', number: c.claimNumber, title: c.status === 'PENDING_HOD' ? 'Warranty claim waiting for the Warranty HOD' : c.status === 'PENDING_MANAGER' ? 'Warranty claim waiting for the Manager' : 'Warranty claim with the provider', waitingOn: c.status === 'PENDING_HOD' ? 'the Warranty HOD' : c.status === 'PENDING_MANAGER' ? 'the Manager' : 'the warranty provider', since: c.submittedAt ?? c.reviewRequestedAt ?? c.createdAt, url: `/warranty/claims/${c.id}` });

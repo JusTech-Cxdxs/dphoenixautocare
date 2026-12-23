@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { as, expectHealthy, open, waitOutcome } from './helpers';
-import { EXTERNAL_PROCUREMENT_ENABLED, INVENTORY_ENABLED, MULTI_BRANCH, SECURITY_ENABLED, SECURITY_OFF, WARRANTY_ENABLED } from './edition';
+import { EXTERNAL_PROCUREMENT_ENABLED, INVENTORY_ENABLED, PURCHASE_REQUESTS_ENABLED, MULTI_BRANCH, SECURITY_ENABLED, SECURITY_OFF, WARRANTY_ENABLED } from './edition';
 
 /**
  * Each role sees its own job (docs/ROLES_AND_ACCESS.md): a technician gets
@@ -116,8 +116,8 @@ const DASHBOARDS: { role: string; tiles: string[]; jobs?: boolean; approvals?: b
   { role: 'workshop-manager', tiles: ['Jobs in the workshop', 'Closed this month'], approvals: true },
   ...(INVENTORY_ENABLED ? [{ role: 'store-officer', tiles: ['Parts requests for the Store', 'Parts at or below reorder point'], approvals: true }] : []),
   // Finance's only decisions are outside purchases (review and pay-out); payments and refunds are recorded, not approved.
-  // With outside purchases off, Finance has no approval step, so no Approvals card.
-  { role: 'finance-officer', tiles: ['Payments I recorded this month', ...(EXTERNAL_PROCUREMENT_ENABLED ? ['Outside purchases with Finance'] : [])], approvals: EXTERNAL_PROCUREMENT_ENABLED },
+  // Stage 6: Purchase Requests are on and Finance may give their cash, so Finance has the Approvals card.
+  { role: 'finance-officer', tiles: ['Payments I recorded this month', ...(EXTERNAL_PROCUREMENT_ENABLED ? ['Outside purchases with Finance'] : [])], approvals: EXTERNAL_PROCUREMENT_ENABLED || PURCHASE_REQUESTS_ENABLED },
   ...(WARRANTY_ENABLED ? [{ role: 'warranty-officer', tiles: ['Warranties awaiting verification', 'Warranty claims open'] }] : []),
   ...(SECURITY_ENABLED ? [{ role: 'security-officer', tiles: ['Visitors on site', 'Staff out on passes', 'Vehicles on road test'] }] : []),
   // Their one figure is their exit passes: with Security off they have no numbers to show.

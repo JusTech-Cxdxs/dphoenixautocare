@@ -1,6 +1,6 @@
 'use server';
 
-import { jobReach, reachWhere } from '@/lib/authz/server';
+import { allows, jobReach, reachWhere } from '@/lib/authz/server';
 import { prisma } from '@ejo/database';
 import { requireUser, currentUserIsMasterAdmin, listEligibleManagersForBranch, listEligibleFinanceOfficersForBranch } from './workshop';
 import { listEligibleStoreManagersForBranch, listEligibleStoreOfficersForBranch } from './store';
@@ -40,7 +40,8 @@ export async function getWorkflowActionItems(): Promise<WorkflowAction[]> {
     prisma.serviceEstimate.findMany({ where: { status: 'MANAGER_APPROVED', customerNotifiedAt: null, vehicleService: { status: { notIn: ['COLLECTED', 'CANCELLED', 'ESCALATED'] }, ...reachJobs, ...me('createdById') } }, take: T, select: { managerApprovedAt: true, vehicleService: sv } }),
     storeOn ? prisma.serviceEstimate.findMany({ where: { matchingRequestedAt: { not: null }, lineItems: { some: { type: 'STORE_PART', matchedPartId: null } }, vehicleService: { status: { notIn: ['COLLECTED', 'CANCELLED', 'ESCALATED'] }, ...reachJobs } }, take: T, select: { matchingRequestedAt: true, vehicleService: sv } }) : [],
     storeOn ? prisma.partRequestSlip.findMany({ where: { status: { in: ['PENDING_HOD_APPROVAL', 'PENDING_STORE_APPROVAL', 'APPROVED'] }, ...reach }, take: T, select: { id: true, referenceNumber: true, status: true, branchId: true, updatedAt: true } }) : [],
-    eprOn ? prisma.externalProcurementRequest.findMany({ where: { status: { in: ['PENDING_FINANCE_REVIEW', 'PENDING_MANAGER_APPROVAL', 'APPROVED'] }, ...reach }, take: T, select: { id: true, referenceNumber: true, status: true, branchId: true, updatedAt: true } }) : [],
+    // Purchase Requests (Stage 6): on the jobs this person can open (jobReach).
+    eprOn ? prisma.externalProcurementRequest.findMany({ where: { OR: [{ status: { in: ['PENDING_FINANCE_REVIEW', 'PENDING_MANAGER_APPROVAL', 'APPROVED'] } }, { status: 'DISBURSED', actualCost: null }, { excessStatus: 'PENDING' }], jobCard: reachJobs }, take: T, select: { id: true, referenceNumber: true, status: true, branchId: true, updatedAt: true, actualCost: true, excessStatus: true, purchaseType: true } }) : [],
     prisma.jobCard.findMany({ where: { status: 'CLOSED', ...reachJobs, ...me('createdById') }, take: T, select: { id: true, jobNumber: true, createdById: true, updatedAt: true } }),
     prisma.jobCard.findMany({ where: { status: 'COMPLETED', ...reachJobs, ...me('supervisorId') }, take: T, select: { id: true, jobNumber: true, supervisorId: true, updatedAt: true } }),
     prisma.vehicleService.findMany({ where: { status: 'COMPLETED', escalatedToJobCardId: null, ...reachJobs, ...me('supervisorId') }, take: T, select: { id: true, serviceNumber: true, supervisorId: true, completedAt: true } }),
@@ -48,7 +49,7 @@ export async function getWorkflowActionItems(): Promise<WorkflowAction[]> {
   ]);
 
   // Who counts as manager / finance / store for each branch involved.
-  const branches = [...new Set([...estApproved.map((e) => e.jobCard.branchId), ...sEstApproved.map((e) => e.vehicleService.branchId), ...estMatching.map((e) => e.jobCard.branchId), ...sEstMatching.map((e) => e.vehicleService.branchId), ...prs.map((p) => p.branchId), ...epr.map((p) => p.branchId)])];
+  const branches = [...new Set([...estApproved.map((e) => e.jobCard.branchId), ...sEstApproved.map((e) => e.vehicleService.branchId), ...estMatching.map((e) => e.jobCard.branchId), ...sEstMatching.map((e) => e.vehicleService.branchId), ...prs.map((p) => p.branchId)])];
   const roleOf = new Map<string, { manager: boolean; finance: boolean; store: boolean }>();
   await Promise.all(branches.map(async (b) => {
     const [m, f, sm, so] = await Promise.all([
@@ -82,11 +83,21 @@ export async function getWorkflowActionItems(): Promise<WorkflowAction[]> {
     if (p.status === 'PENDING_STORE_APPROVAL' && can(p.branchId, 'store')) out.push({ id: `prs-store-${p.id}`, title: `Approve and reserve — ${p.referenceNumber}`, detail: 'HOD approved — the Store can approve and reserve the parts.', url, createdAt: at(p.updatedAt) });
     if (p.status === 'APPROVED' && can(p.branchId, 'store')) out.push({ id: `prs-rel-${p.id}`, title: `Release the parts — ${p.referenceNumber}`, detail: 'Approved and reserved — hand the parts over.', url, createdAt: at(p.updatedAt) });
   }
+  // Purchase Requests: the same rights the actions check (lib/actions/purchase-requests.ts).
+  const eprMay = new Map<string, { review: boolean; approve: boolean; give: boolean; excess: boolean }>();
+  await Promise.all([...new Set(epr.map((p) => p.branchId))].map(async (b) => {
+    const [review, approve, give, excess] = await Promise.all((['procurement.epr.review', 'procurement.epr.approve', 'procurement.epr.disburse', 'procurement.epr.excess_approve'] as const).map((k) => allows(k, { branchId: b })));
+    eprMay.set(b, { review: review!, approve: approve!, give: give!, excess: excess! });
+  }));
   for (const p of epr) {
-    const url = `/workshop/external-procurement/${p.id}`;
-    if (p.status === 'PENDING_FINANCE_REVIEW' && can(p.branchId, 'finance')) out.push({ id: `epr-fin-${p.id}`, title: `Review the outside purchase — ${p.referenceNumber}`, detail: 'Finance review, then send to the Manager.', url, createdAt: at(p.updatedAt) });
-    if (p.status === 'PENDING_MANAGER_APPROVAL' && can(p.branchId, 'manager')) out.push({ id: `epr-mgr-${p.id}`, title: `Approve the outside purchase — ${p.referenceNumber}`, detail: 'Reviewed by Finance — needs a Manager.', url, createdAt: at(p.updatedAt) });
-    if (p.status === 'APPROVED' && can(p.branchId, 'finance')) out.push({ id: `epr-pay-${p.id}`, title: `Disburse the cash — ${p.referenceNumber}`, detail: 'Approved — pay out so the parts can be bought.', url, createdAt: at(p.updatedAt) });
+    const url = `/workshop/purchase-requests/${p.id}`;
+    const may = eprMay.get(p.branchId);
+    if (!may) continue;
+    if (p.status === 'PENDING_FINANCE_REVIEW' && may.review) out.push({ id: `epr-fin-${p.id}`, title: `Check the Purchase Request — ${p.referenceNumber}`, detail: 'Finance check, then it goes to the MD.', url, createdAt: at(p.updatedAt) });
+    if (p.status === 'PENDING_MANAGER_APPROVAL' && may.approve) out.push({ id: `epr-mgr-${p.id}`, title: `Approve the Purchase Request — ${p.referenceNumber}`, detail: 'Waiting for the MD to approve.', url, createdAt: at(p.updatedAt) });
+    if (p.status === 'APPROVED' && may.give) out.push({ id: `epr-pay-${p.id}`, title: `Give the cash — ${p.referenceNumber}`, detail: 'Approved: give the cash and print the Purchase Slip.', url, createdAt: at(p.updatedAt) });
+    if (p.status === 'DISBURSED' && p.actualCost === null && may.give) out.push({ id: `epr-ret-${p.id}`, title: `Retire the purchase — ${p.referenceNumber}`, detail: 'Record what was spent, the change and the receipt.', url, createdAt: at(p.updatedAt) });
+    if (p.excessStatus === 'PENDING' && may.excess) out.push({ id: `epr-exc-${p.id}`, title: `Spent more than given — ${p.referenceNumber}`, detail: 'The cost is above the cash given: the MD approves or declines.', url, createdAt: at(p.updatedAt) });
   }
   for (const j of jcCompleted) if (j.supervisorId === user.id || isMaster) out.push({ id: `jc-ready-${j.id}`, title: `Mark ready for collection — ${j.jobNumber}`, detail: 'The work is completed.', url: jcUrl(j.id, 'status'), createdAt: at(j.updatedAt) });
   for (const v of svCompleted) if (v.supervisorId === user.id || isMaster) out.push({ id: `sv-ready-${v.id}`, title: `Mark ready for collection — ${v.serviceNumber}`, detail: 'The service is completed.', url: svUrl(v.id, 'status'), createdAt: at(v.completedAt) });

@@ -221,7 +221,7 @@ test('busy pages do not scroll sideways on a phone', async ({ page }) => {
     // The Store, outside purchases and Warranty only where the edition has them (edition.ts).
     // The refunds register is for those who record refunds (the MD, the Administrator and Accounts), not the Manager.
     { who: 'finance-officer', urls: ['/workshop/refunds'] },
-    { who: 'workshop-manager', urls: [...(EXTERNAL_PROCUREMENT_ENABLED ? ['/workshop/external-procurement'] : []), ...(INVENTORY_ENABLED ? ['/workshop/parts-requests'] : []), '/analytics'] },
+    { who: 'workshop-manager', urls: [...(EXTERNAL_PROCUREMENT_ENABLED ? ['/workshop/purchase-requests'] : []), ...(INVENTORY_ENABLED ? ['/workshop/parts-requests'] : []), '/analytics'] },
     ...(INVENTORY_ENABLED ? [{ who: 'store-manager', urls: ['/inventory/parts', '/inventory/goods-receipts'] }] : []),
     ...(WARRANTY_ENABLED ? [{ who: 'warranty-hod', urls: ['/warranty', '/warranty/claims'] }] : []),
     { who: 'administrator', urls: ['/settings', '/settings/enyo', '/enyo/learning', '/enyo/models', '/users', '/roles', '/structure', '/audit-logs'] },

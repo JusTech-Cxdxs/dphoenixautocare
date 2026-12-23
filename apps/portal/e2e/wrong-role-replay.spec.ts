@@ -25,6 +25,8 @@ const addresses = () => [
   `/vehicles/${job.vin}`, `/v/${job.vin}`, `/crm/customers/${job.customerId}`,
   // Phase 5: what customers owe (the MD's alone).
   '/workshop/owed', `/workshop/owed?customer=${job.customerId}&view=invoices`,
+  // Stage 6: a job's purchases and costs, its reconciliation and profit, the MD's reports.
+  `${job.url}/purchases`, `${job.url}/reconciliation`, '/workshop/profit', '/workshop/purchase-requests',
 ];
 
 /** People who have no way to this job: a technician who is not on it, and a department head (no jobs at all). */
@@ -51,7 +53,7 @@ for (const o of OUTSIDERS) {
 
 test('Accounts pastes the pages that are not Accounts\'', async ({ page }) => {
   await as(page, 'finance-officer');
-  for (const u of [`${job.url}/check-in`, `${job.url}/release`, `${job.url}/examination`, `/vehicles/${job.vin}`, `/crm/customers/${job.customerId}`, '/workshop/customers', '/workshop/vehicles', '/workshop/owed']) {
+  for (const u of [`${job.url}/check-in`, `${job.url}/release`, `${job.url}/examination`, `/vehicles/${job.vin}`, `/crm/customers/${job.customerId}`, '/workshop/customers', '/workshop/vehicles', '/workshop/owed', '/workshop/profit', `${job.url}/reconciliation`]) {
     await open(page, u);
     await expectHealthy(page, u);
     await expect(page.getByRole('heading', { name: "You don't have access to this page" }), `finance ${u}`).toBeVisible({ timeout: 20_000 });

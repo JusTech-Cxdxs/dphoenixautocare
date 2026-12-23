@@ -10,5 +10,5 @@
     "rootDir": ".",
     "types": ["node"]
   },
-  "include": ["tests/**/*.ts", "src/audit-journal.ts"]
+  "include": ["tests/**/*.ts", "src/audit-journal.ts", "src/job-parts.ts"]
 }

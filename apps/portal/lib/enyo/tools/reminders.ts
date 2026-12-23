@@ -29,7 +29,7 @@ const PAGE_RECORD: [RegExp, ReminderRecordType][] = [
     [/^\/warranty\/(?!claims|policies|providers|analytics)([A-Za-z0-9_-]{8,64})/, 'Warranty'],
   ] as [RegExp, ReminderRecordType][] : []),
   ...(STORE_ON ? [[/^\/workshop\/parts-requests\/([A-Za-z0-9_-]{8,64})/, 'PartRequestSlip'] as [RegExp, ReminderRecordType]] : []),
-  ...(OUTSIDE_ON ? [[/^\/workshop\/external-procurement\/([A-Za-z0-9_-]{8,64})/, 'ExternalProcurementRequest'] as [RegExp, ReminderRecordType]] : []),
+  ...(OUTSIDE_ON ? [[/^\/workshop\/(?:external-procurement|purchase-requests)\/([A-Za-z0-9_-]{8,64})/, 'ExternalProcurementRequest'] as [RegExp, ReminderRecordType]] : []),
   [/^\/schedule\/([A-Za-z0-9_-]{8,64})$/, 'Appointment'],
 ];
 

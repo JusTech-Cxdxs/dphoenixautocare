@@ -97,9 +97,15 @@ export const PERMISSIONS = {
   'sourcing.request': { module: 'Store', label: 'Raise parts requests and outside purchases — on jobs assigned to them' },
   'store.grn.record': { module: 'Store', label: 'Record goods receipts' },
   'store.prs.release': { module: 'Store', label: 'Parts requests — approve, reserve and release (Store)' },
-  'procurement.epr.review': { module: 'Procurement', label: 'Outside purchases — review (Finance)' },
-  'procurement.epr.approve': { module: 'Procurement', label: 'Outside purchases — approve (Manager)' },
-  'procurement.epr.disburse': { module: 'Procurement', label: 'Outside purchases — pay out the cash (Finance)' },
+  // Stage 6: Purchase Requests (cash for a part bought outside or an outside job), raised from an approved estimate line.
+  'procurement.epr.request': { module: 'Procurement', label: 'Raise a Purchase Request (cash for a part bought outside or an outside job) from an approved estimate line (front desk)' },
+  'procurement.epr.review': { module: 'Procurement', label: 'Purchase Requests: review before the MD approves (Finance; only when "Finance reviews Purchase Requests" is switched on)' },
+  'procurement.epr.approve': { module: 'Procurement', label: 'Approve a Purchase Request (the MD; another role only if switched on here)' },
+  'procurement.epr.override': { module: 'Procurement', label: 'Raise a Purchase Request before the customer has approved the line, with a reason (the MD; another role only if switched on here)' },
+  'procurement.epr.excess_approve': { module: 'Procurement', label: 'Approve a purchase that cost more than the cash given (the MD; another role only if switched on here)' },
+  'procurement.epr.disburse': { module: 'Procurement', label: 'Purchase Requests: give the cash, print the Purchase Slip and record what was spent and the change (front desk)' },
+  'workshop.cost.view': { module: 'Workshop', label: 'See and enter cost prices on estimate lines, and the locked selling price on a Purchase Request (staff only; never shown to customers). Profit and margin are the MD’s (see the purchase reconciliation and profit)' },
+  'finance.profit.view': { module: 'Finance', label: 'See the expected and actual profit on a Purchase Request, the purchase reconciliation and profit on a job, the profit reports, the daily cash summary and cash outstanding per person (the MD; another role only if switched on here)' },
   // Warranty
   'warranty.view': { module: 'Warranty', label: 'View warranties and claims' },
   'warranty.manage': { module: 'Warranty', label: 'Register warranties and prepare claims' },
@@ -209,10 +215,10 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
   // not run the gate: no Security desk registers.
   'workshop-manager': {
     ...WORKSHOP_WITH_CONTACT_AND_MONEY, 'store.view': B, 'warranty.view': B, 'vehicles.label.print': B,
-    'workshop.estimate.final_approve': B, 'workshop.close.approve': B, 'store.prs.approve_hod': B, 'procurement.epr.approve': B,
+    'workshop.estimate.final_approve': B, 'workshop.close.approve': B, 'store.prs.approve_hod': B,
     // The Manager does the quality check where the role is used. Releasing the vehicle, approving a
-    // revised estimate or a credit note, the owed-and-overdue list and the rework decision stay the
-    // MD's (D'Phoenix): an organisation can add them to this role on the Roles page.
+    // revised estimate, a credit note or a Purchase Request, the owed-and-overdue list and the rework
+    // decision stay the MD's (D'Phoenix): an organisation can add them to this role on the Roles page.
     'workshop.qc.perform': B,
     'warranty.manage': B, 'warranty.claim.approve': B, 'security.pass.approve': B,
     'analytics.business.view': B, 'analytics.inventory.view': B, 'analytics.warranty.view': B, 'schedule.view': 'OWN',
@@ -424,6 +430,9 @@ export const MD_ONLY_KEYS: readonly PermissionKey[] = [
   'workshop.estimate.revision_approve', 'finance.credit_note.approve',
   // Stage 5: the Owed and overdue list and the rework decision are the MD's.
   'finance.receivables.view', 'workshop.rework.decide',
+  // Stage 6: approving Purchase Requests, raising one before the customer's yes, a cost above the cash
+  // given, the reconciliation and the profit and cash reports are the MD's.
+  'procurement.epr.approve', 'procurement.epr.override', 'procurement.epr.excess_approve', 'finance.profit.view',
   'dataexchange.import.run', 'dataexchange.import.approve', 'dataexchange.export.run', 'dataexchange.export.sensitive',
 ];
 
@@ -576,8 +585,8 @@ export const ROLE_DESCRIPTIONS: Record<string, string> = {
   receptionist: 'The front desk. Registers customers and vehicles, opens Job Cards and Vehicle Services, tells customers when estimates are approved, asks for jobs to be closed, and receives visitors.',
   'workshop-supervisor': 'Runs the jobs given to them: accepts supervising a job, assigns the technician, checks and approves the estimate, and marks the work ready for collection.',
   technician: 'Does the work on the jobs assigned to them: accepts or turns down a job, inspects the vehicle, writes the estimate and raises parts requests.',
-  'workshop-manager': 'The branch manager. Gives final approval to estimates, approves closing and cancelling jobs, parts requests, outside purchases, warranty claims, exit passes, road tests and contractor passes. Sees the branch analytics.',
-  'finance-officer': 'Handles money: records payments and refunds, reviews outside purchases and pays out the cash once approved.',
+  'workshop-manager': 'The branch manager. Gives final approval to estimates, approves closing and cancelling jobs, parts requests, warranty claims, exit passes, road tests and contractor passes. Sees the branch analytics.',
+  'finance-officer': 'Handles money: records payments and refunds, gives the cash for an approved Purchase Request (and reviews one first only where that step is switched on).',
   'store-manager': 'Runs the store: parts, prices, stock levels, goods receipts, matching estimate parts and releasing parts. Authorises exit passes for the store team.',
   'store-officer': 'Works in the store: records goods receipts, matches estimate parts to stock, and approves, reserves and releases parts requests.',
   'warranty-hod': 'Heads warranty: registers and verifies warranties, approves warranty claims and manages providers and policies. Authorises exit passes for the warranty team.',
@@ -608,9 +617,12 @@ export const ROLE_DESCRIPTIONS: Record<string, string> = {
  * listed separately on the Roles page and used for the Approvals menu. */
 export const APPROVAL_PERMISSIONS: PermissionKey[] = [
   'workshop.job.supervise', 'workshop.estimate.approve', 'workshop.estimate.final_approve', 'workshop.close.approve', 'workshop.vehicle.release', 'workshop.estimate.revision_approve', 'finance.credit_note.approve', 'workshop.rework.decide', 'store.prs.approve_hod',
-  'store.prs.release', 'procurement.epr.review', 'procurement.epr.approve', 'procurement.epr.disburse', 'warranty.claim.approve', 'security.pass.approve',
+  'store.prs.release', 'procurement.epr.review', 'procurement.epr.approve', 'procurement.epr.override', 'procurement.epr.excess_approve', 'procurement.epr.disburse', 'warranty.claim.approve', 'security.pass.approve',
   'plant.pdi.approve', 'plant.kit.release', 'plant.quality.gate',
 ];
+
+/** Stage 6: who works Purchase Requests and so may open them (never a technician). */
+export const PURCHASE_REQUEST_KEYS: PermissionKey[] = ['procurement.epr.request', 'procurement.epr.disburse', 'procurement.epr.approve', 'procurement.epr.review'];
 
 /** Store pages that show purchase costs and margins (goods receipts, pricing
  * alerts, cost per batch): the Store, Finance, management analytics and

@@ -539,7 +539,8 @@ test('the quality-check email is kept, but sent only through the setting; the on
   assert.match(fn, /const message = customerStatusMessage\(\{ status, priorStatus, rework: isReworkTransition, firstStart, reworkedBefore, internalSteps \}\);/);
   assert.match(fn, /\} else if \(message === 'quality_check'\) \{[\s\S]*?renderCustomerQualityCheckEmail\(shared\)/);
   // Parts arriving: the "work resumed" message only through the same rule.
-  assert.match(read('lib/actions/sourcing.ts'), /customerStatusMessage\(\{[^)]*\}\) === 'work_resumed'/);
+  // Stage 6: the parts rule is shared (lib/job-parts-status.ts), and so is its "work resumed" notice.
+  assert.match(read('lib/job-parts-status.ts'), /customerStatusMessage\(\{[^)]*\}\) !== 'work_resumed'\) return;/);
   // The notices Front Desk can send by hand: no quality check or "checks passed" while the setting is off.
   assert.deepEqual([...JOB_CARD_NOTICES], ['CHECKED_IN', 'IN_PROGRESS', 'CHECKED_OUT', 'CANCELLED', 'CLOSED']);
   assert.deepEqual([...jobCardNoticesFor(false)], [...JOB_CARD_NOTICES]);

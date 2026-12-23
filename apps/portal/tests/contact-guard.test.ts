@@ -52,7 +52,6 @@ const AUTOMATIC: Record<string, string> = {
   recordServicePayment: 'the receipt follows the payment',
   // the owner's own switch for a whole run: private customers are left out unless the MD switched reminders on for them
   runServiceRemindersNow: 'service reminders follow privateReminders for private customers',
-  syncJobCardSourcingStatus: 'the “work resumed” notice when parts arrive, only where the organisation tells customers internal steps',
   decideCreditNote: 'the credit note is emailed when it is decided',
   // Stage 5: a rework's invoice waited for the MD's free-or-charged decision; it is emailed once, when it is first issued.
   decideRework: 'the invoice is emailed when it is first issued, after the rework decision',

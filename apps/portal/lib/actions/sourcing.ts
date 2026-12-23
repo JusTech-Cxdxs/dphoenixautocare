@@ -1,10 +1,9 @@
 'use server';
 
-import { addressee } from '@/lib/addressee';
 import { presentPrivate } from '@/lib/private-customers';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { actorLabel } from '@/lib/assist/rules';
-import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
+import { portalBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
 import { emailColleaguesLater } from '@/lib/workflow-notify';
 
@@ -20,7 +19,7 @@ import { authorize, authorizeOnJobCard, authorizeOnService, branchWithinReach, s
  * Both start only once the deposit has moved the job to IN_PROGRESS.
  */
 
-import { prisma, getAuditActor, type Prisma } from '@ejo/database';
+import { prisma, type Prisma } from '@ejo/database';
 import { clampPaging, type Paging } from '@/lib/list-paging';
 import { assertJobStillOpen } from '@/lib/sourcing-lifecycle';
 import { claimed as claimedOrStale, lockExisting, lockRows, StaleStateError } from '@/lib/integrity';
@@ -32,12 +31,8 @@ import { depositSettingsOfBranch } from '@/lib/customer-approval';
 import { replayQuantityFifo, planQuantityRelease } from '@/lib/inventory/quantity-fifo';
 import { loadQuantityTraces, sourcesForReleases } from '@/lib/inventory/quantity-trace';
 import { requireUser, requireEligibleManager, listEligibleFinanceOfficersForBranch, listEligibleManagersForBranch } from './workshop';
-import { writeAuditLog, getWorkshopOrgContext } from '@/lib/workshop-core';
-import { renderCustomerJobWorkUpdateEmail } from '@/lib/email-templates/customer-job-work-update';
-import { customerLinks } from '@/lib/customer-links-core';
-import { whatsAppToCustomer } from '@/lib/whatsapp/send';
-import { jobRecord, vehicleText } from '@/lib/whatsapp/words';
-import { customerStatusMessage } from '@/lib/workshop/customer-status-messages';
+import { writeAuditLog } from '@/lib/workshop-core';
+import { syncJobPartsStatus } from '@/lib/job-parts-status';
 import { requireStoreStaff, listEligibleStoreOfficersForBranch, listEligibleStoreManagersForBranch } from './store';
 import { sendEmail } from '@/lib/email';
 import { renderPartRequestApprovalNeededEmail, renderPartRequestStatusEmail, PART_REQUEST_STATUS } from '@/lib/email-templates/part-request-status';
@@ -237,6 +232,17 @@ async function signsAgainAsMaster(userId: string, entityType: string, entityId: 
 
 class SourcingActionError extends Error {}
 
+/**
+ * Stage 6: outside purchases are Purchase Requests now, raised from an
+ * approved estimate line on the job's Purchases and costs page and approved
+ * by the MD (lib/actions/purchase-requests.ts). The older multi-step flow
+ * below (technician request, Finance review, Manager approval, Finance pays
+ * out) stays in the code, closed.
+ */
+async function purchaseStepsMoved(where: string): Promise<void> {
+  await refuse('procurement.epr.request', where, 'Purchase Requests are raised and approved on the job card: open the job, then Purchases and costs.');
+}
+
 /** Sourcing starts once the deposit has started work (IN_PROGRESS). Later
  * stages, such as Quality Check, can still need a late part. */
 const SOURCEABLE_STATUSES = ['IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED'] as const;
@@ -333,79 +339,9 @@ export async function getJobCardSourcingNeeds(jobCardId: string) {
   };
 }
 
-/** Only changes JobCard.status when it is IN_PROGRESS or AWAITING_PARTS;
- * never overrides a status that has moved on (e.g. Quality Check). */
+/** Awaiting parts while a parts request is open (the shared rule, lib/job-parts-status.ts). */
 async function syncJobCardSourcingStatus(jobCardId: string): Promise<void> {
-  const jobCard = await prisma.jobCard.findUnique({
-    where: { id: jobCardId },
-    select: {
-      status: true,
-      jobNumber: true,
-      customerId: true,
-      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
-      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
-      department: { select: { name: true } },
-      branch: { select: { businessUnit: { select: { organisation: { select: { customerHearsInternalSteps: true } } } } } },
-    },
-  });
-  if (!jobCard) return;
-  if (jobCard.status !== 'IN_PROGRESS' && jobCard.status !== 'AWAITING_PARTS') return;
-
-  const [outstandingSlips, outstandingRequests] = await Promise.all([
-    prisma.partRequestSlip.count({ where: { jobCardId, status: { notIn: ['RELEASED', 'REJECTED'] } } }),
-    prisma.externalProcurementRequest.count({ where: { jobCardId, status: { notIn: ['DISBURSED', 'REJECTED'] } } }),
-  ]);
-  const hasOutstanding = outstandingSlips > 0 || outstandingRequests > 0;
-
-  const to = hasOutstanding && jobCard.status !== 'AWAITING_PARTS' ? 'AWAITING_PARTS' : !hasOutstanding && jobCard.status === 'AWAITING_PARTS' ? 'IN_PROGRESS' : null;
-  if (!to) return;
-  // Only if the Job Card is still where we read it; a status someone changed
-  // in the meantime wins.
-  const moved = await prisma.jobCard.updateMany({ where: { id: jobCardId, status: jobCard.status }, data: { status: to } });
-  if (moved.count === 0) return;
-  // Logged on the Job Card, attributed to whoever's action caused it.
-  await writeAuditLog({
-    userId: getAuditActor()?.userId ?? null,
-    action: 'job_card.status_updated',
-    entityType: 'JobCard',
-    entityId: jobCardId,
-    metadata: {
-      jobNumber: jobCard.jobNumber,
-      from: jobCard.status,
-      to,
-      automatic: true,
-      reason: to === 'AWAITING_PARTS' ? 'Parts requested and not yet received' : 'All requested parts received',
-    },
-  });
-  // Parts arrived: in this edition nothing goes to the customer (Stage 4:
-  // waiting for parts is an internal step; the customer heard "work started"
-  // once). Only when the organisation tells customers about internal steps
-  // (Organisation.customerHearsInternalSteps, off by default) do they get the
-  // "work resumed" message a manual resume sends, not "work has started" again.
-  const internalSteps = jobCard.branch?.businessUnit.organisation.customerHearsInternalSteps === true;
-  if (customerStatusMessage({ status: to, priorStatus: jobCard.status, rework: false, firstStart: false, reworkedBefore: false, internalSteps }) === 'work_resumed') {
-    try {
-      const orgContext = await getWorkshopOrgContext(jobCard.department?.name);
-      const websiteUrl = websiteBaseUrl();
-      await whatsAppToCustomer({ customerId: jobCard.customerId, key: 'job_work_update', related: { type: 'JobCard', id: jobCardId }, values: { vehicle: vehicleText(jobCard.vehicle), record: jobRecord(jobCard.jobNumber), update: 'the parts we were waiting for have arrived, and work has started again.', link: customerLinks(websiteUrl).jobCard(jobCardId) } });
-      await sendEmail(
-        jobCard.customer.email,
-        `Work on your vehicle has resumed: job card ${jobCard.jobNumber}`,
-        renderCustomerJobWorkUpdateEmail({
-          kind: 'RESUMED',
-          ...(await addressee(jobCard.customer)),
-          jobNumber: jobCard.jobNumber,
-          vehicleDescription: [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
-          dashboardUrl: `${customerLinks(websiteUrl).jobCard(jobCardId)}`,
-          logoUrl: `${websiteUrl}/images/logo/email-logo.png`,
-          companyName: orgContext.companyName,
-          branchName: orgContext.branchName,
-        }),
-      );
-    } catch (err) {
-      logFailure('Failed to send work-resumed email', jobCardId, err);
-    }
-  }
+  await syncJobPartsStatus(jobCardId);
 }
 
 /** getPartRequestSlip: a private customer's contact details and a private vehicle's plate and VIN are blank for a person who may not see them. */
@@ -1496,6 +1432,7 @@ async function requestableExternalLines(db: Pick<typeof prisma, 'estimate' | 'ex
  * Part/Job line, with one reference number, total and approval chain, and
  * moves the Job Card to AWAITING_PARTS. */
 export async function requestExternalProcurementBatch(jobCardId: string): Promise<{ id: string; referenceNumber: string }> {
+  await purchaseStepsMoved('requestExternalProcurementBatch');
   const user = await requireUser();
   await authorizeOnJobCard('sourcing.request', jobCardId, 'requestExternalProcurementBatch');
   const jobCard = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { status: true, branchId: true } });
@@ -1596,6 +1533,7 @@ export async function requestExternalProcurementBatch(jobCardId: string): Promis
 /** Finance adds a supplementary cost (transport, logistics, etc.) as a new
  * line. The technician's lines and estimate are never changed. */
 export async function addExternalProcurementSupplementaryLine(requestId: string, description: string, amount: number): Promise<void> {
+  await purchaseStepsMoved('addExternalProcurementSupplementaryLine');
   const request = await prisma.externalProcurementRequest.findUnique({ where: { id: requestId }, select: { status: true, branchId: true } });
   if (!request) {
     throw new SourcingActionError('Request not found.');
@@ -1624,6 +1562,7 @@ export async function addExternalProcurementSupplementaryLine(requestId: string,
 }
 
 export async function removeExternalProcurementSupplementaryLine(lineId: string): Promise<void> {
+  await purchaseStepsMoved('removeExternalProcurementSupplementaryLine');
   const line = await prisma.externalProcurementSupplementaryLine.findUnique({
     where: { id: lineId },
     select: { requestId: true, description: true, request: { select: { status: true, branchId: true } } },
@@ -1648,6 +1587,7 @@ export async function removeExternalProcurementSupplementaryLine(lineId: string)
 /** Finance corrects one of its supplementary lines while the request is
  * still in Finance review. */
 export async function editExternalProcurementSupplementaryLine(lineId: string, description: string, amount: number): Promise<void> {
+  await purchaseStepsMoved('editExternalProcurementSupplementaryLine');
   const line = await prisma.externalProcurementSupplementaryLine.findUnique({
     where: { id: lineId },
     select: { requestId: true, description: true, amount: true, request: { select: { status: true, branchId: true } } },
@@ -1696,6 +1636,7 @@ export async function getExternalProcurementRequestAuditTrail(requestId: string)
 
 /** Finance passes the request to the Manager. Supplementary lines are optional. */
 export async function sendExternalProcurementToManager(requestId: string): Promise<void> {
+  await purchaseStepsMoved('sendExternalProcurementToManager');
   // Catalogue check first (who may attempt this); branch eligibility and
   // workflow state are checked below.
   await authorize('procurement.epr.review', undefined, 'sendExternalProcurementToManager');
@@ -1791,6 +1732,7 @@ export async function sendExternalProcurementToManager(requestId: string): Promi
 /** A Manager approves the full total (original estimate plus
  * Finance's supplementary lines) before any money moves. */
 export async function approveExternalProcurementRequest(requestId: string, notes?: string): Promise<void> {
+  await purchaseStepsMoved('approveExternalProcurementRequest');
   // Decisions are never taken during an assisted session (the assistant approves nothing).
   await refuseDuringAssist('approveExternalProcurementRequest');
   // Catalogue check first (who may attempt this); branch eligibility and
@@ -1882,6 +1824,7 @@ export async function disburseExternalProcurementRequest(
   requestId: string,
   payment: { paymentMethod: string; paymentReference?: string; disbursementNotes?: string },
 ): Promise<void> {
+  await purchaseStepsMoved('disburseExternalProcurementRequest');
   // Decisions are never taken during an assisted session (the assistant approves nothing).
   await refuseDuringAssist('disburseExternalProcurementRequest');
   // Catalogue check first (who may attempt this); branch eligibility and
@@ -1951,6 +1894,7 @@ export async function disburseExternalProcurementRequest(
 /** Rejects a request in Finance review or awaiting Manager approval, by
  * whoever decides at that stage. Not possible once approved. */
 export async function rejectExternalProcurementRequest(requestId: string, reason: string): Promise<void> {
+  await purchaseStepsMoved('rejectExternalProcurementRequest');
   // Decisions are never taken during an assisted session (the assistant approves nothing).
   await refuseDuringAssist('rejectExternalProcurementRequest');
   const request = await prisma.externalProcurementRequest.findUnique({ where: { id: requestId }, select: { status: true, branchId: true, jobCardId: true, referenceNumber: true, financeReviewedById: true } });
