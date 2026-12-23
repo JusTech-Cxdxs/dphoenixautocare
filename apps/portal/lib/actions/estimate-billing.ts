@@ -9,6 +9,7 @@ import { allows, authorizeOnJobCard, seeJobCard } from '@/lib/authz/server';
 import { warrantyCoverage } from '@/lib/warranty-state';
 import { BILL_TO_LABEL, billingOf, billingSplit, jobCardTotals, JOB_CARD_BILLING_SELECT, type BillTo } from '@/lib/estimate-billing';
 import { moduleIsOn } from '@/lib/modules';
+import { creditedOnJobCard } from '@/lib/invoices';
 
 class BillingError extends Error {}
 
@@ -75,7 +76,8 @@ export async function getJobCardBilling(jobCardId: string) {
     totals,
     settings: { vatEnabled: settings.vatEnabled, vatRate: Number(settings.vatRate), vatNumber: settings.vatNumber ?? null, discountApprovalPercent: settings.discountApprovalPercent ?? null, estimateNeedsMdApproval: Boolean(settings.estimateNeedsMdApproval) },
     netPaid: Math.round(paid * 100) / 100,
-    overpaid: Math.max(0, Math.round((paid - totals.total) * 100) / 100),
+    // Approved credit notes lower what is owed, so they can leave an overpayment too.
+    overpaid: Math.max(0, Math.round((paid - Math.max(0, totals.total - (await creditedOnJobCard(jobCardId)))) * 100) / 100),
     warranties: warranties.map((w: (typeof warranties)[number]) => ({ id: w.id, warrantyNumber: w.warrantyNumber, kind: w.kind, subject: w.subjectDescription, provider: w.provider.name })),
     canEdit: canDecide && !CLOSED.includes(jc.status),
     isClosed: CLOSED.includes(jc.status),

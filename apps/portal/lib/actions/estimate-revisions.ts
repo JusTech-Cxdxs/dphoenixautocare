@@ -259,7 +259,9 @@ export async function keepApprovedLine(revisionId: string, lineItemId: string): 
 
 /**
  * Sends the revision to the MD. When the MD writes it themselves, it is
- * approved in the same step (nobody else approves the MD's work).
+ * approved in the same step (nobody else approves the MD's work). Sending it
+ * again clears the MD's send-back reason from the revision; the reason stays in
+ * the Job Card's history (the "sent back" entry).
  */
 export async function submitEstimateRevision(revisionId: string): Promise<{ mdApproved: boolean }> {
   await refuseDuringAssist('submitEstimateRevision');
@@ -270,8 +272,8 @@ export async function submitEstimateRevision(revisionId: string): Promise<{ mdAp
   const moved = await prisma.estimateRevision.updateMany({
     where: { id: rev.id, status: 'DRAFT' },
     data: isMd
-      ? { status: 'MD_APPROVED', submittedAt: now, submittedById: user.id, mdApprovedAt: now, mdApprovedById: user.id }
-      : { status: 'SUBMITTED', submittedAt: now, submittedById: user.id },
+      ? { status: 'MD_APPROVED', submittedAt: now, submittedById: user.id, mdApprovedAt: now, mdApprovedById: user.id, mdReturnReason: null }
+      : { status: 'SUBMITTED', submittedAt: now, submittedById: user.id, mdReturnReason: null },
   });
   if (moved.count !== 1) throw new RevisionError('This revision was changed by someone else just now. Refresh the page.');
   await writeAuditLog({ userId: user.id, action: isMd ? 'estimate.revision_md_approved' : 'estimate.revision_submitted', entityType: 'JobCard', entityId: job.id, metadata: { revision: rev.number } });

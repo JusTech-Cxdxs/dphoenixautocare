@@ -7,7 +7,7 @@ import { writeAuditLog } from '@/lib/workshop-core';
 import { emailColleaguesLater } from '@/lib/workflow-notify';
 import { requireUser, updateJobCardStatus } from './workshop';
 import {
-  isQcAnswer, mergeQcAnswers, notOkWithoutNote, qcResult, readQcAnswers, readQcFinal,
+  ROAD_TEST_REASON_MIN, isQcAnswer, mergeQcAnswers, notOkWithoutNote, qcResult, readQcAnswers, readQcFinal,
   type QcItemAnswer, type StoredQcAnswers,
 } from '@/lib/workshop/qc-checklist';
 import { inventoryDifferences } from '@/lib/workshop/examination';
@@ -231,10 +231,10 @@ export async function saveQualityCheck(jobCardId: string, raw: unknown): Promise
   const by = p.checkedById ? await prisma.user.findFirst({ where: { id: p.checkedById, organisationId: job.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null }, select: { id: true, fullName: true } }) : null;
   if (!by) throw new QcError('Choose who did the QC from the staff list.');
   if (Number.isNaN(p.roadTestKm) || (p.roadTestKm != null && (p.roadTestKm < 0 || p.roadTestKm > 500))) throw new QcError('Road-test distance: a number of km between 0 and 500.');
-  if (p.roadTestPerformed === null) throw new QcError('Choose whether the road test was performed.');
-  if (p.roadTestPerformed && p.roadTestKm == null) throw new QcError('Enter the actual road-test distance in km.');
-  if (!p.roadTestPerformed && !p.roadTestNotPerformedReason) throw new QcError('Give a reason why the road test was not performed.');
-  if (!p.roadTestPerformed && p.roadTestKm != null) throw new QcError('Do not enter a road-test distance when no road test was performed.');
+  // A check can be saved part-way: the road test not yet answered, or its distance not yet entered, is listed as missing and blocks a pass.
+  // Saying "Not performed" is a statement about the vehicle, so it needs a real reason.
+  if (p.roadTestPerformed === false && (p.roadTestNotPerformedReason ?? '').trim().length < ROAD_TEST_REASON_MIN) throw new QcError(`Give a real reason why the road test was not performed (at least ${ROAD_TEST_REASON_MIN} characters).`);
+  if (p.roadTestPerformed === false && p.roadTestKm != null) throw new QcError('Do not enter a road-test distance when no road test was performed.');
   if (Number.isNaN(p.mileageOut) || (p.mileageOut != null && (p.mileageOut < 0 || p.mileageOut > 3_000_000))) throw new QcError('Mileage out: the odometer reading in km.');
   if (p.mileageOut != null && job.mileageAtCheckIn != null && p.mileageOut < job.mileageAtCheckIn) throw new QcError(`Mileage out cannot be less than the mileage at check-in (${job.mileageAtCheckIn.toLocaleString('en-NG')} km).`);
   const noNote = notOkWithoutNote(p.answers);

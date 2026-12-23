@@ -1,5 +1,6 @@
 'use server';
 
+import { flashPaymentError } from '@/lib/payment-flash';
 import { jobsAssignedOnly } from '@/lib/authz/server';
 import { friendlyError } from '@/lib/errors';
 
@@ -404,7 +405,8 @@ export async function recordPaymentFormAction(formData: FormData) {
     );
   } catch (err) {
     const message = friendlyError(err, 'Could not record payment.', 'workshop-form-handlers');
-    redirect(`/workshop/job-cards/${jobCardId}?paymentError=${encodeURIComponent(message)}#payment-error`);
+    await flashPaymentError(jobCardId, message);
+    redirect(`/workshop/job-cards/${encodeURIComponent(jobCardId)}?paymentError=1#payment-error`);
   }
   revalidatePath(`/workshop/job-cards/${jobCardId}`);
 }

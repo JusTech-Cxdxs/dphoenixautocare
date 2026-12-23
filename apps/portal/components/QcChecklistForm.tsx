@@ -143,7 +143,7 @@ export function QcChecklistForm({ jobCardId, values, staff, photosOn, photoCount
                 {roadTestPerformed === true ? (
                   <div className="max-w-xs"><label htmlFor="qc-road-test" className={label}>Actual road-test distance (km)</label><input id="qc-road-test" inputMode="numeric" value={roadTestKm} onChange={(e) => setRoadTestKm(e.target.value.replace(/[^0-9]/g, ''))} className={input} /></div>
                 ) : roadTestPerformed === false ? (
-                  <div><label htmlFor="qc-road-test-reason" className={label}>Reason road test was not performed (required)</label><textarea id="qc-road-test-reason" value={roadTestNotPerformedReason} onChange={(e) => setRoadTestNotPerformedReason(e.target.value)} maxLength={500} rows={3} className={input} placeholder="Explain why it was not possible or not authorised." /></div>
+                  <div><label htmlFor="qc-road-test-reason" className={label}>Reason road test was not performed (required, at least 10 characters)</label><textarea id="qc-road-test-reason" value={roadTestNotPerformedReason} onChange={(e) => setRoadTestNotPerformedReason(e.target.value)} maxLength={500} rows={3} className={input} placeholder="Explain why it was not possible or not authorised." /></div>
                 ) : <p className="text-xs text-[var(--ejo-text-muted)]">Select one option. The system will not assume a road test took place.</p>}
               </div>
             ) : null}

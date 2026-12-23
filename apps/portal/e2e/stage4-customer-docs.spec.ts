@@ -196,11 +196,17 @@ test('extra work found: a revision with the new line only; the MD approves, then
   await expect(page.getByTestId('revision-return-reason')).toContainText('Please confirm the disc measurements before approval.');
   await page.getByRole('button', { name: 'Send to the MD for approval' }).click();
   await waitOutcome(page, /status=submitted/);
+  // Sent again: the MD's reason no longer shows on the revision (it stays in the Job Card's history).
+  await expect(page.getByTestId('revision-return-reason')).toHaveCount(0);
+  const sentBack = await db().auditLog.findFirstOrThrow({ where: { entityType: 'JobCard', entityId: J.id, action: 'estimate.revision_sent_back' } });
+  expect(JSON.stringify(sentBack.metadata)).toContain('Please confirm the disc measurements before approval.');
 
   await as(page, SOLO_OWNER);
   await open(page, `${J.url}/revisions`);
+  await expect(page.getByTestId('revision-return-reason')).toHaveCount(0);
   await page.getByRole('button', { name: 'Approve the extra work' }).first().click();
   await waitOutcome(page, /status=md-approved/);
+  await expect(page.getByTestId('revision-return-reason')).toHaveCount(0);
 
   await as(page, SOLO_DESK);
   await open(page, `${J.url}/revisions`);
@@ -279,6 +285,10 @@ test('the invoice is issued once; a part-payment gets a receipt; a credit note n
   expect(cn.status).toBe('APPROVED');
   expect(cn.creditNoteNumber).toMatch(/^CN-\d{4}-\d{6}$/);
   await expect(page.getByTestId('credit-notes-total')).toContainText('₦2,500.00');
+  // The MD's own form never says "Send to the MD": it raises the credit note, which is then approved on its row.
+  await page.getByTestId('credit-note-ask-open').click();
+  await expect(page.getByTestId('credit-note-ask').getByRole('button', { name: 'Raise credit note' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send to the MD', exact: true })).toHaveCount(0);
   // The invoice itself never changes.
   expect((await db().invoice.findUniqueOrThrow({ where: { id: inv.id }, select: { total: true } })).total.toString()).toBe(inv.total.toString());
 

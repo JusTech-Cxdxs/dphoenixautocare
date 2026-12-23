@@ -74,6 +74,9 @@ export const QC_FINAL = [
 
 export type QcItemAnswer = { code: string; answer: QcAnswer; note?: string | null };
 
+/** "Not performed" needs a real reason: at least this many characters once trimmed. */
+export const ROAD_TEST_REASON_MIN = 10;
+
 /**
  * Where a QC check stands: every item answered; a Not OK needs a note; the
  * check passes only when nothing is Not OK, both final questions are Yes,
@@ -87,7 +90,7 @@ export function qcResult(answers: readonly QcItemAnswer[], final: Record<string,
   if (mileageOut == null) missing.push('Mileage out');
   if (roadTestPerformed === null) missing.push('Road test (performed or not performed)');
   else if (roadTestPerformed && roadTestKm == null) missing.push('Road-test distance');
-  else if (!roadTestPerformed && !(roadTestNotPerformedReason ?? '').trim()) missing.push('Reason road test was not performed');
+  else if (!roadTestPerformed && (roadTestNotPerformedReason ?? '').trim().length < ROAD_TEST_REASON_MIN) missing.push('Reason road test was not performed');
   const notOk = QC_ITEMS.filter((i) => by.get(i.code)?.answer === 'NOT_OK').map((i) => i.label);
   const finalNo = QC_FINAL.filter((f) => final[f.code] === 'NO').map((f) => f.label);
   const complete = missing.length === 0;
