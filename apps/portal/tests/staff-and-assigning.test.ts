@@ -200,3 +200,17 @@ test('Staff records: its own page, guarded, offered on Workshop and in search on
   assert.match(read('lib/authz/page-areas.ts'), /url: '\/workshop\/staff', needs: \['staff\.records\.manage'\]/);
   assert.match(read('lib/actions/search.ts'), /href: '\/workshop\/staff', needs: \['staff\.records\.manage'\]/);
 });
+
+test('Phase 4, round 2: the Front Desk gives no role wider than Technician, as the main role or under "Also does"', async () => {
+  const { noWiderThanTechnician } = await import('../lib/staff-roles');
+  const { ROLE_GRANTS } = await import('../lib/authz/catalogue');
+  assert.equal(noWiderThanTechnician('technician'), true);
+  for (const slug of ['owner', 'front-desk-admin', 'administrator', 'workshop-manager', 'workshop-supervisor', 'finance-officer', 'executive', 'receptionist', 'branch-administrator']) {
+    assert.equal(noWiderThanTechnician(slug), false, `${slug} is wider than Technician`);
+  }
+  // A role given a permission on the Roles page that Technician lacks becomes wider; Technician given the same is not narrower.
+  const narrow = Object.keys(ROLE_GRANTS).filter((s) => s !== 'technician' && noWiderThanTechnician(s));
+  for (const slug of narrow) assert.equal(noWiderThanTechnician(slug, ['crm.view']), false, `${slug} + crm.view`);
+  assert.equal(noWiderThanTechnician('technician', ['crm.view']), true);
+  for (const slug of narrow) assert.equal(noWiderThanTechnician(slug, ['crm.view'], ['crm.view']), true, `${slug} + crm.view, with Technician given it too`);
+});

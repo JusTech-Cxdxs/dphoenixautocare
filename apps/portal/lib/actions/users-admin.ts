@@ -5,7 +5,7 @@ import { lockRows } from '@/lib/integrity';
 import { isUniqueClashOn, retryOnNumberClash } from '@/lib/integrity-core';
 import { after } from 'next/server';
 import { issueSetPasswordLink, nextEmployeeId, sendStaffAccessEmail, SET_PASSWORD_HOURS } from '@/lib/staff-onboarding';
-import { frontDeskMayGiveRole, loginRoleRefusal, roleRefusal } from '@/lib/staff-roles';
+import { frontDeskMayGiveRole, loginRoleRefusal, roleRefusal, noWiderThanTechnician } from '@/lib/staff-roles';
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@ejo/database';
 import { writeAuditLog } from '@/lib/workshop-core';
@@ -302,9 +302,13 @@ async function createStaff(input: NewStaffInput, mode: 'admin' | 'records'): Pro
     if (r.slug === 'administrator' && !p.isSuperAdmin && !p.roleSlugs.includes('administrator')) throw new Error('Only an Organisation Administrator can give the Administrator role.');
     const refusal = roleRefusal({ ...r, grantedKeys: r.permissions.map((x: { permission: { key: string } }) => x.permission.key) }, { organisationId: branchOrg, extraRoles: await extraRolesOf(branchOrg), by: mode === 'records' ? 'front-desk' : 'md', actorIsOwner: p.roleSlugs.includes('owner'), actorIsPlatform: p.isSuperAdmin, shown: roleShown });
     if (refusal) throw new Error(refusal);
+    if (mode === 'records') {
+      const narrow = await frontDeskRoleRefusal(r, branchOrg, await allows('admin.users.manage'));
+      if (narrow) throw new Error(narrow);
+    }
     roles.push({ id: r.id, name: r.name, slug: r.slug });
   }
-  if (!roles.length && mode === 'records' && (await rolesForRecords(branchOrg)).length) throw new Error('Choose their role from the list.');
+  if (!roles.length && mode === 'records' && (await rolesForRecords(branchOrg, await allows('admin.users.manage'))).length) throw new Error('Choose their role from the list.');
   // From the Front Desk, an invitation without a role chosen: the workshop's Technician role (when switched on), as before.
   if (mode === 'records' && giveLogin && !roles.length) {
     const tech = await workshopStaffRole(branchOrg);
@@ -547,14 +551,34 @@ export type StaffRecordRow = { id: string; employeeId: string | null; fullName: 
  * switched-on roles, never the Owner / MD, Front Desk (Admin) or a role that
  * runs people or roles (lib/staff-roles.ts).
  */
-async function rolesForRecords(organisationId: string | null): Promise<{ id: string; name: string; slug: string }[]> {
+/** What the organisation's Technician role has been given on the Roles page (on top of its defaults). */
+async function technicianGrants(organisationId: string | null): Promise<string[]> {
   if (!organisationId) return [];
-  const [roles, extra] = await Promise.all([
+  const t = await prisma.role.findFirst({ where: { organisationId, slug: 'technician' }, select: { permissions: { select: { permission: { select: { key: true } } } } } });
+  return t?.permissions.map((x: { permission: { key: string } }) => x.permission.key) ?? [];
+}
+
+/**
+ * Phase 4, round 2: someone who does not manage people (the Front Desk) gives no role wider than Technician,
+ * as the main role or under "Also does", with or without a login (lib/staff-roles.ts noWiderThanTechnician).
+ * The refusal for one role, or null.
+ */
+async function frontDeskRoleRefusal(r: { slug: string; name: string; permissions: { permission: { key: string } }[] }, organisationId: string | null, managesPeople: boolean): Promise<string | null> {
+  if (managesPeople) return null;
+  return noWiderThanTechnician(r.slug, r.permissions.map((x) => x.permission.key), await technicianGrants(organisationId)) ? null : `Only the MD gives the ${r.name} role: it can do more than a Technician.`;
+}
+
+async function rolesForRecords(organisationId: string | null, managesPeople = true): Promise<{ id: string; name: string; slug: string }[]> {
+  if (!organisationId) return [];
+  const [roles, extra, techKeys] = await Promise.all([
     prisma.role.findMany({ where: { organisationId, isSuperAdmin: false }, orderBy: { name: 'asc' }, select: { id: true, name: true, slug: true, permissions: { select: { permission: { select: { key: true } } } } } }),
     extraRolesOf(organisationId),
+    technicianGrants(organisationId),
   ]);
   return roles
-    .filter((r: { slug: string; permissions: { permission: { key: string } }[] }) => roleShown(r.slug) && offered(r.slug, extra) && frontDeskMayGiveRole(r.slug, r.permissions.map((x) => x.permission.key)))
+    .filter((r: { slug: string; permissions: { permission: { key: string } }[] }) => roleShown(r.slug) && offered(r.slug, extra) && frontDeskMayGiveRole(r.slug, r.permissions.map((x) => x.permission.key))
+      // The Front Desk is offered only the roles it may give: none wider than Technician.
+      && (managesPeople || noWiderThanTechnician(r.slug, r.permissions.map((x) => x.permission.key), techKeys)))
     .map((r: { id: string; name: string; slug: string }) => ({ id: r.id, name: r.name, slug: r.slug }));
 }
 
@@ -564,6 +588,7 @@ export async function listStaffRecords(q?: string): Promise<{ staff: StaffRecord
   const { organisationId } = await actorOrg();
   const term = q?.trim().slice(0, 80);
   const org = organisationId ?? '__none__';
+  const managesPeople = await allows('admin.users.manage');
   const [users, departments, role, offeredRoles] = await Promise.all([
     prisma.user.findMany({
       where: { organisationId: org, accountType: 'EMPLOYEE', isActive: true, binnedAt: null, erasedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } }, ...(term ? { OR: [{ fullName: { contains: term, mode: 'insensitive' } }, { phone: { contains: term } }, { employeeId: { contains: term, mode: 'insensitive' } }, { employeeProfile: { jobTitle: { contains: term, mode: 'insensitive' } } }] } : {}) },
@@ -573,10 +598,9 @@ export async function listStaffRecords(q?: string): Promise<{ staff: StaffRecord
     }),
     prisma.department.findMany({ where: { isActive: true, branch: { businessUnit: { organisationId: org } } }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
     workshopStaffRole(organisationId),
-    rolesForRecords(organisationId),
+    rolesForRecords(organisationId, managesPeople),
   ]);
   const giveable = new Set(offeredRoles.map((r) => r.id));
-  const managesPeople = await allows('admin.users.manage');
   return {
     managesPeople,
     technicianRole: role?.name ?? null,
@@ -633,6 +657,8 @@ async function setRecordRoles({ p, user }: { p: { userId: string; roleSlugs: str
     const r = await prisma.role.findUnique({ where: { id }, select: { id: true, name: true, slug: true, isSuperAdmin: true, organisationId: true, permissions: { select: { permission: { select: { key: true } } } } } });
     const refusal = roleRefusal(r ? { ...r, grantedKeys: r.permissions.map((x: { permission: { key: string } }) => x.permission.key) } : null, { organisationId: user.organisationId, extraRoles: extra, by: 'front-desk', actorIsOwner: p.roleSlugs.includes('owner'), actorIsPlatform: p.isSuperAdmin, shown: roleShown });
     if (refusal || !r) throw new Error(refusal ?? 'Choose a role from the list.');
+    const narrow = await frontDeskRoleRefusal(r, user.organisationId, await allows('admin.users.manage'));
+    if (narrow) throw new Error(narrow);
     chosen.push({ id: r.id, name: r.name });
   }
   if (!chosen.length) return;

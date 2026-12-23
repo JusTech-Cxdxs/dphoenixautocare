@@ -311,22 +311,40 @@ test('several roles on one person: what the roles allow together; the Front Desk
     await db().userRole.deleteMany({ where: { userId: tech.id, roleId: accounts.id } });
   }
 
-  // The Front Desk adds a staff record that also does a second job: each role is checked on the server.
+  // The Front Desk gives no role wider than Technician, as the main role or under "Also does", with or without a
+  // login (round 2): the form offers Technician alone, and the server refuses a forged wider role.
   await as(page, P4_ADMIN);
   await page.goto('/workshop/staff');
   const add = page.getByTestId('add-staff-record').filter({ visible: true });
   await expect(add.getByRole('button', { name: 'Add the staff record' })).toBeEnabled({ timeout: 30_000 });
-  const also = add.getByTestId('staff-record-also');
-  await expect(also).toBeVisible();
-  // The MD's and the Administrator's roles are never offered.
-  await expect(also.getByText('Owner / MD', { exact: false })).toHaveCount(0);
+  const offered = (await add.getByTestId('staff-record-role').locator('option').allInnerTexts()).map((t) => t.trim()).filter((t) => t && !/^Choose|^No role/.test(t));
+  expect(offered, 'the Front Desk is offered Technician alone').toEqual(['Technician']);
+  await expect(add.getByTestId('staff-record-also')).toHaveCount(0);
   const name = `Twohats Staff ${TAG}`;
   await add.getByLabel('Full name').fill(name);
   await add.getByTestId('staff-record-role').selectOption({ label: 'Technician' });
-  // A forged second role the Front Desk may not give (the MD's) is refused, and nothing is saved.
-  const owner = await db().role.findFirstOrThrow({ where: { organisationId: tech.organisationId!, slug: 'owner' }, select: { id: true } });
-  await add.evaluate((f, id) => { const i = document.createElement('input'); i.type = 'hidden'; i.name = 'roleIds'; i.value = id; (f.querySelector('form') ?? f).appendChild(i); }, owner.id);
-  await add.getByRole('button', { name: 'Add the staff record' }).click();
+  const forge = async (slug: string) => {
+    const role = await db().role.findFirstOrThrow({ where: { organisationId: tech.organisationId!, slug }, select: { id: true, name: true } });
+    await add.evaluate((f, id) => { (f.querySelectorAll('input[data-forged]')).forEach((x) => x.remove()); const i = document.createElement('input'); i.type = 'hidden'; i.name = 'roleIds'; i.value = id; i.dataset.forged = '1'; (f.querySelector('form') ?? f).appendChild(i); }, role.id);
+    await add.getByRole('button', { name: 'Add the staff record' }).click();
+    return role.name;
+  };
+  // The MD's own role, and roles wider than Technician (a manager, finance), without a login: each refused, nothing saved.
+  await forge('owner');
   await expect(add.getByRole('alert')).toContainText('Only the MD gives the Owner / MD role');
+  for (const slug of ['workshop-manager', 'finance-officer', 'executive']) {
+    if (!(await db().role.count({ where: { organisationId: tech.organisationId!, slug } }))) continue;
+    const label = await forge(slug);
+    // Refused: wider than Technician (or, for a role this organisation has not switched on, not in the list at all).
+    await expect(add.getByRole('alert')).toContainText(new RegExp(`Only the MD gives the ${label} role|${label} is switched off|Choose a role from the list`));
+  }
   expect(await db().user.count({ where: { fullName: name } }), 'nothing saved').toBe(0);
+
+  // The MD (who manages people) is offered the other roles under "Also does".
+  await as(page, P4_MD);
+  await page.goto('/workshop/staff');
+  const mdAdd = page.getByTestId('add-staff-record').filter({ visible: true });
+  await expect(mdAdd.getByTestId('staff-record-also')).toBeVisible({ timeout: 30_000 });
+  const mdOffered = (await mdAdd.getByTestId('staff-record-role').locator('option').allInnerTexts()).map((t) => t.trim()).filter((t) => t && !/^Choose|^No role/.test(t));
+  expect(mdOffered.length, `the MD is offered more than Technician (${mdOffered.join(', ')})`).toBeGreaterThan(1);
 });
