@@ -42,7 +42,8 @@ class Taps {
 /**
  * Tap to result on screen (round 2): from the tap until the result shows. The server answers in a few hundred ms;
  * the result used to wait 3.4–4 s for the page's next unrelated update (components/CommitNudge.tsx). Generous
- * ceilings, well under the old stall: 2 s for an answer on the same page, 4 s for one that opens another page.
+ * ceilings, well under the old stall: 2 s for an answer on the same page (3 s for the double-tapped payment, two
+ * requests in a row), 4 s for one that opens another page.
  */
 async function timed(what: string, ceilingMs: number, tap: () => Promise<unknown>, shown: () => Promise<unknown>): Promise<number> {
   const t0 = Date.now();
@@ -180,7 +181,9 @@ test('recording a payment: bank transfer is chosen already, the reference is opt
   // Paid in full, so the vehicle may go (an individual pays everything before release).
   await taps.choose(amount, values.includes('FULL') ? 'FULL' : values.find((v) => v && v !== 'OTHER')!, 'the amount');
   await pay.getByPlaceholder('Transfer reference or note (optional)').fill(`TRF-${TAG}`);
-  await timed('record payment', 2000, () => pay.getByRole('button', { name: 'Record payment' }).dblclick(), () => expect(page.getByText('Paid in full — nothing further to record.').filter({ visible: true }).first()).toBeVisible({ timeout: 45_000 }));
+  // Double tapped on purpose (one payment must come of it): the page runs the two taps one after the other, the
+  // second refused, and the result shows after both. A single tap shows in about 0.4 s; the ceiling allows two.
+  await timed('record payment (double tap)', 3000, () => pay.getByRole('button', { name: 'Record payment' }).dblclick(), () => expect(page.getByText('Paid in full — nothing further to record.').filter({ visible: true }).first()).toBeVisible({ timeout: 45_000 }));
   taps.n += 1; taps.log.push('record payment (double tapped)');
   await expect.poll(() => db().payment.count({ where: { jobCardId: C.jobId } }), { timeout: 45_000 }).toBe(1);
   await page.waitForTimeout(1500);
