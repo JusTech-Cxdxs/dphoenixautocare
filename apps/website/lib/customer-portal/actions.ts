@@ -256,3 +256,34 @@ export async function markAllNoticesRead(): Promise<{ ok: boolean; count: number
   revalidatePath('/customer-portal/dashboard', 'layout');
   return { ok: true, count: own.length };
 }
+
+// ---------------------------------------------------------------- Check-in tick boxes (Phase 3)
+
+/**
+ * The customer ticks one of the check-in boxes on their own Job Card. Only an
+ * unticked box on a Job Card of theirs; anything else is "not found". Recorded
+ * with their name and the time, and in the Job Card's history.
+ */
+export async function tickCheckInBox(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const me = await currentCustomer();
+  if (!me) return SIGNED_OUT;
+  const jobCardId = String(fd.get('jobCardId') ?? '').slice(0, 64);
+  const position = Number(fd.get('position'));
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(jobCardId) || !Number.isInteger(position) || position < 0 || position > 99) return { ok: false, error: 'That box was not found.' };
+  const box = await prisma.jobCardCheckInTick.findFirst({ where: { jobCardId, position, jobCard: { customerId: me.id } }, select: { id: true, text: true, tickedAt: true } });
+  if (!box) return { ok: false, error: 'That box was not found.' };
+  if (box.tickedAt) return done('Already ticked.');
+  const set = await prisma.jobCardCheckInTick.updateMany({
+    where: { id: box.id, tickedAt: null },
+    data: { tickedAt: new Date(), tickedByCustomer: true, tickedById: null, tickedByName: me.fullName.slice(0, 120) },
+  });
+  if (set.count === 1) {
+    const ipAddress = await ip();
+    await writeCustomerAudit({ customerId: me.id, organisationId: me.organisationId, verb: 'check_in_box_ticked', details: { jobCardId, text: box.text }, ipAddress });
+    // The Job Card's own history (the staff portal shows it), as for the customer's other answers.
+    await prisma.auditLog.create({
+      data: { organisationId: me.organisationId, userId: null, action: 'job_card.check_in_box_ticked', entityType: 'JobCard', entityId: jobCardId, metadata: { actor: 'customer', text: box.text }, ipAddress },
+    }).catch((err) => logCustomerError('tickCheckInBox audit', err));
+  }
+  return done('Ticked. Thank you.');
+}

@@ -7,6 +7,7 @@ import { PHOTO_STAGES, photoStageLabel, type PhotoStage } from '@/lib/workshop/p
 import { shrinkPhoto } from '@/lib/workshop/shrink-photo';
 import { CHECK_IN_PHOTO_SLOTS, inventoryItem, photoSlotLabel } from '@/lib/check-in/job-order';
 import { Icon } from '@/components/ui';
+import { PhotoViewer } from '@/components/PhotoViewer';
 
 const when = (d: Date | string) => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' });
 const slotName = (slot: string | null) => (slot ? photoSlotLabel(slot) || inventoryItem(slot)?.label || '' : '');
@@ -81,6 +82,7 @@ export function JobCardPhotos({
   const [stage, setStage] = useState<PhotoStage>(fixedStage ?? (photos.some((p) => p.stage === 'CHECK_IN') ? 'WORK' : 'CHECK_IN'));
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<number | null>(null);
   const [, startTransition] = useTransition();
   const shown = fixedStage ? photos.filter((p) => p.stage === fixedStage) : photos;
   const adding = canAdd && storageReady;
@@ -134,7 +136,7 @@ export function JobCardPhotos({
               const n = photos.filter((p) => p.stage === 'CHECK_IN' && p.slot === s.slot).length;
               return (
                 <li key={s.slot} className="flex items-center justify-between gap-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-2" data-testid={`guided-${s.slot}`} data-done={n > 0 ? 'yes' : 'no'}>
-                  <span className="flex min-w-0 items-center gap-2 text-sm text-[var(--ejo-text)]">
+                  <span className="flex min-w-0 flex-1 items-center gap-2 break-words text-sm text-[var(--ejo-text)]">
                     <span aria-hidden className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${n ? 'bg-[var(--ejo-success)] text-white' : 'border border-[var(--ejo-border)] text-transparent'}`}>✓</span>
                     {s.label}
                     {n ? <span className="sr-only"> (done)</span> : null}
@@ -148,26 +150,25 @@ export function JobCardPhotos({
       ) : null}
 
       {shown.length ? (
-        <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" data-testid="photo-list">
-          {shown.map((p) => {
+        // auto-fill keeps every card wide enough for its caption (never one letter per line in a narrow column).
+        <ul className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2" data-testid="photo-list">
+          {shown.map((p, n) => {
             const name = slotName(p.slot);
             const mayRemove = canAdd && (p.takenById === myUserId || mayRemoveAny);
             return (
-              <li key={p.id} className="overflow-hidden rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)]" data-testid="photo">
-                <a href={`/api/job-cards/${jobCardId}/photos/${p.id}`} target="_blank" rel="noopener noreferrer">
+              <li key={p.id} className="relative min-w-0 overflow-hidden rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)]" data-testid="photo">
+                <button type="button" onClick={() => setViewing(n)} className="block w-full" aria-label={`Open ${name || photoStageLabel(p.stage)} photo full screen`} data-testid="photo-open">
                   {/* eslint-disable-next-line @next/next/no-img-element -- served by the portal's own access-checked route */}
                   <img src={`/api/job-cards/${jobCardId}/photos/${p.id}`} alt={`${name || photoStageLabel(p.stage)} photo`} loading="lazy" className="aspect-[4/3] w-full object-cover" />
-                </a>
-                <div className="flex items-start justify-between gap-1 p-2">
-                  <p className="text-xs leading-snug text-[var(--ejo-text-muted)]">
-                    <span className="font-medium text-[var(--ejo-text)]">{name || photoStageLabel(p.stage)}</span>
-                    <br />{photoStageLabel(p.stage)} · {when(p.takenAt)}
-                    {p.takenBy ? <><br />by {p.takenBy}</> : null}
-                  </p>
-                  {mayRemove ? (
-                    <button type="button" onClick={() => void remove(p.id)} aria-label="Remove photo" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ejo-text-muted)] hover:bg-[var(--ejo-surface)] hover:text-[var(--ejo-error)]"><Icon name="close" size={14} /></button>
-                  ) : null}
-                </div>
+                </button>
+                {mayRemove ? (
+                  <button type="button" onClick={() => void remove(p.id)} aria-label="Remove photo" className="absolute right-1 top-1 flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/75"><Icon name="close" size={14} /></button>
+                ) : null}
+                <p className="break-words p-2 text-xs leading-snug text-[var(--ejo-text-muted)]" data-testid="photo-caption">
+                  <span className="font-medium text-[var(--ejo-text)]">{name || photoStageLabel(p.stage)}</span>
+                  <br />{photoStageLabel(p.stage)} · {when(p.takenAt)}
+                  {p.takenBy ? <><br />by {p.takenBy}</> : null}
+                </p>
               </li>
             );
           })}
@@ -175,6 +176,10 @@ export function JobCardPhotos({
       ) : !guided ? (
         <p className="mt-2 text-sm text-[var(--ejo-text-muted)]">{adding ? 'No photos yet. Take photos at each stage so the vehicle’s condition is on record.' : 'No photos yet.'}</p>
       ) : null}
+      <PhotoViewer
+        photos={shown.map((p) => ({ id: p.id, src: `/api/job-cards/${jobCardId}/photos/${p.id}`, caption: slotName(p.slot) || photoStageLabel(p.stage), detail: `${photoStageLabel(p.stage)} · ${when(p.takenAt)}${p.takenBy ? ` · by ${p.takenBy}` : ''}` }))}
+        index={viewing} onIndex={setViewing} onClose={() => setViewing(null)}
+      />
     </section>
   );
 }

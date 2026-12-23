@@ -53,7 +53,7 @@ export default async function OrganisationCheckPage() {
     <div className="p-4 sm:p-8">
       <PageTitle icon="search">Organisation check</PageTitle>
       <p className="mb-6 mt-1 max-w-2xl text-sm text-[var(--ejo-text-muted)]">Read-only: what is in {check.organisation.name} now. Nothing here changes or deletes anything. Customers, vehicles and job cards are counted only: their details are the business’s, so only rows that are clearly test data (an @e2e.test address, or the word test, demo or e2e in the name; up to 20 of the newest) are listed; an example.com address alone is only counted. “Looks like a test leftover” is a hint only; a clean-up is decided separately.</p>
-      <SubNav tabs={organisationTabs(true)} active="/organisation/check" label="Organisation" />
+      <SubNav tabs={organisationTabs(true, (href) => href !== '/organisation/documents')} active="/organisation/check" label="Organisation" />
 
       <div className="max-w-5xl space-y-6">
         <section className={card} data-testid="check-counts" aria-labelledby="check-counts-title">

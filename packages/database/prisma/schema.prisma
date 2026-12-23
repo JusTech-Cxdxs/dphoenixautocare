@@ -159,6 +159,19 @@ model Organisation {
   // page), blank = the organisation's initials (D'Phoenix Autocare = DPA).
   vehicleNumberSeq    Int     @default(0)
   vehicleNumberPrefix String?
+  // Phase 3: the document settings (Organisation → Documents), the MD's alone.
+  // The Terms and Conditions (an ordered list of points), notes, tagline and
+  // closing message printed on Job Orders, estimates, invoices and receipts,
+  // and the check-in tick boxes ([{ text, required }]). These are the current
+  // wording; every save is also kept as a numbered DocumentSettingsVersion,
+  // and each issued document keeps the version it was issued with.
+  // documentSettingsVersion is the latest version (0 = never saved).
+  documentTerms           String[] @default([])
+  documentNotes           String[] @default([])
+  documentTagline         String?
+  documentClosing         String?
+  checkInChecklist        Json?
+  documentSettingsVersion Int      @default(0)
   // A demonstration organisation: the only kind that gets demo people with
   // sign-ins and demo records (apps/portal/lib/demo). Set by the platform
   // team or `npm run demo:reset`; a real organisation never has it.
@@ -195,6 +208,33 @@ model Organisation {
   plantQaAudits PlantQaAudit[]
   documentLinks DocumentLink[]
   whatsAppMessages WhatsAppMessage[]
+  documentSettingsVersions DocumentSettingsVersion[]
+}
+
+/// Phase 3: one saved version of an organisation's document settings
+/// (Organisation → Documents). Numbered from 1 per organisation, never
+/// changed once written: a document issued with version 2 reprints version 2.
+/// savedById is a plain staff id (the name is kept beside it, as at the time).
+model DocumentSettingsVersion {
+  id             String   @id @default(cuid())
+  organisationId String
+  version        Int
+  terms          String[] @default([])
+  notes          String[] @default([])
+  tagline        String?
+  closing        String?
+  /// [{ text, required }]: the check-in tick boxes as they stood.
+  checklist      Json     @default("[]")
+  /// What this save changed, in words ("Terms and Conditions", "Check-in tick boxes").
+  changed        String?
+  savedById      String
+  savedByName    String
+  savedAt        DateTime @default(now())
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@unique([organisationId, version])
+  @@map("document_settings_versions")
 }
 
 model BusinessUnit {
@@ -1074,6 +1114,7 @@ model JobCard {
   // Stage 2: the check-in Job Order (lights, fuel, inventory, signatures) and the job's photos.
   checkIn        JobCardCheckIn?
   inventoryItems JobCardInventoryItem[]
+  checkInTicks   JobCardCheckInTick[]
   photos         JobCardPhoto[]
   // Stage 3: the examination's findings, the repairs (work photos and old
   // parts), the quality-control checklist and the release.
@@ -1160,6 +1201,12 @@ model Estimate {
   customerApprovalNote      String?
   customerDeclinedAt        DateTime?
   customerDeclineNote       String?
+  // Phase 3: the document settings version whose Terms the estimate was
+  // issued with (set when it is first sent to the customer), and the version
+  // the customer agreed to when they approved it (by link, portal, or a
+  // colleague recording it for them). Null: issued before the Terms existed.
+  termsVersion                 Int?
+  customerApprovedTermsVersion Int?
   createdById String
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
@@ -1392,6 +1439,9 @@ model Payment {
   // The customer's receipt number, RCT-2026-000001, given when a Job Card
   // payment is recorded. Payments recorded before receipts existed have none.
   receiptNumber  String? @unique
+  // Phase 3: the document settings version whose Terms the receipt was issued
+  // with. Null: recorded before the Terms existed (prints none).
+  termsVersion   Int?
 
   jobCard        JobCard?        @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
   vehicleService VehicleService? @relation(fields: [vehicleServiceId], references: [id], onDelete: Cascade)
@@ -1466,6 +1516,9 @@ model Invoice {
   // issued (null = no warranty line). Frozen: changing the setting later does
   // not change an issued invoice.
   warrantyText      String?
+  // Phase 3: the document settings version whose Terms the invoice was issued
+  // with (frozen like everything else on it). Null: issued before the Terms.
+  termsVersion      Int?
   // [{ description, type, quantity, unitOfMeasure, unitPrice, lineDiscount, amount, billTo }]
   lines             Json
   issuedAt          DateTime @default(now())
@@ -5745,10 +5798,39 @@ model JobCardCheckIn {
   completedAt         DateTime?
   completedById       String?
   summarySentAt       DateTime?
+  /// Phase 3: the document settings version (DocumentSettingsVersion) the Job
+  /// Order was issued with, set when it is first saved: its Terms print on it.
+  /// Null for a Job Order saved before the Terms existed (it prints none).
+  termsVersion        Int?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
   @@map("job_card_check_ins")
+}
+
+/// Phase 3: one check-in tick box on a Job Card, with the wording as it stood
+/// at check-in (a later edit of the list never changes it), whether it was
+/// required, and who ticked it and when: a colleague at the counter with the
+/// customer present, or the customer in the client portal.
+model JobCardCheckInTick {
+  id               String    @id @default(cuid())
+  jobCardId        String
+  jobCard          JobCard   @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
+  position         Int
+  text             String
+  required         Boolean   @default(false)
+  /// The document settings version the list came from.
+  version          Int
+  tickedAt         DateTime?
+  /// The colleague who ticked it (a plain staff id); null when the customer did.
+  tickedById       String?
+  /// Who ticked it, as at the time: the colleague's or the customer's name.
+  tickedByName     String?
+  tickedByCustomer Boolean   @default(false)
+  createdAt        DateTime  @default(now())
+
+  @@unique([jobCardId, position])
+  @@map("job_card_check_in_ticks")
 }
 
 /// One item of the vehicle inventory (sections A to D): Present, Missing or

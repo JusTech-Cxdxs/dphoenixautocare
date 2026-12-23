@@ -216,7 +216,8 @@ export function EstimateLineEditor({
             <UnitOfMeasureInput name="unitOfMeasure" defaultValue={unitOfMeasure ?? undefined} placeholder="Unit" />
           )}
         </div>
-        {!isStorePart ? (
+        {/* No price box for someone who may not see money (no money for technicians): the supervisor prices it. */}
+        {!isStorePart && !hidePrice ? (
           <label className="block sm:col-span-2">
             <span className={LABEL}>Unit price (₦)</span>
             <input

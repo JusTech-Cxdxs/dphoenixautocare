@@ -18,7 +18,8 @@ export type CustomerAuditVerb =
   | 'password_changed'
   | 'password_reset_requested'
   | 'password_reset'
-  | 'preferences_updated';
+  | 'preferences_updated'
+  | 'check_in_box_ticked';
 
 export type FieldChanges = Record<string, { from: unknown; to: unknown }>;
 

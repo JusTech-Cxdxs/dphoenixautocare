@@ -5,6 +5,8 @@ import { answerByLink, answerInPortal, answerRevisionInPortal, type AnswerState 
 import { naira } from '@/lib/customer-portal/format';
 import { TAKING_LONG, useSave, type NoAnswer } from '@/components/useSave';
 import { useHydrated } from '@/lib/hooks/use-hydrated';
+import { TermsBlock } from '@/components/customer/TermsBlock';
+import type { DocumentTerms } from '@ejo/utils/document-terms';
 
 /** The request did not reach us: nothing was recorded, so the buttons stay. */
 const notSent = (why: NoAnswer): AnswerState => ({ ok: false, message: why === 'late' ? TAKING_LONG : 'We couldn’t send your answer just now. Please check your connection and try again.' });
@@ -45,7 +47,8 @@ const btn = 'inline-flex min-h-12 items-center justify-center rounded-xl px-5 te
  * customer reads one message, never two, and the answer stays when the
  * page refreshes around it.
  */
-export function EstimateAnswerForm({ token, jobCardId, revisionId, declined, answered = false, className = '', approveLabel = 'Approve the estimate', declineLabel = 'Decline the estimate', mayPay = false, note }: { token?: string; jobCardId?: string; revisionId?: string; declined?: boolean; /** Already approved: nothing to show unless the answer was just given here. */ answered?: boolean; className?: string; approveLabel?: string; declineLabel?: string; /** Show "Approve and pay" (individual customers; never fleet customers, who approve without paying). */ mayPay?: boolean; /** The page's own words, shown until this form has an answer of its own. */ note?: ReactNode }) {
+export function EstimateAnswerForm({ token, jobCardId, revisionId, declined, answered = false, className = '', approveLabel = 'Approve the estimate', declineLabel = 'Decline the estimate', mayPay = false, note, terms }: { token?: string; jobCardId?: string; revisionId?: string; declined?: boolean; /** Already approved: nothing to show unless the answer was just given here. */ answered?: boolean; className?: string; approveLabel?: string; declineLabel?: string; /** Show "Approve and pay" (individual customers; never fleet customers, who approve without paying). */ mayPay?: boolean; /** The page's own words, shown until this form has an answer of its own. */ note?: ReactNode;
+  /** Phase 3: "By approving you agree to our Terms and Conditions", with the Terms (the estimate's version) above the buttons. */ terms?: DocumentTerms | null }) {
   const hydrated = useHydrated();
   const { state, onSubmit, pending, fallback } = useSave<AnswerState>(token ? answerByLink : revisionId ? answerRevisionInPortal : answerInPortal, null, notSent, CHECK);
   const [declining, setDeclining] = useState(false);
@@ -76,6 +79,7 @@ export function EstimateAnswerForm({ token, jobCardId, revisionId, declined, ans
       {note}
       <div className={`space-y-4 ${className}`} data-testid="estimate-answer">
         {state && !state.ok ? <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700">{state.message}</p> : null}
+        {terms ? <TermsBlock terms={terms} agreeLine /> : null}
         {declined ? <p className="text-sm text-[var(--ejo-text-muted,#475569)]">You told us you do not want this work. Changed your mind? You can still approve it below.</p> : null}
         {!declining ? (
           <div className={`grid gap-3 ${mayPay && !revisionId ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>

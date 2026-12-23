@@ -155,6 +155,7 @@ export const CUSTOMER_ACTION_LABEL: Record<string, string> = {
   'customer.password_reset_requested': 'Asked for a password reset link',
   'customer.password_reset': 'Set a new password',
   'customer.preferences_updated': 'Changed their notification preferences',
+  'customer.check_in_box_ticked': 'Ticked a check-in box in the client portal',
 };
 
 export function customerActionLabel(action: string): string {

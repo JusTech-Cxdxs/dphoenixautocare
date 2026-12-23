@@ -1,6 +1,6 @@
 import { Document, Page, Text, View, Image, StyleSheet } from '@react-pdf/renderer';
-import { PLATFORM } from '../brand';
 import { PDF_FONT, registerPdfFonts } from './fonts';
+import { PdfDocumentFoot, PdfLetterheadBlock } from './document-parts';
 import type { ReceiptPdfProps } from './document-types';
 export type { ReceiptPdfProps } from './document-types';
 
@@ -59,7 +59,6 @@ export function ReceiptPdf(props: ReceiptPdfProps) {
   const nameWords = organisation.name.trim().split(/\s+/);
   const wordmarkTop = nameWords[0] ?? organisation.name;
   const wordmarkBottom = nameWords.slice(1).join(' ');
-  const registrationLine = [organisation.poBox ? `P.O. Box ${organisation.poBox}` : null, organisation.rcNumber ? `RC Number: ${organisation.rcNumber}` : null].filter(Boolean).join('   ·   ');
 
   return (
     <Document>
@@ -86,21 +85,9 @@ export function ReceiptPdf(props: ReceiptPdfProps) {
           </View>
         </View>
 
-        <View style={styles.ruleThick}>
-          {organisation.legalName ? <Text style={styles.legalName}>{organisation.legalName}</Text> : null}
-          {organisation.hqAddress ? <Text style={styles.smallMuted}>{organisation.hqAddress}</Text> : null}
-          {registrationLine ? <Text style={styles.smallMuted}>{registrationLine}</Text> : null}
-          {organisation.hotlines.length > 0 ? <Text style={styles.smallMuted}>Phone: {organisation.hotlines.join('  |  ')}</Text> : null}
-          {organisation.email ? <Text style={styles.smallMuted}>Email: {organisation.email}</Text> : null}
-        </View>
+        {/* One block: the registered business beside this workshop (nothing printed twice). */}
 
-        <View style={styles.ruleThin}>
-          <Text style={styles.eyebrow}>BRANCH</Text>
-          <Text style={styles.legalName}>{branch.name}</Text>
-          {branch.address ? <Text style={styles.smallMuted}>{branch.address}</Text> : null}
-          {branch.hotlines.length > 0 ? <Text style={styles.smallMuted}>Phone: {branch.hotlines.join('  |  ')}</Text> : null}
-          {branch.email ? <Text style={styles.smallMuted}>Email: {branch.email}</Text> : null}
-        </View>
+        <PdfLetterheadBlock organisation={organisation} branch={branch} />
 
         <View style={styles.fieldGrid}>
           <View style={styles.field}>
@@ -166,13 +153,8 @@ export function ReceiptPdf(props: ReceiptPdfProps) {
           <Text style={styles.status}>{props.statusLabel}</Text>
         </View>
 
-        <Text style={styles.closing}>{props.closing}</Text>
-        <View style={styles.closingRule} />
-
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>{organisation.legalName ?? organisation.name}{organisation.hqAddress ? ` · ${organisation.hqAddress}` : ''}</Text>
-          <Text style={styles.footerCredit}>{PLATFORM.poweredBy}</Text>
-        </View>
+        {/* Phase 3: the Terms of the version this receipt was issued with; the MD's closing message, else the usual thank-you. */}
+        <PdfDocumentFoot organisation={organisation} terms={props.terms} closing={props.closing} />
       </Page>
     </Document>
   );

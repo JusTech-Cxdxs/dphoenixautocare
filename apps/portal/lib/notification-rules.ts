@@ -48,7 +48,7 @@ export const ALL_ACTIVITY_ROLES = ['administrator'];
 // routine sign-ins and password activity by customers on their own portal.
 export const HIDDEN_ACTIONS = [
   'security.email_sent', 'security.email_failed', 'appointment.reminder_sent', 'system.job_run',
-  'customer.signed_in', 'customer.password_reset_requested', 'customer.password_reset', 'customer.password_changed', 'customer.preferences_updated',
+  'customer.signed_in', 'customer.password_reset_requested', 'customer.password_reset', 'customer.password_changed', 'customer.preferences_updated', 'customer.check_in_box_ticked',
   // Personal: a person's own reminders and work mailbox (kept in Audit Logs, never news for colleagues).
   'reminder.sent', 'reminder.created', 'reminder.changed', 'reminder.snoozed', 'reminder.done', 'reminder.cancelled', 'reminder.delegate_granted', 'reminder.delegate_withdrawn',
   'mailbox.connected', 'mailbox.reconnected', 'mailbox.disconnected', 'mailbox.ai_consent_given', 'mailbox.ai_consent_declined', 'mailbox.ai_consent_withdrawn',

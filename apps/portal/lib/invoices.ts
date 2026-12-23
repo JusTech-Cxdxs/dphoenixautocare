@@ -19,6 +19,7 @@ import { customerLinks } from '@/lib/customer-links-core';
 import { logFailure } from '@/lib/log';
 import { whatsAppInvoice } from '@/lib/whatsapp/documents';
 import { invoiceMoney } from '@/lib/receipt-money';
+import { currentTermsVersion, termsForVersion } from '@/lib/document-terms';
 
 /**
  * Invoices (server only, not a server action: the guarded actions are in
@@ -102,6 +103,8 @@ export async function ensureInvoice(jobCardId: string, issuedById: string): Prom
           dueDate,
           // The warranty wording is frozen at issue: an issued invoice is locked.
           warrantyText: warrantyLineOf(settings),
+          // Phase 3: the Terms in force now are the invoice's for good (a reprint shows this version).
+          termsVersion: await currentTermsVersion(jc.branch.businessUnit.organisationId, tx),
           issuedById,
         },
         select: { id: true, invoiceNumber: true },
@@ -145,6 +148,8 @@ async function dueDateIfOnCredit(invoiceId: string): Promise<void> {
 export const INVOICE_DOCUMENT_SELECT = {
   id: true, invoiceNumber: true, issuedAt: true, dueDate: true, subtotal: true, lineDiscounts: true, discountAmount: true, discountReason: true,
   vatRate: true, vatAmount: true, vatNumber: true, total: true, amountPaidAtIssue: true, lines: true, warrantyText: true,
+  // Phase 3: the Terms of the version the invoice was issued with (lib/document-terms).
+  organisationId: true, termsVersion: true,
   issuedBy: { select: { fullName: true } },
   jobCard: {
     select: {
@@ -205,6 +210,7 @@ export async function invoicePdfBuffer(inv: InvoiceDocument): Promise<Buffer> {
     figures: inv,
     amountPaid: paidTowards(inv),
     credits: inv.creditNotes.map((c) => ({ number: c.creditNoteNumber ?? 'pending', amount: Number(c.amount) })),
+    terms: await termsForVersion(inv.organisationId, inv.termsVersion),
     warrantyText: inv.warrantyText,
   })));
 }
@@ -254,6 +260,7 @@ export async function sendInvoiceEmail(invoiceId: string): Promise<boolean> {
         logoUrl: `${websiteUrl}/images/logo/email-logo.png`,
         companyName: inv.organisation.name,
         branchName: inv.branch.name,
+        terms: await termsForVersion(inv.organisationId, inv.termsVersion),
       }),
       attachments,
     );

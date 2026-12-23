@@ -6,6 +6,8 @@ import { requireCustomer } from '@/lib/customer-portal/session';
 import { fmtDate, naira, num } from '@/lib/customer-portal/format';
 import { BackLink } from '@/components/customer/ui';
 import { PrintButton } from '@/components/customer/PrintButton';
+import { TermsBlock } from '@/components/customer/TermsBlock';
+import { termsForVersion } from '@/lib/document-terms';
 
 export const metadata = { title: 'Invoice' };
 
@@ -30,7 +32,7 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
     where: { jobCardId: id, customerId: me.id, organisationId: me.organisationId, jobCard: { customerId: me.id } },
     select: {
       invoiceNumber: true, issuedAt: true, dueDate: true, subtotal: true, lineDiscounts: true, discountAmount: true, discountReason: true,
-      vatRate: true, vatAmount: true, vatNumber: true, total: true, lines: true, warrantyText: true,
+      vatRate: true, vatAmount: true, vatNumber: true, total: true, lines: true, warrantyText: true, termsVersion: true,
       organisation: { select: { name: true, legalName: true, hqAddress: true, rcNumber: true, hotlines: true, email: true } },
       // Stage 4: approved credit notes lower what is owed (the invoice itself never changes).
       creditNotes: { where: { status: 'APPROVED' }, orderBy: { decidedAt: 'asc' }, select: { creditNoteNumber: true, amount: true } },
@@ -130,6 +132,9 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
         ) : null}
 
         {warranty ? <p className="mt-4 text-xs text-[#475569]" data-testid="invoice-warranty">{warranty}</p> : null}
+
+        {/* Phase 3: the Terms of the version the invoice was issued with. */}
+        <TermsBlock paper agreeLine terms={await termsForVersion(me.organisationId, inv.termsVersion)} />
 
         <footer className="mt-8 text-center">
           <p className="font-bold text-[#0A1628]">Thank you for choosing {inv.organisation.name}.</p>

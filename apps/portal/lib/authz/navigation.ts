@@ -82,6 +82,8 @@ export function navigationFor(p: Principal, view: BranchView = {}): NavItem[] {
     if (m.key === 'branches' && !featureOn('multiBranch')) continue;
     if (EVERYONE.has(m.key)) { out.push({ key: m.key, name: m.name, href: m.href, status: m.status }); continue; }
     const needs = MODULE_NEEDS[m.key];
+    // Phase 3: the Administrator reads Organisation → Documents (the Terms and the check-in tick boxes) without the organisation profile.
+    if (m.key === 'organisation' && !(needs ?? []).some(can) && can('documents.settings.view')) { out.push({ key: m.key, name: m.name, href: '/organisation/documents', status: m.status }); continue; }
     // A person who works only their own jobs (a technician, a supervisor) has no Workshop to browse: the menu reads "My jobs" and opens them.
     const ownJobsOnly = m.key === 'workshop' && scopeFor(p, 'workshop.job_card.view') === 'ASSIGNED' && !p.isSuperAdmin;
     if ((!needs || needs.some(can)) && hosted(m.key, needs)) out.push(ownJobsOnly

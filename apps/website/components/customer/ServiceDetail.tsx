@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { ServiceItem } from '@/lib/customer-portal/data';
 import { fmtDate, fmtDateTime, itemKindLabel, naira, COLLECTION_FRIENDLY_NOTICE_DAYS } from '@/lib/customer-portal/format';
 import { EstimateAnswerForm } from '@/components/EstimateAnswerForm';
+import type { DocumentTerms } from '@ejo/utils/document-terms';
 import { Badge, BackLink, Card, KeyValue, Notice, SectionTitle, Stepper, Timeline, type TimelineEntry } from './ui';
 import { PayHow, bankUsable, type BankDetails } from './PayHow';
 import { Meter } from './Charts';
@@ -63,8 +64,10 @@ function inTimeOrder(e: TimelineEntry[]): TimelineEntry[] {
  * the estimate (once sent to the customer), payments and balance, how to
  * pay, collection details and who to call.
  */
-export function ServiceDetail({ item, complaints, lines, branch, mileage, warranties, mayPay = false }: {
+export function ServiceDetail({ item, complaints, lines, branch, mileage, warranties, mayPay = false, terms = null }: {
   item: ServiceItem;
+  /** Phase 3: the Terms the customer agrees to by approving the estimate (its version). */
+  terms?: DocumentTerms | null;
   /** "Approve and pay" for individual customers (fleet customers approve without paying). */
   mayPay?: boolean;
   complaints: string[];
@@ -113,7 +116,7 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
       {item.awaitingApproval && item.kind === 'jc' ? (
         <Notice tone="attention" icon="receipt">
           <EstimateAnswerForm
-            jobCardId={item.id} declined={Boolean(item.answer?.declinedAt)} answered={Boolean(item.answer?.approvedAt)} mayPay={mayPay} className="mt-4"
+            jobCardId={item.id} declined={Boolean(item.answer?.declinedAt)} answered={Boolean(item.answer?.approvedAt)} mayPay={mayPay} className="mt-4" terms={terms}
             note={item.answer?.approvedAt ? (
               <><strong>Thank you — you approved the estimate on {fmtDate(item.answer.approvedAt)}.</strong> Work starts as soon as the deposit of <strong>{naira(m.depositDue ?? 0)}</strong> ({m.depositPercent}% of the estimate) is received. {bankUsable(branch?.bank) ? 'Details on how to pay are below.' : `Please ${callBranch} for how to pay it.`}</>
             ) : (

@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { CUSTOMER, SUPERMANAGER } from './people';
 import { as, open, expectHealthy, noSidewaysScroll } from './helpers';
 import { db, freshVehicle } from './db';
-import { addLine, assignTechnician, card, expectEstimateTotal, jcForm, managerApprovesEstimate, notifyCustomer, openJobCard, recordPayment, showOpenJobCardForm, submitEstimate, supervisorApproves, supervisorApprovesEstimate, technicianAccepts } from './workflows';
+import { addLine, assignTechnician, card, expectEstimateTotal, jcForm, managerApprovesEstimate, notifyCustomer, openJobCard, recordPayment, showOpenJobCardForm, submitEstimate, supervisorApproves, supervisorApprovesEstimate, technicianAccepts, priceLine } from './workflows';
 import { EXTERNAL_PROCUREMENT_ENABLED, INVENTORY_ENABLED, WARRANTY_ENABLED } from './edition';
 
 /**
@@ -123,9 +123,11 @@ test('estimate on a phone: lines are added on the phone and each line reads with
 
   await as(page, 'technician');
   await open(page, S.url);
-  await addLine(page, { type: 'EXTERNAL_PART', description: 'Differential overhaul at the outside machine shop, including new bearings and seals', price: 1215000, qty: 2 });
+  // No money for technicians: they give the description and the quantity; the supervisor prices it.
+  await addLine(page, { type: 'EXTERNAL_PART', description: 'Differential overhaul at the outside machine shop, including new bearings and seals', qty: 2 });
   await as(page, SUPERMANAGER);
   await open(page, S.url);
+  if ((await page.getByTestId('estimate-editor').count()) > 0) await priceLine(page, 'Differential overhaul at the outside machine shop, including new bearings and seals', 1215000);
   await addLine(page, { type: 'LABOUR', description: 'Labour', price: 80000 });
   await addLine(page, { type: 'SUNDRY', description: 'Sundry', price: 7000 });
   // A quantity with decimals, typed on the phone's decimal keypad: 4.5 × ₦3,500 = ₦15,750.

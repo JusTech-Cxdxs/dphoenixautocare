@@ -15,6 +15,7 @@ import { formatDateTime } from '@/lib/utils/format-date';
 import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT, receiptMoney } from '@/lib/receipt-money';
 import { maskPrivate } from '@/lib/private-mask';
 import { documentPdfFileName, type DocumentKind } from '@/lib/document-links-core';
+import { termsForVersion } from '@/lib/document-terms';
 
 /**
  * The customer documents as PDFs (server only, not a server action: no
@@ -53,7 +54,7 @@ const ESTIMATE_PDF_SELECT = {
   },
   estimate: {
     select: {
-      status: true, discountAmount: true, vatRate: true, customerApprovedAt: true,
+      status: true, discountAmount: true, vatRate: true, customerApprovedAt: true, termsVersion: true,
       revisions: { select: { status: true, customerNotifiedAt: true, removals: true, _count: { select: { lines: true } } } },
       lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true, section: true, coveringWarranty: { select: { warrantyNumber: true } } } },
     },
@@ -105,6 +106,8 @@ export async function estimatePdfFor(jobCardId: string, organisationId?: string,
         takenOffIfApproved: waiting ? revisionRemovals(waiting.removals).map((x) => x.description) : [],
       },
       owed,
+      // Phase 3: the Terms of the version it was issued with (none for an estimate sent before the Terms existed).
+      terms: await termsForVersion(jc.branch.businessUnit.organisationId, jc.estimate.termsVersion),
     })),
   );
   return { pdf, fileName: documentPdfFileName('ESTIMATE', jc.jobNumber), number: jc.jobNumber };
@@ -128,7 +131,7 @@ export async function receiptPdfFor(paymentId: string, organisationId?: string, 
   const p = maskPrivate(await prisma.payment.findUnique({
     where: { id: paymentId },
     select: {
-      receiptNumber: true, amount: true, method: true, notes: true, recordedAt: true,
+      receiptNumber: true, amount: true, method: true, notes: true, recordedAt: true, termsVersion: true,
       recordedBy: { select: { fullName: true } },
       jobCard: {
         select: {
@@ -166,6 +169,7 @@ export async function receiptPdfFor(paymentId: string, organisationId?: string, 
       totalLabel: m.totalLabel,
       credits: m.credits,
       paidToDate: m.paidToDate,
+      terms: await termsForVersion(jc.branch.businessUnit.organisationId, p.termsVersion),
     })),
   );
   return { pdf, fileName: documentPdfFileName('RECEIPT', p.receiptNumber), number: p.receiptNumber };

@@ -24,6 +24,7 @@ import { whatsAppToCustomer, customerWhatsAppRefusal } from '@/lib/whatsapp/send
 import { whatsAppEstimate } from '@/lib/whatsapp/documents';
 import { jobRecord, vehicleText } from '@/lib/whatsapp/words';
 import { requireUser, currentUserIsMasterAdmin } from './workshop';
+import { agreedTermsVersion } from '@/lib/document-terms';
 
 /**
  * The customer's answer to a Job Card estimate, taken by staff: "Customer
@@ -98,6 +99,8 @@ export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith
   const extra = note?.replace(/\r\n?/g, '\n').trim().slice(0, 500) || null;
   const estimateId = jc.estimate.id;
 
+  // Phase 3: the record notes the Terms version the customer agreed to (the estimate's, else the one in force).
+  const termsVersion = await agreedTermsVersion(estimateId);
   const { workStarted, firstStart, repeat } = await prisma.$transaction(async (tx) => {
     // Under the Job Card's lock, like a payment: the deposit and the answer are decided together.
     await lockExisting(tx, 'jobCard', [jobCardId], 'This Job Card no longer exists — refresh the page.');
@@ -106,7 +109,7 @@ export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith
     const won = await tx.estimate.updateMany({
       where: { id: estimateId, status: 'MANAGER_APPROVED', customerApprovedAt: null },
       data: {
-        customerApprovedAt: new Date(), customerApprovedVia: via, customerApprovedByStaffId: user.id,
+        customerApprovedAt: new Date(), customerApprovedVia: via, customerApprovedByStaffId: user.id, customerApprovedTermsVersion: termsVersion,
         customerApprovalNote: [`Spoke with ${who}.`, extra].filter(Boolean).join(' '),
         customerDeclinedAt: null, customerDeclineNote: null,
       },
@@ -126,7 +129,7 @@ export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith
   });
   if (repeat) return { workStarted };
 
-  await writeAuditLog({ userId: user.id, action: 'estimate.customer_approved', entityType: 'JobCard', entityId: jobCardId, metadata: { via, spokeWith: who, note: extra ?? undefined, workStarted } });
+  await writeAuditLog({ userId: user.id, action: 'estimate.customer_approved', entityType: 'JobCard', entityId: jobCardId, metadata: { via, spokeWith: who, note: extra ?? undefined, workStarted, termsVersion: termsVersion ?? undefined } });
   if (workStarted) await writeAuditLog({ userId: user.id, action: 'job_card.status_updated', entityType: 'JobCard', entityId: jobCardId, metadata: { from: 'AWAITING_CUSTOMER_APPROVAL', to: 'IN_PROGRESS', reason: `The customer approved ${how}` } });
   // The work started at once: the customer hears it, as when a colleague starts it.
   if (firstStart) tellCustomerWorkStartedLater(jobCardId);

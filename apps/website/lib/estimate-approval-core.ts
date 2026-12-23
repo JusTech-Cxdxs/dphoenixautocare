@@ -11,6 +11,8 @@ import { naira } from '@/lib/customer-portal/format';
 import { whatsAppToStaff } from '@/lib/whatsapp';
 import { tellCustomerWorkStarted } from '@/lib/work-started';
 import type { EstimateAnswer, PayDetails } from '@/lib/estimate-answer-words';
+import { estimateTerms } from './document-terms';
+import type { DocumentTerms } from '@ejo/utils/document-terms';
 
 /**
  * The customer's own answer to a Job Card estimate, from the customer
@@ -91,7 +93,7 @@ export function awaitingAnswer(jc: Pick<JobRow, 'status' | 'estimate'>): boolean
 }
 
 export type LinkView =
-  | { state: 'open' | 'answered'; organisationName: string; branchName: string; jobNumber: string; vehicle: string; plate: string | null; figures: ReturnType<typeof estimateFigures>; /** Fleet (company) customers approve without paying: no "Approve and pay". */ mayPay: boolean }
+  | { state: 'open' | 'answered'; organisationName: string; branchName: string; jobNumber: string; vehicle: string; plate: string | null; figures: ReturnType<typeof estimateFigures>; /** Fleet (company) customers approve without paying: no "Approve and pay". */ mayPay: boolean; /** Phase 3: the Terms the customer agrees to by approving. */ terms: DocumentTerms | null }
   | { state: Exclude<Exclude<AnswerOutcome, { ok: true }>['reason'], 'answered'>; answered?: { answer: 'approved' | 'declined'; at: Date } };
 
 /**
@@ -122,6 +124,7 @@ export async function viewApprovalLink(token: string, now = new Date()): Promise
     plate: jc.vehicle.plateNumber ?? jc.vehicle.workshopNumber,
     figures: estimateFigures(jc),
     mayPay: mayPayFirst(jc),
+    terms: jc.estimate ? await estimateTerms(jc.estimate.id) : null,
   };
 }
 
@@ -199,9 +202,11 @@ export async function recordEstimateAnswer(o: { via: AnswerVia; answer: Estimate
       if (jc.estimate!.customerApprovedAt) throw new Refused('answered');
       const estimateId = jc.estimate!.id;
       if (o.answer === 'approve') {
+        // Phase 3: the approval notes the Terms version the customer agreed to (shown on the approval screen).
+        const agreed = (await estimateTerms(estimateId, tx))?.version ?? null;
         const set = await tx.estimate.updateMany({
           where: { id: estimateId, status: 'MANAGER_APPROVED', customerApprovedAt: null },
-          data: { customerApprovedAt: now, customerApprovedVia: o.via, customerApprovedByStaffId: null, customerApprovalNote: o.note, customerDeclinedAt: null, customerDeclineNote: null },
+          data: { customerApprovedAt: now, customerApprovedVia: o.via, customerApprovedByStaffId: null, customerApprovalNote: o.note, customerDeclinedAt: null, customerDeclineNote: null, customerApprovedTermsVersion: agreed },
         });
         if (set.count !== 1) throw new Refused('answered');
       } else {

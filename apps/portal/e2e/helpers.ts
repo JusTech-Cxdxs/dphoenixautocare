@@ -283,3 +283,22 @@ export async function noSidewaysScroll(page: Page, url = page.url()) {
   const { scroll, inner } = size;
   expect(scroll, `${url}: page scrolls sideways (${scroll} > ${inner})`).toBeLessThanOrEqual(inner + 1);
 }
+
+/**
+ * Scrolled to the end of the page, the controls the floating assistant launcher (bottom right) lies over: none
+ * expected, as the page keeps room for it below its last control. Each is named with its text or label.
+ */
+export async function underLauncher(page: Page): Promise<string[]> {
+  await expect(page.locator('[data-enyo-launcher]')).toBeVisible();
+  return page.evaluate(async () => {
+    const main = document.getElementById('main');
+    if (main) main.scrollTop = main.scrollHeight;
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const l = document.querySelector('[data-enyo-launcher]')!.getBoundingClientRect();
+    return [...(main ?? document.body).querySelectorAll<HTMLElement>('button, a[href], input:not([type=hidden]), select, textarea')]
+      .filter((el) => !el.closest('[data-enyo-launcher]'))
+      .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 && r.left < l.right && r.right > l.left && r.top < l.bottom && r.bottom > l.top; })
+      .map((el) => (el.getAttribute('aria-label') || el.textContent || el.getAttribute('name') || el.tagName).trim().slice(0, 60));
+  });
+}

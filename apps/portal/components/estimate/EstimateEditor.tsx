@@ -76,7 +76,8 @@ const typedQuantity = (text: string): string => {
 const FIELD = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 text-base text-[var(--ejo-text)] placeholder:text-[var(--ejo-text-muted)] focus:border-[var(--ejo-primary)] focus:outline-none disabled:opacity-60 min-h-12 @[38rem]:min-h-10 @[38rem]:px-2 @[38rem]:text-sm';
 const LABEL = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)] @[38rem]:sr-only';
 // The table's columns (description, type, quantity, unit, unit price, line total, remove): tighter in a narrow box, roomier in a wide one.
-const COLUMNS_NO_MONEY = '@[38rem]:grid-cols-[minmax(0,1fr)_6.25rem_3.5rem_4.5rem_6rem_2rem] @[60rem]:grid-cols-[minmax(0,1fr)_8.5rem_4rem_5.5rem_6.5rem_2rem]';
+// Without money (a technician): no price column at all; the supervisor prices the lines.
+const COLUMNS_NO_MONEY = '@[38rem]:grid-cols-[minmax(0,1fr)_6.25rem_3.5rem_4.5rem_2rem] @[60rem]:grid-cols-[minmax(0,1fr)_8.5rem_4rem_5.5rem_2rem]';
 const COLUMNS = '@[38rem]:grid-cols-[minmax(0,1fr)_6.25rem_3.5rem_4.5rem_6rem_6.5rem_2rem] @[60rem]:grid-cols-[minmax(0,1fr)_8.5rem_4rem_5.5rem_6.5rem_6.75rem_2rem]';
 
 export function EstimateEditor({
@@ -99,8 +100,8 @@ export function EstimateEditor({
   suggestions?: string[];
   /**
    * Someone who may not see money (workshop.job_card.money): no line totals, subtotals, discount, VAT or total, and a saved
-   * price is never shown back. They may still type a price on the lines they may price; a price box left empty on a
-   * saved line means "keep it" (the server does that, saveEstimate).
+   * price is never shown back. No price box either (no money for technicians): the supervisor prices the lines, and a
+   * saved line keeps its price (the server does that, saveEstimate, and refuses a price from them).
    */
   hideMoney?: boolean;
 }) {
@@ -221,7 +222,7 @@ export function EstimateEditor({
     const pasted = parsePastedLines(text);
     if (pasted.length === 0) return;
     e.preventDefault();
-    const fresh: Row[] = pasted.map((l) => ({ ...blankRow(), type: l.type, description: l.description, quantity: String(l.quantity), price: l.unitPrice === null ? '' : String(l.unitPrice) }));
+    const fresh: Row[] = pasted.map((l) => ({ ...blankRow(), type: l.type, description: l.description, quantity: String(l.quantity), price: hideMoney || l.unitPrice === null ? '' : String(l.unitPrice) }));
     setItems((is) => {
       const at = is.findIndex((it) => it.key === row.key);
       const replace = !row.description.trim() && !row.price.trim();
@@ -314,7 +315,7 @@ export function EstimateEditor({
 
       <div ref={list} className="mt-4" role="group" aria-label="Estimate lines">
         <div className={`hidden gap-2 border-b border-[var(--ejo-border)] pb-2 text-left text-xs font-medium text-[var(--ejo-text-muted)] @[38rem]:grid ${hideMoney ? COLUMNS_NO_MONEY : COLUMNS}`} aria-hidden="true">
-          <span>Description</span><span>Type</span><span className="text-right">Quantity</span><span>Unit</span><span className="text-right">Unit price</span>{hideMoney ? null : <span className="text-right">Line total</span>}<span />
+          <span>Description</span><span>Type</span><span className="text-right">Quantity</span><span>Unit</span>{hideMoney ? null : <><span className="text-right">Unit price</span><span className="text-right">Line total</span></>}<span />
         </div>
         {rows.length === 0 ? <p className="py-3 text-sm text-[var(--ejo-text-muted)]">No estimate lines yet.</p> : null}
         {items.map((it) => {
@@ -387,10 +388,12 @@ export function EstimateEditor({
                 {/* Suggestions (pcs, litre, set…); any other word is fine, and none is needed. */}
                 <input id={`u-${r.key}`} aria-label={`Line ${n} unit`} data-field="unit" list="estimate-unit-suggestions" autoComplete="off" value={r.unit} disabled={r.locked} maxLength={MAX_UNIT} placeholder="pcs" onChange={(e) => change(r.key, { unit: e.target.value })} onKeyDown={(e) => onEnter(e, r)} className={FIELD} />
               </div>
-              <div className="min-w-0">
-                <label htmlFor={`p-${r.key}`} className={LABEL}>Unit price (₦)</label>
-                <input id={`p-${r.key}`} aria-label={`Line ${n} unit price`} inputMode="decimal" data-field="price" value={r.price} disabled={!mayPrice} placeholder={mayPrice ? (hideMoney && r.id ? 'Leave empty to keep' : '0.00') : 'Priced by the supervisor'} onChange={(e) => change(r.key, { price: e.target.value })} onKeyDown={(e) => onEnter(e, r)} onFocus={(e) => e.target.select()} className={`${FIELD} @[38rem]:text-right`} />
-              </div>
+              {hideMoney ? null : (
+                <div className="min-w-0">
+                  <label htmlFor={`p-${r.key}`} className={LABEL}>Unit price (₦)</label>
+                  <input id={`p-${r.key}`} aria-label={`Line ${n} unit price`} inputMode="decimal" data-field="price" value={r.price} disabled={!mayPrice} placeholder={mayPrice ? '0.00' : 'Priced by the supervisor'} onChange={(e) => change(r.key, { price: e.target.value })} onKeyDown={(e) => onEnter(e, r)} onFocus={(e) => e.target.select()} className={`${FIELD} @[38rem]:text-right`} />
+                </div>
+              )}
               {hideMoney ? null : (
                 <div className="col-span-2 flex items-center justify-between gap-3 @[38rem]:col-span-1 @[38rem]:block @[38rem]:pt-2 @[38rem]:text-right">
                   <span className="text-xs font-medium text-[var(--ejo-text-muted)] @[38rem]:hidden">Line total</span>

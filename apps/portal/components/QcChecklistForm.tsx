@@ -232,8 +232,9 @@ export function QcChecklistForm({ jobCardId, values, staff, photosOn, photoCount
 
         {state ? <div aria-live="polite"><FormFeedbackBanner kind={!state.ok ? 'error' : state.passed ? 'success' : 'warning'} message={state.message} /></div> : null}
 
-        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--ejo-border)] bg-[var(--ejo-surface)]/95 px-4 py-3 backdrop-blur sm:static sm:border-0 sm:bg-transparent sm:p-0">
-          <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
+        {/* In the page's flow, never floating over the fields (it hid them on phones). */}
+        <div className="pt-1" data-testid="qc-save-bar">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-[var(--ejo-text-muted)]" data-testid="qc-progress">{answered} of {total} answered{notOk ? ` · ${notOk} Not OK` : ''}</p>
             <SubmitButton label="Save the QC" pendingLabel="Saving…" className="min-h-12 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-5 text-sm font-semibold text-white" />
           </div>

@@ -1,4 +1,5 @@
-import { renderEmailLayout, html, greeting, para, details, highlight, sectionTitle, formatNaira } from './layout';
+import { renderEmailLayout, html, greeting, para, details, highlight, sectionTitle, formatNaira, termsSection } from './layout';
+import type { DocumentTerms } from '@ejo/utils/document-terms';
 
 export type CustomerInvoiceEmailOptions = {
   customerName: string;
@@ -25,6 +26,8 @@ export type CustomerInvoiceEmailOptions = {
   logoUrl: string;
   companyName: string;
   branchName: string;
+  /** Phase 3: the Terms of the version the invoice was issued with: "By approving you agree…" and the Terms underneath. */
+  terms?: DocumentTerms | null;
 };
 
 /**
@@ -60,7 +63,8 @@ export function renderCustomerInvoiceEmail(o: CustomerInvoiceEmailOptions): stri
       ['Account number', o.accountNumber],
       ['Payment reference', `${o.invoiceNumber} ${o.jobNumber}`],
     ]) : ''}
-    ${para(`Thank you for choosing ${o.companyName}. Keep this email and the attached invoice for your records.`, 'small')}`;
+    ${para(`Thank you for choosing ${o.companyName}. Keep this email and the attached invoice for your records.`, 'small')}
+    ${termsSection(o.terms, { agreeLine: true })}`;
   return renderEmailLayout({
     previewText: `Invoice ${o.invoiceNumber} for job card ${o.jobNumber}: ${o.totalAmount}.`,
     companyName: o.companyName,

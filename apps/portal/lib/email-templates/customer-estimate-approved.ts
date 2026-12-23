@@ -1,4 +1,5 @@
-import { renderEmailLayout, html, greeting, para, details, moneyTable, highlight, primaryButton, sectionTitle, strong, vehicleLabel, type MoneyTotal } from './layout';
+import { renderEmailLayout, html, greeting, para, details, moneyTable, highlight, primaryButton, sectionTitle, strong, vehicleLabel, termsSection, type MoneyTotal } from './layout';
+import type { DocumentTerms } from '@ejo/utils/document-terms';
 import { pluralizeWord } from '../utils/pluralize';
 
 export type CustomerEstimateApprovedEmailOptions = {
@@ -34,6 +35,8 @@ export type CustomerEstimateApprovedEmailOptions = {
   logoUrl: string;
   companyName: string;
   branchName: string;
+  /** Phase 3: the Terms of the version the estimate was issued with: "By approving you agree…" and the Terms underneath. */
+  terms?: DocumentTerms | null;
 };
 
 /**
@@ -91,7 +94,8 @@ export function renderCustomerEstimate(o: Omit<CustomerEstimateApprovedEmailOpti
       ['Payment reference', o.paymentRemarkSuggestion],
     ])}
     ${para(html`${strong('At the branch.')} Pay the cashier at ${o.branchName || 'the branch'}; they will record the payment while you wait.`)}
-    ${para('Once a transfer is made, it can take a short while for the branch to confirm it. You will receive an email as soon as your payment is recorded.', 'small')}`;
+    ${para('Once a transfer is made, it can take a short while for the branch to confirm it. You will receive an email as soon as your payment is recorded.', 'small')}
+    ${termsSection(o.terms, { agreeLine: true })}`;
 
   return renderEmailLayout({
     previewText: deposit ? `Estimate total ${o.totalAmount}. Deposit of ${deposit} to start work on your ${vehicle}.` : `Estimate total ${o.totalAmount} for your ${vehicle}. Approve it and we start the work.`,

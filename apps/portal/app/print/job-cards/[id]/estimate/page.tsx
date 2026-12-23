@@ -8,6 +8,7 @@ import { notFound } from 'next/navigation';
 import { jobCardVisible } from '@/lib/authz/server';
 import { getJobCard, getJobCardEstimate, getJobCardPayments, getJobCardAuditTrail } from '@/lib/actions/workshop';
 import { getOrganisation } from '@/lib/actions/organisation';
+import { termsOfEstimate } from '@/lib/document-terms';
 import { getJobCardInvoice } from '@/lib/actions/invoices';
 import { EstimatePrintDocument, isEstimateAuditAction } from '@/components/print/EstimatePrintDocument';
 import { bankDetailsFor } from '@/lib/workshop-core';
@@ -62,11 +63,14 @@ export default async function PrintJobCardEstimatePage({
   const portalUrl = portalBaseUrl();
   // The same figures as the estimate email, its PDF and every payment check.
   const totals = jobCardTotals(estimate, billingOf(jobCard));
+  // Phase 3: the Terms of the version the estimate was sent with.
+  const terms = await termsOfEstimate(estimate.id);
 
   return (
     <EstimatePrintDocument
       isOrgCopy={variant !== 'client' && !proforma}
       proforma={proforma}
+      terms={terms}
       organisation={organisation}
       branch={jobCard.branch}
       logoUrl={`${portalUrl}/images/logo/logo.png`}

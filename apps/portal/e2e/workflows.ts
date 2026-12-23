@@ -89,10 +89,14 @@ export async function openJobCard(page: Page, opts: { plate: string; customer?: 
         await expect(service).toBeChecked({ timeout: 1000 });
       }).toPass({ timeout: 30_000 });
     }
-    await form.getByPlaceholder('Search by name, email, or phone…').fill(opts.customer ?? CUSTOMER.name);
-    await page.getByRole('option', { name: new RegExp(opts.customer ?? CUSTOMER.name) }).first().click();
+    // The list first shows recent customers, then the search's answer: a pick made as it changes can be lost.
+    // Pick again until the customer's vehicles are listed.
     const vehicle = form.locator('select[name="vehicleId"]');
-    await expect(vehicle.locator('option', { hasText: opts.plate })).toHaveCount(1);
+    await expect(async () => {
+      await form.getByPlaceholder('Search by name, email, or phone…').fill(opts.customer ?? CUSTOMER.name);
+      await page.getByRole('option', { name: new RegExp(opts.customer ?? CUSTOMER.name) }).first().click({ timeout: 5_000 });
+      await expect(vehicle.locator('option', { hasText: opts.plate })).toHaveCount(1, { timeout: 8_000 });
+    }).toPass({ timeout: 45_000 });
     const value = await vehicle.locator('option', { hasText: opts.plate }).first().getAttribute('value');
     await vehicle.selectOption(value!);
     const supervisor = form.locator('select[name="supervisorId"]');
@@ -169,6 +173,26 @@ export async function expectEstimateTotal(page: Page, amount: string) {
 }
 
 /** Add one estimate line as whoever is signed in (supervisor or technician). */
+/**
+ * The supervisor prices a line a technician wrote (no money for technicians: they give the description and the
+ * quantity only). The one-screen estimate entry; the line is found by its description.
+ */
+export async function priceLine(page: Page, description: string, price: number) {
+  await test.step(`price "${description}"`, async () => {
+    const editor = page.getByTestId('estimate-editor');
+    const rows = editor.getByTestId('estimate-row');
+    const n = await rows.count();
+    let row = null;
+    for (let i = 0; i < n; i++) if ((await rows.nth(i).locator('[data-field="description"]').inputValue()) === description) row = rows.nth(i);
+    if (!row) throw new Error(`No estimate line "${description}"`);
+    await row.getByLabel(/unit price$/).fill(String(price));
+    await editor.getByRole('button', { name: 'Save estimate' }).click();
+    await expect(editor.getByRole('button', { name: 'Saved', exact: true }), `saving the estimate: ${(await editor.getByRole('alert').allInnerTexts()).join(' ')}`).toBeVisible();
+    const id = /\/workshop\/job-cards\/([^/?#]+)/.exec(page.url())?.[1];
+    await expect.poll(async () => Number((await db().estimateLineItem.findFirst({ where: { estimate: { jobCardId: id }, description }, select: { unitPrice: true } }))?.unitPrice ?? 0), { message: `"${description}" is priced` }).toBe(price);
+  });
+}
+
 export async function addLine(page: Page, line: Line) {
   await test.step(`add estimate line ${line.type}`, async () => {
     // The one-screen estimate entry (the Store switched off): fill the next row and save the estimate.
@@ -329,13 +353,15 @@ export async function jobCardReadyForEstimate(page: Page, opts: { plate: string;
 export async function jobCardInProgress(page: Page, opts: { plate: string; lines: Line[]; complaint?: string }): Promise<{ url: string; id: string; number: string }> {
   const url = await jobCardReadyForEstimate(page, opts);
   const id = url.split('/').pop()!;
-  // Technician adds Store Part / External lines; supervisor adds priced lines.
+  // Technician adds Store Part / External lines without a price (no money for technicians); the supervisor
+  // prices them and adds the rest.
   const techLines = opts.lines.filter((l) => l.type === 'STORE_PART' || l.type === 'EXTERNAL_PART' || l.type === 'EXTERNAL_JOB');
   const supLines = opts.lines.filter((l) => !techLines.includes(l));
   await open(page, url);
-  for (const l of techLines) await addLine(page, l);
+  for (const l of techLines) await addLine(page, l.type === 'STORE_PART' ? l : { ...l, price: undefined });
   await as(page, 'workshop-supervisor');
   await open(page, url);
+  for (const l of techLines) if (l.type !== 'STORE_PART' && l.price !== undefined) await priceLine(page, l.description, l.price);
   for (const l of supLines) await addLine(page, l);
   if (opts.lines.some((l) => l.type === 'STORE_PART')) {
     await requestStoreMatching(page);

@@ -18,11 +18,15 @@ import { serviceJobCardCycle } from '@/lib/vehicle-service-cycle';
 import { visitDurations } from '@/lib/visit-durations';
 import { featureOn, moduleIsOn } from '@/lib/modules';
 import { orNotFound } from '@/lib/or-not-found';
+import { prisma } from '@ejo/database';
+import { termsForVersion } from '@/lib/document-terms';
+import { DocumentTermsBlock } from '@/components/print/DocumentTerms';
 
 function formatNaira(amount: number): string {
   return `₦${amount.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+/** Line kinds, on the organisation's copy only (the customer's copy has no Type column). */
 const TYPE_LABEL: Record<string, string> = {
   STORE_PART: 'Part',
   EXTERNAL_PART: 'External Part',
@@ -52,6 +56,14 @@ function Field({ label, value }: { label: string; value: string }) {
 /**
  * Vehicle Collection Receipt for a Job Card, outside the app layout. Only
  * available once CHECKED_OUT: a CLOSED vehicle can still be in the yard.
+ *
+ * Two copies: the organisation's (the default, "Job Card — Vehicle Collection
+ * Record", kept by the workshop: internal line kinds, payments, the document
+ * trail) and the customer's (`?variant=client`, "Vehicle Collection Receipt",
+ * handed over at collection: no line kinds). Both end with the Terms and
+ * Conditions the job was issued with (the invoice's version, else the Job
+ * Order's), and the signature of the person who released the vehicle (the
+ * MD, from the release record).
  */
 export default async function PrintJobCardPage({
   params,
@@ -106,6 +118,12 @@ export default async function PrintJobCardPage({
   const nextServiceDue = nextService
     ? [nextService.nextServiceDueOdometer != null ? `${nextService.nextServiceDueOdometer.toLocaleString('en-NG')} km` : null, nextService.nextServiceDueDate ? formatDateOnly(nextService.nextServiceDueDate) : null].filter(Boolean).join(' or ')
     : '';
+  // The Terms the job was issued with, and who released the vehicle (lib/actions/release.ts keeps both who and when).
+  const [stamped, release] = await Promise.all([
+    prisma.jobCard.findUnique({ where: { id }, select: { invoice: { select: { termsVersion: true } }, checkIn: { select: { termsVersion: true } }, branch: { select: { businessUnit: { select: { organisationId: true } } } } } }),
+    prisma.jobCardRelease.findUnique({ where: { jobCardId: id }, select: { releasedByName: true } }),
+  ]);
+  const terms = await termsForVersion(stamped?.branch.businessUnit.organisationId, stamped?.invoice?.termsVersion ?? stamped?.checkIn?.termsVersion);
   const paymentRefs = jobCard.payments.map((p: (typeof jobCard.payments)[number]) => p.notes?.trim()).filter((n: string | undefined): n is string => Boolean(n));
 
   return (
@@ -128,10 +146,11 @@ export default async function PrintJobCardPage({
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 24px', marginTop: '20px' }}>
         <Field label="CUSTOMER" value={customerName(jobCard.customer, reveal)} />
         <Field label="VEHICLE" value={vehicleSummary} />
-        <Field label="PLATE NO." value={vehicleTag(jobCard.vehicle, reveal) ?? '—'} />
-        <Field label="VIN / CHASSIS" value={jobCard.vehicle.chassisNumber ?? '—'} />
+        {/* Only what was recorded: an empty field is left out. */}
+        {vehicleTag(jobCard.vehicle, reveal) ? <Field label="PLATE NO." value={vehicleTag(jobCard.vehicle, reveal)!} /> : null}
+        {jobCard.vehicle.chassisNumber ? <Field label="VIN / CHASSIS" value={jobCard.vehicle.chassisNumber} /> : null}
         <Field label="CHECKED IN" value={formatDateTime(new Date(jobCard.createdAt))} />
-        <Field label="CHECKED OUT" value={jobCard.checkedOutAt ? formatDateTime(new Date(jobCard.checkedOutAt)) : '—'} />
+        {jobCard.checkedOutAt ? <Field label="CHECKED OUT" value={formatDateTime(new Date(jobCard.checkedOutAt))} /> : null}
         {jobCard.isService ? <Field label="VISIT" value="Service" /> : null}
         {nextServiceDue ? <Field label="NEXT SERVICE DUE" value={`${nextServiceDue} — whichever comes first`} /> : null}
         {jobCard.escalatedFromVehicleService ? <Field label="ESCALATED FROM" value={`Vehicle Service ${jobCard.escalatedFromVehicleService.serviceNumber}`} /> : null}
@@ -145,8 +164,10 @@ export default async function PrintJobCardPage({
         {jobCard.customer.address ? <Field label="CUSTOMER ADDRESS" value={jobCard.customer.address} /> : null}
         {isOrgCopy ? (
           <>
-            <Field label="TECHNICIAN IN CHARGE" value={((jobCard as { technicianAcceptanceStatus?: string | null }).technicianAcceptanceStatus === 'ACCEPTED' ? jobCard.assignedTechnician?.fullName : null) ?? (jobCard.assignedTechnician ? 'Not yet accepted' : '—')} />
-            <Field label="WORKSHOP SUPERVISOR" value={jobCard.supervisor?.fullName ?? '—'} />
+            {jobCard.assignedTechnician ? (
+              <Field label="TECHNICIAN IN CHARGE" value={(jobCard as { technicianAcceptanceStatus?: string | null }).technicianAcceptanceStatus === 'ACCEPTED' ? jobCard.assignedTechnician.fullName : 'Not yet accepted'} />
+            ) : null}
+            {jobCard.supervisor?.fullName ? <Field label="WORKSHOP SUPERVISOR" value={jobCard.supervisor.fullName} /> : null}
             <Field label="TOTAL TIME IN CUSTODY" value={pluralize(daysInCustody, 'working day')} />
             {inServiceDuration !== null ? (
               <Field
@@ -175,7 +196,7 @@ export default async function PrintJobCardPage({
         <div style={{ marginTop: '20px', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '8px', padding: '14px 16px' }}>
           <div style={{ fontSize: '11px', fontWeight: 700, color: '#B91C1C', letterSpacing: '0.02em' }}>THIS JOB CARD WAS CANCELLED</div>
           <div style={{ fontSize: '12px', color: '#7F1D1D', marginTop: '4px' }}>
-            Requested by {cancellation.requestedBy.fullName}, approved by {cancellation.decidedBy?.fullName ?? '—'}
+            Requested by {cancellation.requestedBy.fullName}{cancellation.decidedBy?.fullName ? `, approved by ${cancellation.decidedBy.fullName}` : ''}
             {cancellation.decidedAt ? ` on ${formatDateTime(new Date(cancellation.decidedAt))}` : ''}.
           </div>
           {cancellation.reason ? (
@@ -392,14 +413,13 @@ export default async function PrintJobCardPage({
                 <tr>
                   <td style={{ padding: '2px 0', color: '#475569' }}>Cancelled</td>
                   <td style={{ padding: '2px 0' }}>
-                    {cancellation.decidedBy?.fullName ?? '—'}
-                    {cancellation.decidedAt ? ` — ${formatDateTime(new Date(cancellation.decidedAt))}` : ''}
+                    {[cancellation.decidedBy?.fullName, cancellation.decidedAt ? formatDateTime(new Date(cancellation.decidedAt)) : null].filter(Boolean).join(' — ')}
                   </td>
                 </tr>
               ) : null}
               <tr>
                 <td style={{ padding: '2px 0', color: '#475569' }}>Checked Out</td>
-                <td style={{ padding: '2px 0' }}>{jobCard.checkedOutAt ? formatDateTime(new Date(jobCard.checkedOutAt)) : '—'} — collected by {jobCard.collectedByName ?? '—'}</td>
+                <td style={{ padding: '2px 0' }}>{[jobCard.checkedOutAt ? formatDateTime(new Date(jobCard.checkedOutAt)) : null, jobCard.collectedByName ? `collected by ${jobCard.collectedByName}` : null].filter(Boolean).join(' — ')}</td>
               </tr>
             </tbody>
           </table>
@@ -409,11 +429,13 @@ export default async function PrintJobCardPage({
       {moduleIsOn('warranty') ? <WarrantiesIssuedPrint warranties={issuedWarranties} /> : null}
       <SignatureBlock
         issuerLabel={wasCancelled ? 'Returned By (Workshop)' : 'Released By (Workshop)'}
-        issuerName={jobCard.supervisor?.fullName ?? ((jobCard as { technicianAcceptanceStatus?: string | null }).technicianAcceptanceStatus === 'ACCEPTED' ? jobCard.assignedTechnician?.fullName : null) ?? null}
+        // Who released it (the MD's release record); a cancelled job handed back has none, so the line is left to sign.
+        issuerName={wasCancelled ? null : release?.releasedByName ?? null}
         collectorLabel="Collected By"
         collectorName={jobCard.collectedByName}
       />
 
+      <DocumentTermsBlock terms={terms} />
       <DocumentFooter organisation={organisation} />
     </div>
   );

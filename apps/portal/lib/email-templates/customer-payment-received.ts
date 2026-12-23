@@ -1,4 +1,5 @@
-import { renderEmailLayout, html, greeting, para, details, highlight } from './layout';
+import { renderEmailLayout, html, greeting, para, details, highlight, termsSection } from './layout';
+import type { DocumentTerms } from '@ejo/utils/document-terms';
 
 export type CustomerPaymentReceivedEmailOptions = {
   customerName: string;
@@ -21,6 +22,8 @@ export type CustomerPaymentReceivedEmailOptions = {
   logoUrl: string;
   companyName: string;
   branchName: string;
+  /** Phase 3: the Terms of the version the receipt was issued with. */
+  terms?: DocumentTerms | null;
 };
 
 /** A receipt-style confirmation each time the branch records a payment. */
@@ -37,7 +40,8 @@ export function renderCustomerPaymentReceivedEmail(o: CustomerPaymentReceivedEma
       ['Paid so far', o.totalPaidSoFar],
       ['Balance due', o.balanceRemaining ?? '₦0.00'],
     ])}
-    ${para(`${o.receiptNumber ? `Keep this email as your receipt (${o.receiptNumber}).` : 'Keep this email as your confirmation.'} Your full payment history is in your client portal.`, 'small')}`;
+    ${para(`${o.receiptNumber ? `Keep this email as your receipt (${o.receiptNumber}).` : 'Keep this email as your confirmation.'} Your full payment history is in your client portal.`, 'small')}
+    ${termsSection(o.terms, { agreeLine: false })}`;
   return renderEmailLayout({
     previewText: `Payment of ${o.amountReceived} received for job card ${o.jobNumber}.`,
     companyName: o.companyName,

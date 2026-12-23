@@ -176,11 +176,17 @@ test('the timeline shows the total kept when the estimate was sent, else no amou
 // ── React error #310: section layouts refuse without throwing a redirect ─
 
 test('the MD-only sections refuse in place (lib/authz/layout-guard), never by throwing a redirect from the layout', () => {
-  for (const [p, key] of [['app/(app)/organisation/layout.tsx', 'admin.organisation.manage'], ['app/(app)/users/layout.tsx', 'admin.users.manage'], ['app/(app)/roles/layout.tsx', 'admin.roles.manage']] as const) {
+  for (const [p, key] of [['app/(app)/users/layout.tsx', 'admin.users.manage'], ['app/(app)/roles/layout.tsx', 'admin.roles.manage']] as const) {
     const s = read(p);
     assert.match(s, new RegExp(`const refused = await layoutGuard\\('${key.replace(/\./g, '\\.')}'`), p);
     assert.doesNotMatch(s, /guardPage\(/, p);
   }
+  // Phase 3: /organisation also opens for the document settings alone (the Administrator reads Organisation → Documents);
+  // it still refuses in place, and each page under it keeps its own guard.
+  const org = read('app/(app)/organisation/layout.tsx');
+  assert.match(org, /const refused = await layoutGuardAny\(\['admin\.organisation\.manage', 'documents\.settings\.view'\], '\/organisation'\);/);
+  assert.doesNotMatch(org, /guardPage\(/);
+  for (const page of ['app/(app)/organisation/page.tsx', 'app/(app)/organisation/people/page.tsx']) assert.match(read(page), /layoutGuard\('admin\.organisation\.manage'/, page);
   assert.match(read('lib/authz/layout-guard.tsx'), /return to \? <AccessDeniedRedirect href=\{to\} \/> : null;/);
 });
 

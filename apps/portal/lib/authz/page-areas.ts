@@ -128,6 +128,8 @@ export const RECORD_PAGES: RecordPage[] = [
   // The read-only look at an organisation's live data: the platform account only (the page checks audit.view, then the platform flag).
   { url: '/organisation/check', needs: ['audit.view'], platformOnly: true },
   { url: '/organisation/workshop/[id]', needs: ['admin.structure.manage'] },
+  // Phase 3: Organisation → Documents (the Terms and Conditions, the check-in tick boxes): the MD edits, the Administrator reads.
+  { url: '/organisation/documents', needs: ['documents.settings.view'] },
   // A vehicle's page (by VIN): the customer and vehicle lists, Warranty, Security and the plant; a person on their own jobs only, for a vehicle on one of them.
   { url: '/vehicles/[vin]', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage', 'warranty.view', 'security.view', 'plant.view'], ownJobs: true },
 ];

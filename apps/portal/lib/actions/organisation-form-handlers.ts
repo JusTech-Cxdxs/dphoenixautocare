@@ -5,6 +5,7 @@ import { friendlyError } from '@/lib/errors';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { updateBillingSettings, updateOrganisation, updateVehicleNumberPrefix, updateWorkshopRules } from './organisation';
+import { saveCheckInChecklist, saveDocumentTerms } from './document-settings';
 
 function str(formData: FormData, key: string): string {
   const value = formData.get(key);
@@ -88,4 +89,36 @@ export async function updateVehiclePrefixFormAction(formData: FormData) {
   }
   revalidatePath('/organisation');
   redirect('/organisation?status=prefix-updated#vehicle-numbers');
+}
+
+/** Phase 3, Organisation → Documents: the Terms and Conditions, notes, tagline and closing message (the MD). */
+export async function updateDocumentSettingsFormAction(formData: FormData) {
+  let version: number | null = null;
+  try {
+    ({ version } = await saveDocumentTerms({
+      terms: strList(formData, 'documentTerms'),
+      notes: strList(formData, 'documentNotes'),
+      tagline: str(formData, 'documentTagline'),
+      closing: str(formData, 'documentClosing'),
+    }));
+  } catch (err) {
+    const message = friendlyError(err, 'Could not save the document settings.', 'organisation-form-handlers');
+    redirect(`/organisation/documents?error=${encodeURIComponent(message)}`);
+  }
+  redirect(`/organisation/documents?status=${version ? `saved-${version}` : 'unchanged'}`);
+}
+
+/** Phase 3, Organisation → Documents: the check-in tick boxes, each with its wording and "required" (the MD). */
+export async function updateCheckInChecklistFormAction(formData: FormData) {
+  // One row per box: its wording, and "required" ticked or not (the row's index ties them together).
+  const texts = formData.getAll('checklistText').map((v) => (typeof v === 'string' ? v : ''));
+  const required = new Set(formData.getAll('checklistRequired').map((v) => String(v)));
+  let version: number | null = null;
+  try {
+    ({ version } = await saveCheckInChecklist(texts.map((text, i) => ({ text, required: required.has(String(i)) }))));
+  } catch (err) {
+    const message = friendlyError(err, 'Could not save the check-in tick boxes.', 'organisation-form-handlers');
+    redirect(`/organisation/documents?error=${encodeURIComponent(message)}#checklist`);
+  }
+  redirect(`/organisation/documents?status=${version ? `saved-${version}` : 'unchanged'}#checklist`);
 }

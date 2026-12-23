@@ -4,8 +4,7 @@ import { as, open, eventually, bellText, countMail, expectAuditEntry, expectNoUr
 import { db, freshVehicle, idOfPart, journalDiagnosis, paymentsOn } from './db';
 import {
   addLine, assignTechnician, passQc, expectEstimateTotal, expectStatus, jobNumber, jcForm, nextStep, notifyCustomer, openJobCard, recordPayment,
-  requestStoreMatching, statusPanel, storeMatchesAll, submitEstimate, supervisorApproves, supervisorApprovesEstimate, technicianAccepts,
-} from './workflows';
+  requestStoreMatching, statusPanel, storeMatchesAll, submitEstimate, supervisorApproves, supervisorApprovesEstimate, technicianAccepts, priceLine } from './workflows';
 import { EXTERNAL_PROCUREMENT_ENABLED, EXTERNAL_PROCUREMENT_OFF, INVENTORY_ENABLED, INVENTORY_OFF, WARRANTY_ENABLED, WARRANTY_OFF, SECURITY_ENABLED, SECURITY_OFF } from './edition';
 
 /**
@@ -59,27 +58,29 @@ test('front desk opens the Job Card; the supervisor approves and assigns; the te
 test(`the estimate is drafted by the technician and the supervisor${INVENTORY_ENABLED ? ', and Store prices the part' : ''}`, async ({ page }) => {
   await as(page, 'technician');
   await open(page, S.url);
-  await test.step('a technician cannot price labour (the supervisor does)', async () => {
+  await test.step('a technician sees no price and no money: the supervisor prices every line', async () => {
     const editor = page.getByTestId('estimate-editor');
     if ((await editor.count()) > 0) {
-      // The one-screen entry: on a Labour line the price field is closed to the technician.
+      // The one-screen entry: no price box on any kind of line, and no ₦ anywhere in it.
       const row = editor.getByTestId('estimate-row').first();
-      await row.locator('select[data-field="type"]').selectOption('LABOUR');
-      await expect(row.getByLabel(/unit price$/)).toBeDisabled();
-      await expect(row.getByPlaceholder('Priced by the supervisor')).toBeVisible();
-      await row.locator('select[data-field="type"]').selectOption('EXTERNAL_PART');
-      await expect(row.getByLabel(/unit price$/)).toBeEnabled();
+      for (const type of ['LABOUR', 'EXTERNAL_PART', 'EXTERNAL_JOB']) {
+        await row.locator('select[data-field="type"]').selectOption(type);
+        await expect(row.getByLabel(/unit price$/), type).toHaveCount(0);
+      }
+      await expect(editor).not.toContainText('₦');
+      await expect(editor).not.toContainText('Unit price');
       return;
     }
     const form = page.locator('form').filter({ has: page.locator('select[name="type"]') });
-    await form.locator('select[name="type"]').selectOption('LABOUR');
-    await expect(form.locator('input[name="unitPrice"]')).toHaveCount(0);
-    await expect(form.getByText('Priced by supervisor')).toBeVisible();
+    for (const type of ['LABOUR', 'EXTERNAL_PART']) {
+      await form.locator('select[name="type"]').selectOption(type);
+      await expect(form.locator('input[name="unitPrice"]')).toHaveCount(0);
+    }
   });
   // Without the Store (the D'Phoenix edition) the pads are bought outside, at the same price.
   if (INVENTORY_ENABLED) await addLine(page, { type: 'STORE_PART', partType: SEED_PARTS.brakePads.type, qty: 2 });
-  else await addLine(page, { type: 'EXTERNAL_PART', description: 'Front brake pad set (outside supplier)', qty: 2, price: SEED_PARTS.brakePads.price });
-  await addLine(page, { type: 'EXTERNAL_PART', description: 'Brake disc skimming (outside machine shop)', price: 8000 });
+  else await addLine(page, { type: 'EXTERNAL_PART', description: 'Front brake pad set (outside supplier)', qty: 2 });
+  await addLine(page, { type: 'EXTERNAL_PART', description: 'Brake disc skimming (outside machine shop)' });
   if (INVENTORY_ENABLED) {
     await expect(page.getByText('Awaiting Store match')).toBeVisible();
     // Submission is held until Store has priced the part.
@@ -88,6 +89,11 @@ test(`the estimate is drafted by the technician and the supervisor${INVENTORY_EN
 
   await as(page, SUPERMANAGER);
   await open(page, S.url);
+  // The supervisor prices what the technician wrote.
+  if ((await page.getByTestId('estimate-editor').count()) > 0) {
+    if (!INVENTORY_ENABLED) await priceLine(page, 'Front brake pad set (outside supplier)', SEED_PARTS.brakePads.price);
+    await priceLine(page, 'Brake disc skimming (outside machine shop)', 8000);
+  }
   await addLine(page, { type: 'LABOUR', description: 'Front brake overhaul', price: 20000 });
   await addLine(page, { type: 'SUNDRY', description: 'Brake cleaner and consumables', price: 1500 });
   await test.step('only one Sundry line is allowed', async () => {
