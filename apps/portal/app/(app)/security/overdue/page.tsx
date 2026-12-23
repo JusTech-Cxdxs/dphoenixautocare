@@ -1,4 +1,6 @@
 import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { listOverdue, getSecurityRoles } from '@/lib/actions/security';
 import { visitActionFormAction, extendExitPassFormAction, securityFollowUpFormAction, roadTestActionFormAction } from '@/lib/actions/security-form-handlers';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -20,6 +22,7 @@ const DONE: Record<string, string> = { extend: 'Time extended.', extended: 'Retu
 export default async function OverduePage({ searchParams }: { searchParams: Promise<{ status?: string; error?: string; q?: string; show?: string }> }) {
   const refused = await layoutGuardAny(['security.view'], '/security/overdue');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { status, error, q, show } = await searchParams;
   const [all, roles] = await Promise.all([listOverdue(), getSecurityRoles()]);
   const term = (q ?? '').trim().toLowerCase();
@@ -27,7 +30,7 @@ export default async function OverduePage({ searchParams }: { searchParams: Prom
   const o = {
     visits: all.visits.filter((v) => hit(v.visitorName, v.passNumber, v.company, v.phone, v.host.fullName, v.vehiclePlate, ...v.memberNames)),
     passes: all.passes.filter((p) => hit(p.passNumber, p.reason, ...p.people.map((x) => x.name))),
-    roadTests: all.roadTests.filter((r) => hit(r.permitNumber, r.vehicle.plateNumber, r.driver.fullName, r.jobCard?.jobNumber, r.vehicleService?.serviceNumber)),
+    roadTests: all.roadTests.filter((r) => hit(r.permitNumber, vehicleTag(r.vehicle, reveal), r.driver.fullName, r.jobCard?.jobNumber, r.vehicleService?.serviceNumber)),
     contractors: all.contractors.filter((c) => hit(c.passNumber, c.company, c.leadName, c.workArea)),
   };
   const view = ['visitors', 'road-tests', 'exit-passes', 'contractors'].includes(show ?? '') ? show! : 'all';
@@ -118,7 +121,7 @@ export default async function OverduePage({ searchParams }: { searchParams: Prom
           {o.roadTests.map((r) => (
             <tr key={r.id}>
               <td className="font-medium">{r.permitNumber}</td>
-              <td>{r.vehicle.plateNumber ?? 'Vehicle'}<span className="block text-xs text-[var(--ejo-text-muted)]">{r.driver.fullName} · {r.jobCard?.jobNumber ?? r.vehicleService?.serviceNumber ?? ''}</span></td>
+              <td>{vehicleTag(r.vehicle, reveal) ?? 'Vehicle'}<span className="block text-xs text-[var(--ejo-text-muted)]">{r.driver.fullName} · {r.jobCard?.jobNumber ?? r.vehicleService?.serviceNumber ?? ''}</span></td>
               <td className="text-xs">{r.gateOutAt ? formatDateTimeCompact(r.gateOutAt) : '—'}</td>
               <td className="text-xs font-semibold text-[var(--ejo-error)]">{durationText(r.overdueMinutes)}</td>
               <td>

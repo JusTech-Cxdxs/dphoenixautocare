@@ -7,6 +7,9 @@ import { useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react
  * (AAA 000 AA). Only the joined value is submitted, through one hidden input
  * named `name`.
  */
+/** Spaces and hyphens are only how a plate or a VIN is written: they never take up a box. */
+const separators = /[\s-]+/g;
+
 export function SegmentedCodeInput({
   name,
   length,
@@ -24,13 +27,15 @@ export function SegmentedCodeInput({
   defaultValue?: string;
 }) {
   const [chars, setChars] = useState<string[]>(() => {
-    const initial = defaultValue.toUpperCase().split('').slice(0, length);
+    const initial = defaultValue.toUpperCase().replace(separators, '').split('').slice(0, length);
     return Array.from({ length }, (_, i) => initial[i] ?? '');
   });
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   function setChar(index: number, value: string) {
-    const char = value.slice(-1).toUpperCase();
+    const char = value.replace(separators, '').slice(-1).toUpperCase();
+    // A typed space or hyphen is ignored: the box keeps what it had and the cursor stays on it.
+    if (!char && /^[\s-]+$/.test(value)) return;
     setChars((prev) => {
       const next = [...prev];
       next[index] = char;
@@ -42,6 +47,10 @@ export function SegmentedCodeInput({
   }
 
   function handleKeyDown(index: number, e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === ' ' || e.key === '-') {
+      e.preventDefault();
+      return;
+    }
     if (e.key === 'Backspace' && !chars[index] && index > 0) {
       inputRefs.current[index - 1]?.focus();
     }
@@ -51,7 +60,7 @@ export function SegmentedCodeInput({
 
   function handlePaste(e: ClipboardEvent<HTMLInputElement>) {
     e.preventDefault();
-    const pasted = e.clipboardData.getData('text').toUpperCase().replace(/\s+/g, '').slice(0, length);
+    const pasted = e.clipboardData.getData('text').toUpperCase().replace(separators, '').slice(0, length);
     const next = Array.from({ length }, (_, i) => pasted[i] ?? '');
     setChars(next);
     inputRefs.current[Math.min(pasted.length, length - 1)]?.focus();

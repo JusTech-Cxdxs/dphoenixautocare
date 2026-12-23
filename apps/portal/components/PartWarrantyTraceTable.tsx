@@ -1,3 +1,5 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { customerName, type CustomerNameFields } from '@ejo/utils/customer-name';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { LoadingLink } from '@/components/LoadingLink';
 import { CustomerLink } from '@/components/CustomerLink';
@@ -17,8 +19,8 @@ type Row = {
   distanceLimit: number | null;
   statusReason: string | null;
   quantity: unknown;
-  customer: { id?: string; fullName: string };
-  vehicle: { id: string; make: string | null; model: string | null; plateNumber: string | null; mileage: number | null } | null;
+  customer: { id?: string } & CustomerNameFields;
+  vehicle: { id: string; make: string | null; model: string | null; plateNumber: string | null; workshopNumber: string | null; isPrivate: boolean; mileage: number | null } | null;
   jobCard: { id: string; jobNumber: string } | null;
   vehicleService: { id: string; serviceNumber: string } | null;
   partSerial: { serialNumber: string } | null;
@@ -32,7 +34,7 @@ type Row = {
  * or batch) and its destination (Parts Request → Job Card / Vehicle
  * Service → customer and vehicle), each number opening its exact record.
  */
-export function PartWarrantyTraceTable({ rows, canSeeCustomers = false }: { rows: Row[]; canSeeCustomers?: boolean }) {
+export function PartWarrantyTraceTable({ rows, canSeeCustomers = false, reveal = false }: { rows: Row[]; canSeeCustomers?: boolean; reveal?: boolean }) {
   const link = 'text-[var(--ejo-primary)] hover:underline';
   return (
     <div className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
@@ -76,10 +78,10 @@ export function PartWarrantyTraceTable({ rows, canSeeCustomers = false }: { rows
                       {w.vehicleService ? <LoadingLink href={`/workshop/vehicle-service/${w.vehicleService.id}`} className={`block ${link}`}>{w.vehicleService.serviceNumber}</LoadingLink> : null}
                     </td>
                     <td data-label="Customer / vehicle" className="px-3 py-2 text-xs text-[var(--ejo-text)]">
-                      <CustomerLink id={w.customer.id} name={w.customer.fullName} canView={canSeeCustomers} />
+                      <CustomerLink id={w.customer.id} name={customerName(w.customer, reveal)} canView={canSeeCustomers} />
                       {w.vehicle ? (
                         <LoadingLink href={`/workshop/vehicles/${w.vehicle.id}/edit`} className={`block ${link}`}>
-                          {[w.vehicle.make, w.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}{w.vehicle.plateNumber ? ` — ${w.vehicle.plateNumber}` : ''}
+                          {[w.vehicle.make, w.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}{vehicleTag(w.vehicle, reveal) ? ` — ${vehicleTag(w.vehicle, reveal)}` : ''}
                         </LoadingLink>
                       ) : null}
                     </td>

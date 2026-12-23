@@ -15,6 +15,7 @@ import { CrmIcon } from '@/components/crm/CrmIcon';
 import { Chip, Empty, Kpi, NoticeBox, Section, type Notice } from '@/components/crm/ui';
 import { RegisterCustomerForm } from '@/components/crm/RegisterCustomerForm';
 import { ExportAction } from '@/components/ExportAction';
+import { canRevealPrivate } from '@/lib/private-customers';
 
 export const metadata = { title: 'Customers' };
 
@@ -24,9 +25,11 @@ const labelCls = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]';
 type SP = CrmHubParams & { status?: string; error?: string; register?: string; binned?: string };
 
 const NOTICES: Record<string, Notice> = {
-  customer_existing: { kind: 'success', title: 'That email already had a customer record', text: 'It was reused — no duplicate was created.' },
+  customer_existing: { kind: 'success', title: 'That customer already had a record', text: 'It was reused — no duplicate was created.' },
   customer_created_emailed: { kind: 'success', title: 'Customer registered', text: 'A welcome email with a link to set their password is on its way.' },
   customer_created_no_email: { kind: 'warning', title: 'Customer registered, but the welcome email was not sent', text: 'Send the set-password link again from their customer page once email is working.' },
+  customer_created_no_portal: { kind: 'success', title: 'Customer registered', text: 'They have no email address, so there is no Client Portal account and no welcome email.' },
+  customer_created_private: { kind: 'success', title: 'Private customer registered', text: 'Only the MD and the Administrator see their details.' },
 };
 
 export default async function CrmHubPage({ searchParams }: { searchParams: Promise<SP> }) {
@@ -34,7 +37,7 @@ export default async function CrmHubPage({ searchParams }: { searchParams: Promi
   const refused = await layoutGuard('crm.view', '/crm');
   if (refused) return refused;
   const sp = await searchParams;
-  const [hub, canBroadcast] = await Promise.all([getCrmHub(sp), allows('notifications.broadcast.send')]);
+  const [hub, canBroadcast, canPrivate] = await Promise.all([getCrmHub(sp), allows('notifications.broadcast.send'), canRevealPrivate()]);
   const k = hub.kpis;
   const filtered = Boolean(sp.q || sp.type || sp.tag || sp.status || sp.open || sp.portal || sp.gaps || SOURCE_PARAMS.some((k) => sp[k]));
   const notice: Notice | null = sp.error ? { kind: 'error', title: 'That didn’t work', text: sp.error } : sp.status ? NOTICES[sp.status] ?? null : null;
@@ -87,7 +90,7 @@ export default async function CrmHubPage({ searchParams }: { searchParams: Promi
         <Kpi icon="activity" label="Active · 90 days" value={k.active90} hint="Visited in the last 90 days" href={qs({ sort: 'last_visit', page: undefined })} delay={40} />
         <Kpi icon="spark" label="New this month" value={k.newThisMonth} hint="Registered since the 1st" href={qs({ sort: 'recent', page: undefined })} delay={80} />
         <Kpi icon="key" label="Portal access" value={k.withPortal} hint={`${k.signedIn} have signed in`} href={qs({ portal: 'signed_in', page: undefined })} delay={120} />
-        <Kpi icon="alert" label="Profile gaps" value={k.profileGaps} tone={k.profileGaps ? 'warning' : undefined} hint="Missing primary address or phone" href={qs({ gaps: 'yes', page: undefined })} delay={160} />
+        <Kpi icon="alert" label="Profile gaps" value={k.profileGaps} tone={k.profileGaps ? 'warning' : undefined} hint="Missing a phone number" href={qs({ gaps: 'yes', page: undefined })} delay={160} />
         <Kpi icon="wallet" label="Spend this year" value={k.spendThisYear} format="naira" hint="Paid, net of refunds" href={qs({ sort: 'spend', page: undefined })} delay={200} />
       </div>
 
@@ -100,12 +103,12 @@ export default async function CrmHubPage({ searchParams }: { searchParams: Promi
                   <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--ejo-primary)]/10 text-[var(--ejo-primary)]"><CrmIcon name="plus" size={18} /></span>
                   <span>
                     <span className="block text-sm font-semibold text-[var(--ejo-text)]">Register a customer</span>
-                    <span className="block text-xs text-[var(--ejo-text-muted)]">Primary address and phone required · welcome email with a set-password link</span>
+                    <span className="block text-xs text-[var(--ejo-text-muted)]">A phone is all that is needed · a welcome email with a set-password link when there is an email</span>
                   </span>
                 </span>
                 <span className="text-[var(--ejo-text-muted)] transition-transform group-open:rotate-45" aria-hidden="true">＋</span>
               </summary>
-              <RegisterCustomerForm />
+              <RegisterCustomerForm canPrivate={canPrivate} />
             </details>
           ) : null}
 

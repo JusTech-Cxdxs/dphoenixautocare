@@ -416,7 +416,7 @@ test('wiring: the PDFs go with the WhatsApp message — the estimate, the invoic
   assert.equal(isDocumentKind('SERVICE_ESTIMATE'), true);
   assert.equal(documentPdfFileName('SERVICE_ESTIMATE', 'VS-2026-000045'), 'Estimate-VS-2026-000045.pdf');
   assert.equal(documentPdfFileName('INVOICE', 'INV-2026-000012'), 'INV-2026-000012.pdf');
-  assert.match(read('lib/document-pdfs.ts'), /if \(kind === 'SERVICE_ESTIMATE'\) return serviceEstimatePdfFor\(recordId, organisationId\);/);
+  assert.match(read('lib/document-pdfs.ts'), /if \(kind === 'SERVICE_ESTIMATE'\) return serviceEstimatePdfFor\(recordId, organisationId, true\);/);
   assert.match(body(read('lib/document-pdfs.ts'), 'serviceEstimatePdfFor'), /status !== 'MANAGER_APPROVED'\) return null;[\s\S]*businessUnit\.organisationId !== organisationId\) return null;/);
   // "Send on WhatsApp" for a document still refuses the Vehicle Service kind (no click-to-send for it).
   assert.match(body(read('lib/actions/whatsapp.ts'), 'makeWhatsAppMessage'), /input\.kind === 'SERVICE_ESTIMATE'/);
@@ -481,13 +481,15 @@ test('consent: the registration tick box (ticked once a phone is typed), recorde
   assert.match(field, /The customer agrees to receive updates on WhatsApp/);
   assert.match(field, /if \(!touched\.current\) setChecked\(phone\.value\.trim\(\)\.length > 0\)/, 'ticked once a phone is entered, until the colleague changes it');
   assert.match(field, /name="whatsappOptIn"/);
-  assert.match(read('components/crm/RegisterCustomerForm.tsx'), /<WhatsAppConsentField /);
-  assert.match(read('app/(app)/workshop/customers/page.tsx'), /<WhatsAppConsentField \/>/, 'the front desk too');
+  assert.match(read('components/crm/CustomerFields.tsx'), /<WhatsAppConsentField /, 'one set of fields for every registration form');
+  assert.match(read('components/crm/RegisterCustomerForm.tsx'), /<CustomerFields /);
+  assert.match(read('app/(app)/workshop/customers/page.tsx'), /<CustomerFields /, 'the front desk too');
   assert.match(read('lib/actions/crm-form-handlers.ts'), /whatsappOptIn: values\.whatsappOptIn === 'yes',/);
-  assert.match(read('lib/actions/workshop-form-handlers.ts'), /whatsappOptIn: str\(formData, 'whatsappOptIn'\) === 'yes',/);
+  assert.match(read('lib/actions/customer-form-input.ts'), /whatsappOptIn: values\.whatsappOptIn === 'yes',/);
+  const core = read('lib/register-customer.ts');
+  assert.match(core, /input\.whatsappOptIn === true \? \{ whatsappOptIn: true, whatsappOptInAt: new Date\(\), whatsappOptInById: actorId \} : \{\}/);
   const create = body(read('lib/actions/workshop.ts'), 'findOrCreateCustomer');
-  assert.match(create, /input\.whatsappOptIn === true \? \{ whatsappOptIn: true, whatsappOptInAt: new Date\(\), whatsappOptInById: currentUser\.id \} : \{\}/);
-  assert.ok(create.indexOf('whatsappOptInById') < create.indexOf('sendCustomerAccessEmail('), 'recorded before the welcome goes');
+  assert.ok(create.indexOf('registerCustomerCore(') < create.indexOf('sendCustomerAccessEmail('), 'recorded before the welcome goes');
   const upd = body(read('lib/actions/crm.ts'), 'updateCustomer');
   assert.match(upd, /'whatsappOptIn' in changes \? \{ whatsappOptInAt: new Date\(\), whatsappOptInById: me\.id \}/);
   assert.match(upd, /await audit\(me\.id, before, 'updated', \{ changes \}\);/, 'audited');

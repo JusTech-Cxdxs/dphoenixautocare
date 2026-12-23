@@ -1,4 +1,5 @@
 import 'server-only';
+import { addressee } from '@/lib/addressee';
 import { prisma } from '@ejo/database';
 import { sendEmail } from '@/lib/email';
 import { hasEmail } from '@/lib/customer-email';
@@ -24,8 +25,8 @@ export async function sendCheckInSummary(jobCardId: string): Promise<boolean> {
     where: { id: jobCardId },
     select: {
       id: true, jobNumber: true, mileageAtCheckIn: true, customerId: true,
-      customer: { select: { fullName: true, email: true } },
-      vehicle: { select: { plateNumber: true, make: true, model: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, make: true, model: true } },
       complaints: { orderBy: { sequenceNumber: 'asc' }, select: { description: true } },
       checkIn: { select: { fuelLevel: true, warningLights: true, warningOther: true, serviceRequested: true, observations: true, customerSignedName: true, summarySentAt: true } },
       inventoryItems: { where: { phase: 'CHECK_IN' }, select: { code: true, state: true, note: true } },
@@ -49,12 +50,12 @@ export async function sendCheckInSummary(jobCardId: string): Promise<boolean> {
   try {
     await sendEmail(
       j.customer.email,
-      `Your check-in record: job card ${j.jobNumber}${j.vehicle.plateNumber ? ` (${j.vehicle.plateNumber})` : ''}`,
+      `Your check-in record: job card ${j.jobNumber}${j.vehicle.plateNumber ?? j.vehicle.workshopNumber ? ` (${j.vehicle.plateNumber ?? j.vehicle.workshopNumber})` : ''}`,
       renderCustomerCheckInSummaryEmail({
-        customerName: j.customer.fullName,
+        ...(await addressee(j.customer)),
         jobNumber: j.jobNumber,
         vehicleDescription: vehicle,
-        plateNumber: j.vehicle.plateNumber ?? 'no plate',
+        plateNumber: j.vehicle.plateNumber ?? j.vehicle.workshopNumber ?? 'no plate',
         odometer: j.mileageAtCheckIn != null ? `${j.mileageAtCheckIn.toLocaleString('en-NG')} km` : null,
         fuel: fuelLabel(c.fuelLevel),
         warningLights: [...c.warningLights.map(warningLightLabel), ...(c.warningOther ? [c.warningOther] : [])],

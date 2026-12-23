@@ -1,9 +1,11 @@
+import { cleanVehiclePrefix } from '@ejo/utils/vehicle-ref';
+import { organisationCode } from '@/lib/employee-id';
 import { layoutGuard } from '@/lib/authz/layout-guard';
 import { getPrincipal } from '@/lib/authz/server';
 import { DEFAULT_WARRANTY_TEXT } from '@/lib/invoices';
 import { prisma } from '@ejo/database';
 import { getOrganisation } from '@/lib/actions/organisation';
-import { updateBillingSettingsFormAction, updateOrganisationFormAction, updateWorkshopRulesFormAction } from '@/lib/actions/organisation-form-handlers';
+import { updateBillingSettingsFormAction, updateOrganisationFormAction, updateVehiclePrefixFormAction, updateWorkshopRulesFormAction } from '@/lib/actions/organisation-form-handlers';
 import { SubmitButton } from '@/components/SubmitButton';
 import { FormPendingOverlay } from '@/components/FormPendingOverlay';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
@@ -66,6 +68,11 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
       {status === 'workshop-updated' ? (
         <div className="mb-6 max-w-3xl">
           <FormFeedbackBanner kind="success" message="Workshop details saved. Estimates, invoices and payment requests show them from now on." />
+        </div>
+      ) : null}
+      {status === 'prefix-updated' ? (
+        <div className="mb-6 max-w-3xl">
+          <FormFeedbackBanner kind="success" message="Saved. New plate-less vehicles are numbered with this prefix; numbers already given do not change." />
         </div>
       ) : null}
       {status === 'rules-updated' ? (
@@ -222,6 +229,7 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
 
       {organisation ? <BillingAndTax organisation={organisation} isEditing={isEditingBilling} /> : null}
       {organisation ? <HowTheWorkshopRuns organisation={organisation} mayChange={mayChangeRules} /> : null}
+      {organisation ? <VehicleNumbers organisation={organisation} mayChange={mayChangeRules} /> : null}
       {organisation ? <WhereCustomersPay organisationId={organisation.id} /> : null}
     </div>
   );
@@ -442,6 +450,37 @@ function HowTheWorkshopRuns({ organisation, mayChange }: { organisation: { id: s
           <SubmitButton label="Save" pendingLabel="Saving…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white hover:opacity-90" />
         ) : (
           <p className="text-xs text-[var(--ejo-text-muted)]">Only the Owner / MD can change these.</p>
+        )}
+      </form>
+    </section>
+  );
+}
+
+/**
+ * The workshop's own vehicle numbers, for vehicles registered without a plate (and every private customer's vehicle):
+ * "DPX-V-0012". The Owner / MD sets the prefix; set it before the first one is given, because a number keeps the
+ * prefix it was given with.
+ */
+function VehicleNumbers({ organisation, mayChange }: { organisation: { id: string; name: string; vehicleNumberPrefix?: string | null }; mayChange: boolean }) {
+  const initials = organisationCode(organisation.name);
+  const current = cleanVehiclePrefix(organisation.vehicleNumberPrefix) ?? initials;
+  return (
+    <section id="vehicle-numbers" className="mt-8 max-w-3xl scroll-mt-24" aria-labelledby="vehicle-numbers-title">
+      <h2 id="vehicle-numbers-title" className="text-base font-semibold text-[var(--ejo-text)]">Vehicle numbers</h2>
+      <p className="mb-3 mt-1 text-sm text-[var(--ejo-text-muted)]">
+        A vehicle with no plate gets the workshop&rsquo;s own number, such as <span className="font-medium">{current}-V-0001</span>, shown wherever the plate would be. The plate can be added later; the number stays.
+      </p>
+      <form action={updateVehiclePrefixFormAction} className="space-y-3 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
+        <input type="hidden" name="organisationId" value={organisation.id} />
+        <div>
+          <label htmlFor="vehicle-prefix" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Prefix (2 to 6 letters or digits)</label>
+          <input id="vehicle-prefix" name="vehicleNumberPrefix" defaultValue={organisation.vehicleNumberPrefix ?? ''} placeholder={initials} maxLength={6} disabled={!mayChange} data-testid="vehicle-prefix" className="w-40 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm uppercase text-[var(--ejo-text)]" />
+          <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">Leave it empty to use the initials of the organisation ({initials}). Set it before the first plate-less vehicle is registered: a number keeps the prefix it was given with.</p>
+        </div>
+        {mayChange ? (
+          <SubmitButton label="Save" pendingLabel="Saving…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white" />
+        ) : (
+          <p className="text-xs text-[var(--ejo-text-muted)]">Only the Owner / MD can change this.</p>
         )}
       </form>
     </section>

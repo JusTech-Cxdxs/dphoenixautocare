@@ -1,4 +1,7 @@
 import { allows } from '@/lib/authz/server';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { serviceVisible } from '@/lib/authz/server';
@@ -106,6 +109,7 @@ export default async function PrintVehicleInspectionPage({
   searchParams: Promise<{ variant?: string }>;
 }) {
   const mayContact = await allows('workshop.customer.contact');
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';
@@ -142,10 +146,10 @@ export default async function PrintVehicleInspectionPage({
       />
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 24px', marginTop: '20px' }}>
-        <Field label="CUSTOMER" value={service.customer.fullName} />
+        <Field label="CUSTOMER" value={customerName(service.customer, reveal)} />
         {mayContact && service.customer.address ? <Field label="CUSTOMER ADDRESS" value={service.customer.address} /> : null}
         <Field label="VEHICLE" value={vehicleSummary} />
-        <Field label="PLATE NO." value={service.vehicle.plateNumber ?? '—'} />
+        <Field label="PLATE NO." value={vehicleTag(service.vehicle, reveal) ?? '—'} />
         <Field label="VIN / CHASSIS" value={service.vehicle.chassisNumber ?? '—'} />
         <Field label="MILEAGE AT CHECK-IN" value={service.odometerAtService != null ? `${service.odometerAtService.toLocaleString('en-NG')} km` : '—'} />
         <Field label="DEPARTMENT" value={service.department?.name ?? '—'} />

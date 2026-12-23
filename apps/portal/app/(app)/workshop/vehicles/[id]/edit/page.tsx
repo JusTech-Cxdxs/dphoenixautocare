@@ -1,4 +1,5 @@
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { canRevealPrivate } from '@/lib/private-customers';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { provenanceOf } from '@/lib/data-exchange/provenance-server';
 import { ProvenanceCard } from '@/components/ProvenanceCard';
@@ -40,6 +41,7 @@ import { VehicleFindingsBreakdownChart } from '@/components/LazyCharts';
 import { pluralize } from '@/lib/utils/pluralize';
 import { formatDateTime, formatDateTimeCompact, formatDateOnly } from '@/lib/utils/format-date';
 import { BackLink, PageTitle } from '@/components/ui';
+import { customerName } from '@ejo/utils/customer-name';
 import { CustomerLink } from '@/components/CustomerLink';
 import { isChassisLike, vehiclePagePath } from '@/lib/vin';
 import { orNotFound } from '@/lib/or-not-found';
@@ -96,6 +98,7 @@ export default async function VehiclePage({
 }) {
   const refused = await layoutGuardRoute('/workshop/vehicles/[id]/edit');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   // The vehicle's history lists its other jobs: a technician sees only the jobs assigned to them.
   if (await jobsAssignedOnly()) notFound();
   const mayNotify = await allows('workshop.customer.notify');
@@ -155,7 +158,7 @@ export default async function VehiclePage({
             {[vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}
           </PageTitle>
           <p className="text-sm text-[var(--ejo-text-muted)]">
-            {vehicle.plateNumber || vehicle.chassisNumber}{vehicle.colour ? <span data-testid="vehicle-colour"> · {vehicle.colour}</span> : null} — owned by <CustomerLink id={vehicle.customerId} name={vehicle.customer.fullName} canView={canSeeCustomers} />
+            {vehicle.plateNumber || vehicle.workshopNumber || vehicle.chassisNumber}{vehicle.plateNumber && vehicle.workshopNumber ? <span data-testid="vehicle-workshop-number"> · {vehicle.workshopNumber}</span> : null}{vehicle.colour ? <span data-testid="vehicle-colour"> · {vehicle.colour}</span> : null} — owned by <CustomerLink id={vehicle.customerId} name={customerName(vehicle.customer, true)} canView={canSeeCustomers} />
           </p>
         </div>
         <span className="flex flex-wrap items-center gap-2">
@@ -211,12 +214,11 @@ export default async function VehiclePage({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="vehicles-edit-year" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">
-                  Year <span className="text-[var(--ejo-error)]">*</span>
+                  Year
                 </label>
                 <input id="vehicles-edit-year"
                   name="year"
                   type="number"
-                  required
                   defaultValue={vehicle.year ?? undefined}
                   className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]"
                 />
@@ -234,16 +236,17 @@ export default async function VehiclePage({
 
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">
-                Plate number <span className="text-[var(--ejo-error)]">*</span>{' '}
-                <span className="text-[var(--ejo-text-muted)] font-normal">(AAA 000 AA)</span>
+                Plate number{' '}
+                <span className="text-[var(--ejo-text-muted)] font-normal">(AAA 000 AA, optional)</span>
               </label>
+              {vehicle.workshopNumber ? <p className="mb-1 text-xs text-[var(--ejo-text-muted)]" data-testid="vehicle-workshop-number-note">Workshop number <strong>{vehicle.workshopNumber}</strong>: it stays on this vehicle&rsquo;s record even after a plate is added.</p> : null}
               <SegmentedCodeInput label="Plate number" name="plateNumber" length={8} groups={[3, 3, 2]} defaultValue={vehicle.plateNumber ?? ''} placeholder="LAGXXXAA" />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">
-                Chassis / VIN <span className="text-[var(--ejo-error)]">*</span>{' '}
-                <span className="text-[var(--ejo-text-muted)] font-normal">(17 characters)</span>
+                Chassis / VIN{' '}
+                <span className="text-[var(--ejo-text-muted)] font-normal">(17 characters, optional)</span>
               </label>
               <SegmentedCodeInput label="Chassis number" name="chassisNumber" length={17} groups={[9, 8]} defaultValue={vehicle.chassisNumber ?? ''} />
             </div>
@@ -328,6 +331,12 @@ export default async function VehiclePage({
                   <dt className="text-xs text-[var(--ejo-text-muted)]">Plate Number</dt>
                   <dd className="text-[var(--ejo-text)]">{vehicle.plateNumber ?? '—'}</dd>
                 </div>
+                {vehicle.workshopNumber ? (
+                  <div>
+                    <dt className="text-xs text-[var(--ejo-text-muted)]">Workshop number</dt>
+                    <dd className="text-[var(--ejo-text)]" data-testid="vehicle-workshop-number-detail">{vehicle.workshopNumber}</dd>
+                  </div>
+                ) : null}
                 <div>
                   <dt className="text-xs text-[var(--ejo-text-muted)]">Chassis / VIN</dt>
                   <dd className="font-mono text-xs text-[var(--ejo-text)]">{vehicle.chassisNumber ?? '—'}</dd>
@@ -346,7 +355,7 @@ export default async function VehiclePage({
                 </div>
                 <div>
                   <dt className="text-xs text-[var(--ejo-text-muted)]">Owner</dt>
-                  <dd className="text-[var(--ejo-text)]"><CustomerLink id={vehicle.customerId} name={vehicle.customer.fullName} canView={canSeeCustomers} /></dd>
+                  <dd className="text-[var(--ejo-text)]"><CustomerLink id={vehicle.customerId} name={customerName(vehicle.customer, reveal)} canView={canSeeCustomers} /></dd>
                 </div>
               </dl>
               <div className="mt-4 border-t border-[var(--ejo-border)] pt-4">
@@ -572,7 +581,7 @@ export default async function VehiclePage({
             slipNumber: r.slip.referenceNumber,
             jobCard: r.slip.jobCard ? { id: r.slip.jobCard.id, number: r.slip.jobCard.jobNumber } : null,
             vehicleService: r.slip.vehicleService ? { id: r.slip.vehicleService.id, number: r.slip.vehicleService.serviceNumber } : null,
-            customer: r.slip.jobCard?.customer.fullName ?? r.slip.vehicleService?.customer.fullName ?? null,
+            customer: (r.slip.jobCard ? customerName(r.slip.jobCard.customer, reveal) : undefined) ?? (r.slip.vehicleService ? customerName(r.slip.vehicleService.customer, reveal) : undefined) ?? null,
             warranties: r.warranties.map((w: { id: string; warrantyNumber: string }) => ({ id: w.id, number: w.warrantyNumber })),
           }))}
         />

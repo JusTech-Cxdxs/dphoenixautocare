@@ -1,4 +1,8 @@
+import { addressee } from '@/lib/addressee';
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
 import { allows, getPrincipal } from '@/lib/authz/server';
 import { getJobCard } from '@/lib/actions/workshop';
@@ -31,6 +35,7 @@ const stamp = (d: Date) => d.toLocaleString('en-GB', { day: 'numeric', month: 's
 export default async function CheckInPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; edit?: string }> }) {
   const refused = await layoutGuardRoute('/workshop/job-cards/[id]/check-in');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { error, edit } = await searchParams;
   const jobCard = await getJobCard(id);
@@ -48,16 +53,16 @@ export default async function CheckInPage({ params, searchParams }: { params: Pr
 
   // The free one-tap WhatsApp: the colleague sends the customer's copy from their own phone (no usable phone, no button).
   const recordWhatsApp = done
-    ? customerWhatsAppUrl(checkIn.customer, checkInRecordMessage({ customerName: checkIn.customer.fullName, organisation: jobCard.customer.customerType === 'ORGANIZATION', vehicle: checkIn.vehicle, jobNumber: jobCard.jobNumber, portalUrl: customerLinks(websiteBaseUrl()).jobCard(id), workshop: await workshopContactFor(jobCard.branchId) }))
+    ? customerWhatsAppUrl(checkIn.customer, checkInRecordMessage({ ...(await addressee(checkIn.customer)), organisation: jobCard.customer.customerType === 'ORGANIZATION', vehicle: checkIn.vehicle, jobNumber: jobCard.jobNumber, portalUrl: customerLinks(websiteBaseUrl()).jobCard(id), workshop: await workshopContactFor(jobCard.branchId) }))
     : null;
 
   const values: CheckInFormValues = {
     customer: {
-      fullName: checkIn.customer.fullName, address: checkIn.customer.address ?? '', email: hasEmail(checkIn.customer.email) ? checkIn.customer.email : '',
+      fullName: customerName(checkIn.customer, reveal), address: checkIn.customer.address ?? '', email: hasEmail(checkIn.customer.email) ? checkIn.customer.email : '',
       emailLocked: hasEmail(checkIn.customer.email), phone: checkIn.customer.phone ?? '', altPhone: checkIn.customer.altPhone ?? '',
     },
     vehicle: {
-      plateNumber: checkIn.vehicle.plateNumber ?? '', makeModel: [checkIn.vehicle.make, checkIn.vehicle.model].filter(Boolean).join(' '),
+      plateNumber: vehicleTag(checkIn.vehicle, reveal) ?? '', makeModel: [checkIn.vehicle.make, checkIn.vehicle.model].filter(Boolean).join(' '),
       year: checkIn.vehicle.year ? String(checkIn.vehicle.year) : '', chassisNumber: checkIn.vehicle.chassisNumber ?? '',
       odometer: checkIn.mileageAtCheckIn != null ? String(checkIn.mileageAtCheckIn) : '', colour: checkIn.vehicle.colour ?? '', engineCapacity: checkIn.vehicle.engineCapacity ?? '',
     },
@@ -87,7 +92,7 @@ export default async function CheckInPage({ params, searchParams }: { params: Pr
         </div>
       </div>
       <p className="mb-5 text-sm text-[var(--ejo-text-muted)]">
-        Job Card {jobCard.jobNumber} · {checkIn.vehicle.plateNumber || 'No plate'} · {checkIn.customer.fullName}
+        Job Card {jobCard.jobNumber} · {vehicleTag(checkIn.vehicle, reveal) || 'No plate'} · {customerName(checkIn.customer, reveal)}
       </p>
 
       {error ? <div className="mb-4"><FormFeedbackBanner kind="error" message={error} /></div> : null}
@@ -95,7 +100,7 @@ export default async function CheckInPage({ params, searchParams }: { params: Pr
       {editing ? (
         <CheckInForm jobCardId={id} values={values} photoCounts={photoCounts} photosReady={photoData.canAdd && photoData.storageReady && !done} />
       ) : (
-        <CheckInSummary view={checkIn} />
+        <CheckInSummary view={checkIn} reveal={reveal} />
       )}
 
       <div className="mt-5">
@@ -118,7 +123,7 @@ export default async function CheckInPage({ params, searchParams }: { params: Pr
               </p>
               <div>
                 <label className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]" htmlFor="sign-name">Name of the person signing for the vehicle</label>
-                <input id="sign-name" name="customerName" required minLength={2} className={input} defaultValue={checkIn.customerSignedName ?? checkIn.customer.fullName} />
+                <input id="sign-name" name="customerName" required minLength={2} className={input} defaultValue={checkIn.customerSignedName ?? customerName(checkIn.customer, reveal)} />
               </div>
               <SignaturePad name="customerSignature" label="Customer signature" required />
               <div>

@@ -1,4 +1,7 @@
 import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { allows } from '@/lib/authz/server';
 import { listWarranties, listWarrantyIdsWithReminderDue } from '@/lib/actions/warranty';
@@ -22,6 +25,7 @@ import { ExportAction } from '@/components/ExportAction';
 export default async function WarrantyRegisterPage({ searchParams }: { searchParams: Promise<{ q?: string; filter?: string }> }) {
   const refused = await layoutGuardAny(['warranty.view'], '/warranty');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { q, filter: rawFilter } = await searchParams;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
@@ -120,7 +124,7 @@ export default async function WarrantyRegisterPage({ searchParams }: { searchPar
                     </div>
                   </td>
                   <td data-label="Covers" className="px-3 py-2 text-[var(--ejo-text)]">{w.subjectDescription}</td>
-                  <td data-label="Customer" className="px-3 py-2 text-[var(--ejo-text)]"><CustomerLink id={w.customerId} name={w.customer.fullName} canView={canSeeCustomers} /></td>
+                  <td data-label="Customer" className="px-3 py-2 text-[var(--ejo-text)]"><CustomerLink id={w.customerId} name={customerName(w.customer, reveal)} canView={canSeeCustomers} /></td>
                   <td data-label="Linked to" className="px-3 py-2 text-xs">
                     {w.jobCard ? (
                       <LoadingLink href={`/workshop/job-cards/${w.jobCard.id}`} className="block text-[var(--ejo-primary)] hover:underline">
@@ -139,7 +143,7 @@ export default async function WarrantyRegisterPage({ searchParams }: { searchPar
                     ) : null}
                     {w.vehicle ? (
                       <LoadingLink href={`/workshop/vehicles/${w.vehicle.id}/edit`} className="block text-[var(--ejo-primary)] hover:underline">
-                        {w.vehicle.plateNumber ?? 'Vehicle'}
+                        {vehicleTag(w.vehicle, reveal) ?? 'Vehicle'}
                       </LoadingLink>
                     ) : null}
                   </td>

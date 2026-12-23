@@ -37,7 +37,7 @@ const noVat = { vatEnabled: false, vatRate: 0, depositRequired: true, depositPer
 // ── The invoice: total − approved credit notes − paid ───────────────
 
 const invoice = (o: { total: number; credits: number[]; paid: number[]; refunds?: number[] }): InvoiceForWhatsApp => ({
-  invoiceNumber: 'INV-2026-000043', jobCardId: 'jc1', total: o.total, dueDate: null, customer,
+  invoiceNumber: 'INV-2026-000043', jobCardId: 'jc1', total: o.total, dueDate: null, customer: { ...customer, title: null },
   jobCard: { jobNumber: 'JC-2026-000043', payments: o.paid.map((amount) => ({ amount })), refunds: (o.refunds ?? []).map((amount) => ({ amount })) },
   creditNotes: o.credits.map((amount) => ({ amount })),
 });
@@ -79,7 +79,7 @@ test('the invoice WhatsApp with something left: the balance after the credit not
 function job(): ReceiptForWhatsApp['jobCard'] {
   const before = [line(30000), line(11700)];
   return {
-    jobNumber: 'JC-2026-000043', customer,
+    jobNumber: 'JC-2026-000043', customer: { ...customer, title: null },
     branch: { businessUnit: { organisation: noVat } },
     estimate: { discountAmount: 0, vatRate: null, lineItems: [...before, line(24000)], revisions: [{ customerApprovedAt: day(5), before }] },
     invoice: { invoiceNumber: 'INV-2026-000043', total: 65700, issuedAt: day(8), creditNotes: [{ creditNoteNumber: 'CN-2026-000001', amount: 5000, decidedAt: day(9) }] },

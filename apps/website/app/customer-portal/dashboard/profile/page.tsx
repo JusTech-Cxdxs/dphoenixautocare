@@ -1,3 +1,4 @@
+import { titledName } from '@ejo/utils/customer-name';
 import { prisma } from '@ejo/database';
 import { requireCustomer } from '@/lib/customer-portal/session';
 import { fmtDate, initials } from '@/lib/customer-portal/format';
@@ -27,7 +28,7 @@ export default async function ProfilePage() {
             <div className="flex items-center gap-3">
               <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--ejo-accent)] to-[var(--ejo-primary-dark)] text-lg font-bold text-white shadow-sm">{initials(me.fullName)}</span>
               <div className="min-w-0">
-                <p className="break-words text-base font-semibold leading-snug text-[var(--ejo-text)]">{me.fullName}</p>
+                <p className="break-words text-base font-semibold leading-snug text-[var(--ejo-text)]">{titledName(me)}</p>
                 <p className="text-sm text-[var(--ejo-text-muted)] [overflow-wrap:anywhere]">{me.email}</p>
               </div>
             </div>

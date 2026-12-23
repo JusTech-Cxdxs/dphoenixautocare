@@ -1,5 +1,7 @@
 import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { orgWhere } from '@/lib/authz/server';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { prisma } from '@ejo/database';
 import { durationLabel } from '@/lib/warranty-state';
 import { requireUser } from '@/lib/actions/workshop';
@@ -21,6 +23,7 @@ import { RefineTextButton } from '@/components/enyo/RefineTextButton';
 export default async function RegisterWarrantyPage({ searchParams }: { searchParams: Promise<{ vehicleId?: string; q?: string; error?: string }> }) {
   const refused = await layoutGuardAny(['warranty.view'], '/warranty');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { vehicleId, q, error } = await searchParams;
   await requireUser();
   // Only this organisation's vehicles.
@@ -38,13 +41,13 @@ export default async function RegisterWarrantyPage({ searchParams }: { searchPar
             ],
           },
           take: 20,
-          select: { id: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true, customer: { select: { fullName: true } } },
+          select: { id: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
         })
       : Promise.resolve([]),
     vehicleId
       ? prisma.customerVehicle.findFirst({
           where: { id: vehicleId, customer: mine },
-          select: { id: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true, mileage: true, customer: { select: { fullName: true } } },
+          select: { id: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true, mileage: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
         })
       : Promise.resolve(null),
   ]);
@@ -83,7 +86,7 @@ export default async function RegisterWarrantyPage({ searchParams }: { searchPar
                 className="block rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-3 hover:border-[var(--ejo-primary)]"
               >
                 <p className="text-sm font-medium text-[var(--ejo-text)]">{[m.year, m.make, m.model].filter(Boolean).join(' ') || 'Vehicle'} {m.plateNumber ? `— ${m.plateNumber}` : ''}</p>
-                <p className="text-xs text-[var(--ejo-text-muted)]">{m.customer.fullName}{m.chassisNumber ? ` · VIN ${m.chassisNumber}` : ''}</p>
+                <p className="text-xs text-[var(--ejo-text-muted)]">{customerName(m.customer, reveal)}{m.chassisNumber ? ` · VIN ${m.chassisNumber}` : ''}</p>
               </LoadingLink>
             ))}
           </div>
@@ -98,7 +101,7 @@ export default async function RegisterWarrantyPage({ searchParams }: { searchPar
               <p className="text-sm font-medium text-[var(--ejo-text)]">
                 {[vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(' ') || 'Vehicle'} {vehicle.plateNumber ? `— ${vehicle.plateNumber}` : ''}
               </p>
-              <p className="text-xs text-[var(--ejo-text-muted)]">{vehicle.customer.fullName}{vehicle.chassisNumber ? ` · VIN ${vehicle.chassisNumber}` : ' · no VIN recorded'}</p>
+              <p className="text-xs text-[var(--ejo-text-muted)]">{customerName(vehicle.customer, reveal)}{vehicle.chassisNumber ? ` · VIN ${vehicle.chassisNumber}` : ' · no VIN recorded'}</p>
               <LoadingLink href="/warranty/register" className="text-xs text-[var(--ejo-primary)] hover:underline">Choose a different vehicle</LoadingLink>
             </div>
             <div>

@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, callout, details } from './lay
 
 export type CustomerSupportReplyEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   ticketNumber: string;
   subject: string;
   reply: string;
@@ -18,7 +20,7 @@ export type CustomerSupportReplyEmailOptions = {
 export function renderCustomerSupportReplyEmail(o: CustomerSupportReplyEmailOptions): { subject: string; html: string } {
   const paragraphs = o.reply.split(/\n+/).map((l) => l.trim()).filter(Boolean).slice(0, 30);
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`Our customer care team has replied to your request ${o.ticketNumber}.`)}
     ${callout(paragraphs.map((p) => html`<p style="margin: 0 0 8px 0;">${p}</p>`), 'info', 'Their reply')}
     ${details([['Reference', o.ticketNumber], ['About', o.subject], ['Status', o.statusLabel]])}

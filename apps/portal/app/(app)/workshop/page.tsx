@@ -9,6 +9,7 @@ import { listQcQueue } from '@/lib/actions/quality-check';
 import type { PermissionKey } from '@/lib/authz/catalogue';
 
 const allSections: { name: string; href: string; desc: string; icon: IconName }[] = [
+  { name: 'Quick check-in', href: '/workshop/walk-in', icon: 'bolt', desc: 'A walk-in on one screen: the customer, the vehicle (or no plate) and the complaints, then the Job Card.' },
   { name: 'Customers', href: '/workshop/customers', icon: 'users', desc: 'Customer records and vehicle ownership history.' },
   { name: 'Vehicles', href: '/workshop/vehicles', icon: 'car', desc: 'Vehicle registry, chassis/VIN, and service history.' },
   { name: 'Job Cards', href: '/workshop/job-cards', icon: 'clipboard', desc: separateVehicleServiceOn() ? 'Repair jobs, open and past.' : 'Repairs and routine services, open and past.' },

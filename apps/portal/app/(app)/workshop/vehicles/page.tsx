@@ -22,6 +22,9 @@ import { LiveSearchInput } from '@/components/LiveSearchInput';
 import { PageHeader } from '@/components/ui';
 import { CustomerLink } from '@/components/CustomerLink';
 import { ExportAction } from '@/components/ExportAction';
+import { customerName } from '@ejo/utils/customer-name';
+import { vehicleRef } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
 
 export default async function WorkshopVehiclesPage({
   searchParams,
@@ -38,6 +41,7 @@ export default async function WorkshopVehiclesPage({
   const vehicleType = type === 'PASSENGER' || type === 'COMMERCIAL' ? type : undefined;
   // Deleting a vehicle is done from its own page (Danger zone).
   const vehicles = await listAllVehicles(q, vehicleType, sp);
+  const reveal = await canRevealPrivate();
 
   return (
     <div className="p-8">
@@ -90,7 +94,7 @@ export default async function WorkshopVehiclesPage({
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-[var(--ejo-border)] text-left text-[var(--ejo-text-muted)]">
-                  <th className="px-4 py-3 font-medium">Plate</th>
+                  <th className="px-4 py-3 font-medium">Plate / workshop no.</th>
                   <th className="px-4 py-3 font-medium">Chassis / VIN</th>
                   <th className="px-4 py-3 font-medium">Vehicle</th>
                   <th className="px-4 py-3 font-medium">Type</th>
@@ -104,7 +108,8 @@ export default async function WorkshopVehiclesPage({
                 {vehicles.map((v: (typeof vehicles)[number]) => (
                   <tr key={v.id} className="border-b border-[var(--ejo-border)] last:border-0">
                     <td className="px-4 py-3 font-medium text-[var(--ejo-text)]">
-                      {v.plateNumber || <span className="text-[var(--ejo-text-muted)]">—</span>}
+                      {vehicleRef(v, reveal)}
+                      {v.plateNumber && v.workshopNumber ? <span className="block text-xs font-normal text-[var(--ejo-text-muted)]">{v.workshopNumber}</span> : null}
                     </td>
                     <td data-label="Chassis / VIN" className="px-4 py-3 font-mono text-xs text-[var(--ejo-text-muted)]">
                       {v.chassisNumber || '—'}
@@ -118,7 +123,7 @@ export default async function WorkshopVehiclesPage({
                     <td data-label="Type" className="px-4 py-3 text-[var(--ejo-text-muted)]">
                       {v.vehicleType === 'PASSENGER' ? 'Passenger' : v.vehicleType === 'COMMERCIAL' ? 'Commercial' : '—'}
                     </td>
-                    <td data-label="Owner" className="px-4 py-3 text-[var(--ejo-text-muted)]"><CustomerLink id={v.customerId} name={v.customer.fullName} canView={canSeeCustomers} /></td>
+                    <td data-label="Owner" className="px-4 py-3 text-[var(--ejo-text-muted)]"><CustomerLink id={v.customerId} name={customerName(v.customer, reveal)} canView={canSeeCustomers} /></td>
                     <td data-label="Mileage" className="px-4 py-3 text-[var(--ejo-text-muted)]">
                       {v.mileage != null ? `${v.mileage.toLocaleString('en-NG')} km` : '—'}
                     </td>
@@ -150,8 +155,8 @@ export default async function WorkshopVehiclesPage({
               <VehicleMakeModelPicker colour={<VehicleColourField id="workshop-vehicles-colour" />} />
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="workshop-vehicles-year" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Year <span className="text-[var(--ejo-error)]">*</span></label>
-                  <input id="workshop-vehicles-year" name="year" type="number" required className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]" />
+                  <label htmlFor="workshop-vehicles-year" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Year</label>
+                  <input id="workshop-vehicles-year" name="year" type="number" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]" />
                 </div>
                 <div>
                   <label htmlFor="workshop-vehicles-mileage" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Mileage (km)</label>
@@ -161,19 +166,19 @@ export default async function WorkshopVehiclesPage({
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">
-                  Plate number <span className="text-[var(--ejo-error)]">*</span>{' '}
-                  <span className="text-[var(--ejo-text-muted)] font-normal">(AAA 000 AA)</span>
+                  Plate number{' '}
+                  <span className="text-[var(--ejo-text-muted)] font-normal">(AAA 000 AA, optional)</span>
                 </label>
                 <SegmentedCodeInput label="Plate number" name="plateNumber" length={8} groups={[3, 3, 2]} placeholder="LAGXXXAA" />
                 <p className="mt-1 text-[11px] text-[var(--ejo-text-muted)]">
-                  No two registered vehicles can share the same plate.
+                  Leave it empty if the vehicle has no plate: it gets the workshop&rsquo;s own number instead, and the plate can be added later. No two vehicles can share a plate.
                 </p>
               </div>
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">
-                  Chassis / VIN <span className="text-[var(--ejo-error)]">*</span>{' '}
-                  <span className="text-[var(--ejo-text-muted)] font-normal">(17 characters)</span>
+                  Chassis / VIN{' '}
+                  <span className="text-[var(--ejo-text-muted)] font-normal">(17 characters, optional)</span>
                 </label>
                 <SegmentedCodeInput label="Chassis number" name="chassisNumber" length={17} groups={[9, 8]} />
               </div>

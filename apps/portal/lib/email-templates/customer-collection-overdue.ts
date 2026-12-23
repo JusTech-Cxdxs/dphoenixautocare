@@ -3,6 +3,8 @@ import { ordinal } from '../utils/ordinal';
 
 export type CustomerCollectionOverdueEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   jobNumber: string;
   vehicleDescription: string;
   /** e.g. "5 days" */
@@ -17,7 +19,7 @@ export type CustomerCollectionOverdueEmailOptions = {
 /** A cancelled Job Card whose vehicle is still at the branch. */
 export function renderCustomerCollectionOverdueEmail(o: CustomerCollectionOverdueEmailOptions): string {
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`Job card ${o.jobNumber} for your ${o.vehicleDescription} was cancelled ${o.daysSinceCancellationLabel} ago, and the vehicle is still with us at ${o.branchName || 'the branch'}. Please arrange to collect it as soon as you can.`)}
     ${details([
       ['Job card', o.jobNumber],

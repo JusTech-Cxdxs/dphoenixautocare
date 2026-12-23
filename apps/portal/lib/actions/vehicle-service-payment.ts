@@ -1,4 +1,7 @@
 'use server';
+
+import { addressee } from '@/lib/addressee';
+import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
 
@@ -64,7 +67,7 @@ export async function recordServicePayment(
       assignedTechnicianId: true,
       workStartedAt: true,
       customerId: true,
-      customer: { select: { fullName: true, email: true, customerType: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, customerType: true } },
       department: { select: { name: true } },
       serviceEstimate: { select: { status: true, customerNotifiedAt: true, lineItems: { select: { amount: true } } } },
       payments: { select: { amount: true } },
@@ -209,7 +212,7 @@ export async function recordServicePayment(
         renderServicePaymentRecordedUpdateEmail({
           recipientName: recipient.fullName,
           serviceNumber: service.serviceNumber,
-          customerName: service.customer.fullName,
+          customerName: customerNameForStaffText(service.customer),
           amountReceived: formatNaira(roundedAmount),
           totalPaidSoFar: formatNaira(newTotal),
           totalEstimate: formatNaira(roundedTotal),
@@ -244,7 +247,7 @@ export async function recordServicePayment(
         select: { id: true, fullName: true, email: true },
       });
 
-      if (!justCompletedFull) await whatsAppToStaff({ to: recipients, key: 'staff_update', related: { type: 'VehicleService', id: vehicleServiceId }, values: { what: `Deposit paid, work can start on Vehicle Service ${service.serviceNumber}`, details: detailsLine([['Customer', service.customer.fullName], ['Paid so far', formatNaira(newTotal)], ['Estimate', formatNaira(roundedTotal)]]), link: `${portalUrl}/workshop/vehicle-service/${vehicleServiceId}` } });
+      if (!justCompletedFull) await whatsAppToStaff({ to: recipients, key: 'staff_update', related: { type: 'VehicleService', id: vehicleServiceId }, values: { what: `Deposit paid, work can start on Vehicle Service ${service.serviceNumber}`, details: detailsLine([['Customer', customerNameForStaffText(service.customer)], ['Paid so far', formatNaira(newTotal)], ['Estimate', formatNaira(roundedTotal)]]), link: `${portalUrl}/workshop/vehicle-service/${vehicleServiceId}` } });
       for (const recipient of recipients) {
         if (justCompletedFull) {
           await sendEmail(
@@ -253,7 +256,7 @@ export async function recordServicePayment(
             renderServicePaymentCompletedInFullEmail({
               recipientName: recipient.fullName,
               serviceNumber: service.serviceNumber,
-              customerName: service.customer.fullName,
+              customerName: customerNameForStaffText(service.customer),
               totalPaid: formatNaira(newTotal),
               serviceUrl: `${portalUrl}/workshop/vehicle-service/${vehicleServiceId}`,
               logoUrl: `${portalUrl}/images/logo/email-logo.png`,
@@ -269,7 +272,7 @@ export async function recordServicePayment(
             renderServicePaymentRequirementMetEmail({
               recipientName: recipient.fullName,
               serviceNumber: service.serviceNumber,
-              customerName: service.customer.fullName,
+              customerName: customerNameForStaffText(service.customer),
               totalPaidSoFar: formatNaira(newTotal),
               totalEstimate: formatNaira(roundedTotal),
               serviceUrl: `${portalUrl}/workshop/vehicle-service/${vehicleServiceId}`,
@@ -295,7 +298,7 @@ export async function recordServicePayment(
       service.customer.email,
       `Payment received: vehicle service ${service.serviceNumber}`,
       renderCustomerServicePaymentReceivedEmail({
-        customerName: service.customer.fullName,
+        ...(await addressee(service.customer)),
         serviceNumber: service.serviceNumber,
         amountReceived: formatNaira(roundedAmount),
         totalPaidSoFar: formatNaira(newTotal),

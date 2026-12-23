@@ -5,6 +5,8 @@
  * fences by branch and organisation exactly as the pages do. A record the
  * person may not see is reported as "not found", never as "exists".
  */
+import { canRevealPrivate, withoutPrivateCustomers } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { prisma } from '@ejo/database';
 import { lineQuantity, quantityText } from '@ejo/utils/billing';
 import { allows, getPrincipal, orgWhere, jobReach, vehicleHref } from '@/lib/authz/server';
@@ -111,7 +113,7 @@ export const recordTools: StaffTool[] = [
         branch: jc.branch?.name ?? null,
         opened: day(jc.createdAt),
         openedBy: person(jc.createdBy),
-        customer: { name: jc.customer.fullName, ...(crm ? { href: `/crm/customers/${jc.customerId}` } : {}) },
+        customer: { name: customerName(jc.customer, await canRevealPrivate()), ...(crm ? { href: `/crm/customers/${jc.customerId}` } : {}) },
         vehicle: { plate: jc.vehicle.plateNumber, description: vehicleLabel(jc.vehicle), mileageAtCheckIn: jc.mileageAtCheckIn, href: await vehicleHref(jc.vehicle) ?? undefined },
         complaints,
         diagnosis: jc.diagnosis ?? null,
@@ -176,7 +178,7 @@ export const recordTools: StaffTool[] = [
         approval: sv.approvalStatus === 'REJECTED' ? `Rejected: ${sv.rejectionReason ?? ''}`.trim() : STATUS_WORDS(sv.approvalStatus),
         branch: sv.branch?.name ?? null,
         opened: day(sv.createdAt),
-        customer: { name: sv.customer.fullName, ...(crm ? { href: `/crm/customers/${sv.customerId}` } : {}) },
+        customer: { name: customerName(sv.customer, await canRevealPrivate()), ...(crm ? { href: `/crm/customers/${sv.customerId}` } : {}) },
         vehicle: { plate: sv.vehicle.plateNumber, description: vehicleLabel(sv.vehicle), odometer: sv.odometerAtService, href: await vehicleHref(sv.vehicle) ?? undefined },
         customerAskedFor: asked,
         technicianNotes: sv.technicianNotes ?? null,
@@ -219,7 +221,7 @@ export const recordTools: StaffTool[] = [
       const href = `/crm/customers/${c.customer.id}`;
       const open = c.jobs.filter((j) => j.open);
       return ok({
-        name: c.customer.fullName,
+        name: customerName(c.customer, await canRevealPrivate()),
         href,
         type: STATUS_WORDS(c.customer.customerType),
         phone: c.customer.phone,
@@ -236,7 +238,7 @@ export const recordTools: StaffTool[] = [
         visits: c.money.visits,
         activeWarranties: c.money.activeWarranties,
         scope: c.scope.branchOnly ? `Visits and money for ${c.scope.branchName} only` : 'Whole organisation',
-      }, [{ label: c.customer.fullName, href }]);
+      }, [{ label: customerName(c.customer, await canRevealPrivate()), href }]);
     },
   },
   {
@@ -257,8 +259,8 @@ export const recordTools: StaffTool[] = [
       const plate = raw.toUpperCase().replace(/\s+/g, ' ');
       const vin = raw.toUpperCase().replace(/\s+/g, '');
       const vehicle = await prisma.customerVehicle.findFirst({
-        where: { customer: await orgWhere(), OR: [{ plateNumber: { equals: plate, mode: 'insensitive' } }, { plateNumber: { equals: vin, mode: 'insensitive' } }, { chassisNumber: { equals: vin, mode: 'insensitive' } }] },
-        select: { id: true, plateNumber: true, chassisNumber: true, make: true, model: true, year: true, mileage: true, engineType: true, customer: { select: { fullName: true } } },
+        where: { customer: await orgWhere(), ...(await withoutPrivateCustomers()), OR: [{ plateNumber: { equals: plate, mode: 'insensitive' } }, { plateNumber: { equals: vin, mode: 'insensitive' } }, { chassisNumber: { equals: vin, mode: 'insensitive' } }] },
+        select: { id: true, plateNumber: true, chassisNumber: true, make: true, model: true, year: true, mileage: true, engineType: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
       });
       if (!vehicle) return nothing('No vehicle of this organisation has that plate or VIN.');
       const reach = await jobReach({ lens: false });
@@ -306,7 +308,7 @@ export const recordTools: StaffTool[] = [
       ].sort((a, b) => +b.date - +a.date);
       const principal = await getPrincipal();
       return ok({
-        vehicle: { plate: vehicle.plateNumber, vin: vehicle.chassisNumber, description: vehicleLabel(vehicle), engine: vehicle.engineType, mileage: vehicle.mileage, owner: vehicle.customer.fullName, href: `/workshop/vehicles/${vehicle.id}/edit` },
+        vehicle: { plate: vehicle.plateNumber, vin: vehicle.chassisNumber, description: vehicleLabel(vehicle), engine: vehicle.engineType, mileage: vehicle.mileage, owner: customerName(vehicle.customer, await canRevealPrivate()), href: `/workshop/vehicles/${vehicle.id}/edit` },
         visits: visits.slice(0, 20).map(({ date, ...v }) => ({ ...v, date: day(date) })),
         visitCount: visits.length,
         partsFitted: fitted.slice(0, 15).map((l) => ({ part: l.part.name, partNumber: l.part.partNumber, quantity: Number(l.quantityReleased), on: l.slip.jobCard?.jobNumber ?? l.slip.vehicleService?.serviceNumber ?? null, date: day(l.slip.releasedAt) })),

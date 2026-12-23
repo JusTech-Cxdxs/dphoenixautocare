@@ -1,4 +1,7 @@
 'use server';
+
+import { customerNameForStaffText } from '@ejo/utils/customer-name';
+import type { CustomerNameFields } from '@ejo/utils/customer-name';
 import { actorLabel } from '@/lib/assist/rules';
 import { parseSourceFilter, sourceWhere, type SOURCE_PARAMS } from '@/lib/source-filter';
 import { importIdsFor } from '@/lib/source-filter-server';
@@ -828,7 +831,7 @@ export async function requestStoreMatching(jobCardId: string, note?: string): Pr
       jobNumber: true,
       supervisorId: true,
       assignedTechnicianId: true,
-      customer: { select: { fullName: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       estimate: {
         select: {
           id: true,
@@ -895,7 +898,7 @@ export async function requestStoreMatching(jobCardId: string, note?: string): Pr
           recipientName: recipient.fullName,
           requestedByName: requestedByUser?.fullName ?? 'A team member',
           jobNumber: jobCard.jobNumber,
-          customerName: jobCard.customer.fullName,
+          customerName: customerNameForStaffText(jobCard.customer),
           lines: jobCard.estimate.lineItems.map((l: { description: string; quantity: unknown; partType: { parts: { baseUnitOfMeasure: string }[] } | null }) => ({
             description: l.description,
             quantity: Number(l.quantity),
@@ -921,7 +924,7 @@ export async function requestStoreMatching(jobCardId: string, note?: string): Pr
           recipientName: recipient.fullName,
           kind: 'awaiting',
           jobNumber: jobCard.jobNumber,
-          customerName: jobCard.customer.fullName,
+          customerName: customerNameForStaffText(jobCard.customer),
           note,
           jobCardUrl: `${portalUrl}/workshop/job-cards/${jobCardId}`,
           logoUrl,
@@ -947,7 +950,7 @@ async function sendStoreMatchingCompleteNotification(
     jobNumber: string;
     supervisorId: string | null;
     assignedTechnicianId: string | null;
-    customer: { fullName: string };
+    customer: CustomerNameFields;
   },
   userId: string,
   note?: string,
@@ -974,7 +977,7 @@ async function sendStoreMatchingCompleteNotification(
           recipientName: recipient.fullName,
           kind: 'complete',
           jobNumber: jobCard.jobNumber,
-          customerName: jobCard.customer.fullName,
+          customerName: customerNameForStaffText(jobCard.customer),
           note,
           jobCardUrl: `${portalUrl}/workshop/job-cards/${jobCard.id}`,
           logoUrl,
@@ -1018,7 +1021,7 @@ export async function matchEstimateStorePartLine(lineItemId: string, partId: str
               branchId: true,
               supervisorId: true,
               assignedTechnicianId: true,
-              customer: { select: { fullName: true } },
+              customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
               vehicle: { select: { make: true, model: true, engineType: true, year: true } },
             },
           },
@@ -1250,8 +1253,8 @@ export async function getPart(id: string) {
                     select: {
                       id: true,
                       referenceNumber: true,
-                      jobCard: { select: { id: true, jobNumber: true, customer: { select: { id: true, fullName: true } } } },
-                      vehicleService: { select: { id: true, serviceNumber: true, customer: { select: { id: true, fullName: true } } } },
+                      jobCard: { select: { id: true, jobNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } } },
+                      vehicleService: { select: { id: true, serviceNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } } },
                     },
                   },
                 },
@@ -1272,8 +1275,8 @@ export async function getPart(id: string) {
                 select: {
                   id: true,
                   referenceNumber: true,
-                  jobCard: { select: { id: true, jobNumber: true, customer: { select: { id: true, fullName: true } } } },
-                  vehicleService: { select: { id: true, serviceNumber: true, customer: { select: { id: true, fullName: true } } } },
+                  jobCard: { select: { id: true, jobNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } } },
+                  vehicleService: { select: { id: true, serviceNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } } },
                 },
               },
             },
@@ -1296,8 +1299,8 @@ export async function getPart(id: string) {
                 select: {
                   id: true,
                   referenceNumber: true,
-                  jobCard: { select: { id: true, jobNumber: true, customer: { select: { id: true, fullName: true } } } },
-                  vehicleService: { select: { id: true, serviceNumber: true, customer: { select: { id: true, fullName: true } } } },
+                  jobCard: { select: { id: true, jobNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } } },
+                  vehicleService: { select: { id: true, serviceNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } } },
                 },
               },
             },
@@ -1918,8 +1921,8 @@ export async function listGoodsReceipts(branchId: string) {
 const SLIP_DESTINATION_SELECT = {
   id: true,
   referenceNumber: true,
-  jobCard: { select: { jobNumber: true, customer: { select: { id: true, fullName: true } } } },
-  vehicleService: { select: { serviceNumber: true, customer: { select: { id: true, fullName: true } } } },
+  jobCard: { select: { jobNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } } },
+  vehicleService: { select: { serviceNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } } },
 } as const;
 
 export async function getGoodsReceipt(id: string) {

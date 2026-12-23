@@ -1,5 +1,8 @@
 import { VehicleRecordLink } from '@/components/VehicleRecordLink';
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { FormJumpLink } from '@/components/ui/FormJumpLink';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { allows, jobsAssignedOnly } from '@/lib/authz/server';
@@ -53,6 +56,7 @@ export default async function WorkshopJobCardsPage({
 }) {
   const refused = await layoutGuardRoute('/workshop/job-cards');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const sp = await searchParams;
   const { q, type, error, outcome: rawOutcome, binned } = sp;
   const canCreateJobCard = await allows('workshop.job_card.create');
@@ -159,10 +163,10 @@ export default async function WorkshopJobCardsPage({
                         </LoadingLink>
                       ) : null}
                     </td>
-                    <td data-label="Customer" className="px-4 py-3 text-[var(--ejo-text-muted)]"><CustomerLink id={jc.customerId} name={jc.customer.fullName} canView={canSeeCustomers} /></td>
+                    <td data-label="Customer" className="px-4 py-3 text-[var(--ejo-text-muted)]"><CustomerLink id={jc.customerId} name={customerName(jc.customer, reveal)} canView={canSeeCustomers} /></td>
                     <td data-label="Vehicle" className="px-4 py-3 text-[var(--ejo-text-muted)]">
                       <VehicleRecordLink vehicle={jc.vehicle} className="hover:underline hover:text-[var(--ejo-text)]">
-                        {jc.vehicle.plateNumber || [jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ') || '—'}
+                        {vehicleTag(jc.vehicle, reveal) || [jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ') || '—'}
                       </VehicleRecordLink>
                     </td>
                     <td data-label="Technician" className="px-4 py-3 text-[var(--ejo-text-muted)]">

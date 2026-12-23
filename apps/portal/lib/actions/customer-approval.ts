@@ -1,5 +1,8 @@
 'use server';
 
+import { assertMayContactCustomer } from '@/lib/private-customers';
+import { addressee } from '@/lib/addressee';
+import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { prisma, JobCardStatus } from '@ejo/database';
 import { allows, authorizeOnJobCard, refuse, refuseDuringAssist } from '@/lib/authz/server';
 import { claimed, lockExisting } from '@/lib/integrity';
@@ -43,8 +46,8 @@ async function waitingJobCard(jobCardId: string) {
     select: {
       id: true, branchId: true, status: true, jobNumber: true, createdById: true, supervisorId: true, assignedTechnicianId: true, customerId: true,
       branch: { select: { businessUnit: { select: { organisationId: true, organisation: { select: BILLING_SETTINGS_SELECT } } } } },
-      customer: { select: { fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       estimate: { select: { id: true, status: true, customerNotifiedAt: true, customerApprovedAt: true, customerApprovedVia: true, customerApprovedByStaffId: true, ...ESTIMATE_TOTALS_SELECT } },
     },
   });
@@ -136,7 +139,7 @@ export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith
     notice: {
       subject: `Customer approved the estimate — Job Card ${jc.jobNumber}`,
       heading: 'The customer approved the estimate',
-      intro: `${jc.customer.fullName} approved the estimate on Job Card ${jc.jobNumber} ${how}.`,
+      intro: `${customerNameForStaffText(jc.customer)} approved the estimate on Job Card ${jc.jobNumber} ${how}.`,
       facts: [['Job Card', jc.jobNumber], ['Spoke with', who]],
       next: workStarted ? 'The Job Card is In Progress: the work can start.' : 'The work starts once the deposit is recorded under Payments.',
       status: { label: 'Approved', tone: 'success' },
@@ -159,6 +162,7 @@ export async function sendEstimateApprovalLink(jobCardId: string): Promise<Appro
   const jc = await waitingJobCard(jobCardId);
   if (!jc) throw new CustomerApprovalError('Job Card not found.');
   const user = await requireAnswerTaker(jc, 'sendEstimateApprovalLink');
+  await assertMayContactCustomer(jc.customerId);
   assertAwaitingAnswer(jc);
   const total = jobCardTotals(jc.estimate, billingOf(jc)).total;
   const deposit = depositDueOn(total, billingOf(jc), String(jc.customer.customerType));
@@ -181,10 +185,10 @@ export async function sendEstimateApprovalLink(jobCardId: string): Promise<Appro
         jc.customer.email,
         `Approve your estimate online: job card ${jc.jobNumber}`,
         renderCustomerEstimateApprovalLinkEmail({
-          customerName: jc.customer.fullName,
+          ...(await addressee(jc.customer)),
           jobNumber: jc.jobNumber,
           vehicleDescription: vehicle,
-          plateNumber: jc.vehicle.plateNumber,
+          plateNumber: jc.vehicle.plateNumber ?? jc.vehicle.workshopNumber,
           totalAmount: naira(total),
           minimumDepositAmount: deposit.amount > 0 ? naira(deposit.amount) : null,
           depositPercent: Math.round(deposit.fraction * 100),
@@ -231,6 +235,7 @@ export async function prepareEstimateWhatsApp(jobCardId: string): Promise<{ what
   const jc = await waitingJobCard(jobCardId);
   if (!jc) throw new CustomerApprovalError('Job Card not found.');
   const user = await requireAnswerTaker(jc, 'prepareEstimateWhatsApp');
+  await assertMayContactCustomer(jc.customerId);
   assertAwaitingAnswer(jc);
   // Checked before any link is made, so the emailed link keeps working.
   if (!whatsAppShareUrlFor([jc.customer.phone, jc.customer.altPhone], 'x')) throw new CustomerApprovalError('There is no mobile number WhatsApp can take on file for this customer.');
@@ -257,6 +262,7 @@ export async function sendEstimateOnWhatsAppNow(jobCardId: string): Promise<{ se
   const jc = await waitingJobCard(jobCardId);
   if (!jc) throw new CustomerApprovalError('Job Card not found.');
   const user = await requireAnswerTaker(jc, 'sendEstimateOnWhatsAppNow');
+  await assertMayContactCustomer(jc.customerId);
   assertAwaitingAnswer(jc);
   const refusal = await customerWhatsAppRefusal(jc.customerId);
   if (refusal) throw new CustomerApprovalError(refusal);

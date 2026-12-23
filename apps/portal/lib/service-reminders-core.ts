@@ -1,3 +1,4 @@
+import { addressee } from '@/lib/addressee';
 import { websiteBaseUrl } from '@/lib/portal-url';
 /**
  * Server-only service-reminder engine (used by the scheduled job and by the
@@ -60,8 +61,9 @@ export async function sendServiceReminder(need: VehicleNeedingReminder, trigger?
       make: true,
       model: true,
       plateNumber: true,
+      workshopNumber: true,
       mileage: true,
-      customer: { select: { id: true, fullName: true, email: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, privateReminders: true, customerType: true, id: true, fullName: true, email: true } },
       vehicleServices: {
         // Every completed service has an anchor date; the odometer can be
         // missing (date-only anchor), so the date is the reliable key.
@@ -80,6 +82,8 @@ export async function sendServiceReminder(need: VehicleNeedingReminder, trigger?
     },
   });
   if (!vehicle) return;
+  // A private client is reminded only when the MD has switched private reminders on for them.
+  if (vehicle.customer.isPrivate && !vehicle.customer.privateReminders) return;
 
   const serviceRow = vehicle.vehicleServices[0];
   const serviceCard = vehicle.jobCards[0];
@@ -113,12 +117,12 @@ export async function sendServiceReminder(need: VehicleNeedingReminder, trigger?
     if (onWhatsApp.status !== 'SENT') return;
   } else await sendEmail(
     vehicle.customer.email,
-    serviceReminderSubject(need.nextStage, vehicle.plateNumber ? `${vehicleDescription} (${vehicle.plateNumber})` : vehicleDescription),
+    serviceReminderSubject(need.nextStage, (vehicle.plateNumber ?? vehicle.workshopNumber) ? `${vehicleDescription} (${vehicle.plateNumber ?? vehicle.workshopNumber})` : vehicleDescription),
     renderServiceReminderEmail({
       stage: need.nextStage,
-      customerName: vehicle.customer.fullName,
+      ...(await addressee(vehicle.customer)),
       vehicleDescription,
-      plateNumber: vehicle.plateNumber,
+      plateNumber: vehicle.plateNumber ?? vehicle.workshopNumber,
       currentMileage: vehicle.mileage,
       lastServiceMileage: lastService?.primaryServiceMileage ?? null,
       lastServiceDate: lastService?.primaryServiceDate ?? null,

@@ -1,3 +1,6 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { prisma } from '@ejo/database';
@@ -37,6 +40,7 @@ function Block({ title, text }: { title: string; text: string }) {
  * organisation copy adds who issued / verified it and the evidence.
  */
 export default async function PrintWarrantyPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ variant?: string }> }) {
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';
@@ -69,11 +73,11 @@ export default async function PrintWarrantyPage({ params, searchParams }: { para
         </p>
       ) : null}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 24px', marginTop: '20px' }}>
-        <Field label="CUSTOMER" value={w.customer.fullName} />
+        <Field label="CUSTOMER" value={customerName(w.customer, reveal)} />
         <Field label="WARRANTY TYPE" value={w.kind === 'ASSET' ? 'Vehicle warranty' : 'Part warranty'} />
         <Field label="COVERS" value={w.subjectDescription} />
         <Field label="PROVIDER" value={w.provider.name} />
-        {vehicle ? <Field label="VEHICLE" value={`${vehicle}${w.vehicle?.plateNumber ? ` — ${w.vehicle.plateNumber}` : ''}`} /> : null}
+        {vehicle ? <Field label="VEHICLE" value={`${vehicle}${vehicleTag(w.vehicle, reveal) ? ` — ${vehicleTag(w.vehicle, reveal)}` : ''}`} /> : null}
         {w.vehicle?.chassisNumber ? <Field label="VIN" value={w.vehicle.chassisNumber} /> : null}
         {w.partSerial ? <Field label="SERIAL NUMBER" value={w.partSerial.serialNumber} /> : null}
         <Field label="POLICY" value={`${w.policy.name} (${w.policy.code})`} />
@@ -96,7 +100,7 @@ export default async function PrintWarrantyPage({ params, searchParams }: { para
           {w.evidenceNote ? ` Evidence: ${w.evidenceNote}.` : ''}
         </p>
       ) : null}
-      <SignatureBlock issuerLabel="Issued By" issuerName={isOrgCopy ? w.issuedBy?.fullName ?? '' : ''} collectorLabel="Customer" collectorName={w.customer.fullName} />
+      <SignatureBlock issuerLabel="Issued By" issuerName={isOrgCopy ? w.issuedBy?.fullName ?? '' : ''} collectorLabel="Customer" collectorName={customerName(w.customer, reveal)} />
       <DocumentFooter organisation={organisation} />
     </div>
   );

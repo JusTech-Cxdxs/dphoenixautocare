@@ -1,4 +1,7 @@
 import { printGuard } from '@/lib/authz/print-guard';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { getExternalProcurementRequest } from '@/lib/actions/sourcing';
@@ -37,6 +40,7 @@ export default async function PrintExternalProcurementRequestPage({
 }) {
   const refused = await printGuard({ all: ['workshop.job_card.money'] }, '/print/external-procurement');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';
@@ -83,9 +87,9 @@ export default async function PrintExternalProcurementRequestPage({
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 24px', marginTop: '20px' }}>
         <Field label="JOB CARD" value={request.jobCard.jobNumber} />
-        <Field label="CUSTOMER" value={request.jobCard.customer.fullName} />
+        <Field label="CUSTOMER" value={customerName(request.jobCard.customer, reveal)} />
         <Field label="VEHICLE" value={vehicleSummary} />
-        <Field label="PLATE NO." value={request.jobCard.vehicle.plateNumber ?? '—'} />
+        <Field label="PLATE NO." value={vehicleTag(request.jobCard.vehicle, reveal) ?? '—'} />
         <Field label="VIN / CHASSIS" value={request.jobCard.vehicle.chassisNumber ?? '—'} />
         <Field label="DATE OF REQUEST" value={formatDateTime(new Date(request.createdAt))} />
         {request.jobCard.customer.address ? <Field label="CUSTOMER ADDRESS" value={request.jobCard.customer.address} /> : null}

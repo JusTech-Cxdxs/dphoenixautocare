@@ -1,5 +1,7 @@
 import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { allows } from '@/lib/authz/server';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { JobRef } from '@/components/JobRef';
 import { listVehicleExits } from '@/lib/actions/security';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -13,6 +15,7 @@ import { CustomerLink } from '@/components/CustomerLink';
 export default async function VehicleExitsPage({ searchParams }: { searchParams: Promise<{ q?: string; kind?: string }> }) {
   const refused = await layoutGuardAny(['security.view'], '/security/vehicles');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { q, kind } = await searchParams;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
@@ -43,7 +46,7 @@ export default async function VehicleExitsPage({ searchParams }: { searchParams:
             <td className="font-medium">{x.exitNumber}</td>
             <td className="text-xs">{formatDateTimeCompact(x.exitedAt)}</td>
             <td><LoadingLink href={`/workshop/vehicles/${x.vehicle.id}/edit`} className={link}>{[x.vehicle.make, x.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}</LoadingLink></td>
-            <td className="font-medium">{x.vehicle.plateNumber ?? '—'}</td>
+            <td className="font-medium">{vehicleTag(x.vehicle, reveal) ?? '—'}</td>
             <td>{x.jobCard ? <JobRef kind="JOB_CARD" id={x.jobCard.id} number={x.jobCard.jobNumber} className={link} /> : x.vehicleService ? <JobRef kind="VEHICLE_SERVICE" id={x.vehicleService.id} number={x.vehicleService.serviceNumber} className={link} /> : '—'}</td>
             <td>{(() => { const c = x.jobCard?.customer ?? x.vehicleService?.customer; return c ? <CustomerLink id={c.id} name={c.fullName} canView={canSeeCustomers} /> : '—'; })()}</td>
             <td className="text-xs">{x.driverName ?? '—'}</td>

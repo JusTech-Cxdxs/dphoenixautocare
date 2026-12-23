@@ -1,4 +1,7 @@
 import { printGuard } from '@/lib/authz/print-guard';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { getJobCard } from '@/lib/actions/workshop';
@@ -32,6 +35,7 @@ function Field({ label, value }: { label: string; value: string }) {
 export default async function PrintReleasePage({ params }: { params: Promise<{ id: string }> }) {
   const refused = await printGuard({ all: ['workshop.vehicle.release'] }, '/print/job-cards/release');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const [jobCard, organisation] = await orNotFound(Promise.all([getJobCard(id), getOrganisation()]));
   if (!jobCard || !organisation) notFound();
@@ -54,9 +58,9 @@ export default async function PrintReleasePage({ params }: { params: Promise<{ i
       />
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px 18px', marginTop: '14px' }}>
-        <Field label="CUSTOMER (OWNER)" value={v.customer.fullName} />
+        <Field label="CUSTOMER (OWNER)" value={customerName(v.customer, reveal)} />
         <Field label="VEHICLE" value={v.vehicle.description} />
-        <Field label="REGISTRATION NO." value={v.vehicle.plateNumber ?? ''} />
+        <Field label="REGISTRATION NO." value={vehicleTag(v.vehicle, reveal) ?? ''} />
         <Field label="VIN" value={v.vehicle.chassisNumber ?? ''} />
         <Field label="MILEAGE IN / OUT (KM)" value={`${v.mileageIn != null ? v.mileageIn.toLocaleString('en-NG') : '—'} / ${v.mileageOut != null ? v.mileageOut.toLocaleString('en-NG') : '—'}`} />
         <Field label="TECHNICIAN" value={v.technician ?? ''} />

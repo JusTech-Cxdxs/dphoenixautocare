@@ -21,6 +21,7 @@
  * Every step is in the audit trail; every read and write is fenced to the
  * person's own organisation (myImportJob / exchangeOrg).
  */
+import { canRevealPrivate, nextWorkshopNumber } from '@/lib/private-customers';
 import { prisma, Prisma } from '@ejo/database';
 import { allows, authorize, financeConfirmsImports, getPrincipal, myOrganisationId, refuse, refuseDuringAssist } from '@/lib/authz/server';
 import { writeAuditLog } from '@/lib/workshop-core';
@@ -921,10 +922,13 @@ async function loadVehicles(tx: Prisma.TransactionClient, job: JobForLoad, mappi
     creates.push({ rowId: r.id, id: newId(), customerId: owner, v });
   }
   if (creates.length) {
+    // A vehicle that comes in without a plate (a VIN-only row) gets the workshop's own number, in this same transaction.
+    const numbers = new Map<string, { workshopNumber: string; workshopSeq: number; workshopOrganisationId: string }>();
+    for (const x of creates) if (!x.v.plateNumber) numbers.set(x.id, await nextWorkshopNumber(tx, job.organisationId));
     await tx.customerVehicle.createMany({
       skipDuplicates: true,
       data: creates.map(({ id, customerId, v }) => ({
-        id, customerId, chassisNumber: v.chassisNumber, plateNumber: v.plateNumber, engineNumber: v.engineNumber, engineType: v.engineType,
+        id, customerId, ...(numbers.get(id) ?? {}), chassisNumber: v.chassisNumber, plateNumber: v.plateNumber, engineNumber: v.engineNumber, engineType: v.engineType,
         make: v.make, model: v.model, year: v.year, vehicleType: v.vehicleType, mileage: v.mileage, createdById: job.createdById, importJobId: job.id,
         externalSource: v.externalId ? source : null, externalId: v.externalId,
       })),
@@ -1336,7 +1340,9 @@ export async function sendCustomerPortalInvitations(jobId: string): Promise<{ in
   const { userId } = await exchangeOrg();
   if (job.entity !== 'customers') throw new DataExchangeError('Only a customers import sends portal invitations.');
   if (job.status !== 'COMPLETED') throw new DataExchangeError('The invitations are sent once the import has loaded.');
-  const batch = await prisma.customer.findMany({ where: portalWaiting(job.id, job.organisationId), orderBy: { createdAt: 'asc' }, take: 25, select: { id: true, fullName: true } });
+  // A private client is invited by the MD or the Administrator only: anyone else's batch leaves them out.
+  const notPrivate = (await canRevealPrivate()) ? {} : { isPrivate: false };
+  const batch = await prisma.customer.findMany({ where: { ...portalWaiting(job.id, job.organisationId), ...notPrivate }, orderBy: { createdAt: 'asc' }, take: 25, select: { id: true, fullName: true } });
   let invited = 0; let failed = 0;
   for (const c of batch) {
     const claimed = await prisma.customer.updateMany({ where: { id: c.id, organisationId: job.organisationId, portalInvitedAt: null }, data: { portalInvitedAt: new Date() } });
@@ -1345,7 +1351,7 @@ export async function sendCustomerPortalInvitations(jobId: string): Promise<{ in
     if (r.sent) invited += 1; else failed += 1;
     await writeAuditLog({ userId, action: 'customer.portal_invited', entityType: 'Customer', entityId: c.id, metadata: { customer: c.fullName, import: job.number, sent: r.sent, ...(r.sent ? {} : { reason: r.reason }) } });
   }
-  const left = await prisma.customer.count({ where: portalWaiting(job.id, job.organisationId) });
+  const left = await prisma.customer.count({ where: { ...portalWaiting(job.id, job.organisationId), ...notPrivate } });
   return { invited, failed, left };
 }
 

@@ -1,5 +1,8 @@
 import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { allows } from '@/lib/authz/server';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
 import { getRoadTest, getSecurityRoles, getSecurityHistory, canDecideRoadTest } from '@/lib/actions/security';
 import { roadTestActionFormAction, securityFollowUpFormAction } from '@/lib/actions/security-form-handlers';
@@ -30,6 +33,7 @@ const DONE: Record<string, string> = {
 export default async function RoadTestPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ status?: string; error?: string }> }) {
   const refused = await layoutGuardAny(['security.view', 'workshop.job_card.view'], '/security/road-tests');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { status, error } = await searchParams;
   const [r, roles, history, canDecide] = await Promise.all([getRoadTest(id), getSecurityRoles(), getSecurityHistory('RoadTestPermit', id), canDecideRoadTest(id)]);
@@ -39,7 +43,7 @@ export default async function RoadTestPage({ params, searchParams }: { params: P
   const away = minutesBetween(r.gateOutAt, r.gateInAt);
   const km = r.startOdometer !== null && r.endOdometer !== null ? r.endOdometer - r.startOdometer : null;
   const over = roadTestOverdueMinutes(r);
-  const rec = r.jobCard ? { number: r.jobCard.jobNumber, href: `/workshop/job-cards/${r.jobCard.id}`, customer: r.jobCard.customer.fullName, customerId: r.jobCard.customer.id } : r.vehicleService ? { number: r.vehicleService.serviceNumber, href: `/workshop/vehicle-service/${r.vehicleService.id}`, customer: r.vehicleService.customer.fullName, customerId: r.vehicleService.customer.id } : null;
+  const rec = r.jobCard ? { number: r.jobCard.jobNumber, href: `/workshop/job-cards/${r.jobCard.id}`, customer: customerName(r.jobCard.customer, reveal), customerId: r.jobCard.customer.id } : r.vehicleService ? { number: r.vehicleService.serviceNumber, href: `/workshop/vehicle-service/${r.vehicleService.id}`, customer: customerName(r.vehicleService.customer, reveal), customerId: r.vehicleService.customer.id } : null;
   const input = 'rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
   const btn = 'rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white hover:opacity-90';
   const line = 'rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-4 py-2 text-sm font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]';
@@ -52,7 +56,7 @@ export default async function RoadTestPage({ params, searchParams }: { params: P
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <PageTitle icon="road">Road test {r.permitNumber}</PageTitle>
-          <p className="mt-1 text-sm text-[var(--ejo-text-muted)]">{[r.vehicle.make, r.vehicle.model].filter(Boolean).join(' ')}{r.vehicle.plateNumber ? ` — ${r.vehicle.plateNumber}` : ''} · requested by {r.requestedBy.fullName} on {formatDateTime(r.createdAt)}</p>
+          <p className="mt-1 text-sm text-[var(--ejo-text-muted)]">{[r.vehicle.make, r.vehicle.model].filter(Boolean).join(' ')}{vehicleTag(r.vehicle, reveal) ? ` — ${vehicleTag(r.vehicle, reveal)}` : ''} · requested by {r.requestedBy.fullName} on {formatDateTime(r.createdAt)}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {['APPROVED', 'OUT', 'RETURNED'].includes(r.status) ? <PrintMenu orgHref={`/print/road-test/${r.id}`} clientHref={`/print/road-test/${r.id}?variant=client`} clientLabel="Driver Copy" align="right" /> : null}
@@ -67,7 +71,7 @@ export default async function RoadTestPage({ params, searchParams }: { params: P
         <dl className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
           <Row k="Record" val={rec?.number} />
           {rec?.customer ? <div className="flex justify-between gap-3 py-1 text-sm"><dt className="text-[var(--ejo-text-muted)]">Customer</dt><dd className="text-right text-[var(--ejo-text)]"><CustomerLink id={rec.customerId} name={rec.customer} canView={canSeeCustomers} /></dd></div> : null}
-          <Row k="Plate / VIN" val={[r.vehicle.plateNumber, r.vehicle.chassisNumber].filter(Boolean).join(' · ') || null} />
+          <Row k="Plate / VIN" val={[vehicleTag(r.vehicle, reveal), r.vehicle.chassisNumber].filter(Boolean).join(' · ') || null} />
           <Row k="Driver" val={`${r.driver.fullName}${r.driver.phone ? ` · ${r.driver.phone}` : ''}`} />
           {r.people.length ? <Row k="Going along" val={r.people.map((x: { name: string; employeeId: string | null }) => `${x.name}${x.employeeId ? ` (${x.employeeId})` : ''}`).join(', ')} /> : null}
           <Row k="Checking" val={r.purpose} />

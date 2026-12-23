@@ -80,6 +80,8 @@ export const PERMISSIONS = {
   // Customers (CRM)
   'crm.view': { module: 'Customers', label: 'See customers, their 360 pages, spend and history' },
   'crm.manage': { module: 'Customers', label: 'Edit customers, their contacts, addresses, notes, tags and portal access' },
+  'customer.private.view': { module: 'Customers', label: 'See private (VIP) customers and their vehicles by name, phone, address and plate, tick or untick “Private customer”, and print their documents with the real name (the MD and the Administrator)' },
+  'customer.private.find': { module: 'Customers', label: 'Find private (VIP) customers in search, exports, analytics lists, bulk documents and the mail picker, and switch their service reminders on (the MD only)' },
   'support.tickets.manage': { module: 'Customers', label: 'Work the Support centre: answer support requests (email, chat hand-overs, calls) and see its numbers for their branch' },
   'support.manage': { module: 'Customers', label: 'Set up the Support centre: teams and their email addresses, who works them, opening hours, targets and how Enyo answers' },
   'workshop.refund.record': { module: 'Finance', label: 'Record refunds' },
@@ -335,8 +337,8 @@ const EVERYTHING: Partial<Record<PermissionKey, Scope>> = Object.fromEntries((Ob
   .map((k) => [k, 'ALL' as Scope]));
 /** Owner / MD: everything. */
 ROLE_GRANTS.owner = { ...EVERYTHING };
-/** Front Desk (Admin): everything except reviewing integrity alerts about staff, which is the owner's. */
-ROLE_GRANTS['front-desk-admin'] = Object.fromEntries(Object.entries(EVERYTHING).filter(([k]) => k !== 'integrity.review'));
+/** Front Desk (Admin): everything except reviewing integrity alerts about staff and finding private customers in search and lists, which are the owner's. */
+ROLE_GRANTS['front-desk-admin'] = Object.fromEntries(Object.entries(EVERYTHING).filter(([k]) => k !== 'integrity.review' && k !== 'customer.private.find'));
 
 /** The roles this edition runs on; every other role is switched off until an organisation switches it on (Roles). */
 export const CORE_ROLES: readonly string[] = ['owner', 'front-desk-admin'];

@@ -6,6 +6,8 @@ export type ServiceReminderStage = 1 | 2 | 3 | 4;
 export type ServiceReminderEmailOptions = {
   stage: ServiceReminderStage;
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   vehicleDescription: string;
   plateNumber: string | null;
   currentMileage: number | null;
@@ -77,7 +79,7 @@ export function renderServiceReminderEmail(o: ServiceReminderEmailOptions): stri
   const lastService = [o.lastServiceMileage !== null ? km(o.lastServiceMileage) : null, o.lastServiceDate ? formatEmailDate(o.lastServiceDate) : null].filter(Boolean).join(' on ');
 
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(s.body(vehicle))}
     ${due ? highlight('Next routine service', due, dueSub, o.isOverdue ? 'danger' : o.stage >= 3 ? 'warning' : 'success') : ''}
     ${details([

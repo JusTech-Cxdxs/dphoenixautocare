@@ -64,7 +64,7 @@ test('portal access, broadcasts and sign-in never use a missing address', () => 
   assert.match(read('apps/website/lib/auth-customer.ts'), /if \(!customer\.email\) return;/);
   assert.match(read('apps/website/lib/customer-portal/session.ts'), /if \(!c\.email\) return \{ state: 'none' \};/);
   // An email already on file can be changed but never removed (the customer signs in with it).
-  assert.match(read('apps/portal/lib/actions/crm.ts'), /email: !before\.email && !\(input\.email \?\? ''\)\.trim\(\) \? null : cleanEmail\(input\.email\),/);
+  assert.match(read('apps/portal/lib/actions/crm.ts'), /email: before\.email \? cleanEmail\(input\.email\) : cleanOptionalEmail\(input\.email\),/);
 });
 
 test('no made-up placeholder addresses anywhere in the app code', () => {

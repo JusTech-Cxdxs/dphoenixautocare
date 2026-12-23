@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para } from './layout';
 
 export type CustomerBroadcastEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   title: string;
   message: string;
   /** e.g. "Announcement", "Greeting" — from the broadcast's category. */
@@ -17,7 +19,7 @@ export type CustomerBroadcastEmailOptions = {
 export function renderCustomerBroadcastEmail(o: CustomerBroadcastEmailOptions): { subject: string; html: string } {
   const paragraphs = o.message.split(/\n+/).map((l) => l.trim()).filter(Boolean);
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${paragraphs.map((p) => para(p))}
     ${para('You can also read this message in your client portal.', 'small')}`;
   return {

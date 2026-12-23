@@ -17,6 +17,8 @@ type Common = {
   number: string;
   subject: string;
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   /** The customer's page for this request (solved / talk to a person / rate). */
   responseUrl: string | null;
   branchContact?: BranchContact;
@@ -37,7 +39,7 @@ function buttons(rows: { label: string; url: string; tone: 'primary' | 'plain' }
 export function renderSupportAcknowledgement(o: Common & { promise: string; open: boolean; teamMessage?: string | null }): { subject: string; html: string } {
   const bodyHtml = html`
     ${marker()}
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`Thank you for writing to ${o.companyName}. Your message has reached our ${o.queueName} team and has the reference ${o.number}.`)}
     ${o.teamMessage ? textBlocks(o.teamMessage) : ''}
     ${callout(`A colleague will answer ${o.promise}.${o.open ? '' : ' We are closed right now; we start with the oldest messages when we open.'}`, 'info', 'When to expect an answer')}
@@ -68,7 +70,7 @@ export function renderSupportReply(o: Common & { body: string; by: 'agent' | 'ai
   const ai = o.by === 'ai';
   const bodyHtml = html`
     ${marker()}
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${textBlocks(o.body)}
     ${o.signature ? html`<p style="margin: 18px 0 0 0; font-family: ${raw(EMAIL_FONT)}; font-size: 13px; line-height: 1.55; color: #334155; white-space: pre-line;">${o.signature}</p>` : ''}
     ${ai ? callout(`This answer was written by ${o.assistantName}, our AI assistant, from ${o.fromRecords ? (o.colleague ? 'your account and our how-to guides' : 'your records with us and our published information') : 'our published information'}. A ${o.colleague ? 'person on the support team' : 'colleague'} is one click away.`, 'neutral', 'About this reply') : ''}
@@ -98,7 +100,7 @@ export function renderSupportReply(o: Common & { body: string; by: 'agent' | 'ai
 export function renderSupportNudge(o: Common & { closesInDays: number; last: boolean }): { subject: string; html: string } {
   const bodyHtml = html`
     ${marker()}
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`We are checking in on your request ${o.number} (“${o.subject}”). We are waiting for your reply.`)}
     ${para(o.last ? `If we do not hear from you, we will mark it as resolved in ${o.closesInDays} day${o.closesInDays === 1 ? '' : 's'}. You can always reply to open it again.` : 'Reply to this email whenever you are ready, or let us know it is sorted.')}
     ${o.responseUrl ? buttons([{ label: 'It is sorted', url: `${o.responseUrl}?a=solved`, tone: 'primary' }, { label: 'I still need help', url: `${o.responseUrl}?a=person`, tone: 'plain' }]) : ''}`;
@@ -124,7 +126,7 @@ export function renderSupportNudge(o: Common & { closesInDays: number; last: boo
 export function renderSupportSatisfaction(o: Common): { subject: string; html: string } {
   const faces = [['1', 'Very poor'], ['2', 'Poor'], ['3', 'Okay'], ['4', 'Good'], ['5', 'Excellent']] as const;
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`Your request ${o.number} (“${o.subject}”) is resolved. How did we do?`)}
     ${o.responseUrl ? html`
       <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin: 14px 0;"><tr>

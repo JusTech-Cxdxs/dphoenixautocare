@@ -19,7 +19,7 @@ export async function tellCustomerWorkStarted(jobCardId: string): Promise<void> 
     select: {
       id: true, jobNumber: true, customerId: true,
       customer: { select: { fullName: true, email: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true } },
+      vehicle: { select: { make: true, model: true, plateNumber: true, workshopNumber: true } },
       branch: { select: { name: true, businessUnit: { select: { organisation: { select: { name: true } } } } } },
     },
   });
@@ -29,7 +29,7 @@ export async function tellCustomerWorkStarted(jobCardId: string): Promise<void> 
   const name = [jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ');
   await whatsAppToCustomer({
     customerId: jc.customerId, key: 'job_work_started', related: { type: 'JobCard', id: jc.id },
-    values: { vehicle: jc.vehicle.plateNumber ? `${name || 'vehicle'} (${jc.vehicle.plateNumber})` : name || 'vehicle', record: `job card ${jc.jobNumber}`, link },
+    values: { vehicle: jc.vehicle.plateNumber ?? jc.vehicle.workshopNumber ? `${name || 'vehicle'} (${jc.vehicle.plateNumber ?? jc.vehicle.workshopNumber})` : name || 'vehicle', record: `job card ${jc.jobNumber}`, link },
   });
   const to = jc.customer.email?.trim();
   if (!to || /\.invalid$/i.test(to)) return;

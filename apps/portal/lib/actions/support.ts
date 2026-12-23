@@ -1,5 +1,6 @@
 'use server';
 
+import { withoutPrivateCustomers } from '@/lib/private-customers';
 import { prisma, type Prisma } from '@ejo/database';
 import { authorize, allows, getPrincipal, myOrganisationId, jobReach, reachWhere, NOT_AVAILABLE } from '@/lib/authz/server';
 import { decide, type Principal, PERMISSIONS, type PermissionKey } from '@/lib/authz/catalogue';
@@ -575,9 +576,9 @@ export async function createSupportTicket(input: { customerId?: string; contactN
   if (body.length > REPLY_MAX) throw new SupportError(`At most ${REPLY_MAX.toLocaleString('en-NG')} characters.`);
   const typedEmail = String(input.contactEmail ?? '').trim().toLowerCase();
   const customer = input.customerId
-    ? await prisma.customer.findFirst({ where: { id: String(input.customerId), organisationId }, select: { id: true, fullName: true, email: true, phone: true } })
+    ? await prisma.customer.findFirst({ where: { id: String(input.customerId), organisationId, ...(await withoutPrivateCustomers()) }, select: { id: true, fullName: true, email: true, phone: true } })
     // A known customer's email links the request to their file.
-    : typedEmail ? await prisma.customer.findFirst({ where: { organisationId, email: { equals: typedEmail, mode: 'insensitive' } }, select: { id: true, fullName: true, email: true, phone: true } }) : null;
+    : typedEmail ? await prisma.customer.findFirst({ where: { organisationId, ...(await withoutPrivateCustomers()), email: { equals: typedEmail, mode: 'insensitive' } }, select: { id: true, fullName: true, email: true, phone: true } }) : null;
   if (input.customerId && !customer) throw new SupportError('That customer is not available.');
   const name = customer?.fullName ?? String(input.contactName ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
   const email = customer?.email ?? (String(input.contactEmail ?? '').trim().toLowerCase().slice(0, 200) || null);

@@ -1,4 +1,7 @@
 import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { allows } from '@/lib/authz/server';
 import { listWarrantyClaims } from '@/lib/actions/warranty-claims';
@@ -29,6 +32,7 @@ const GROUP_LABEL: Record<string, string> = {
 export default async function WarrantyClaimsPage({ searchParams }: { searchParams: Promise<{ q?: string; group?: string; remedy?: string; part?: string }> }) {
   const refused = await layoutGuardAny(['warranty.view'], '/warranty');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { q, group: rawGroup, remedy: rawRemedy, part: rawPart } = await searchParams;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
@@ -141,8 +145,8 @@ export default async function WarrantyClaimsPage({ searchParams }: { searchParam
                       <div className="text-xs text-[var(--ejo-text-muted)]">{REMEDY_LABEL[c.remedy]}{c.partReturnRequired ? ` · ${c.partReturnStatus === 'SENT' ? 'part sent' : c.partReturnStatus === 'RECEIVED_BY_PROVIDER' ? 'part received' : 'part to send'}` : ''}</div>
                     </td>
                     <td data-label="Customer / vehicle" className="px-3 py-2 text-xs text-[var(--ejo-text)]">
-                      <CustomerLink id={c.customerId} name={c.customer.fullName} canView={canSeeCustomers} />
-                      <div className="text-[var(--ejo-text-muted)]">{c.vehicle ? [c.vehicle.make, c.vehicle.model, c.vehicle.plateNumber].filter(Boolean).join(' ') : ''}</div>
+                      <CustomerLink id={c.customerId} name={customerName(c.customer, reveal)} canView={canSeeCustomers} />
+                      <div className="text-[var(--ejo-text-muted)]">{c.vehicle ? [c.vehicle.make, c.vehicle.model, vehicleTag(c.vehicle, reveal)].filter(Boolean).join(' ') : ''}</div>
                     </td>
                     <td data-label="Provider" className="px-3 py-2 text-xs text-[var(--ejo-text)]">
                       {c.provider.name}

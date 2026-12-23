@@ -90,8 +90,8 @@ export async function scanOrganisation(organisationId: string, windowDays = 7, d
       where: { recordedAt: { gte: since }, OR: [{ jobCard: orgJob }, { vehicleService: orgJob }] },
       select: {
         id: true, referenceNumber: true, amount: true, paidToName: true, recordedAt: true, recordedById: true, jobCardId: true, vehicleServiceId: true,
-        jobCard: { select: { jobNumber: true, branchId: true, customer: { select: { fullName: true } } } },
-        vehicleService: { select: { serviceNumber: true, branchId: true, customer: { select: { fullName: true } } } },
+        jobCard: { select: { jobNumber: true, branchId: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } },
+        vehicleService: { select: { serviceNumber: true, branchId: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } },
       }, take: 3000,
     });
     // Totals per job, and cash payments near each refund — a few grouped queries, not three per refund.

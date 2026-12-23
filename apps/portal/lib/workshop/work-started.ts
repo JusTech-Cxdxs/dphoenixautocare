@@ -1,4 +1,5 @@
 import 'server-only';
+import { addressee } from '@/lib/addressee';
 import { after } from 'next/server';
 import { prisma } from '@ejo/database';
 import { getWorkshopOrgContext } from '@/lib/workshop-core';
@@ -29,8 +30,8 @@ export async function tellCustomerWorkStarted(jobCardId: string): Promise<void> 
     where: { id: jobCardId },
     select: {
       id: true, jobNumber: true, customerId: true,
-      customer: { select: { fullName: true, email: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       department: { select: { name: true } },
     },
   });
@@ -46,7 +47,7 @@ export async function tellCustomerWorkStarted(jobCardId: string): Promise<void> 
     jc.customer.email,
     `Work on your vehicle has started: job card ${jc.jobNumber}`,
     renderCustomerJobInProgressEmail({
-      customerName: jc.customer.fullName,
+      ...(await addressee(jc.customer)),
       jobNumber: jc.jobNumber,
       vehicleDescription: [jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
       dashboardUrl,

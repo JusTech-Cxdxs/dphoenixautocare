@@ -1,5 +1,8 @@
 import { VehicleRecordLink } from '@/components/VehicleRecordLink';
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { FormJumpLink } from '@/components/ui/FormJumpLink';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { signedInSession } from '@/lib/assist/server';
@@ -56,6 +59,7 @@ export default async function VehicleServicePage({
   if (refused) return refused;
   const canCreateVisit = await allows('workshop.job_card.create');
   const canSeeCustomerRecords = (await allows('crm.view')) || (await allows('crm.manage')) || (await allows('workshop.customer.manage'));
+  const reveal = await canRevealPrivate();
   const { q, type, error, status, editInterval, outcome: rawOutcome, binned } = await searchParams;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
@@ -250,11 +254,11 @@ export default async function VehicleServicePage({
                         </LoadingLink>
                       ) : null}
                     </td>
-                    <td data-label="Customer" className="px-4 py-3 text-[var(--ejo-text)]"><CustomerLink id={s.customerId} name={s.customer.fullName} canView={canSeeCustomers} /></td>
+                    <td data-label="Customer" className="px-4 py-3 text-[var(--ejo-text)]"><CustomerLink id={s.customerId} name={customerName(s.customer, reveal)} canView={canSeeCustomers} /></td>
                     <td data-label="Vehicle" className="px-4 py-3 text-[var(--ejo-text-muted)]">
                       <VehicleRecordLink vehicle={s.vehicle} className="hover:underline hover:text-[var(--ejo-text)]">
                         {[s.vehicle.make, s.vehicle.model].filter(Boolean).join(' ') || '—'}
-                        {s.vehicle.plateNumber ? ` — ${s.vehicle.plateNumber}` : ''}
+                        {vehicleTag(s.vehicle, reveal) ? ` — ${vehicleTag(s.vehicle, reveal)}` : ''}
                       </VehicleRecordLink>
                     </td>
                     <td data-label="Status" className="px-4 py-3">

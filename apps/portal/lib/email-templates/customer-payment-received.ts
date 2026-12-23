@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, details, highlight } from './l
 
 export type CustomerPaymentReceivedEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   jobNumber: string;
   /** RCT-2026-000001; older callers may leave it out. */
   receiptNumber?: string;
@@ -24,7 +26,7 @@ export type CustomerPaymentReceivedEmailOptions = {
 /** A receipt-style confirmation each time the branch records a payment. */
 export function renderCustomerPaymentReceivedEmail(o: CustomerPaymentReceivedEmailOptions): string {
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`Thank you. We have received your payment towards job card ${o.jobNumber}.`)}
     ${highlight('Amount received', o.amountReceived, o.balanceRemaining ? `Balance still due: ${o.balanceRemaining}` : 'This job card is now paid in full.', 'success')}
     ${details([

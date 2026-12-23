@@ -1,4 +1,8 @@
 'use server';
+
+import { addressee } from '@/lib/addressee';
+import { presentPrivate } from '@/lib/private-customers';
+import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { actorLabel } from '@/lib/assist/rules';
 import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
@@ -60,8 +64,8 @@ async function getPartRequestEmailContext(jobCardId: string) {
       branchId: true,
       supervisorId: true,
       assignedTechnicianId: true,
-      customer: { select: { fullName: true } },
-      vehicle: { select: { make: true, model: true, year: true, engineType: true, chassisNumber: true, plateNumber: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, engineType: true, chassisNumber: true, plateNumber: true } },
       department: { select: { name: true } },
     },
   });
@@ -78,8 +82,8 @@ async function getServiceEstimatePartRequestEmailContext(vehicleServiceId: strin
       branchId: true,
       supervisorId: true,
       assignedTechnicianId: true,
-      customer: { select: { fullName: true } },
-      vehicle: { select: { make: true, model: true, year: true, engineType: true, chassisNumber: true, plateNumber: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, engineType: true, chassisNumber: true, plateNumber: true } },
       department: { select: { name: true } },
     },
   });
@@ -111,7 +115,7 @@ async function notifySupervisorAndTechnicianOfServiceEstimatePartRequestStatus(
           kind,
           referenceNumber,
           serviceNumber: service.serviceNumber,
-          customerName: service.customer.fullName,
+          customerName: customerNameForStaffText(service.customer),
           rejectionReason,
           requestUrl: `${portalUrl}/workshop/parts-requests/${slipId}`,
           logoUrl,
@@ -156,7 +160,7 @@ async function notifyTechnicianAndSupervisorOfPartRequestStatus(
           kind,
           referenceNumber,
           jobNumber: jobCard.jobNumber,
-          customerName: jobCard.customer.fullName,
+          customerName: customerNameForStaffText(jobCard.customer),
           rejectionReason,
           requestUrl: `${portalUrl}/workshop/parts-requests/${slipId}`,
           logoUrl,
@@ -200,7 +204,7 @@ async function notifyTechnicianAndSupervisorOfExternalProcurementStatus(
           kind,
           referenceNumber,
           jobNumber: jobCard.jobNumber,
-          customerName: jobCard.customer.fullName,
+          customerName: customerNameForStaffText(jobCard.customer),
           amount,
           rejectionReason,
           requestUrl: `${portalUrl}/workshop/external-procurement/${requestId}`,
@@ -337,8 +341,8 @@ async function syncJobCardSourcingStatus(jobCardId: string): Promise<void> {
       status: true,
       jobNumber: true,
       customerId: true,
-      customer: { select: { fullName: true, email: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       department: { select: { name: true } },
       branch: { select: { businessUnit: { select: { organisation: { select: { customerHearsInternalSteps: true } } } } } },
     },
@@ -388,7 +392,7 @@ async function syncJobCardSourcingStatus(jobCardId: string): Promise<void> {
         `Work on your vehicle has resumed: job card ${jobCard.jobNumber}`,
         renderCustomerJobWorkUpdateEmail({
           kind: 'RESUMED',
-          customerName: jobCard.customer.fullName,
+          ...(await addressee(jobCard.customer)),
           jobNumber: jobCard.jobNumber,
           vehicleDescription: [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
           dashboardUrl: `${customerLinks(websiteUrl).jobCard(jobCardId)}`,
@@ -403,7 +407,12 @@ async function syncJobCardSourcingStatus(jobCardId: string): Promise<void> {
   }
 }
 
+/** getPartRequestSlip: a private customer's contact details and a private vehicle's plate and VIN are blank for a person who may not see them. */
 export async function getPartRequestSlip(id: string) {
+  return presentPrivate(await getPartRequestSlipRaw(id));
+}
+
+async function getPartRequestSlipRaw(id: string) {
   await requireUser();
   const owner = await prisma.partRequestSlip.findUnique({ where: { id }, select: { branchId: true } });
   if (!owner) return null;
@@ -422,8 +431,8 @@ export async function getPartRequestSlip(id: string) {
           supervisorId: true,
           assignedTechnicianId: true,
           assignedTechnician: { select: { id: true, fullName: true } },
-          customer: { select: { id: true, fullName: true, address: true } },
-          vehicle: { select: { make: true, model: true, year: true, engineType: true, chassisNumber: true, plateNumber: true } },
+          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true, address: true } },
+          vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, engineType: true, chassisNumber: true, plateNumber: true } },
           branch: { select: { name: true, address: true, hotlines: true, email: true } },
         },
       },
@@ -434,8 +443,8 @@ export async function getPartRequestSlip(id: string) {
           supervisorId: true,
           assignedTechnicianId: true,
           assignedTechnician: { select: { id: true, fullName: true } },
-          customer: { select: { id: true, fullName: true, address: true } },
-          vehicle: { select: { make: true, model: true, year: true, engineType: true, chassisNumber: true, plateNumber: true } },
+          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true, address: true } },
+          vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, engineType: true, chassisNumber: true, plateNumber: true } },
           branch: { select: { name: true, address: true, hotlines: true, email: true } },
         },
       },
@@ -534,7 +543,12 @@ export async function listPartRequestSlips(branchId: string, search?: string) {
   });
 }
 
+/** getExternalProcurementRequest: a private customer's contact details and a private vehicle's plate and VIN are blank for a person who may not see them. */
 export async function getExternalProcurementRequest(id: string) {
+  return presentPrivate(await getExternalProcurementRequestRaw(id));
+}
+
+async function getExternalProcurementRequestRaw(id: string) {
   await requireUser();
   const owner = await prisma.externalProcurementRequest.findUnique({ where: { id }, select: { branchId: true } });
   if (!owner) return null;
@@ -552,8 +566,8 @@ export async function getExternalProcurementRequest(id: string) {
           jobNumber: true,
           assignedTechnician: { select: { fullName: true } },
           supervisor: { select: { fullName: true } },
-          customer: { select: { id: true, fullName: true, address: true } },
-          vehicle: { select: { make: true, model: true, year: true, engineType: true, chassisNumber: true, plateNumber: true } },
+          customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true, address: true } },
+          vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, engineType: true, chassisNumber: true, plateNumber: true } },
           branch: { select: { name: true, address: true, hotlines: true, email: true } },
         },
       },
@@ -712,7 +726,7 @@ export async function requestPartRequestSlip(jobCardId: string): Promise<{ id: s
           requestedByName: requestedByUser?.fullName ?? 'A team member',
           referenceNumber,
           jobNumber: emailContext.jobNumber,
-          customerName: emailContext.customer.fullName,
+          customerName: customerNameForStaffText(emailContext.customer),
           vehicle: emailContext.vehicle,
           requestedAt: new Date(),
           lines: lineDetails.map((l: (typeof lineDetails)[number]) => ({ partName: l.part.name, quantity: Number(l.quantityRequested), baseUnitOfMeasure: l.part.baseUnitOfMeasure })),
@@ -902,7 +916,7 @@ export async function requestServiceEstimatePartRequestSlip(serviceEstimateId: s
           requestedByName: requestedByUser?.fullName ?? 'A team member',
           referenceNumber,
           serviceNumber: emailContext.serviceNumber,
-          customerName: emailContext.customer.fullName,
+          customerName: customerNameForStaffText(emailContext.customer),
           vehicle: emailContext.vehicle,
           requestedAt: new Date(),
           lines: lineDetails.map((l: (typeof lineDetails)[number]) => ({ partName: l.part.name, quantity: Number(l.quantityRequested), baseUnitOfMeasure: l.part.baseUnitOfMeasure })),
@@ -988,7 +1002,7 @@ export async function approvePartRequestSlipByHod(slipId: string, notes?: string
             requestedByName: 'The Workshop HOD',
             referenceNumber: slip.referenceNumber,
             jobNumber: emailContext.jobNumber,
-            customerName: emailContext.customer.fullName,
+            customerName: customerNameForStaffText(emailContext.customer),
             vehicle: emailContext.vehicle,
             requestedAt: new Date(),
             lines: lineDetails.map((l: (typeof lineDetails)[number]) => ({ partName: l.part.name, quantity: Number(l.quantityRequested), baseUnitOfMeasure: l.part.baseUnitOfMeasure })),
@@ -1040,7 +1054,7 @@ export async function approvePartRequestSlipByHod(slipId: string, notes?: string
             requestedByName: 'The Workshop HOD',
             referenceNumber: slip.referenceNumber,
             serviceNumber: emailContext.serviceNumber,
-            customerName: emailContext.customer.fullName,
+            customerName: customerNameForStaffText(emailContext.customer),
             vehicle: emailContext.vehicle,
             requestedAt: new Date(),
             lines: lineDetails.map((l: (typeof lineDetails)[number]) => ({ partName: l.part.name, quantity: Number(l.quantityRequested), baseUnitOfMeasure: l.part.baseUnitOfMeasure })),
@@ -1543,7 +1557,7 @@ export async function requestExternalProcurementBatch(jobCardId: string): Promis
           requestedByName: requestedByUser?.fullName ?? 'A team member',
           referenceNumber,
           jobNumber: emailContext.jobNumber,
-          customerName: emailContext.customer.fullName,
+          customerName: customerNameForStaffText(emailContext.customer),
           lines: requestableLines.map((l: (typeof requestableLines)[number]) => ({ description: l.description, quantity: Number(l.quantity), unitOfMeasure: l.unitOfMeasure, amount: Number(l.amount) })),
           estimatedAmount,
           approvalUrl: `${portalUrl}/workshop/external-procurement/${request.id}`,
@@ -1733,7 +1747,7 @@ export async function sendExternalProcurementToManager(requestId: string): Promi
           requestedByName: 'Finance',
           referenceNumber: request.referenceNumber,
           jobNumber: emailContext.jobNumber,
-          customerName: emailContext.customer.fullName,
+          customerName: customerNameForStaffText(emailContext.customer),
           lines: [
             ...request.lines.map((l: (typeof request.lines)[number]) => ({ description: l.description, quantity: Number(l.quantity), unitOfMeasure: l.unitOfMeasure, amount: Number(l.amount) })),
             // Legacy single-line requests have no line rows; show the request's own

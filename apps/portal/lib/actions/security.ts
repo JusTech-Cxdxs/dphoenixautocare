@@ -1,4 +1,7 @@
 'use server';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate, presentPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { masterAdminsFor, orMasterAdmins } from '@/lib/master-fallback';
 import { cleanForLog } from '@/lib/errors';
 import { actorLabel } from '@/lib/assist/rules';
@@ -704,6 +707,7 @@ export async function exitPassGateIn(passId: string): Promise<void> {
 /** Vehicles the Workshop has released (Job Card checked out, Vehicle
  * Service collected / handed back) that security has not yet seen out. */
 export async function listVehiclesClearedToLeave() {
+  const reveal = await canRevealPrivate();
   await requireUser();
   const reach = await reachWhere('security.view');
   const since = new Date(Date.now() - 30 * 86400000);
@@ -711,17 +715,17 @@ export async function listVehiclesClearedToLeave() {
     prisma.jobCard.findMany({
       where: { ...reach, status: 'CHECKED_OUT', checkedOutAt: { gte: since }, gateExit: null },
       orderBy: { checkedOutAt: 'desc' },
-      select: { id: true, jobNumber: true, checkedOutAt: true, collectedByName: true, vehicle: { select: { id: true, make: true, model: true, plateNumber: true, chassisNumber: true } }, customer: { select: { fullName: true } } },
+      select: { id: true, jobNumber: true, checkedOutAt: true, collectedByName: true, vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, chassisNumber: true } }, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
     }),
     prisma.vehicleService.findMany({
       where: { ...reach, collectedAt: { gte: since }, status: { in: ['COLLECTED', 'CANCELLED'] }, escalatedToJobCardId: null, gateExit: null },
       orderBy: { collectedAt: 'desc' },
-      select: { id: true, serviceNumber: true, collectedAt: true, collectedByName: true, status: true, vehicle: { select: { id: true, make: true, model: true, plateNumber: true, chassisNumber: true } }, customer: { select: { fullName: true } } },
+      select: { id: true, serviceNumber: true, collectedAt: true, collectedByName: true, status: true, vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, chassisNumber: true } }, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } },
     }),
   ]);
   return [
-    ...jcs.map((j: (typeof jcs)[number]) => ({ kind: 'JOB_CARD' as const, id: j.id, number: j.jobNumber, releasedAt: j.checkedOutAt, collectedBy: j.collectedByName, vehicle: j.vehicle, customer: j.customer.fullName, cancelled: false })),
-    ...vss.map((v: (typeof vss)[number]) => ({ kind: 'VEHICLE_SERVICE' as const, id: v.id, number: v.serviceNumber, releasedAt: v.collectedAt, collectedBy: v.collectedByName, vehicle: v.vehicle, customer: v.customer.fullName, cancelled: v.status === 'CANCELLED' })),
+    ...jcs.map((j: (typeof jcs)[number]) => ({ kind: 'JOB_CARD' as const, id: j.id, number: j.jobNumber, releasedAt: j.checkedOutAt, collectedBy: j.collectedByName, vehicle: j.vehicle, customer: customerName(j.customer, reveal), cancelled: false })),
+    ...vss.map((v: (typeof vss)[number]) => ({ kind: 'VEHICLE_SERVICE' as const, id: v.id, number: v.serviceNumber, releasedAt: v.collectedAt, collectedBy: v.collectedByName, vehicle: v.vehicle, customer: customerName(v.customer, reveal), cancelled: v.status === 'CANCELLED' })),
   ].sort((a, b) => (b.releasedAt?.getTime() ?? 0) - (a.releasedAt?.getTime() ?? 0));
 }
 
@@ -998,6 +1002,7 @@ export async function listActiveStaff() {
 /** Dashboard notifications: walk-in visitors waiting on this host; exit
  * passes waiting at this viewer's step. */
 export async function getSecurityDashboardItems(): Promise<{ id: string; title: string; detail: string; url: string; createdAt: Date }[]> {
+  const reveal = await canRevealPrivate();
   const user = await requireUser();
   const reach = await reachWhere('security.view');
   // Personal items (my visitor, deliveries for my Store) — anywhere in my organisation.
@@ -1029,7 +1034,7 @@ export async function getSecurityDashboardItems(): Promise<{ id: string; title: 
     ...newIncidents.map((i: { id: string; incidentNumber: string; type: string; severity: string; createdAt: Date }) => ({ id: `inc-${i.id}`, title: `Incident ${i.incidentNumber}: ${i.type}`, detail: `${i.severity.toLowerCase()} — needs review`, url: `/security/incidents/${i.id}`, createdAt: i.createdAt })),
     ...atGateForStore.map((d: { id: string; deliveryNumber: string; supplierName: string; arrivedAt: Date | null }) => ({ id: `dlv-${d.id}`, title: `Delivery at the gate — ${d.supplierName}`, detail: `${d.deliveryNumber} — please receive it`, url: `/security/deliveries/${d.id}`, createdAt: d.arrivedAt ?? new Date() })),
     ...expectedDeliveries.map((d: { id: string; deliveryNumber: string; supplierName: string; expectedAt: Date | null }) => ({ id: `dlvx-${d.id}`, title: `Delivery expected today — ${d.supplierName}`, detail: d.deliveryNumber, url: `/security/deliveries/${d.id}`, createdAt: d.expectedAt ?? new Date() })),
-    ...tests.map((r: (typeof tests)[number]) => ({ id: `roadtest-${r.id}`, title: `Road test ${r.permitNumber} needs your approval`, detail: `${r.jobCard?.jobNumber ?? r.vehicleService?.serviceNumber ?? ''} · ${r.vehicle.plateNumber ?? ''} · driver ${r.driver.fullName}`, url: `/security/road-tests/${r.id}`, createdAt: r.createdAt })),
+    ...tests.map((r: (typeof tests)[number]) => ({ id: `roadtest-${r.id}`, title: `Road test ${r.permitNumber} needs your approval`, detail: `${r.jobCard?.jobNumber ?? r.vehicleService?.serviceNumber ?? ''} · ${vehicleTag(r.vehicle, reveal) ?? ''} · driver ${r.driver.fullName}`, url: `/security/road-tests/${r.id}`, createdAt: r.createdAt })),
     ...passes.map((p: (typeof passes)[number]) => ({ id: `exitpass-${p.id}`, title: `Exit pass ${p.passNumber} needs your decision`, detail: p.people.map((x: { name: string }) => x.name).join(', '), url: `/security/exit-passes/${p.id}`, createdAt: p.createdAt })),
   ];
 }
@@ -1068,7 +1073,7 @@ export async function listRecentVehicleExits() {
     select: {
       id: true, exitNumber: true, exitedAt: true, driverName: true, notes: true,
       exitedBy: { select: { fullName: true } },
-      vehicle: { select: { id: true, make: true, model: true, plateNumber: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true } },
       jobCard: { select: { id: true, jobNumber: true } },
       vehicleService: { select: { id: true, serviceNumber: true } },
     },
@@ -1083,9 +1088,9 @@ export async function getVehicleGateExit(id: string) {
     include: {
       branch: true,
       exitedBy: { select: { fullName: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true, chassisNumber: true } },
-      jobCard: { select: { jobNumber: true, checkedOutAt: true, collectedByName: true, customer: { select: { fullName: true } } } },
-      vehicleService: { select: { serviceNumber: true, collectedAt: true, collectedByName: true, customer: { select: { fullName: true } } } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true, chassisNumber: true } },
+      jobCard: { select: { jobNumber: true, checkedOutAt: true, collectedByName: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } },
+      vehicleService: { select: { serviceNumber: true, collectedAt: true, collectedByName: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } },
     },
   }), `VehicleGateExit:${id}`);
 }
@@ -1133,13 +1138,14 @@ export type InsideVehicle = { kind: 'VISITOR' | 'JOB_CARD' | 'VEHICLE_SERVICE' |
 /** Every vehicle inside the compound now: visitors' vehicles, workshop
  * vehicles still being worked on, and released vehicles not yet out. */
 export async function listVehiclesInside(): Promise<InsideVehicle[]> {
+  const reveal = await canRevealPrivate();
   await requireUser();
   const reach = await reachWhere('security.view');
   const outOnTest = new Set((await prisma.roadTestPermit.findMany({ where: { ...reach, status: 'OUT' }, select: { vehicleId: true } })).map((r: { vehicleId: string }) => r.vehicleId));
   const [visits, jcs, vss, cleared] = await Promise.all([
     prisma.visit.findMany({ where: { ...reach, status: 'CHECKED_IN', vehicleType: { not: 'ON_FOOT' } }, select: { id: true, passNumber: true, visitorName: true, vehicleType: true, vehiclePlate: true, checkedInAt: true } }),
-    prisma.jobCard.findMany({ where: { ...reach, ...jobCardInside() }, select: { id: true, jobNumber: true, createdAt: true, vehicleId: true, vehicle: { select: { make: true, model: true, plateNumber: true } }, customer: { select: { fullName: true } } } }).then((r) => r.filter((x) => !outOnTest.has(x.vehicleId))),
-    prisma.vehicleService.findMany({ where: { ...reach, ...serviceInside() }, select: { id: true, serviceNumber: true, createdAt: true, vehicleId: true, vehicle: { select: { make: true, model: true, plateNumber: true } }, customer: { select: { fullName: true } } } }).then((r) => r.filter((x) => !outOnTest.has(x.vehicleId))),
+    prisma.jobCard.findMany({ where: { ...reach, ...jobCardInside() }, select: { id: true, jobNumber: true, createdAt: true, vehicleId: true, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } }, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } }).then((r) => r.filter((x) => !outOnTest.has(x.vehicleId))),
+    prisma.vehicleService.findMany({ where: { ...reach, ...serviceInside() }, select: { id: true, serviceNumber: true, createdAt: true, vehicleId: true, vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } }, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } }).then((r) => r.filter((x) => !outOnTest.has(x.vehicleId))),
     listVehiclesClearedToLeave(),
   ]);
   const deliveries = await prisma.gateDelivery.findMany({ where: { ...reach, status: { in: ['AT_GATE', 'RECEIVED'] }, vehiclePlate: { not: null } }, select: { id: true, deliveryNumber: true, supplierName: true, vehicleType: true, vehiclePlate: true, arrivedAt: true } });
@@ -1150,10 +1156,10 @@ export async function listVehiclesInside(): Promise<InsideVehicle[]> {
     ...visits.flatMap((v: (typeof visits)[number]) =>
       (v.vehiclePlate ?? '').split(',').map((x: string) => x.trim()).filter(Boolean).map((plate: string) => ({ kind: 'VISITOR' as const, stage: 'VISITOR' as const, id: v.id, number: v.passNumber ?? '', plate, description: v.vehicleType, who: v.visitorName, since: v.checkedInAt, href: `/security/visitors/${v.id}` })),
     ),
-    ...jcs.map((j: (typeof jcs)[number]) => ({ kind: 'JOB_CARD' as const, stage: 'WORKSHOP' as const, id: j.id, number: j.jobNumber, plate: j.vehicle.plateNumber, description: car(j.vehicle), who: j.customer.fullName, since: j.createdAt, href: jobs ? `/workshop/job-cards/${j.id}` : '' })),
-    ...vss.map((v: (typeof vss)[number]) => ({ kind: 'VEHICLE_SERVICE' as const, stage: 'WORKSHOP' as const, id: v.id, number: v.serviceNumber, plate: v.vehicle.plateNumber, description: car(v.vehicle), who: v.customer.fullName, since: v.createdAt, href: jobs ? `/workshop/vehicle-service/${v.id}` : '' })),
+    ...jcs.map((j: (typeof jcs)[number]) => ({ kind: 'JOB_CARD' as const, stage: 'WORKSHOP' as const, id: j.id, number: j.jobNumber, plate: vehicleTag(j.vehicle, reveal), description: car(j.vehicle), who: customerName(j.customer, reveal), since: j.createdAt, href: jobs ? `/workshop/job-cards/${j.id}` : '' })),
+    ...vss.map((v: (typeof vss)[number]) => ({ kind: 'VEHICLE_SERVICE' as const, stage: 'WORKSHOP' as const, id: v.id, number: v.serviceNumber, plate: vehicleTag(v.vehicle, reveal), description: car(v.vehicle), who: customerName(v.customer, reveal), since: v.createdAt, href: jobs ? `/workshop/vehicle-service/${v.id}` : '' })),
     ...deliveries.map((d: (typeof deliveries)[number]) => ({ kind: 'DELIVERY' as const, stage: 'DELIVERY' as const, id: d.id, number: d.deliveryNumber, plate: d.vehiclePlate, description: d.vehicleType ?? 'OTHER', who: d.supplierName, since: d.arrivedAt, href: `/security/deliveries/${d.id}` })),
-    ...cleared.map((c) => ({ kind: c.kind, stage: 'CLEARED' as const, id: c.id, number: c.number, plate: c.vehicle.plateNumber, description: car(c.vehicle), who: c.customer, since: c.releasedAt, href: `/security/vehicles/release/${c.kind === 'JOB_CARD' ? 'job-card' : 'vehicle-service'}/${c.id}` })),
+    ...cleared.map((c) => ({ kind: c.kind, stage: 'CLEARED' as const, id: c.id, number: c.number, plate: vehicleTag(c.vehicle, reveal), description: car(c.vehicle), who: c.customer, since: c.releasedAt, href: `/security/vehicles/release/${c.kind === 'JOB_CARD' ? 'job-card' : 'vehicle-service'}/${c.id}` })),
   ].sort((a, b) => (b.since?.getTime() ?? 0) - (a.since?.getTime() ?? 0));
 }
 
@@ -1164,13 +1170,18 @@ function netPaid(payments: { amount: unknown }[], refunds: { amount: unknown }[]
 }
 
 /** One released vehicle, for its release (confirm exit) page. */
+/** getClearedVehicle: a private customer's contact details and a private vehicle's plate and VIN are blank for a person who may not see them. */
 export async function getClearedVehicle(kind: 'JOB_CARD' | 'VEHICLE_SERVICE', id: string) {
+  return presentPrivate(await getClearedVehicleRaw(kind, id));
+}
+
+async function getClearedVehicleRaw(kind: 'JOB_CARD' | 'VEHICLE_SERVICE', id: string) {
   await requireUser();
   const reach = await reachWhere('security.view', { lens: false });
   if (kind === 'JOB_CARD') {
     const j = await prisma.jobCard.findFirst({
       where: { id, ...reach },
-      select: { id: true, jobNumber: true, status: true, checkedOutAt: true, collectedByName: true, gateExit: { select: { id: true, exitNumber: true } }, vehicle: { select: { id: true, make: true, model: true, plateNumber: true, chassisNumber: true, mileage: true } }, customer: { select: { fullName: true, phone: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } }, estimate: { select: ESTIMATE_TOTALS_SELECT }, ...JOB_CARD_BILLING_SELECT },
+      select: { id: true, jobNumber: true, status: true, checkedOutAt: true, collectedByName: true, gateExit: { select: { id: true, exitNumber: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, chassisNumber: true, mileage: true } }, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, phone: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } }, estimate: { select: ESTIMATE_TOTALS_SELECT }, ...JOB_CARD_BILLING_SELECT },
     });
     if (!j) return null;
     // Net of refunds — a fully refunded job shows ₦0 paid, not the original payment.
@@ -1179,7 +1190,7 @@ export async function getClearedVehicle(kind: 'JOB_CARD' | 'VEHICLE_SERVICE', id
   }
   const v = await prisma.vehicleService.findFirst({
     where: { id, ...reach },
-    select: { id: true, serviceNumber: true, status: true, collectedAt: true, collectedByName: true, gateExit: { select: { id: true, exitNumber: true } }, vehicle: { select: { id: true, make: true, model: true, plateNumber: true, chassisNumber: true, mileage: true } }, customer: { select: { fullName: true, phone: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } } },
+    select: { id: true, serviceNumber: true, status: true, collectedAt: true, collectedByName: true, gateExit: { select: { id: true, exitNumber: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, chassisNumber: true, mileage: true } }, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, phone: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } } },
   });
   if (!v) return null;
   return { kind, id: v.id, number: v.serviceNumber, released: Boolean(v.collectedAt) && ['COLLECTED', 'CANCELLED'].includes(v.status), releasedAt: v.collectedAt, collectedBy: v.collectedByName, exit: v.gateExit, vehicle: v.vehicle, customer: v.customer, cancelled: v.status === 'CANCELLED', total: null, paid: netPaid(v.payments, v.refunds) };
@@ -1197,9 +1208,9 @@ export async function listVehicleExits(q?: string) {
     select: {
       id: true, exitNumber: true, exitedAt: true, driverName: true, notes: true,
       exitedBy: { select: { fullName: true } },
-      vehicle: { select: { id: true, make: true, model: true, plateNumber: true } },
-      jobCard: { select: { id: true, jobNumber: true, customer: { select: { id: true, fullName: true } } } },
-      vehicleService: { select: { id: true, serviceNumber: true, customer: { select: { id: true, fullName: true } } } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true } },
+      jobCard: { select: { id: true, jobNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } } },
+      vehicleService: { select: { id: true, serviceNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } } },
     },
   });
 }
@@ -1248,6 +1259,7 @@ export type SecurityRecord = { type: 'VISIT' | 'EXIT_PASS' | 'VEHICLE_EXIT' | 'R
 /** The Security register: every visit, exit pass and vehicle exit, newest
  * first, searchable by any number, name or plate. */
 export async function searchSecurityRecords(q?: string, type?: string): Promise<SecurityRecord[]> {
+  const reveal = await canRevealPrivate();
   await requireUser();
   const t = q?.trim();
   const want = (x: string) => !type || type === x;
@@ -1264,8 +1276,8 @@ export async function searchSecurityRecords(q?: string, type?: string): Promise<
     ...contractors.rows.map((c: { id: string; passNumber: string; company: string; work: string; teamSize: number; state: string; createdAt: Date }) => ({ type: 'CONTRACTOR' as const, id: c.id, number: c.passNumber, title: c.company, detail: `${c.work} · team of ${c.teamSize}`, status: c.state, at: c.createdAt, href: `/security/contractors/${c.id}` })),
     ...incidents.rows.map((r: { id: string; incidentNumber: string; type: string; location: string; status: string; occurredAt: Date; severity: string }) => ({ type: 'INCIDENT' as const, id: r.id, number: r.incidentNumber, title: r.type, detail: `${r.severity.toLowerCase()} · ${r.location}`, status: r.status, at: r.occurredAt, href: `/security/incidents/${r.id}` })),
     ...deliveries.rows.map((d: { id: string; deliveryNumber: string; supplierName: string; items: string; status: string; arrivedAt: Date | null; expectedAt: Date | null }) => ({ type: 'DELIVERY' as const, id: d.id, number: d.deliveryNumber, title: d.supplierName, detail: d.items, status: d.status, at: d.arrivedAt ?? d.expectedAt ?? new Date(0), href: `/security/deliveries/${d.id}` })),
-    ...tests.map((r: Awaited<ReturnType<typeof listRoadTests>>[number]) => ({ type: 'ROAD_TEST' as const, id: r.id, number: r.permitNumber, title: `${[r.vehicle.make, r.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}${r.vehicle.plateNumber ? ` — ${r.vehicle.plateNumber}` : ''}`, detail: `${r.jobCard?.jobNumber ?? r.vehicleService?.serviceNumber ?? ''} · driver ${r.driver.fullName} · ${r.purpose}`, status: r.status, at: r.gateOutAt ?? r.createdAt, href: `/security/road-tests/${r.id}` })),
-    ...exits.map((x: Awaited<ReturnType<typeof listVehicleExits>>[number]) => ({ type: 'VEHICLE_EXIT' as const, id: x.id, number: x.exitNumber, title: `${[x.vehicle.make, x.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}${x.vehicle.plateNumber ? ` — ${x.vehicle.plateNumber}` : ''}`, detail: `${x.jobCard?.jobNumber ?? x.vehicleService?.serviceNumber ?? ''} · ${x.jobCard?.customer.fullName ?? x.vehicleService?.customer.fullName ?? ''}`, status: 'LEFT', at: x.exitedAt, href: `/security/vehicles/exits/${x.id}` })),
+    ...tests.map((r: Awaited<ReturnType<typeof listRoadTests>>[number]) => ({ type: 'ROAD_TEST' as const, id: r.id, number: r.permitNumber, title: `${[r.vehicle.make, r.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}${vehicleTag(r.vehicle, reveal) ? ` — ${vehicleTag(r.vehicle, reveal)}` : ''}`, detail: `${r.jobCard?.jobNumber ?? r.vehicleService?.serviceNumber ?? ''} · driver ${r.driver.fullName} · ${r.purpose}`, status: r.status, at: r.gateOutAt ?? r.createdAt, href: `/security/road-tests/${r.id}` })),
+    ...exits.map((x: Awaited<ReturnType<typeof listVehicleExits>>[number]) => ({ type: 'VEHICLE_EXIT' as const, id: x.id, number: x.exitNumber, title: `${[x.vehicle.make, x.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}${vehicleTag(x.vehicle, reveal) ? ` — ${vehicleTag(x.vehicle, reveal)}` : ''}`, detail: `${x.jobCard?.jobNumber ?? x.vehicleService?.serviceNumber ?? ''} · ${(x.jobCard ? customerName(x.jobCard.customer, reveal) : undefined) ?? (x.vehicleService ? customerName(x.vehicleService.customer, reveal) : undefined) ?? ''}`, status: 'LEFT', at: x.exitedAt, href: `/security/vehicles/exits/${x.id}` })),
   ].sort((a, b) => b.at.getTime() - a.at.getTime());
 }
 
@@ -1448,7 +1460,7 @@ export async function extendRoadTest(id: string, extraMinutes: number, reason: s
 const RT_ROW = {
   id: true, permitNumber: true, status: true, purpose: true, route: true, expectedDurationMinutes: true, gateOutAt: true, gateInAt: true, startOdometer: true, endOdometer: true, createdAt: true, requestedById: true, branchId: true,
   jobCard: { select: { id: true, jobNumber: true } }, vehicleService: { select: { id: true, serviceNumber: true } },
-  vehicle: { select: { id: true, make: true, model: true, plateNumber: true } }, driver: { select: { fullName: true } }, requestedBy: { select: { fullName: true } },
+  vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true } }, driver: { select: { fullName: true } }, requestedBy: { select: { fullName: true } },
 } as const;
 
 export async function listRoadTests(scope: 'to_decide' | 'approved' | 'out' | 'all', q?: string) {
@@ -1484,9 +1496,9 @@ export async function getRoadTest(id: string) {
     where: { id },
     include: {
       branch: true,
-      jobCard: { select: { id: true, jobNumber: true, customer: { select: { id: true, fullName: true } } } },
-      vehicleService: { select: { id: true, serviceNumber: true, customer: { select: { id: true, fullName: true } } } },
-      vehicle: { select: { id: true, make: true, model: true, plateNumber: true, chassisNumber: true, mileage: true } },
+      jobCard: { select: { id: true, jobNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } } },
+      vehicleService: { select: { id: true, serviceNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, chassisNumber: true, mileage: true } },
       requestedBy: { select: { id: true, fullName: true } }, driver: { select: { fullName: true, phone: true } }, people: { select: { id: true, name: true, employeeId: true, userId: true } },
       managerApprovedBy: { select: { fullName: true } }, declinedBy: { select: { fullName: true } }, gateOutBy: { select: { fullName: true } }, gateInBy: { select: { fullName: true } },
     },

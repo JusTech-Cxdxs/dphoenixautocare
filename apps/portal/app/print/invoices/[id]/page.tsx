@@ -84,7 +84,7 @@ export default async function PrintInvoicePage({ params }: { params: Promise<{ i
         <Field label="BILL TO" value={billToName(c)} sub={[isCompany ? `Attn: ${c.fullName}` : null, ...(mayContact ? [c.phone, c.email, c.address] : [])]} />
         <Field label="INVOICE DATE" value={invoiceDate(inv.issuedAt)} sub={[`Job Card ${inv.jobCard.jobNumber}`, inv.dueDate ? `Payment due by ${invoiceDate(inv.dueDate)}` : null, vatRate > 0 && inv.vatNumber ? `Tax ID (TIN): ${inv.vatNumber}` : null]} />
         <Field label="VEHICLE" value={[vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(' ') || 'Vehicle'} sub={[vehicle.chassisNumber ? `VIN / chassis ${vehicle.chassisNumber}` : null]} />
-        <Field label="PLATE NO. / MILEAGE" value={[vehicle.plateNumber ?? '—', inv.jobCard.mileageAtCheckIn != null ? `${inv.jobCard.mileageAtCheckIn.toLocaleString('en-NG')} km` : null].filter(Boolean).join(' · ')} />
+        <Field label="PLATE NO. / MILEAGE" value={[vehicle.plateNumber ?? vehicle.workshopNumber ?? '—', inv.jobCard.mileageAtCheckIn != null ? `${inv.jobCard.mileageAtCheckIn.toLocaleString('en-NG')} km` : null].filter(Boolean).join(' · ')} />
       </div>
 
       <table role="presentation" style={{ width: '100%', borderCollapse: 'collapse', marginTop: '20px', fontSize: '12px' }}>
@@ -136,7 +136,7 @@ export default async function PrintInvoicePage({ params }: { params: Promise<{ i
           <div>Bank: {bank.bankName}</div>
           <div>Account name: {bank.accountName}</div>
           <div>Account number: {bank.accountNumber}</div>
-          <div>Payment reference: {[inv.invoiceNumber, inv.jobCard.jobNumber, vehicle.plateNumber].filter(Boolean).join(' ')}</div>
+          <div>Payment reference: {[inv.invoiceNumber, inv.jobCard.jobNumber, vehicle.plateNumber ?? vehicle.workshopNumber].filter(Boolean).join(' ')}</div>
           <div style={{ marginTop: '6px', color: '#64748B', fontSize: '11px' }}>Or pay at our {inv.branch.name} office.</div>
         </div>
       ) : null}

@@ -145,7 +145,7 @@ test('the fleet report for a chosen period: a PDF and an Excel file, and both by
   await panel.getByTestId('fleet-report-email').click();
   await expect(panel.getByRole('status')).toContainText(`emailed to Transport Lead (${FLEET.contact.email}), as PDF and Excel`);
   const mail = await latestMail(request, FLEET.contact.email, /^Fleet report: Harbour Logistics/, { since });
-  expect(mail.html).toContain('Transport Lead');
+  expect(mail.html).toContain('Hello Transport,');
   const sent = await db().auditLog.findFirst({ where: { action: 'fleet.report_sent', entityId: FLEET.id }, orderBy: { createdAt: 'desc' } });
   expect(sent).not.toBeNull();
 
@@ -166,7 +166,7 @@ test('the service reminder: one message to the fleet contact, by email and ready
   const wa = panel.getByTestId('fleet-reminder-whatsapp');
   await expect(wa).toHaveAttribute('href', /^https:\/\/wa\.me\/2348030000456\?text=/);
   const text = decodeURIComponent((await wa.getAttribute('href'))!.split('?text=')[1]!);
-  expect(text).toContain('Hello Transport Lead,');
+  expect(text).toContain('Hello Transport,');
   expect(text).toContain(`${FLEET.due} (2019 Toyota Hilux): overdue by`);
   expect(text).not.toContain(FLEET.fresh);
 

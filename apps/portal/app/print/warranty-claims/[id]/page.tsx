@@ -1,3 +1,6 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { prisma } from '@ejo/database';
@@ -37,6 +40,7 @@ function Section({ title, text }: { title: string; text: string }) {
  * omits internal approval names; the Organisation Copy adds them.
  */
 export default async function PrintWarrantyClaimPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ variant?: string }> }) {
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';
@@ -67,8 +71,8 @@ export default async function PrintWarrantyClaimPage({ params, searchParams }: {
         <Field label="PROVIDER" value={c.provider.name} />
         <Field label="PROVIDER REFERENCE" value={c.providerReference ?? 'Not yet submitted'} />
         <Field label="WARRANTY" value={`${w.warrantyNumber} — ${w.policy.name}`} />
-        <Field label="CUSTOMER" value={c.customer.fullName} />
-        <Field label="VEHICLE" value={`${vehicle}${c.vehicle?.plateNumber ? ` — ${c.vehicle.plateNumber}` : ''}`} />
+        <Field label="CUSTOMER" value={customerName(c.customer, reveal)} />
+        <Field label="VEHICLE" value={`${vehicle}${vehicleTag(c.vehicle, reveal) ? ` — ${vehicleTag(c.vehicle, reveal)}` : ''}`} />
         <Field label="VIN" value={c.vehicle?.chassisNumber ?? '—'} />
         <Field label="COVERAGE" value={`${formatDateOnly(w.startsAt)} – ${formatDateOnly(w.endsAt)}${distanceEnd !== null ? ` or ${distanceEnd.toLocaleString('en-NG')} km` : ''}`} />
         <Field label="FAILURE" value={`${formatDateOnly(c.failureDate)}${c.failureReading !== null ? ` at ${c.failureReading.toLocaleString('en-NG')} km` : ''}`} />

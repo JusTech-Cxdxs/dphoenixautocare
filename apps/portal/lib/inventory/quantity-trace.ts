@@ -1,3 +1,5 @@
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { prisma } from '@ejo/database';
 import { replayQuantityFifo, type QuantityFifoResult } from './quantity-fifo';
 
@@ -38,6 +40,7 @@ export type QuantityTrace = {
 };
 
 export async function loadQuantityTraces(partIds: string[]): Promise<Map<string, QuantityTrace>> {
+  const reveal = await canRevealPrivate();
   const unique = [...new Set(partIds)];
   const out = new Map<string, QuantityTrace>();
   if (unique.length === 0) return out;
@@ -66,8 +69,8 @@ export async function loadQuantityTraces(partIds: string[]): Promise<Map<string,
               select: {
                 id: true,
                 referenceNumber: true,
-                jobCard: { select: { jobNumber: true, customer: { select: { id: true, fullName: true } } } },
-                vehicleService: { select: { serviceNumber: true, customer: { select: { id: true, fullName: true } } } },
+                jobCard: { select: { jobNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } } },
+                vehicleService: { select: { serviceNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } } },
               },
             },
           },
@@ -103,7 +106,7 @@ export async function loadQuantityTraces(partIds: string[]): Promise<Map<string,
           id: slip.id,
           referenceNumber: slip.referenceNumber,
           sourceNumber: slip.jobCard?.jobNumber ?? slip.vehicleService?.serviceNumber ?? null,
-          customerName: slip.jobCard?.customer.fullName ?? slip.vehicleService?.customer.fullName ?? null,
+          customerName: (slip.jobCard ? customerName(slip.jobCard.customer, reveal) : undefined) ?? (slip.vehicleService ? customerName(slip.vehicleService.customer, reveal) : undefined) ?? null,
           customerId: slip.jobCard?.customer.id ?? slip.vehicleService?.customer.id ?? null,
         },
       };

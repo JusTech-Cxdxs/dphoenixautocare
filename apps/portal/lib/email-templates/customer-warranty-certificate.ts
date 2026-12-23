@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, details, highlight, list, sect
 
 export type CustomerWarrantyCertificateEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   warrantyNumber: string;
   subject: string;
   providerName: string;
@@ -19,7 +21,7 @@ export type CustomerWarrantyCertificateEmailOptions = {
 export function renderCustomerWarrantyCertificateEmail(o: CustomerWarrantyCertificateEmailOptions): string {
   const block = (title: string, items: string[]) => (items.length ? html`${sectionTitle(title)}${list(items)}` : '');
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para('Your warranty is now active. Please keep this email, and quote the warranty number whenever you contact us about it.')}
     ${highlight('Warranty number', o.warrantyNumber, undefined, 'success')}
     ${details([

@@ -1,5 +1,7 @@
 'use server';
 
+import { canRevealPrivate, hiddenCustomerIds } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { prisma } from '@ejo/database';
 import { requireUser } from './workshop';
 import { allows, orgWhere, reachWhere } from '@/lib/authz/server';
@@ -43,6 +45,7 @@ const SLIP_JOB = { slipLine: { select: { slip: { select: { jobCardId: true, vehi
 
 /** `opts.history` false: leave out the invoices from SAP before EJO (EJO's own figures only). */
 export async function getMasterAnalytics(periodKey?: string, custom?: { from?: string; to?: string }, opts: { history?: boolean } = {}) {
+  const reveal = await canRevealPrivate();
   if (!(await canSeeMasterAnalytics())) throw new Error('The master dashboard is for the Master Admin, Administrators, the Manager and Finance.');
   const now = new Date();
   const key = ((PERIODS as readonly string[]).includes(periodKey ?? '') ? periodKey : 'this_month') as PeriodKey;
@@ -62,11 +65,11 @@ export async function getMasterAnalytics(periodKey?: string, custom?: { from?: s
   const [jcs, svs, grn, claims] = await Promise.all([
     prisma.jobCard.findMany({
       where: { ...reach, OR: [{ createdAt: { gte: since } }, { status: { notIn: ['CHECKED_OUT', 'CANCELLED', 'CLOSED'] } }, { checkedOutAt: { gte: since } }, { completedAt: { gte: since } }, { closedAt: { gte: since } }, { payments: { some: { recordedAt: { gte: since } } } }, { refunds: { some: { recordedAt: { gte: since } } } }] },
-      select: { id: true, jobNumber: true, status: true, createdAt: true, completedAt: true, checkedOutAt: true, closedAt: true, customerId: true, cancellationRequests: { where: { status: 'APPROVED' }, orderBy: { decidedAt: 'desc' }, take: 1, select: { decidedAt: true } }, customer: { select: { fullName: true, customerType: true } }, invoice: { select: { dueDate: true } }, estimate: { select: { lineItems: { select: { type: true, amount: true, billTo: true } } } }, payments: { select: { amount: true, recordedAt: true } }, refunds: { select: { amount: true, recordedAt: true } } },
+      select: { id: true, jobNumber: true, status: true, createdAt: true, completedAt: true, checkedOutAt: true, closedAt: true, customerId: true, cancellationRequests: { where: { status: 'APPROVED' }, orderBy: { decidedAt: 'desc' }, take: 1, select: { decidedAt: true } }, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, customerType: true } }, invoice: { select: { dueDate: true } }, estimate: { select: { lineItems: { select: { type: true, amount: true, billTo: true } } } }, payments: { select: { amount: true, recordedAt: true } }, refunds: { select: { amount: true, recordedAt: true } } },
     }),
     prisma.vehicleService.findMany({
       where: { ...reach, OR: [{ createdAt: { gte: since } }, { status: { notIn: ['COLLECTED', 'CANCELLED', 'ESCALATED'] } }, { collectedAt: { gte: since } }, { completedAt: { gte: since } }, { closedAt: { gte: since } }, { payments: { some: { recordedAt: { gte: since } } } }, { refunds: { some: { recordedAt: { gte: since } } } }] },
-      select: { id: true, serviceNumber: true, status: true, createdAt: true, checkedInAt: true, completedAt: true, collectedAt: true, closedAt: true, cancelledAt: true, customerId: true, customer: { select: { fullName: true } }, serviceEstimate: { select: { lineItems: { select: { type: true, amount: true } } } }, payments: { select: { amount: true, recordedAt: true } }, refunds: { select: { amount: true, recordedAt: true } } },
+      select: { id: true, serviceNumber: true, status: true, createdAt: true, checkedInAt: true, completedAt: true, collectedAt: true, closedAt: true, cancelledAt: true, customerId: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, serviceEstimate: { select: { lineItems: { select: { type: true, amount: true } } } }, payments: { select: { amount: true, recordedAt: true } }, refunds: { select: { amount: true, recordedAt: true } } },
     }),
     storeOn ? prisma.goodsReceiptLine.findMany({ where: { goodsReceipt: { ...reach, receivedAt: { gte: since } } }, select: { totalCost: true, goodsReceipt: { select: { receivedAt: true } } } }) : [],
     warrantyOn ? prisma.warrantyClaim.findMany({ where: { ...claimsMine, settledAt: { gte: since } }, select: { settledAt: true, settledAmount: true } }) : [],
@@ -108,7 +111,7 @@ export async function getMasterAnalytics(periodKey?: string, custom?: { from?: s
   const pay = (xs: { amount: unknown; recordedAt: Date }[]) => xs.map((p) => ({ at: p.recordedAt, amount: num(p.amount) }));
   const jobs: Job[] = [
     ...jcs.map((j: (typeof jcs)[number]) => ({
-      kind: 'JC' as const, id: j.id, number: j.jobNumber, customer: j.customer.fullName, customerId: j.customerId, status: j.status, openedAt: j.createdAt,
+      kind: 'JC' as const, id: j.id, number: j.jobNumber, customer: customerName(j.customer, reveal), customerId: j.customerId, status: j.status, openedAt: j.createdAt,
       // A cancelled hand-back (latest approved cancellation after its last
       // completion — even if it was later "checked out" to return the car)
       // earns nothing and owes nothing; its payments / refunds still count
@@ -122,7 +125,7 @@ export async function getMasterAnalytics(periodKey?: string, custom?: { from?: s
     })),
     // Escalated services moved to a Job Card — counted there, not twice.
     ...svs.filter((v: (typeof svs)[number]) => v.status !== 'ESCALATED').map((v: (typeof svs)[number]) => ({
-      kind: 'SV' as const, id: v.id, number: v.serviceNumber, customer: v.customer.fullName, customerId: v.customerId, status: v.status,
+      kind: 'SV' as const, id: v.id, number: v.serviceNumber, customer: customerName(v.customer, reveal), customerId: v.customerId, status: v.status,
       // A booking is not open work until the vehicle is actually received.
       openedAt: v.checkedInAt ?? v.createdAt,
       finishedAt: v.status === 'CANCELLED' || v.cancelledAt ? null : v.completedAt ?? v.collectedAt ?? v.closedAt ?? null,
@@ -156,7 +159,9 @@ export async function getMasterAnalytics(periodKey?: string, custom?: { from?: s
     : null;
   const sapTotal = sapRows.reduce((t, r) => t + num(r._sum.amount), 0);
   const sapHistory = { invoices: sapRows.reduce((t, r) => t + r._count._all, 0), amount: Math.round(sapTotal * 100) / 100, previous: Math.round(num(sapPrev?._sum.amount) * 100) / 100 };
-  let topCustomers: { id: string | null; name: string; value: number; fromSap?: number }[] = analytics.diagnostic.topCustomers;
+  // The biggest-customers list leaves private customers out for anyone who may not find them (their money still counts in the totals).
+  const hiddenIds = new Set(await hiddenCustomerIds(fence.organisationId ?? null));
+  let topCustomers: { id: string | null; name: string; value: number; fromSap?: number }[] = analytics.diagnostic.topCustomers.filter((c) => !c.id || !hiddenIds.has(c.id));
   if (sapRows.length) {
     const by = new Map(topCustomers.map((c) => [c.id ?? c.name, { ...c, fromSap: 0 }]));
     const names = new Map((await prisma.customer.findMany({ where: { id: { in: sapRows.map((r) => r.customerId) } }, select: { id: true, fullName: true } })).map((c) => [c.id, c.fullName]));
@@ -166,7 +171,7 @@ export async function getMasterAnalytics(periodKey?: string, custom?: { from?: s
       e.value = Math.round((e.value + amount) * 100) / 100; e.fromSap = Math.round((e.fromSap + amount) * 100) / 100;
       by.set(r.customerId, e);
     }
-    topCustomers = [...by.values()].sort((a, b) => b.value - a.value).slice(0, 8);
+    topCustomers = [...by.values()].filter((c) => !c.id || !hiddenIds.has(c.id)).sort((a, b) => b.value - a.value).slice(0, 8);
   }
   return { ...analytics, diagnostic: { ...analytics.diagnostic, topCustomers }, sapHistory, partsCostNote, periodKey: key, periodLabel: label };
 }

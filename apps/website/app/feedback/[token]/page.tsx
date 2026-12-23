@@ -16,7 +16,7 @@ export default async function FeedbackPage({ params }: { params: Promise<{ token
   const r = /^[A-Za-z0-9_-]{24,64}$/.test(token)
     ? await prisma.jobCardRelease.findUnique({
       where: { feedbackToken: token },
-      select: { feedbackRating: true, feedbackComment: true, jobCard: { select: { jobNumber: true, vehicle: { select: { make: true, model: true, plateNumber: true } }, branch: { select: { businessUnit: { select: { organisation: { select: { name: true } } } } } } } } },
+      select: { feedbackRating: true, feedbackComment: true, jobCard: { select: { jobNumber: true, vehicle: { select: { make: true, model: true, plateNumber: true, workshopNumber: true } }, branch: { select: { businessUnit: { select: { organisation: { select: { name: true } } } } } } } } },
     })
     : null;
   const vehicle = r ? [r.jobCard.vehicle.make, r.jobCard.vehicle.model].filter(Boolean).join(' ') || 'your vehicle' : '';
@@ -26,7 +26,7 @@ export default async function FeedbackPage({ params }: { params: Promise<{ token
         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8" data-testid="feedback-page">
           <p className="text-xs font-semibold uppercase tracking-wider text-[var(--ejo-primary-dark)]">{r.jobCard.branch.businessUnit.organisation.name} · {r.jobCard.jobNumber}</p>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">How was your visit?</h1>
-          <p className="mt-2 text-sm text-slate-600">Your {vehicle}{r.jobCard.vehicle.plateNumber ? ` (${r.jobCard.vehicle.plateNumber})` : ''} was with us recently. Please tell us how we did.</p>
+          <p className="mt-2 text-sm text-slate-600">Your {vehicle}{r.jobCard.vehicle.plateNumber ?? r.jobCard.vehicle.workshopNumber ? ` (${r.jobCard.vehicle.plateNumber ?? r.jobCard.vehicle.workshopNumber})` : ''} was with us recently. Please tell us how we did.</p>
           <div className="mt-6">
             <ReleaseFeedbackForm token={token} rated={r.feedbackRating} comment={r.feedbackComment} />
           </div>

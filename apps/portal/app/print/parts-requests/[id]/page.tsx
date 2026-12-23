@@ -1,4 +1,7 @@
 import { printGuard } from '@/lib/authz/print-guard';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { listWarrantiesFor } from '@/lib/actions/warranty';
@@ -43,6 +46,7 @@ export default async function PrintPartRequestSlipPage({
 }) {
   const refused = await printGuard({ all: ['workshop.job_card.money'] }, '/print/parts-requests');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';
@@ -81,9 +85,9 @@ export default async function PrintPartRequestSlipPage({
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 24px', marginTop: '20px' }}>
         <Field label={sourceLabel} value={sourceNumber ?? '—'} />
-        <Field label="CUSTOMER" value={source!.customer.fullName} />
+        <Field label="CUSTOMER" value={customerName(source!.customer, reveal)} />
         <Field label="VEHICLE" value={vehicleSummary} />
-        <Field label="PLATE NO." value={source!.vehicle.plateNumber ?? '—'} />
+        <Field label="PLATE NO." value={vehicleTag(source!.vehicle, reveal) ?? '—'} />
         <Field label="VIN / CHASSIS" value={source!.vehicle.chassisNumber ?? '—'} />
         <Field label="DATE OF REQUEST" value={formatDateTime(new Date(slip.createdAt))} />
         {source!.customer.address ? <Field label="CUSTOMER ADDRESS" value={source!.customer.address} /> : null}

@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, details, highlight } from './l
 
 export type CustomerServiceCompletedEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   serviceNumber: string;
   vehicleDescription: string;
   nextServiceDueMileage: string | null;
@@ -16,7 +18,7 @@ export type CustomerServiceCompletedEmailOptions = {
 export function renderCustomerServiceCompletedEmail(o: CustomerServiceCompletedEmailOptions): string {
   const due = [o.nextServiceDueMileage ? `at ${o.nextServiceDueMileage}` : null, o.nextServiceDueDate ? `by ${o.nextServiceDueDate}` : null].filter(Boolean).join(' or ');
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`The service on your ${o.vehicleDescription} is complete. We are preparing it for collection and will email you shortly with the collection details.`)}
     ${details([
       ['Vehicle Service', o.serviceNumber],

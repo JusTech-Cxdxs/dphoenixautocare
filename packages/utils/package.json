@@ -13,7 +13,10 @@
     "./whatsapp-templates": "./src/whatsapp-templates.ts",
     "./estimate-sections": "./src/estimate-sections.ts",
     "./photo-storage": "./src/photo-storage.ts",
-    "./job-order": "./src/job-order.ts"
+    "./job-order": "./src/job-order.ts",
+    "./customer-name": "./src/customer-name.ts",
+    "./vehicle-ref": "./src/vehicle-ref.ts",
+    "./match-keys": "./src/match-keys.ts"
   },
   "typesVersions": {
     "*": {
@@ -40,6 +43,15 @@
       ],
       "job-order": [
         "src/job-order.ts"
+      ],
+      "customer-name": [
+        "src/customer-name.ts"
+      ],
+      "vehicle-ref": [
+        "src/vehicle-ref.ts"
+      ],
+      "match-keys": [
+        "src/match-keys.ts"
       ]
     }
   }

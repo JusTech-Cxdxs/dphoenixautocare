@@ -1,3 +1,4 @@
+import { withoutPrivateCustomers, withoutPrivateVehicles } from '@/lib/private-customers';
 import { prisma } from '@ejo/database';
 import { allows, orgWhere } from '@/lib/authz/server';
 import { globalSearch } from '@/lib/actions/search';
@@ -31,13 +32,13 @@ export async function resolveMailRefs(refs: MailRef[]): Promise<ResolvedRef[]> {
         if (!canWorkshop) return null;
         const plate = normalisePlate(r.value);
         const v = await prisma.customerVehicle.findFirst({
-          where: { customer: fence, OR: [{ plateNumber: { equals: plate, mode: 'insensitive' } }, { plateNumber: { equals: plate.replace(/-/g, ''), mode: 'insensitive' } }] },
+          where: { customer: fence, ...(await withoutPrivateVehicles()), OR: [{ plateNumber: { equals: plate, mode: 'insensitive' } }, { plateNumber: { equals: plate.replace(/-/g, ''), mode: 'insensitive' } }] },
           select: { id: true, make: true, model: true, plateNumber: true },
         });
         return v ? { kind: r.kind, value: r.value, label: `${[v.make, v.model].filter(Boolean).join(' ') || 'Vehicle'} — ${v.plateNumber}`, href: `/workshop/vehicles/${v.id}/edit` } : null;
       }
       if (!canCrm && !canWorkshop) return null;
-      const c = await prisma.customer.findFirst({ where: { ...fence, email: { equals: r.value, mode: 'insensitive' } }, select: { id: true, fullName: true } });
+      const c = await prisma.customer.findFirst({ where: { ...fence, ...(await withoutPrivateCustomers()), email: { equals: r.value, mode: 'insensitive' } }, select: { id: true, fullName: true } });
       return c ? { kind: r.kind, value: r.value, label: `Customer ${c.fullName}`, href: canCrm ? `/crm/customers/${c.id}` : `/workshop/customers?q=${encodeURIComponent(c.fullName)}` } : null;
     } catch {
       return null;

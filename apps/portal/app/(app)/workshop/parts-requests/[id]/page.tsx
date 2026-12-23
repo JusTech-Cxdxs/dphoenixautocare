@@ -1,4 +1,7 @@
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { allows } from '@/lib/authz/server';
 import { STORE_COST_PERMISSIONS } from '@/lib/authz/catalogue';
@@ -55,6 +58,7 @@ export default async function PartRequestSlipDetailPage({
 }) {
   const refused = await layoutGuardRoute('/workshop/parts-requests/[id]');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { error, status } = await searchParams;
   const slip = await getPartRequestSlip(id);
@@ -153,7 +157,7 @@ export default async function PartRequestSlipDetailPage({
           </div>
           <div>
             <dt className="text-xs text-[var(--ejo-text-muted)]">Customer</dt>
-            <dd className="text-sm font-medium text-[var(--ejo-text)]"><CustomerLink id={source!.customer.id} name={source!.customer.fullName} canView={canSeeCustomers} /></dd>
+            <dd className="text-sm font-medium text-[var(--ejo-text)]"><CustomerLink id={source!.customer.id} name={customerName(source!.customer, reveal)} canView={canSeeCustomers} /></dd>
           </div>
           <div>
             <dt className="text-xs text-[var(--ejo-text-muted)]">Vehicle</dt>
@@ -161,7 +165,7 @@ export default async function PartRequestSlipDetailPage({
           </div>
           <div>
             <dt className="text-xs text-[var(--ejo-text-muted)]">Plate No.</dt>
-            <dd className="text-sm font-medium text-[var(--ejo-text)]">{vehicle.plateNumber ?? '—'}</dd>
+            <dd className="text-sm font-medium text-[var(--ejo-text)]">{vehicleTag(vehicle, reveal) ?? '—'}</dd>
           </div>
           <div>
             <dt className="text-xs text-[var(--ejo-text-muted)]">VIN / Chassis</dt>

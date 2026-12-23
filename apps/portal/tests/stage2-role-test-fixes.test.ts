@@ -49,8 +49,8 @@ test('phone buttons keep whole words on one line', () => {
 });
 
 test('a vehicle without a plate reads "No plate"', () => {
-  assert.match(read('components/CustomerVehiclePicker.tsx'), /v\.plateNumber \|\| v\.chassisNumber \|\| 'No plate'/);
-  assert.match(read('app/(app)/workshop/job-cards/[id]/check-in/page.tsx'), /checkIn\.vehicle\.plateNumber \|\| 'No plate'/);
+  assert.match(read('components/CustomerVehiclePicker.tsx'), /vehicleRef\(v, true\)/);
+  assert.match(read('app/(app)/workshop/job-cards/[id]/check-in/page.tsx'), /vehicleTag\(checkIn\.vehicle, reveal\) \|\| 'No plate'/);
 });
 
 test('the check-in says that a changed address or phone updates the customer record', () => {

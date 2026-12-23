@@ -13,13 +13,16 @@ import { formatDateTimeCompact } from '@/lib/utils/format-date';
 import { LiveSearchInput } from '@/components/LiveSearchInput';
 import { PageHeader } from '@/components/ui';
 import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
-import { WhatsAppConsentField } from '@/components/WhatsAppConsentField';
+import { CustomerFields } from '@/components/crm/CustomerFields';
+import { canRevealPrivate } from '@/lib/private-customers';
 import { customerCanWhatsApp } from '@/lib/whatsapp-messages';
 import { hasEmail } from '@/lib/customer-email';
 
 const STATUS_MESSAGES: Record<string, { kind: 'success' | 'warning'; message: string }> = {
   customer_existing: { kind: 'success', message: 'That email already had a customer record — reused it, no duplicate created.' },
   customer_created_emailed: { kind: 'success', message: 'Customer added — a welcome email with a link to set their password has been sent.' },
+  customer_created_no_portal: { kind: 'success', message: 'Customer added. They have no email address, so there is no Client Portal account and no welcome email.' },
+  customer_created_private: { kind: 'success', message: 'Private customer added. Only the MD and the Administrator see their details.' },
   customer_created_no_email: { kind: 'warning', message: 'Customer added, but the welcome email could not be sent. Send the set-password link again from their customer page once email is working.' },
 };
 
@@ -31,12 +34,12 @@ export default async function WorkshopCustomersPage({
   const refused = await layoutGuardRoute('/workshop/customers');
   if (refused) return refused;
   const { q, status, error, customer: createdId } = await searchParams;
-  const justCreated = Boolean(createdId) && (status === 'customer_created_emailed' || status === 'customer_created_no_email');
+  const justCreated = Boolean(createdId) && (status === 'customer_created_emailed' || status === 'customer_created_no_email' || status === 'customer_created_no_portal' || status === 'customer_created_private');
   const canManageCustomers = (await allows('workshop.customer.manage')) || (await allows('crm.manage'));
   // The Customers (CRM) hub is the home of customers now — this address leads there.
   if (await allows('crm.view')) {
     // Just registered: their customer page, which offers the welcome on WhatsApp too.
-    if (justCreated) return <PageRedirect to={`/crm/customers/${encodeURIComponent(createdId!)}?status=${status === 'customer_created_emailed' ? 'registered' : 'registered_no_email'}`} />;
+    if (justCreated) return <PageRedirect to={`/crm/customers/${encodeURIComponent(createdId!)}?status=${status === 'customer_created_emailed' ? 'registered' : status === 'customer_created_no_portal' ? 'registered_no_portal' : status === 'customer_created_private' ? 'registered_private' : 'registered_no_email'}`} />;
     const qs = new URLSearchParams();
     if (q) qs.set('q', q);
     if (status) qs.set('status', status);
@@ -44,6 +47,7 @@ export default async function WorkshopCustomersPage({
     return <PageRedirect to={`/crm${qs.size ? `?${qs.toString()}` : ''}`} />;
   }
   const customers = await listCustomers(q);
+  const canPrivate = await canRevealPrivate();
   const statusInfo = status ? STATUS_MESSAGES[status] : undefined;
   // "Send the welcome on WhatsApp" beside the welcome email, when their phone can take it.
   const created = justCreated ? customers.find((c) => c.id === createdId) ?? null : null;
@@ -125,67 +129,12 @@ export default async function WorkshopCustomersPage({
         <div id="add-customer" data-panel=""{...(error ? { "data-open": "" } : {})} className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
           <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Add customer</h2>
           <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">
-            If the email already belongs to an existing customer, their existing record is reused —
-            no duplicate is created. A new customer receives a welcome email with a link to set their own password.
+            If this customer is already registered, their existing record is reused — no duplicate is created.
+            A new customer with an email receives a welcome email with a link to set their own password.
           </p>
-          <form action={createCustomerFormAction} className="mt-4 space-y-3">
+          <form action={createCustomerFormAction} className="mt-4 grid gap-3">
             <FormPendingOverlay />
-            <div>
-              <label htmlFor="workshop-customers-customerType" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Customer type</label>
-              <select id="workshop-customers-customerType"
-                name="customerType"
-                required
-                defaultValue="INDIVIDUAL"
-                className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]"
-              >
-                <option value="INDIVIDUAL">Individual</option>
-                <option value="ORGANIZATION">Organization</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="workshop-customers-fullName" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Full name / Organization name</label>
-              <input id="workshop-customers-fullName"
-                name="fullName"
-                required
-                className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]"
-              />
-            </div>
-            <div>
-              <label htmlFor="workshop-customers-address" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Primary address</label>
-              <input id="workshop-customers-address"
-                name="address"
-                required
-                maxLength={80}
-                placeholder="e.g. Plot 3, Cheesebrough, Lagos"
-                className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]"
-              />
-              <p className="mt-1 text-[11px] text-[var(--ejo-text-muted)]">
-                Keep it brief (like a VIN) — this shows directly on the Job Card, up to 80 characters.
-              </p>
-            </div>
-            <div>
-              <label htmlFor="workshop-customers-email" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Email</label>
-              <input id="workshop-customers-email"
-                name="email"
-                type="email"
-                required
-                className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]"
-              />
-            </div>
-            <div>
-              <label htmlFor="workshop-customers-phone" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Phone</label>
-              <input id="workshop-customers-phone"
-                name="phone"
-                required
-                type="tel"
-                minLength={7}
-                maxLength={20}
-                pattern="\+?[0-9 ]{7,20}"
-                title="Digits, spaces and a leading + (7–20 characters)"
-                className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]"
-              />
-            </div>
-            <WhatsAppConsentField />
+            <CustomerFields idPrefix="workshop-customers" layout="stack" canPrivate={canPrivate} />
             <SubmitButton
               label="Add customer"
               pendingLabel="Adding…"

@@ -1,4 +1,5 @@
 import { layoutGuard } from '@/lib/authz/layout-guard';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import Link from 'next/link';
 import { provenanceOf } from '@/lib/data-exchange/provenance-server';
 import { ProvenanceCard } from '@/components/ProvenanceCard';
@@ -22,6 +23,9 @@ import { CrmIcon, type CrmIconName } from '@/components/crm/CrmIcon';
 import { Chip, Empty, Kpi, NoticeBox, Section, type Notice } from '@/components/crm/ui';
 import { SpendChart } from '@/components/crm/LazyCrmCharts';
 import { EditCustomerForm } from '@/components/crm/EditCustomerForm';
+import { titledName, privateLabel, privateRef } from '@ejo/utils/customer-name';
+import { TitleInput } from '@/components/crm/CustomerFields';
+import { setCustomerPrivateFormAction, setPrivateRemindersFormAction } from '@/lib/actions/crm-form-handlers';
 import { RefineTextButton } from '@/components/enyo/RefineTextButton';
 import { ExportAction } from '@/components/ExportAction';
 import { SapTrail } from '@/components/data-exchange/SapTrail';
@@ -56,7 +60,13 @@ const primary = 'inline-flex items-center gap-1.5 rounded-[var(--ejo-radius-md)]
 const STATUS: Record<string, Notice> = {
   registered: { kind: 'success', title: 'Customer registered', text: 'A welcome email with a link to set their own password (valid 72 hours) is on its way.' },
   registered_no_email: { kind: 'warning', title: 'Customer registered, but the welcome email was not sent', text: 'The mail server did not accept it — see Settings → Email delivery. Use “Send set-password link” once email is working.' },
-  existing: { kind: 'success', title: 'This customer was already registered', text: 'That email belongs to this customer — no duplicate was created.' },
+  registered_no_portal: { kind: 'success', title: 'Customer registered', text: 'They have no email address, so there is no Client Portal account and no welcome email. Reach them by WhatsApp or by phone.' },
+  registered_private: { kind: 'success', title: 'Private customer registered', text: 'Their details show only to the MD and the Administrator; everyone else sees “Private client” and a number. Their Client Portal works as for anyone with an email; they are left out of broadcasts.' },
+  made_private: { kind: 'success', title: 'This customer is now private', text: 'Only the MD and the Administrator see their details. They keep their Client Portal access and see their own name there, and they are left out of broadcasts.' },
+  made_ordinary: { kind: 'success', title: 'This customer is no longer private', text: 'Everyone who can open customers sees their details again. Their Client Portal access is unchanged.' },
+  reminders_on: { kind: 'success', title: 'Service reminders switched on', text: 'This private customer now gets service reminders.' },
+  reminders_off: { kind: 'success', title: 'Service reminders switched off' },
+  existing: { kind: 'success', title: 'This customer was already registered', text: 'That customer already existed — no duplicate was created.' },
   saved: { kind: 'success', title: 'Changes saved', text: 'Every change is in the Activity tab, with who made it and when.' },
   unchanged: { kind: 'success', title: 'Nothing to save', text: 'No details were changed.' },
   access_off: { kind: 'success', title: 'Portal access switched off', text: 'They were signed out everywhere at once, and any unused set-password link stopped working.' },
@@ -113,10 +123,11 @@ export default async function Customer360Page({ params, searchParams }: { params
           <div className="flex min-w-0 items-start gap-4">
             <Avatar name={c.fullName} size={64} active={c.isActive} />
             <div className="min-w-0">
-              <h1 className="break-words text-2xl font-bold text-[var(--ejo-text)] sm:text-3xl">{c.fullName}</h1>
+              <h1 className="break-words text-2xl font-bold text-[var(--ejo-text)] sm:text-3xl">{titledName(c)}</h1>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <Chip tone="muted"><CrmIcon name={c.customerType === 'ORGANIZATION' ? 'building' : 'user'} size={11} />{c.customerType === 'ORGANIZATION' ? 'Organisation' : 'Individual'}</Chip>
                 {c.company ? <Chip tone="muted">{c.company.companyName}{c.company.taxId ? ` · TIN ${c.company.taxId}` : ''}</Chip> : null}
+                {c.isPrivate ? <Chip tone="warning">{privateLabel(c.privateNumber)}</Chip> : null}
                 {c.isActive ? <Chip tone="success">Active</Chip> : <Chip tone="error">Portal access off</Chip>}
                 {c.isActive ? (portal.lastSignIn ? <Chip tone="success">Last signed in {formatDateTimeCompact(portal.lastSignIn)}</Chip> : <Chip tone="muted">Never signed in</Chip>) : null}
                 {openJobs.length ? <Chip tone="brand">{pluralize(openJobs.length, 'job')} in the workshop</Chip> : null}
@@ -124,8 +135,8 @@ export default async function Customer360Page({ params, searchParams }: { params
               </div>
               <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-sm text-[var(--ejo-text)]">
                 <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="phone" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" />{c.phone ? <a href={tel(c.phone)} className="hover:text-[var(--ejo-primary)]">{c.phone}</a> : <span className="text-[var(--ejo-warning)]">No phone</span>}{c.altPhone ? <> · <a href={tel(c.altPhone)} className="hover:text-[var(--ejo-primary)]">{c.altPhone}</a></> : null}</li>
-                <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="mail" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" /><a href={`mailto:${c.email}`} className="truncate hover:text-[var(--ejo-primary)]">{c.email}</a></li>
-                <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="map" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" />{c.address ? <span className="break-words">{c.address}</span> : <span className="text-[var(--ejo-warning)]">No primary address</span>}</li>
+                <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="mail" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" />{c.email ? <a href={`mailto:${c.email}`} className="truncate hover:text-[var(--ejo-primary)]">{c.email}</a> : <span className="text-[var(--ejo-text-muted)]">No email: no Client Portal account</span>}</li>
+                <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="map" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" />{c.address ? <span className="break-words">{c.address}</span> : <span className="text-[var(--ejo-text-muted)]">No address on file</span>}</li>
               </ul>
               <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Customer since {formatDateOnly(c.customerSince ?? c.createdAt)}{c.customerSince ? ` (from ${oldSystemName(c.externalSource)}${c.externalId ? `, customer ${c.externalId}` : ''}) · in EJO 100 since ${formatDateOnly(c.createdAt)}` : ''}{c.createdBy ? ` · registered by ${c.createdBy}` : ''}</p>
             </div>
@@ -135,7 +146,7 @@ export default async function Customer360Page({ params, searchParams }: { params
             {can.openJobs ? <Link href="/workshop/job-cards" className={primary}><CrmIcon name="wrench" size={14} />Open Job Card</Link> : null}
             {can.openJobs ? <Link href={`${base}?tab=vehicles`} className={ghost}><CrmIcon name="calendar" size={14} />Book a service</Link> : null}
             {c.phone ? <a href={tel(c.phone)} className={ghost}><CrmIcon name="phone" size={14} />Call</a> : null}
-            <a href={`mailto:${c.email}`} className={ghost}><CrmIcon name="mail" size={14} />Email</a>
+            {c.email ? <a href={`mailto:${c.email}`} className={ghost}><CrmIcon name="mail" size={14} />Email</a> : null}
             {can.broadcast ? <Link href={`/notifications/broadcasts/new?for=customers&customerId=${encodeURIComponent(c.id)}`} className={ghost}><CrmIcon name="broadcast" size={14} />Send a message</Link> : null}
             {can.manage && !editing ? <Link href={`${base}?edit=1`} className={ghost}><CrmIcon name="edit" size={14} />Edit details</Link> : null}
             {/* Data requests only in an edition that has them (lib/modules.ts). */}
@@ -151,13 +162,37 @@ export default async function Customer360Page({ params, searchParams }: { params
           <p className="text-xs text-[var(--ejo-text-muted)]">The welcome with a fresh set-password link, ready to send from your phone. It replaces the link we emailed.</p>
         </div>
       ) : null}
+      {can.private ? (
+        <section className="mt-4 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-4 py-3" aria-label="Private customer" data-testid="private-panel">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-[var(--ejo-text)]">
+              {c.isPrivate ? <><strong>Private customer {privateRef(c.privateNumber)}.</strong> Their name, phone, address and vehicles are hidden from everyone except the MD and the Administrator.</> : <>Not a private customer. Mark them private to keep their details out of view of everyone except the MD and the Administrator.</>}
+            </p>
+            {can.manage ? (
+              <form action={setCustomerPrivateFormAction}>
+                <input type="hidden" name="customerId" value={c.id} />
+                <input type="hidden" name="private" value={c.isPrivate ? 'false' : 'true'} />
+                <SubmitButton label={c.isPrivate ? 'Make ordinary again' : 'Make private'} pendingLabel="Saving…" className={ghost} />
+              </form>
+            ) : null}
+          </div>
+          {c.isPrivate && can.findPrivate ? (
+            <form action={setPrivateRemindersFormAction} className="mt-2 flex flex-wrap items-center gap-3 border-t border-[var(--ejo-border)] pt-2">
+              <input type="hidden" name="customerId" value={c.id} />
+              <input type="hidden" name="on" value={c.privateReminders ? 'false' : 'true'} />
+              <p className="text-xs text-[var(--ejo-text-muted)]">Service reminders: {c.privateReminders ? 'on' : 'off'} (a private customer gets none unless you switch them on).</p>
+              <SubmitButton label={c.privateReminders ? 'Switch reminders off' : 'Switch reminders on'} pendingLabel="Saving…" className={ghost} />
+            </form>
+          ) : null}
+        </section>
+      ) : null}
       {c.gaps.length ? (
-        <NoticeBox n={{ kind: 'warning', title: `Profile gap: no ${c.gaps.join(' or ')}`, text: can.manage ? <>Registration now requires both. <Link href={`${base}?edit=1`} className="font-medium text-[var(--ejo-primary)] hover:underline">Add {c.gaps.length > 1 ? 'them' : 'it'} now</Link> — nothing else is blocked meanwhile.</> : 'Registration now requires both — ask front desk to complete the profile.' }} />
+        <NoticeBox n={{ kind: 'warning', title: `Profile gap: no ${c.gaps.join(' or ')}`, text: can.manage ? <><Link href={`${base}?edit=1`} className="font-medium text-[var(--ejo-primary)] hover:underline">Add {c.gaps.length > 1 ? 'them' : 'it'} now</Link> — nothing else is blocked meanwhile.</> : 'Registration now requires both — ask front desk to complete the profile.' }} />
       ) : null}
 
       {editing ? (
         <Section icon="edit" title="Edit details" subtitle="Every change is recorded in the Activity tab — who, when, before and after." className="mt-6">
-          <EditCustomerForm cancelHref={base} customer={{ id: c.id, fullName: c.fullName, customerType: c.customerType, email: c.email, phone: c.phone, altPhone: c.altPhone, address: c.address, tags: c.tags, notifyByEmail: c.notifyByEmail, whatsappOptIn: c.whatsappOptIn, companyName: c.company?.companyName ?? null, taxId: c.company?.taxId ?? null }} />
+          <EditCustomerForm cancelHref={base} customer={{ id: c.id, title: c.title, fullName: c.fullName, customerType: c.customerType, email: c.email, phone: c.phone, altPhone: c.altPhone, address: c.address, tags: c.tags, notifyByEmail: c.notifyByEmail, whatsappOptIn: c.whatsappOptIn, companyName: c.company?.companyName ?? null, taxId: c.company?.taxId ?? null }} />
         </Section>
       ) : null}
 
@@ -167,7 +202,7 @@ export default async function Customer360Page({ params, searchParams }: { params
         <Kpi icon="alert" label="Outstanding" value={money.outstanding} format="naira" tone={money.outstanding > 0 ? 'warning' : undefined} hint="Still owed on finished work" href={`${base}?tab=jobs`} delay={40} />
         <Kpi icon="refund" label="Refunds" value={money.refunded} format="naira" hint="Money returned to them" href={`${base}?tab=payments`} delay={80} />
         <Kpi icon="calendar" label="Visits" value={money.visits} hint={money.lastVisit ? `Last: ${formatDateOnly(money.lastVisit)}${money.sapInvoices ? ` · ${money.sapInvoices} before EJO` : ''}` : 'No visits yet'} href={`${base}?tab=jobs`} delay={120} />
-        <Kpi icon="car" label="Vehicles" value={data.vehicles.length} hint={data.vehicles.length ? data.vehicles.slice(0, 2).map((v) => v.plateNumber || v.make).filter(Boolean).join(', ') : 'None registered'} href={`${base}?tab=vehicles`} delay={160} />
+        <Kpi icon="car" label="Vehicles" value={data.vehicles.length} hint={data.vehicles.length ? data.vehicles.slice(0, 2).map((v) => vehicleTag(v, true) || v.make).filter(Boolean).join(', ') : 'None registered'} href={`${base}?tab=vehicles`} delay={160} />
         <Kpi icon="receipt" label="Average job" value={money.averageJob} format="naira" hint={`${pluralize(money.finishedJobs, 'finished job')}`} delay={200} />
         <Kpi icon="clock" label="Average turnaround" value={money.averageTurnaroundDays} format="days" hint="Received → completed" delay={240} />
         {moduleIsOn('warranty') ? <Kpi icon="shield" label="Warranties active" value={money.activeWarranties} hint={`${pluralize(data.warranties.length, 'warranty', 'warranties')} in all`} href={`${base}?tab=warranties`} delay={280} /> : null}
@@ -211,7 +246,7 @@ export default async function Customer360Page({ params, searchParams }: { params
               <Section icon="car" title="Vehicles" action={<Link href={`${base}?tab=vehicles`} className="text-xs font-medium text-[var(--ejo-primary)] hover:underline">Details →</Link>}>
                 {data.vehicles.length === 0 ? <p className="text-sm text-[var(--ejo-text-muted)]">No vehicles registered yet.</p> : (
                   <ul className="space-y-2">{data.vehicles.slice(0, 4).map((v) => (
-                    <li key={v.id}><Link href={`/workshop/vehicles/${v.id}/edit`} prefetch={false} className="flex items-center justify-between gap-2 rounded-[var(--ejo-radius-md)] px-2 py-1.5 text-sm hover:bg-[var(--ejo-bg)]"><span className="min-w-0 truncate"><span className="font-medium text-[var(--ejo-text)]">{v.plateNumber || v.chassisNumber || 'No plate'}</span> <span className="text-[var(--ejo-text-muted)]">{[v.year, v.make, v.model].filter(Boolean).join(' ')}</span></span><span className="shrink-0 text-xs text-[var(--ejo-text-muted)]">{pluralize(v.jobs, 'visit')}</span></Link></li>
+                    <li key={v.id}><Link href={`/workshop/vehicles/${v.id}/edit`} prefetch={false} className="flex items-center justify-between gap-2 rounded-[var(--ejo-radius-md)] px-2 py-1.5 text-sm hover:bg-[var(--ejo-bg)]"><span className="min-w-0 truncate"><span className="font-medium text-[var(--ejo-text)]">{vehicleTag(v, true) || v.chassisNumber || 'No plate'}</span> <span className="text-[var(--ejo-text-muted)]">{[v.year, v.make, v.model].filter(Boolean).join(' ')}</span></span><span className="shrink-0 text-xs text-[var(--ejo-text-muted)]">{pluralize(v.jobs, 'visit')}</span></Link></li>
                   ))}</ul>
                 )}
               </Section>
@@ -226,7 +261,7 @@ export default async function Customer360Page({ params, searchParams }: { params
                 {data.vehicles.map((v) => (
                   <li key={v.id} className="flex flex-col rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] p-4 transition hover:-translate-y-0.5 hover:shadow-md motion-reduce:transform-none">
                     <Link href={`/workshop/vehicles/${v.id}/edit`} prefetch={false} className="group min-w-0">
-                      <p className="flex items-center gap-2 text-base font-semibold text-[var(--ejo-text)] group-hover:text-[var(--ejo-primary)]"><CrmIcon name="car" size={16} />{v.plateNumber || v.chassisNumber || 'No plate'}</p>
+                      <p className="flex items-center gap-2 text-base font-semibold text-[var(--ejo-text)] group-hover:text-[var(--ejo-primary)]"><CrmIcon name="car" size={16} />{vehicleTag(v, true) || v.chassisNumber || 'No plate'}</p>
                       <p className="truncate text-sm text-[var(--ejo-text-muted)]">{[v.year, v.make, v.model].filter(Boolean).join(' ') || 'Make and model not recorded'}</p>
                     </Link>
                     <div className="mt-2 flex flex-wrap gap-1.5">
@@ -483,16 +518,18 @@ function AccountCard({ data }: { data: Data }) {
 
 function PortalCard({ data, base }: { data: Data; base: string }) {
   const { customer: c, portal, can } = data;
+  // A customer with no email address has no portal account: nothing to switch on, nothing to send a link to.
+  const noEmail = !hasEmail(c.email);
   return (
     <Section icon="key" title="Customer portal" subtitle="Sign-in to follow their vehicles online">
       <dl className="space-y-1.5 text-sm">
-        <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Access</dt><dd className={c.isActive ? 'font-medium text-[var(--ejo-success)]' : 'font-medium text-[var(--ejo-error)]'}>{c.isActive ? 'On' : 'Switched off'}</dd></div>
+        <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Access</dt><dd className={noEmail ? 'font-medium text-[var(--ejo-text-muted)]' : c.isActive ? 'font-medium text-[var(--ejo-success)]' : 'font-medium text-[var(--ejo-error)]'} data-testid="portal-access">{noEmail ? 'No email: no portal account' : c.isActive ? 'On' : 'Switched off'}</dd></div>
         <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Last sign-in</dt><dd className="text-right text-[var(--ejo-text)]">{portal.lastSignIn ? formatDateTimeCompact(portal.lastSignIn) : 'Never'}</dd></div>
         <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Set-password link</dt><dd className="text-right text-[var(--ejo-text)]">{portal.pendingLinkExpiresAt ? `Valid until ${formatDateTimeCompact(portal.pendingLinkExpiresAt)}` : 'None waiting'}</dd></div>
         <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Email updates</dt><dd className="text-[var(--ejo-text)]">{c.notifyByEmail ? 'Yes' : 'No'}</dd></div>
         <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">WhatsApp updates</dt><dd className="text-[var(--ejo-text)]" data-testid="customer-whatsapp-consent">{c.whatsappOptIn ? `Agreed${c.whatsappOptInAt ? ` ${formatDateTime(c.whatsappOptInAt)}` : ''}` : 'Not agreed'}</dd></div>
       </dl>
-      {can.manage ? (
+      {can.manage && !noEmail ? (
         <div className="mt-4 space-y-3 border-t border-[var(--ejo-border)] pt-4">
           {c.isActive ? (
             <form action={sendCustomerSetPasswordLinkFormAction}>
@@ -539,6 +576,7 @@ function ContactsTab({ data }: { data: Data }) {
   );
   const ContactFields = ({ p }: { p?: Data['contacts'][number] }) => (
     <div className="grid gap-2 sm:grid-cols-2">
+      <TitleInput id="crm-customers-contact-title" label="Title" defaultValue={p?.title ?? ''} />
       <div><label htmlFor="crm-customers-name" className={labelCls}>Name <span className="text-[var(--ejo-error)]">*</span></label><input id="crm-customers-name" name="name" required maxLength={120} defaultValue={p?.name ?? ''} className={field} /></div>
       <div><label htmlFor="crm-customers-role" className={labelCls}>Role</label><input id="crm-customers-role" name="role" maxLength={60} defaultValue={p?.role ?? ''} placeholder="e.g. Fleet manager" className={field} /></div>
       <div><label htmlFor="crm-customers-phone" className={labelCls}>Phone</label><input id="crm-customers-phone" name="phone" type="tel" maxLength={20} pattern="\+?[0-9 ]{7,20}" title="Digits, spaces and a leading + (7–20 characters)" defaultValue={p?.phone ?? ''} className={field} /></div>
@@ -604,7 +642,7 @@ function ContactsTab({ data }: { data: Data }) {
                 <div className="flex items-start gap-3">
                   <Avatar name={p.name} size={36} />
                   <div className="min-w-0">
-                    <p className="font-medium text-[var(--ejo-text)]">{p.name}{p.role ? <span className="font-normal text-[var(--ejo-text-muted)]"> · {p.role}</span> : null}</p>
+                    <p className="font-medium text-[var(--ejo-text)]">{titledName({ title: p.title, fullName: p.name })}{p.role ? <span className="font-normal text-[var(--ejo-text-muted)]"> · {p.role}</span> : null}</p>
                     <p className="break-all text-xs text-[var(--ejo-text-muted)]">{p.phone ? <a href={tel(p.phone)} className="hover:text-[var(--ejo-primary)]">{p.phone}</a> : null}{p.phone && p.email ? ' · ' : ''}{p.email ? <a href={`mailto:${p.email}`} className="hover:text-[var(--ejo-primary)]">{p.email}</a> : null}</p>
                   </div>
                 </div>

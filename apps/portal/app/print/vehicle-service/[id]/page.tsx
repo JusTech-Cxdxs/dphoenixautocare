@@ -1,4 +1,7 @@
 import { printGuard } from '@/lib/authz/print-guard';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { serviceVisible } from '@/lib/authz/server';
@@ -58,6 +61,7 @@ export default async function PrintVehicleServicePage({
 }) {
   const refused = await printGuard({ all: ['workshop.job_card.money'] }, '/print/vehicle-service');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';
@@ -111,9 +115,9 @@ export default async function PrintVehicleServicePage({
       />
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 24px', marginTop: '20px' }}>
-        <Field label="CUSTOMER" value={service.customer.fullName} />
+        <Field label="CUSTOMER" value={customerName(service.customer, reveal)} />
         <Field label="VEHICLE" value={vehicleSummary} />
-        <Field label="PLATE NO." value={service.vehicle.plateNumber ?? '—'} />
+        <Field label="PLATE NO." value={vehicleTag(service.vehicle, reveal) ?? '—'} />
         <Field label="VIN / CHASSIS" value={service.vehicle.chassisNumber ?? '—'} />
         <Field label="CHECKED IN" value={formatDateTime(new Date(service.checkedInAt ?? service.createdAt))} />
         <Field label="CHECKED OUT" value={service.collectedAt ? formatDateTime(new Date(service.collectedAt)) : '—'} />

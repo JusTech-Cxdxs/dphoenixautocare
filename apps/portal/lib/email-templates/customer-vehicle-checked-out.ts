@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, details, callout, highlight } 
 
 export type CustomerVehicleCheckedOutEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   jobNumber: string;
   vehicleDescription: string;
   collectedByName: string;
@@ -18,7 +20,7 @@ export type CustomerVehicleCheckedOutEmailOptions = {
 export function renderCustomerVehicleCheckedOutEmail(o: CustomerVehicleCheckedOutEmailOptions): string {
   const due = [o.nextServiceDueMileage ? `at ${o.nextServiceDueMileage}` : null, o.nextServiceDueDate ? `by ${o.nextServiceDueDate}` : null].filter(Boolean).join(' or ');
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`This confirms that your ${o.vehicleDescription} has been collected from ${o.branchName || 'the branch'}.`)}
     ${details([
       ['Job card', o.jobNumber],

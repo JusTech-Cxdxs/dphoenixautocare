@@ -1,4 +1,6 @@
 import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { JobRef } from '@/components/JobRef';
 import { listRoadTests, getSecurityRoles } from '@/lib/actions/security';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -14,6 +16,7 @@ const TABS = [['out', 'Out now'], ['approved', 'Approved — ready to go'], ['to
 export default async function RoadTestsPage({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string }> }) {
   const refused = await layoutGuardAny(['security.view', 'workshop.job_card.view'], '/security/road-tests');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { tab, q } = await searchParams;
   const roles = await getSecurityRoles();
   const scope = (TABS.some(([k]) => k === tab) ? tab : 'out') as (typeof TABS)[number][0];
@@ -45,7 +48,7 @@ export default async function RoadTestsPage({ searchParams }: { searchParams: Pr
             <tr key={r.id}>
               <td><LoadingLink href={`/security/road-tests/${r.id}`} className={`font-medium ${link}`}>{r.permitNumber}</LoadingLink></td>
               <td>{r.jobCard ? <JobRef kind="JOB_CARD" id={r.jobCard.id} number={r.jobCard.jobNumber} className={link} /> : r.vehicleService ? <JobRef kind="VEHICLE_SERVICE" id={r.vehicleService.id} number={r.vehicleService.serviceNumber} className={link} /> : '—'}</td>
-              <td>{[r.vehicle.make, r.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}<span className="block text-xs font-medium">{r.vehicle.plateNumber}</span></td>
+              <td>{[r.vehicle.make, r.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}<span className="block text-xs font-medium">{vehicleTag(r.vehicle, reveal)}</span></td>
               <td>{r.driver.fullName}</td>
               <td className="text-xs">{r.purpose}{r.route ? <span className="block text-[var(--ejo-text-muted)]">{r.route}</span> : null}</td>
               <td className="text-xs">{r.gateOutAt ? formatDateTimeCompact(r.gateOutAt) : `Planned ${durationText(r.expectedDurationMinutes)}`}{r.gateInAt ? <span className="block">back {formatDateTimeCompact(r.gateInAt)}</span> : null}</td>

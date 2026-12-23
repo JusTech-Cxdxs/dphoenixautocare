@@ -4,9 +4,10 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { friendlyError } from '@/lib/errors';
 import { findOrCreateCustomer } from './workshop';
+import { customerFormValues, customerInputFrom } from './customer-form-input';
 import {
   updateCustomer, setCustomerPortalAccess, sendCustomerSetPasswordLink, addCustomerAddress, updateCustomerAddress, removeCustomerAddress,
-  addCustomerContact, updateCustomerContact, removeCustomerContact, addCustomerNote, setCustomerNotePinned, deleteCustomerNote, setCustomerCreditTerms,
+  addCustomerContact, updateCustomerContact, removeCustomerContact, addCustomerNote, setCustomerNotePinned, deleteCustomerNote, setCustomerCreditTerms, setCustomerPrivate, setPrivateReminders,
 } from './crm';
 
 /** <form action> wrappers for the Customers (CRM) pages. */
@@ -26,16 +27,12 @@ export type CustomerFormState = { error: string | null; values: Record<string, s
 
 /** Register a customer — what was typed stays when something is wrong. */
 export async function registerCustomerAction(_prev: CustomerFormState, f: FormData): Promise<CustomerFormState> {
-  const values = { customerType: str(f, 'customerType'), fullName: str(f, 'fullName'), email: str(f, 'email'), phone: str(f, 'phone'), altPhone: str(f, 'altPhone'), address: str(f, 'address'), tags: str(f, 'tags'), whatsappOptIn: str(f, 'whatsappOptIn') };
+  const values = customerFormValues(f);
   let target = '';
   try {
-    const r = await findOrCreateCustomer({
-      customerType: values.customerType === 'ORGANIZATION' ? 'ORGANIZATION' : 'INDIVIDUAL',
-      fullName: values.fullName, email: values.email, phone: values.phone, altPhone: values.altPhone || undefined, address: values.address,
-      tags: values.tags ? values.tags.split(',') : [],
-      whatsappOptIn: values.whatsappOptIn === 'yes',
-    });
-    target = `${page(r.customer.id)}?status=${r.wasExisting ? 'existing' : r.welcomeEmailSent ? 'registered' : 'registered_no_email'}`;
+    const r = await findOrCreateCustomer(customerInputFrom(values));
+    const status = r.wasExisting ? 'existing' : r.portal === 'no_email' ? 'registered_no_portal' : r.welcomeEmailSent ? 'registered' : 'registered_no_email';
+    target = `${page(r.customer.id)}?status=${status}`;
   } catch (err) {
     return { error: friendlyError(err, 'Could not register the customer.', 'crm-form-handlers'), values };
   }
@@ -46,11 +43,11 @@ export async function registerCustomerAction(_prev: CustomerFormState, f: FormDa
 /** Edit a customer — what was typed stays when something is wrong. */
 export async function updateCustomerAction(_prev: CustomerFormState, f: FormData): Promise<CustomerFormState> {
   const id = str(f, 'customerId');
-  const values = { fullName: str(f, 'fullName'), customerType: str(f, 'customerType'), email: str(f, 'email'), phone: str(f, 'phone'), altPhone: str(f, 'altPhone'), address: str(f, 'address'), tags: str(f, 'tags'), notifyByEmail: str(f, 'notifyByEmail'), whatsappOptIn: str(f, 'whatsappOptIn'), companyName: str(f, 'companyName'), taxId: str(f, 'taxId') };
+  const values = { title: str(f, 'title'), fullName: str(f, 'fullName'), customerType: str(f, 'customerType'), email: str(f, 'email'), phone: str(f, 'phone'), altPhone: str(f, 'altPhone'), address: str(f, 'address'), tags: str(f, 'tags'), notifyByEmail: str(f, 'notifyByEmail'), whatsappOptIn: str(f, 'whatsappOptIn'), companyName: str(f, 'companyName'), taxId: str(f, 'taxId') };
   let changed = 0;
   try {
     changed = (await updateCustomer({
-      customerId: id, fullName: values.fullName, customerType: values.customerType === 'ORGANIZATION' ? 'ORGANIZATION' : 'INDIVIDUAL', email: values.email,
+      customerId: id, title: values.title, fullName: values.fullName, customerType: values.customerType === 'ORGANIZATION' ? 'ORGANIZATION' : 'INDIVIDUAL', email: values.email,
       phone: values.phone, altPhone: values.altPhone, address: values.address, tags: values.tags, notifyByEmail: values.notifyByEmail === 'yes',
       whatsappOptIn: values.whatsappOptIn === 'yes',
       companyName: values.companyName, taxId: values.taxId,
@@ -86,7 +83,7 @@ export async function sendCustomerSetPasswordLinkFormAction(f: FormData) {
 }
 
 const addressOf = (f: FormData) => ({ label: str(f, 'label'), line1: str(f, 'line1'), line2: str(f, 'line2'), city: str(f, 'city'), state: str(f, 'state'), country: str(f, 'country') });
-const contactOf = (f: FormData) => ({ name: str(f, 'name'), role: str(f, 'role'), phone: str(f, 'phone'), email: str(f, 'email') });
+const contactOf = (f: FormData) => ({ title: str(f, 'title'), name: str(f, 'name'), role: str(f, 'role'), phone: str(f, 'phone'), email: str(f, 'email') });
 
 export async function customerAddressFormAction(f: FormData) {
   const id = str(f, 'customerId');
@@ -144,4 +141,26 @@ export async function customerCreditTermsFormAction(f: FormData): Promise<void> 
     back(page(id), err, 'Could not save the credit terms.');
   }
   done(page(id), Number(days) > 0 ? 'credit_saved' : 'credit_removed');
+}
+
+export async function setCustomerPrivateFormAction(f: FormData) {
+  const id = str(f, 'customerId');
+  const on = str(f, 'private') === 'true';
+  try {
+    await setCustomerPrivate(id, on);
+  } catch (err) {
+    back(page(id), err, 'Could not change this customer’s privacy.');
+  }
+  done(page(id), on ? 'made_private' : 'made_ordinary');
+}
+
+export async function setPrivateRemindersFormAction(f: FormData) {
+  const id = str(f, 'customerId');
+  const on = str(f, 'on') === 'true';
+  try {
+    await setPrivateReminders(id, on);
+  } catch (err) {
+    back(page(id), err, 'Could not change the service reminders.');
+  }
+  done(page(id), on ? 'reminders_on' : 'reminders_off');
 }

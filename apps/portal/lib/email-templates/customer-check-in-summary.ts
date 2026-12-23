@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, details, list, sectionTitle } 
 
 export type CustomerCheckInSummaryEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   jobNumber: string;
   vehicleDescription: string;
   plateNumber: string;
@@ -23,7 +25,7 @@ export type CustomerCheckInSummaryEmailOptions = {
 /** The customer's copy of the signed check-in Job Order: what we recorded about the vehicle as it came in. */
 export function renderCustomerCheckInSummaryEmail(o: CustomerCheckInSummaryEmailOptions): string {
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`This is your copy of the check-in for your ${o.vehicleDescription} (${o.plateNumber}), job card ${o.jobNumber}. It records the vehicle as you left it with us.`)}
     ${details([
       ['Job card', o.jobNumber],

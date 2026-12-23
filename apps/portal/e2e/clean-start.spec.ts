@@ -7,6 +7,7 @@ import { WEB } from './customer';
 import { expectStatus, passQc, recordPayment, releaseVehicle, showOpenJobCardForm } from './workflows';
 import { DEMO_CUSTOMERS, demoPerson } from '../lib/demo/people';
 import { DEMO_ORG_SLUG, REAL_ORG_SLUG } from '../lib/demo/organisation';
+import { fillCustomer } from './customer-form';
 
 /**
  * The clean start, rehearsed on a copy (never in the normal suite: it needs a
@@ -336,10 +337,7 @@ test.describe('after the reset: a fresh installation', () => {
     await shot(page, '05-technician-added');
     await ready(page, '/crm?register=1');
     const reg = page.locator('#register');
-    await reg.getByLabel('Full name').fill(CUSTOMER.name);
-    await reg.getByLabel('Email').fill(CUSTOMER.email);
-    await reg.getByLabel('Primary phone').fill('0803 111 2222');
-    await reg.getByLabel('Primary address').fill('12 Allen Avenue, Ikeja');
+    await fillCustomer(reg, { name: CUSTOMER.name, email: CUSTOMER.email, phone: '0803 111 2222', address: '12 Allen Avenue, Ikeja' });
     await reg.getByRole('button', { name: 'Register customer' }).click();
     await page.waitForURL(/\/crm\/customers\/[^/?]+\?status=registered/);
     await ctx.close();

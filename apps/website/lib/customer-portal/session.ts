@@ -9,6 +9,8 @@ export type SignedInCustomer = {
   id: string;
   organisationId: string;
   fullName: string;
+  /** Mr, Chief, Dr...: the way they like to be addressed (null when not given). */
+  title: string | null;
   email: string;
   phone: string | null;
   altPhone: string | null;
@@ -41,7 +43,7 @@ export const lookupCustomer = cache(async (): Promise<Lookup> => {
   const c = await prisma.customer.findUnique({
     where: { id: session.user.id },
     select: {
-      id: true, organisationId: true, fullName: true, email: true, phone: true, altPhone: true, address: true,
+      id: true, organisationId: true, fullName: true, title: true, isPrivate: true, email: true, phone: true, altPhone: true, address: true,
       notifyByEmail: true, whatsappOptIn: true, customerType: true, createdAt: true, customerSince: true, isActive: true,
       customerCompany: { select: { companyName: true } },
     },
@@ -54,7 +56,7 @@ export const lookupCustomer = cache(async (): Promise<Lookup> => {
   return {
     state: 'ok',
     customer: {
-      id: c.id, organisationId: c.organisationId, fullName: c.fullName, email: c.email, phone: c.phone, altPhone: c.altPhone,
+      id: c.id, organisationId: c.organisationId, fullName: c.fullName, title: c.title, email: c.email, phone: c.phone, altPhone: c.altPhone,
       address: c.address, notifyByEmail: c.notifyByEmail, whatsappOptIn: c.whatsappOptIn, customerType: String(c.customerType), createdAt: c.createdAt,
       // When they became a customer of the business (from SAP for long-standing customers), else when the account was made.
       customerSince: c.customerSince ?? c.createdAt,

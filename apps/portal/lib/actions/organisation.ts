@@ -1,5 +1,6 @@
 'use server';
 
+import { cleanVehiclePrefix } from '@ejo/utils/vehicle-ref';
 import { prisma } from '@ejo/database';
 import { requireUser } from './workshop';
 import { writeAuditLog } from '@/lib/workshop-core';
@@ -156,4 +157,25 @@ export async function updateWorkshopRules(organisationId: string, input: Worksho
   if (before.estimateNeedsMdApproval === to.estimateNeedsMdApproval && before.frontDeskSeesMoney === to.frontDeskSeesMoney && before.frontDeskActsAsSupervisor === to.frontDeskActsAsSupervisor && before.qcBy === to.qcBy && before.customerHearsInternalSteps === to.customerHearsInternalSteps) return;
   await prisma.organisation.update({ where: { id: organisationId }, data: to });
   await writeAuditLog({ userId: user.id, action: 'organisation.workshop_rules_updated', entityType: 'Organisation', entityId: organisationId, metadata: { from: before, to } });
+}
+
+/**
+ * The prefix of the workshop's own vehicle numbers ("DPX" gives DPX-V-0012), for vehicles registered without a plate.
+ * The Owner / MD sets it; a number already given keeps the prefix it was given with. Blank goes back to the
+ * organisation's initials.
+ */
+export async function updateVehicleNumberPrefix(organisationId: string, raw: string): Promise<void> {
+  const user = await requireUser();
+  await authorize('admin.organisation.manage', undefined, 'organisation.vehicle_prefix', 'You do not have permission to change the vehicle number prefix.');
+  const principal = await getPrincipal();
+  if (!(await inMyOrganisation(organisationId))) throw new OrganisationActionError('Organisation not found.');
+  if (!principal.isSuperAdmin && !principal.roleSlugs.includes('owner')) throw new OrganisationActionError('Only the Owner / MD can change this.');
+  const typed = raw.trim();
+  const prefix = typed ? cleanVehiclePrefix(typed) : null;
+  if (typed && !prefix) throw new OrganisationActionError('Use 2 to 6 letters or digits for the prefix, for example DPX.');
+  const before = await prisma.organisation.findUnique({ where: { id: organisationId }, select: { vehicleNumberPrefix: true } });
+  if (!before) throw new OrganisationActionError('Organisation not found.');
+  if ((before.vehicleNumberPrefix ?? null) === prefix) return;
+  await prisma.organisation.update({ where: { id: organisationId }, data: { vehicleNumberPrefix: prefix } });
+  await writeAuditLog({ userId: user.id, action: 'organisation.vehicle_prefix_updated', entityType: 'Organisation', entityId: organisationId, metadata: { from: before.vehicleNumberPrefix, to: prefix } });
 }

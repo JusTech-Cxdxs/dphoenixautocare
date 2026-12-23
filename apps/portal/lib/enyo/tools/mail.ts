@@ -6,6 +6,7 @@
  * the person reads and sends. Email text in results is wrapped as untrusted
  * data. Server-only.
  */
+import { assertMayEmailAddresses } from '@/lib/private-customers';
 import { asData } from '@ejo/enyo';
 import { draftResult, type StaffTool, type StaffCtx } from '../types';
 import { briefMyRecentMail, getMessageForCompose, getMyMailDigest, listMyMail, myWritingExamples } from '@/lib/actions/mail';
@@ -146,6 +147,7 @@ export const mailTools: StaffTool[] = [
       }
       const to = parseAddressList(args.to);
       if (!to.valid.length) return { ok: false, message: 'Say who the email is to (an email address), or which message it answers.' };
+      try { await assertMayEmailAddresses(to.valid); } catch (err) { return { ok: false, message: err instanceof Error ? err.message : 'That address cannot be written to from here.' }; }
       const subject = String(args.subject ?? '').trim();
       if (!subject) return { ok: false, message: 'Ask what the subject should be.' };
       const href = `${composeHref({ to: to.valid.join(', '), subject, body })}&source=enyo`;

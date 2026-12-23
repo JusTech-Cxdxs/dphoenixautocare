@@ -1,4 +1,6 @@
 import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { provenanceOf } from '@/lib/data-exchange/provenance-server';
 import { ProvenanceCard } from '@/components/ProvenanceCard';
@@ -73,6 +75,7 @@ export default async function PartDetailPage({
 }) {
   const refused = await layoutGuardAny(['store.view'], '/inventory');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { error, status, editFitmentId, editWarranty } = await searchParams;
   const part = await getPart(id);
@@ -289,7 +292,7 @@ export default async function PartDetailPage({
                               <div key={c.id} className="flex items-center justify-between text-xs">
                                 <span className="text-[var(--ejo-text)]">
                                   {formatQty(Number(c.quantityTaken))} {pluralizeWord(Number(c.quantityTaken), part.baseUnitOfMeasure)} from{' '}
-                                  <span className="font-medium">{batch.batchNumber}</span> — {source ? <CustomerLink id={source.customer.id} name={source.customer.fullName} canView={canSeeCustomers} /> : '—'}
+                                  <span className="font-medium">{batch.batchNumber}</span> — {source ? <CustomerLink id={source.customer.id} name={customerName(source.customer, reveal)} canView={canSeeCustomers} /> : '—'}
                                 </span>
                                 <IssuedToLinks slip={c.slipLine.slip} />
                               </div>
@@ -428,7 +431,7 @@ export default async function PartDetailPage({
                                   ) : (
                                     <span className="font-medium">no Goods Receipt on record</span>
                                   )}{' '}
-                                  — {owner ? <CustomerLink id={owner.id} name={owner.fullName} canView={canSeeCustomers} /> : '—'}
+                                  — {owner ? <CustomerLink id={owner.id} name={customerName(owner, reveal)} canView={canSeeCustomers} /> : '—'}
                                 </span>
                                 <span className="shrink-0"><IssuedToLinks slip={slip} /></span>
                               </div>
@@ -596,7 +599,7 @@ export default async function PartDetailPage({
                                   );
                                 })
                               : `${formatQty(Number(c.quantityTaken))} ${pluralizeWord(Number(c.quantityTaken), part.baseUnitOfMeasure)}`}{' '}
-                            — {source ? <CustomerLink id={source.customer.id} name={source.customer.fullName} canView={canSeeCustomers} /> : '—'}
+                            — {source ? <CustomerLink id={source.customer.id} name={customerName(source.customer, reveal)} canView={canSeeCustomers} /> : '—'}
                           </span>
                           <span className="shrink-0"><IssuedToLinks slip={c.slipLine.slip} /></span>
                         </div>
@@ -869,7 +872,7 @@ export default async function PartDetailPage({
               </div>
             );
           })()}
-          {part.warrantyPolicyId || partWarrantyTrace.length > 0 ? <PartWarrantyTraceTable rows={partWarrantyTrace} canSeeCustomers={canSeeCustomers} /> : null}
+          {part.warrantyPolicyId || partWarrantyTrace.length > 0 ? <PartWarrantyTraceTable rows={partWarrantyTrace} canSeeCustomers={canSeeCustomers} reveal={reveal} /> : null}
         </div>
 
         <div className="h-fit space-y-4 ejo-side-panel xl:pb-6">

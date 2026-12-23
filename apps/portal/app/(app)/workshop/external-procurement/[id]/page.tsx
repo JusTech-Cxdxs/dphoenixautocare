@@ -1,4 +1,7 @@
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { allows } from '@/lib/authz/server';
 import { notFound } from 'next/navigation';
@@ -49,6 +52,7 @@ export default async function ExternalProcurementDetailPage({
 }) {
   const refused = await layoutGuardRoute('/workshop/external-procurement/[id]');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { error, status } = await searchParams;
   const request = await getExternalProcurementRequest(id);
@@ -151,7 +155,7 @@ export default async function ExternalProcurementDetailPage({
           </div>
           <div>
             <dt className="text-xs text-[var(--ejo-text-muted)]">Customer</dt>
-            <dd className="text-sm font-medium text-[var(--ejo-text)]"><CustomerLink id={request.jobCard.customer.id} name={request.jobCard.customer.fullName} canView={canSeeCustomers} /></dd>
+            <dd className="text-sm font-medium text-[var(--ejo-text)]"><CustomerLink id={request.jobCard.customer.id} name={customerName(request.jobCard.customer, reveal)} canView={canSeeCustomers} /></dd>
           </div>
           <div>
             <dt className="text-xs text-[var(--ejo-text-muted)]">Vehicle</dt>
@@ -161,7 +165,7 @@ export default async function ExternalProcurementDetailPage({
           </div>
           <div>
             <dt className="text-xs text-[var(--ejo-text-muted)]">Plate No.</dt>
-            <dd className="text-sm font-medium text-[var(--ejo-text)]">{request.jobCard.vehicle.plateNumber ?? '—'}</dd>
+            <dd className="text-sm font-medium text-[var(--ejo-text)]">{vehicleTag(request.jobCard.vehicle, reveal) ?? '—'}</dd>
           </div>
           <div>
             <dt className="text-xs text-[var(--ejo-text-muted)]">VIN / Chassis</dt>

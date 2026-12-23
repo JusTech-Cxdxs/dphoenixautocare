@@ -1,4 +1,6 @@
 import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { JobRef } from '@/components/JobRef';
 import { listVehiclesClearedToLeave } from '@/lib/actions/security';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -12,10 +14,11 @@ import { HeaderAction, PageHeader } from '@/components/ui';
 export default async function ClearedToLeavePage({ searchParams }: { searchParams: Promise<{ q?: string; kind?: string }> }) {
   const refused = await layoutGuardAny(['security.view'], '/security/vehicles');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { q, kind } = await searchParams;
   const all = await listVehiclesClearedToLeave();
   const term = (q ?? '').trim().toLowerCase();
-  const matched = all.filter((v) => !term || [v.number, v.vehicle.plateNumber, v.vehicle.chassisNumber, v.customer, v.collectedBy, v.vehicle.make, v.vehicle.model].some((x) => (x ?? '').toLowerCase().includes(term)));
+  const matched = all.filter((v) => !term || [v.number, vehicleTag(v.vehicle, reveal), v.vehicle.chassisNumber, v.customer, v.collectedBy, v.vehicle.make, v.vehicle.model].some((x) => (x ?? '').toLowerCase().includes(term)));
   const k = kind === 'job-card' ? 'JOB_CARD' : kind === 'vehicle-service' ? 'VEHICLE_SERVICE' : null;
   const rows = matched.filter((v) => !k || v.kind === k);
   const tabs: [string, string, number][] = [['all', 'All', matched.length], ['job-card', 'Job Cards', matched.filter((v) => v.kind === 'JOB_CARD').length], ['vehicle-service', 'Vehicle Services', matched.filter((v) => v.kind === 'VEHICLE_SERVICE').length]];
@@ -43,7 +46,7 @@ export default async function ClearedToLeavePage({ searchParams }: { searchParam
           <tr key={`${v.kind}-${v.id}`}>
             <td><JobRef kind={v.kind} id={v.id} number={v.number} className={`font-medium ${link}`} />{v.cancelled ? <span className="block text-xs text-[var(--ejo-text-muted)]">handed back</span> : null}</td>
             <td>{[v.vehicle.make, v.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}</td>
-            <td><span className="font-medium">{v.vehicle.plateNumber ?? '—'}</span>{v.vehicle.chassisNumber ? <span className="block text-xs text-[var(--ejo-text-muted)]">{v.vehicle.chassisNumber}</span> : null}</td>
+            <td><span className="font-medium">{vehicleTag(v.vehicle, reveal) ?? '—'}</span>{v.vehicle.chassisNumber ? <span className="block text-xs text-[var(--ejo-text-muted)]">{v.vehicle.chassisNumber}</span> : null}</td>
             <td>{v.customer}</td>
             <td className="text-xs">{v.releasedAt ? formatDateTimeCompact(v.releasedAt) : '—'}</td>
             <td className="text-xs">{v.collectedBy ?? '—'}</td>

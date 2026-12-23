@@ -1,4 +1,7 @@
 import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
 import { jobCardVisible, allows } from '@/lib/authz/server';
 import { listUnmatchedStorePartLinesForJobCard, getFittingPartsForVehicle, getStoreBranchId } from '@/lib/actions/store';
@@ -36,6 +39,7 @@ export default async function JobCardMatchingPage({
 }) {
   const refused = await layoutGuardAny(['store.view'], '/inventory');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { jobCardId } = await params;
   // An id the viewer can't see is a 404.
   if (!(await jobCardVisible(jobCardId, 'page'))) notFound();
@@ -68,11 +72,11 @@ export default async function JobCardMatchingPage({
         </LoadingLink>
       </div>
       <p className="mb-6 text-sm text-[var(--ejo-text-muted)]">
-        <CustomerLink id={jobCard.customerId} name={jobCard.customer.fullName} canView={canSeeCustomers} /> —{' '}
+        <CustomerLink id={jobCard.customerId} name={customerName(jobCard.customer, reveal)} canView={canSeeCustomers} /> —{' '}
         <LoadingLink href={`/workshop/vehicles/${jobCard.vehicle.id}/edit`} className="hover:underline">
           {vehicleLine}
         </LoadingLink>
-        {jobCard.vehicle.plateNumber ? ` — ${jobCard.vehicle.plateNumber}` : ''}
+        {vehicleTag(jobCard.vehicle, reveal) ? ` — ${vehicleTag(jobCard.vehicle, reveal)}` : ''}
       </p>
 
       {error ? (

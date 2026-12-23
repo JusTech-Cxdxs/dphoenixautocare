@@ -1,4 +1,7 @@
 import { printGuard } from '@/lib/authz/print-guard';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { getReceipt } from '@/lib/actions/invoices';
@@ -32,6 +35,7 @@ function Field({ label, value }: { label: string; value: string }) {
 export default async function PrintReceiptPage({ params }: { params: Promise<{ id: string }> }) {
   const refused = await printGuard({ all: ['workshop.job_card.money'] }, '/print/receipts');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const [payment, organisation] = await orNotFound(Promise.all([getReceipt(id), getOrganisation()]));
   if (!payment?.jobCard || !organisation) notFound();
@@ -39,7 +43,7 @@ export default async function PrintReceiptPage({ params }: { params: Promise<{ i
   // As it stood when this payment was recorded (lib/receipt-money), like the PDF, the emails and the client portal.
   const m = receiptMoney({ ...jc, vat: billingOf(jc) }, new Date(payment.recordedAt));
   const balanceAfter = m.balance;
-  const customerName = jc.customer.customerType === 'ORGANIZATION' && jc.customer.customerCompany?.companyName ? jc.customer.customerCompany.companyName : jc.customer.fullName;
+  const payerName = jc.customer.customerType === 'ORGANIZATION' && jc.customer.customerCompany?.companyName ? jc.customer.customerCompany.companyName : customerName(jc.customer, reveal);
   const vehicle = [jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ') || 'Vehicle';
 
   return (
@@ -57,9 +61,9 @@ export default async function PrintReceiptPage({ params }: { params: Promise<{ i
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 24px', marginTop: '20px' }}>
         <Field label="RECEIPT NO." value={payment.receiptNumber!} />
         <Field label="DATE" value={formatDateTime(new Date(payment.recordedAt))} />
-        <Field label="RECEIVED FROM" value={customerName} />
+        <Field label="RECEIVED FROM" value={payerName} />
         <Field label="JOB CARD" value={jc.jobNumber} />
-        <Field label="VEHICLE" value={[vehicle, jc.vehicle.plateNumber].filter(Boolean).join(' · ')} />
+        <Field label="VEHICLE" value={[vehicle, vehicleTag(jc.vehicle, reveal)].filter(Boolean).join(' · ')} />
         <Field label="PAID BY" value={payment.method === 'CASH' ? 'Cash' : 'Bank Transfer'} />
         {payment.notes ? <Field label="REFERENCE / NOTE" value={payment.notes} /> : null}
         <Field label="RECEIVED BY" value={payment.recordedBy.fullName} />
@@ -93,7 +97,7 @@ export default async function PrintReceiptPage({ params }: { params: Promise<{ i
         </tbody>
       </table>
 
-      <SignatureBlock issuerLabel="Received By (Finance)" issuerName={payment.recordedBy.fullName} collectorLabel="Paid By" collectorName={customerName} />
+      <SignatureBlock issuerLabel="Received By (Finance)" issuerName={payment.recordedBy.fullName} collectorLabel="Paid By" collectorName={payerName} />
       <div style={{ marginTop: '20px', textAlign: 'center' }}>
         <div style={{ fontSize: '12px', fontWeight: 700, color: '#0A1628' }}>Thank you for choosing {organisation.name}.</div>
         <div style={{ borderTop: '2px solid #D6890B', width: '120px', margin: '6px auto 0' }} />

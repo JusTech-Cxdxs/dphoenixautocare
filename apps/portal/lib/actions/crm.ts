@@ -1,5 +1,7 @@
 'use server';
 
+import { looksLikePhone, plateKey } from '@ejo/utils/match-keys';
+import { customerIdsByPhone, vehicleIdsByPlate } from '@/lib/match-keys-server';
 import { prisma, Prisma } from '@ejo/database';
 import { isFiltered, matchesSource, parseSourceFilter, type SOURCE_PARAMS } from '@/lib/source-filter';
 import { importIdsFor } from '@/lib/source-filter-server';
@@ -8,10 +10,13 @@ import { allows, authorize, getPrincipal, orgWhere, reachWhere, myOrganisationId
 import { owedOnInvoices } from '@/lib/credit';
 import { creditLimitOf, isOnCredit } from '@/lib/credit-core';
 import { writeAuditLog } from '@/lib/workshop-core';
+import { assertMayContactCustomer, canFindPrivate, canRevealPrivate, nextPrivateNumber, withoutPrivateCustomers } from '@/lib/private-customers';
+import { cleanTitle } from '@ejo/utils/customer-name';
+import { vehicleRef } from '@ejo/utils/vehicle-ref';
 import { billingOf, jobCardTotals, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT } from '@/lib/estimate-billing';
 import { prepareCustomerAccessWhatsApp, sendCustomerAccessEmail, withdrawCustomerSetPasswordLinks, type CustomerWhatsAppResult } from '@/lib/customer-access';
 import {
-  applyCrmFilters, cleanEmail, cleanName, cleanOptional, cleanPhone, cleanPrimaryAddress, customerMoney, diffChanges, isOpenJob, lagosMonthStart,
+  applyCrmFilters, cleanEmail, cleanName, cleanOptional, cleanOptionalEmail, cleanPhone, cleanPrimaryAddress, customerMoney, diffChanges, isOpenJob, lagosMonthStart,
   lagosYearStart, monthlySpend, normaliseTags, paginate, profileGaps, sortCrmRows, type CrmJob, type CrmRow,
 } from '@/lib/crm';
 
@@ -32,7 +37,8 @@ const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 /** A customer of the person's own organisation — or "not available". */
 async function fencedCustomer(id: string) {
   const c = id ? await prisma.customer.findFirst({ where: { id, ...(await orgWhere()) } }) : null;
-  if (!c) throw new CrmError(NOT_AVAILABLE);
+  // A private customer behaves as "not found" for anyone who may not see them.
+  if (!c || (c.isPrivate && !(await canRevealPrivate()))) throw new CrmError(NOT_AVAILABLE);
   return c;
 }
 
@@ -134,10 +140,18 @@ export async function getCrmHub(params: CrmHubParams = {}, opts: { all?: boolean
   const now = new Date();
   const q = params.q?.trim().slice(0, 100) ?? '';
 
+  // A phone or plate typed in another spacing still finds its customer (what it says, not how it was typed).
+  const keyOrg = fence.organisationId ?? null;
+  const allowPrivate = await canFindPrivate();
+  const [phoneIds, plateIds] = q ? await Promise.all([
+    looksLikePhone(q) ? customerIdsByPhone(q, keyOrg, allowPrivate, 200) : [],
+    /^[A-Za-z0-9 -]+$/.test(q) && plateKey(q).length >= 3 ? vehicleIdsByPlate(q, keyOrg, allowPrivate, 200) : [],
+  ]) : [[], []];
   const [customers, stats, matches, branch] = await Promise.all([
     prisma.customer.findMany({
-      where: fence,
-      select: { id: true, fullName: true, email: true, phone: true, altPhone: true, address: true, customerType: true, tags: true, isActive: true, createdAt: true, customerSince: true, lastLoginAt: true, importJobId: true, externalId: true },
+      // Private customers are left out of the Customers list unless the person may find them (the MD).
+      where: { ...fence, ...(await withoutPrivateCustomers()) },
+      select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, phone: true, altPhone: true, address: true, customerType: true, tags: true, isActive: true, createdAt: true, customerSince: true, lastLoginAt: true, importJobId: true, externalId: true },
     }),
     prisma.$queryRaw<StatRow[]>(hubStatsSql(fence.organisationId ?? null, branchId, lagosYearStart(now), params.history !== 'exclude')),
     // Search runs in the database: name, email, either phone, or a vehicle's plate / chassis.
@@ -145,12 +159,17 @@ export async function getCrmHub(params: CrmHubParams = {}, opts: { all?: boolean
       ? prisma.customer.findMany({
           where: {
             ...fence,
+            ...(await withoutPrivateCustomers()),
             OR: [
               { fullName: { contains: q, mode: 'insensitive' } },
               { email: { contains: q, mode: 'insensitive' } },
               { phone: { contains: q, mode: 'insensitive' } },
               { altPhone: { contains: q, mode: 'insensitive' } },
               { vehicles: { some: { OR: [{ plateNumber: { contains: q, mode: 'insensitive' } }, { chassisNumber: { contains: q, mode: 'insensitive' } }] } } },
+              ...(phoneIds.length ? [{ id: { in: phoneIds } }] : []),
+              // The MD finds a private customer by their number: "P-0001".
+              ...(allowPrivate && /^p-?\d{1,6}$/i.test(q) ? [{ isPrivate: true, privateNumber: Number(q.replace(/\D/g, '')) }] : []),
+              ...(plateIds.length ? [{ vehicles: { some: { id: { in: plateIds } } } }] : []),
             ],
           },
           select: { id: true },
@@ -161,13 +180,13 @@ export async function getCrmHub(params: CrmHubParams = {}, opts: { all?: boolean
   ]);
 
   const byId = new Map(stats.map((s) => [s.id, s]));
-  type Row = CrmRow & { email: string | null; altPhone: string | null; lastSignIn: Date | null; netYear: number; importJobId: string | null; externalId: string | null };
+  type Row = CrmRow & { title: string | null; isPrivate: boolean; privateNumber: number | null; email: string | null; altPhone: string | null; lastSignIn: Date | null; netYear: number; importJobId: string | null; externalId: string | null };
   const all: Row[] = customers.map((c: (typeof customers)[number]) => {
     const s = byId.get(c.id);
     const lastSession = s?.lastSession ? new Date(s.lastSession) : null;
     const lastSignIn = [c.lastLoginAt, lastSession].filter((d): d is Date => Boolean(d)).sort((a, b) => +b - +a)[0] ?? null;
     return {
-      id: c.id, fullName: c.fullName, email: c.email, customerType: c.customerType, tags: c.tags ?? [], isActive: c.isActive, createdAt: c.createdAt, customerSince: c.customerSince, importJobId: c.importJobId, externalId: c.externalId,
+      id: c.id, title: c.title, isPrivate: c.isPrivate, privateNumber: c.privateNumber, fullName: c.fullName, email: c.email, customerType: c.customerType, tags: c.tags ?? [], isActive: c.isActive, createdAt: c.createdAt, customerSince: c.customerSince, importJobId: c.importJobId, externalId: c.externalId,
       address: c.address, phone: c.phone, altPhone: c.altPhone, hasPortalAccount: Boolean(s?.hasAccount), lastLoginAt: lastSignIn, lastSignIn,
       vehicles: num(s?.vehicles), openJobs: num(s?.openJobs), netPaid: num(s?.netPaid), netYear: num(s?.netYear), lastVisit: s?.lastVisit ? new Date(s.lastVisit) : null,
     };
@@ -189,7 +208,7 @@ export async function getCrmHub(params: CrmHubParams = {}, opts: { all?: boolean
     spendThisYear: Math.round(all.reduce((s, r) => s + r.netYear, 0) * 100) / 100,
     withOpenJobs: all.filter((r) => r.openJobs > 0).length,
   };
-  const topSpenders = [...all].filter((r) => r.netYear > 0).sort((a, b) => b.netYear - a.netYear).slice(0, 5).map((r) => ({ id: r.id, fullName: r.fullName, netYear: r.netYear }));
+  const topSpenders = [...all].filter((r) => r.netYear > 0).sort((a, b) => b.netYear - a.netYear).slice(0, 5).map((r) => ({ id: r.id, title: r.title, fullName: r.fullName, isPrivate: r.isPrivate, privateNumber: r.privateNumber, netYear: r.netYear }));
   const tags = [...new Set(all.flatMap((r) => r.tags))].sort((a, b) => a.localeCompare(b));
 
   const matched = matches ? new Set(matches.map((m: { id: string }) => m.id)) : null;
@@ -211,41 +230,45 @@ export async function getCrmHub(params: CrmHubParams = {}, opts: { all?: boolean
 }
 
 /** Customer picker for broadcasts and the CRM (search as you type). */
-export async function searchCrmCustomers(query: string): Promise<{ id: string; fullName: string; email: string | null; phone: string | null }[]> {
+export async function searchCrmCustomers(query: string): Promise<{ id: string; title: string | null; fullName: string; email: string | null; phone: string | null }[]> {
   if (!(await allows('notifications.broadcast.send'))) await authorize('crm.view', undefined, 'searchCrmCustomers');
   const q = query.trim().slice(0, 100);
   if (!q) return [];
   return prisma.customer.findMany({
     where: {
       ...(await orgWhere()),
+      // Never a broadcast's audience, and found in the Customers picker only by someone who may find them.
+      isPrivate: false,
       OR: [
         { fullName: { contains: q, mode: 'insensitive' } },
         { email: { contains: q, mode: 'insensitive' } },
         { phone: { contains: q, mode: 'insensitive' } },
-        { vehicles: { some: { plateNumber: { contains: q, mode: 'insensitive' } } } },
+        { vehicles: { some: { OR: [{ plateNumber: { contains: q, mode: 'insensitive' } }, { workshopNumber: { contains: q, mode: 'insensitive' } }] } } },
       ],
     },
     orderBy: { fullName: 'asc' },
     take: 20,
-    select: { id: true, fullName: true, email: true, phone: true },
+    select: { id: true, title: true, fullName: true, email: true, phone: true },
   });
 }
 
 /** Names for a set of customer ids (e.g. a broadcast's audience) — own organisation only. */
-export async function getCustomerNames(customerIds: string[]): Promise<{ id: string; fullName: string }[]> {
+export async function getCustomerNames(customerIds: string[]): Promise<{ id: string; title: string | null; fullName: string }[]> {
   // Broadcasters (choosing customers) or people who may see the CRM.
   if (!(await allows('notifications.broadcast.send'))) await authorize('crm.view', undefined, 'getCustomerNames');
   const ids = [...new Set(customerIds.filter(Boolean))].slice(0, 1000);
   if (!ids.length) return [];
-  return prisma.customer.findMany({ where: { id: { in: ids }, ...(await orgWhere()) }, select: { id: true, fullName: true }, orderBy: { fullName: 'asc' } });
+  return prisma.customer.findMany({ where: { id: { in: ids }, isPrivate: false, ...(await orgWhere()) }, select: { id: true, title: true, fullName: true }, orderBy: { fullName: 'asc' } });
 }
 
 // ── The customer 360 ───────────────────────────────────────────────────
 
 export async function getCustomer360(customerId: string) {
   await authorize('crm.view', undefined, 'getCustomer360');
+  // A private customer's page is for the MD and the Administrator only: anyone else gets "not found".
+  const reveal = await canRevealPrivate();
   const customer = await prisma.customer.findFirst({
-    where: { id: customerId, ...(await orgWhere()) },
+    where: { id: customerId, ...(await orgWhere()), ...(reveal ? {} : { isPrivate: false }) },
     include: {
       createdBy: { select: { fullName: true } },
       customerCompany: { select: { companyName: true, taxId: true, creditLimit: true, paymentTermsDays: true, creditApprovedAt: true, creditApprovedBy: { select: { fullName: true } } } },
@@ -265,7 +288,7 @@ export async function getCustomer360(customerId: string) {
   const ref = { select: { id: true, referenceNumber: true, amount: true, method: true, reason: true, recordedAt: true, recordedBy: { select: { fullName: true } } } } as const;
 
   const [vehicles, jcs, svs, warranties, claims, link, branch, sapRows, pastRows] = await Promise.all([
-    prisma.customerVehicle.findMany({ where: { customerId: customer.id }, orderBy: { createdAt: 'desc' }, select: { id: true, plateNumber: true, chassisNumber: true, make: true, model: true, year: true, vehicleType: true, mileage: true, createdAt: true } }),
+    prisma.customerVehicle.findMany({ where: { customerId: customer.id }, orderBy: { createdAt: 'desc' }, select: { id: true, plateNumber: true, workshopNumber: true, isPrivate: true, chassisNumber: true, make: true, model: true, year: true, vehicleType: true, mileage: true, createdAt: true } }),
     prisma.jobCard.findMany({
       where: jobWhere,
       orderBy: { createdAt: 'desc' },
@@ -307,7 +330,7 @@ export async function getCustomer360(customerId: string) {
     }),
   ]);
 
-  const plate = new Map(vehicles.map((v: (typeof vehicles)[number]) => [v.id, v.plateNumber || v.chassisNumber || [v.make, v.model].filter(Boolean).join(' ') || 'Vehicle']));
+  const plate = new Map(vehicles.map((v: (typeof vehicles)[number]) => [v.id, vehicleRef(v, true) !== 'No plate' ? vehicleRef(v, true) : [v.make, v.model].filter(Boolean).join(' ') || 'Vehicle']));
   const moneyRows = (xs: { amount: unknown; recordedAt: Date }[]) => xs.map((x) => ({ at: x.recordedAt, amount: num(x.amount) }));
   const jcCancelled = (j: (typeof jcs)[number]) => {
     if (j.status === 'CANCELLED') return true;
@@ -386,7 +409,7 @@ export async function getCustomer360(customerId: string) {
     : null;
   return {
     customer: {
-      id: customer.id, fullName: customer.fullName, customerType: customer.customerType, email: customer.email, phone: customer.phone, altPhone: customer.altPhone,
+      id: customer.id, title: customer.title, isPrivate: customer.isPrivate, privateNumber: customer.privateNumber, privateReminders: customer.privateReminders, fullName: customer.fullName, customerType: customer.customerType, email: customer.email, phone: customer.phone, altPhone: customer.altPhone,
       address: customer.address, tags: customer.tags ?? [], isActive: customer.isActive, notifyByEmail: customer.notifyByEmail, whatsappOptIn: customer.whatsappOptIn, whatsappOptInAt: customer.whatsappOptInAt, createdAt: customer.createdAt, updatedAt: customer.updatedAt,
       customerSince: customer.customerSince, externalId: customer.externalId, externalSource: customer.externalSource, importJobId: customer.importJobId, organisationId: customer.organisationId,
       createdBy: customer.createdBy?.fullName ?? null, company: company ? { companyName: company.companyName, taxId: company.taxId } : null, gaps: profileGaps(customer),
@@ -408,7 +431,7 @@ export async function getCustomer360(customerId: string) {
     months,
     scope: branchId ? { branchOnly: true as const, branchName: branch?.name ?? 'your branch' } : { branchOnly: false as const, branchName: null },
     account,
-    can: { manage: canManage, openJobs: canOpenJobs, warranty: canWarranty, broadcast: canBroadcast, credit: canCredit },
+    can: { manage: canManage, openJobs: canOpenJobs, warranty: canWarranty, broadcast: canBroadcast && !customer.isPrivate, credit: canCredit, private: reveal, findPrivate: await canFindPrivate() },
   };
 }
 export type Customer360 = NonNullable<Awaited<ReturnType<typeof getCustomer360>>>;
@@ -455,6 +478,7 @@ async function audit(actorId: string, customer: { id: string; organisationId: st
 
 export type UpdateCustomerInput = {
   customerId: string;
+  title?: string;
   fullName: string;
   customerType: 'INDIVIDUAL' | 'ORGANIZATION';
   email: string;
@@ -524,11 +548,12 @@ export async function updateCustomer(input: UpdateCustomerInput): Promise<{ chan
   const before = await fencedCustomer(input.customerId);
   const customerType: 'INDIVIDUAL' | 'ORGANIZATION' = input.customerType === 'ORGANIZATION' ? 'ORGANIZATION' : 'INDIVIDUAL';
   const next = {
+    title: cleanTitle(input.title),
     fullName: cleanName(input.fullName, customerType === 'ORGANIZATION' ? 'Organisation name' : 'Customer name'),
     customerType,
-    // A customer imported without an email may stay without one (or get one now); an email already on
+    // A customer without an email may stay without one (or get one now); an email already on
     // file can be changed but never removed, since the customer signs in to the portal with it.
-    email: !before.email && !(input.email ?? '').trim() ? null : cleanEmail(input.email),
+    email: before.email ? cleanEmail(input.email) : cleanOptionalEmail(input.email),
     phone: cleanPhone(input.phone, { required: true, label: 'Phone number' }),
     altPhone: cleanPhone(input.altPhone, { required: false, label: 'Second phone number' }),
     address: cleanPrimaryAddress(input.address),
@@ -563,6 +588,46 @@ export async function updateCustomer(input: UpdateCustomerInput): Promise<{ chan
   return { changed: Object.keys(changes).length };
 }
 
+/**
+ * Make a customer private (VIP) or ordinary again. Only people who may see private customers can
+ * (the MD and the Administrator). A customer becoming private is numbered per organisation (P-0007,
+ * kept if they are unticked and ticked again), and their vehicles are marked private with them.
+ * Their Client Portal access is not changed. The history says so by number, never by name.
+ */
+export async function setCustomerPrivate(customerId: string, isPrivate: boolean): Promise<void> {
+  await authorize('customer.private.view', undefined, 'setCustomerPrivate', 'Only the MD and the Administrator can mark a customer as private.');
+  await refuseDuringAssist('setCustomerPrivate');
+  const me = await requireUser();
+  const c = await fencedCustomer(customerId);
+  if (c.isPrivate === isPrivate) throw new CrmError(isPrivate ? 'This customer is already private.' : 'This customer is not private.');
+  const number = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const n = isPrivate ? c.privateNumber ?? (await nextPrivateNumber(tx, c.organisationId)) : c.privateNumber;
+    await tx.customer.update({
+      where: { id: c.id },
+      data: {
+        isPrivate, privateNumber: n, privateSetAt: new Date(), privateSetById: me.id,
+        // Private changes who on the staff side sees the customer; their Client Portal access is not touched.
+        privateReminders: false,
+      },
+    });
+    await tx.customerVehicle.updateMany({ where: { customerId: c.id }, data: { isPrivate } });
+    return n;
+  });
+  // The history names the customer by number only.
+  await audit(me.id, c, isPrivate ? 'marked_private' : 'marked_not_private', { reference: number ? `P-${String(number).padStart(4, '0')}` : null });
+}
+
+/** The MD switches service reminders on (or off) for one private customer: they get none unless he does. */
+export async function setPrivateReminders(customerId: string, on: boolean): Promise<void> {
+  await authorize('customer.private.find', undefined, 'setPrivateReminders', 'Only the MD can switch service reminders on for a private customer.');
+  const me = await requireUser();
+  const c = await fencedCustomer(customerId);
+  if (!c.isPrivate) throw new CrmError('Service reminders for private customers are a setting of private customers only.');
+  if (c.privateReminders === on) return;
+  await prisma.customer.update({ where: { id: c.id }, data: { privateReminders: on } });
+  await audit(me.id, c, on ? 'private_reminders_on' : 'private_reminders_off', { reference: c.privateNumber ? `P-${String(c.privateNumber).padStart(4, '0')}` : null });
+}
+
 /** Switch a customer's portal access off (signed out at once, unused links
  * withdrawn) or back on. */
 export async function setCustomerPortalAccess(customerId: string, active: boolean, reason?: string): Promise<void> {
@@ -586,6 +651,7 @@ export async function sendCustomerSetPasswordLink(customerId: string): Promise<{
   await authorize('crm.manage', undefined, 'sendCustomerSetPasswordLink', 'Only front desk, managers and administrators can send portal links.');
   const me = await requireUser();
   const c = await fencedCustomer(customerId);
+  await assertMayContactCustomer(c);
   if (!c.isActive) throw new CrmError('Their portal access is switched off — switch it on first.');
   return sendCustomerAccessEmail(c.id, 'access', me.id);
 }
@@ -607,6 +673,7 @@ export async function sendCustomerAccessOnWhatsApp(customerId: string, kind: 'we
   }
   const me = await requireUser();
   const c = await fencedCustomer(customerId);
+  await assertMayContactCustomer(c);
   if (!c.isActive) throw new CrmError('Their portal access is switched off — switch it on first.');
   return prepareCustomerAccessWhatsApp(c.id, kind, me.id);
 }
@@ -659,13 +726,13 @@ export async function removeCustomerAddress(addressId: string): Promise<void> {
 }
 
 // Contact people (mainly for organisations — e.g. the fleet manager).
-export type ContactInput = { name: string; role?: string; phone?: string; email?: string };
+export type ContactInput = { title?: string; name: string; role?: string; phone?: string; email?: string };
 
 function cleanContact(c: ContactInput) {
   const email = c.email?.trim() ? cleanEmail(c.email) : null;
   const phone = cleanPhone(c.phone, { required: false, label: 'Contact phone' });
   if (!email && !phone) throw new CrmError('Give the contact person a phone number or an email address.');
-  return { name: cleanName(c.name, 'Contact name'), role: cleanOptional(c.role, 60, 'Role'), phone, email };
+  return { title: cleanTitle(c.title), name: cleanName(c.name, 'Contact name'), role: cleanOptional(c.role, 60, 'Role'), phone, email };
 }
 
 export async function addCustomerContact(customerId: string, input: ContactInput): Promise<void> {

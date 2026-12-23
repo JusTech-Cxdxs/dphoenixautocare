@@ -1,5 +1,6 @@
 'use server';
 
+import { assertMayContactJobCard, presentPrivate } from '@/lib/private-customers';
 import { prisma } from '@ejo/database';
 import { allows, authorize, seeJobCard } from '@/lib/authz/server';
 import { ensureInvoice, sendInvoiceEmail, INVOICEABLE_STATUSES, INVOICE_DOCUMENT_SELECT } from '@/lib/invoices';
@@ -52,6 +53,7 @@ export async function emailInvoice(invoiceId: string): Promise<void> {
   if (!inv) throw new InvoiceActionError('Invoice not found.');
   await seeJobCard(inv.jobCardId, 'emailInvoice');
   const user = await requireBiller(inv.branchId, 'emailInvoice');
+  await assertMayContactJobCard(inv.jobCardId);
   if (!inv.customer.email) throw new InvoiceActionError('This customer has no email address on file — print the invoice instead.');
   if (!(await sendInvoiceEmail(inv.id))) throw new InvoiceActionError('The invoice email could not be sent just now — try again in a moment.');
   await writeAuditLog({ userId: user.id, action: 'invoice.emailed', entityType: 'JobCard', entityId: inv.jobCardId, metadata: { invoiceNumber: inv.invoiceNumber } });
@@ -66,7 +68,12 @@ export async function getJobCardInvoice(jobCardId: string) {
 }
 
 /** One invoice, everything its print page shows. Whoever can see its Job Card. */
+/** getInvoice: a private customer's contact details and a private vehicle's plate and VIN are blank for a person who may not see them. */
 export async function getInvoice(invoiceId: string) {
+  return presentPrivate(await getInvoiceRaw(invoiceId));
+}
+
+async function getInvoiceRaw(invoiceId: string) {
   await requireUser();
   const inv = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: INVOICE_DOCUMENT_SELECT });
   if (!inv) return null;
@@ -75,7 +82,12 @@ export async function getInvoice(invoiceId: string) {
 }
 
 /** One payment's receipt: the payment, its Job Card and what was paid up to and including it. */
+/** getReceipt: a private customer's contact details and a private vehicle's plate and VIN are blank for a person who may not see them. */
 export async function getReceipt(paymentId: string) {
+  return presentPrivate(await getReceiptRaw(paymentId));
+}
+
+async function getReceiptRaw(paymentId: string) {
   await requireUser();
   const p = await prisma.payment.findUnique({
     where: { id: paymentId },
@@ -88,8 +100,8 @@ export async function getReceipt(paymentId: string) {
           branch: { select: { name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisation: { select: BILLING_SETTINGS_SELECT } } } } },
           estimate: { select: ESTIMATE_RECEIPT_SELECT },
           invoice: { select: INVOICE_RECEIPT_SELECT },
-          customer: { select: { fullName: true, phone: true, customerType: true, customerCompany: { select: { companyName: true } } } },
-          vehicle: { select: { make: true, model: true, plateNumber: true } },
+          customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, phone: true, customerType: true, customerCompany: { select: { companyName: true } } } },
+          vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
           payments: { select: { id: true, amount: true, recordedAt: true } },
           refunds: { select: { amount: true, recordedAt: true } },
         },

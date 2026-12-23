@@ -192,6 +192,7 @@ the table for any other page.
 | `/workshop/vehicle-service/[id]/inspection` | Opens | Opens | – | – | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/vehicles` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
 | `/workshop/vehicles/[id]/edit` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/workshop/walk-in` | Opens | Opens | – | – | – | – | – | – | – | Opens | – | – | – | – | – | – | – | – | – |
 
 **Open to everyone signed in** (each person sees only their own): `/access-denied`, `/approvals`, `/dashboard`, `/mail`, `/mail/compose`, `/mail/connect`, `/mail/consent`, `/mail/settings`, `/notifications`, `/profile`, `/profile/enyo`, `/reminders`, `/reminders/[id]/edit`, `/reminders/new`, `/support/features`, `/support/help`, `/support/help/[id]`.
 
@@ -271,6 +272,37 @@ this edition the person who prepared an import may approve it themselves
 (they hold `workshop.job.run_alone`); it is recorded as
 `separation_of_duties.waived`. Customers, vehicles, Job Cards, estimates and
 invoices export to Excel from the same page.
+
+### Private customers (VIPs) and vehicles with no plate
+
+A customer can be marked **private**. The tick appears only for people who hold
+`customer.private.view` (the MD and the Administrator). A private customer is
+numbered in their organisation, with no gaps: **P-0007**.
+
+| Who | What they see of a private customer |
+| --- | --- |
+| MD (`customer.private.view` and `customer.private.find`) | Everything: name, phone, address, plate and VIN; finds them in search, exports, analytics lists, bulk documents and the mail recipient and record pickers, the Job Card customer picker and the vehicle Owner field; switches private reminders on or off. |
+| Administrator (`customer.private.view`) | Name, phone, address, plate and VIN when opening the customer or one of their records; does not find them in search, exports, analytics lists, bulk documents or the mail recipient and record pickers, the Job Card customer picker and the vehicle Owner field. |
+| Everyone else | "Private client P-0007" instead of the name, the workshop number instead of the plate. Phone, email, address and VIN are not shown anywhere: no screen, print page, link, export, search result, notification, audit line or assistant answer. |
+
+- The masking is done where each screen gets its data (the display getters), and it fails closed: a record that does not say whether it is private is not shown.
+- Staff-facing stored text (notifications, history, audit labels) always uses the private label, whoever reads it later. Messages to the customer use their real name.
+- A private customer keeps their Client Portal (the account, the welcome email and sign-in work as for anyone, and they see their own name there). They are never in a broadcast. Service reminders go to them only when the MD switches private reminders on for that customer.
+- Marking a customer private changes who on the staff side sees them and marks their vehicles private. It does not change their portal access.
+
+**Vehicles with no plate** get the organisation's own number, from 1 and with no
+gap, such as **DPX-V-0012**. The prefix is a setting of the MD (Organisation, Vehicle
+numbers). A private customer's vehicles always get a number. The plate can be added
+later; the number stays. Every screen, print page, export and the Client Portal
+write a vehicle's plate through one helper, `vehicleRef`, which shows the plate, or
+the workshop number when there is no plate (or the vehicle is private to the viewer).
+Exports keep the "Plate" column and add "Workshop number".
+
+**Quick check-in** (`/workshop/walk-in`) takes the customer (Individual or Fleet), the
+vehicle (or "no plate") and the complaints on one screen and opens the Job Card. It needs
+`workshop.customer.manage` and `workshop.job_card.create` (the MD, the Administrator and
+the receptionist; a technician does not see it). If the Job Card step fails, the customer
+and the vehicle stay saved and the message says so.
 
 ## Branches have a kind, and the plant is its own branch
 

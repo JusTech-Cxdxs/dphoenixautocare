@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { as, uniq } from './helpers';
 import { db } from './db';
+import { fillCustomer } from './customer-form';
 
 /**
  * WhatsApp consent at registration (Customers → Register): the tick box
@@ -18,11 +19,8 @@ test('registration records the WhatsApp agreement, with who and when, and it can
   const form = page.locator('#register');
   const consent = form.getByTestId('whatsapp-consent');
   await expect(consent).not.toBeChecked();
-  await form.getByLabel('Full name').fill(`Ngozi Consent ${tag}`);
-  await form.getByLabel('Email').fill(email);
-  await form.getByLabel('Primary phone').fill('0800 000 0207');
+  await fillCustomer(form, { name: `Ngozi Consent ${tag}`, email, phone: '0800 000 0207', address: '4 Adeola Odeku Street, Victoria Island' });
   await expect(consent, 'ticked once a phone number is typed').toBeChecked();
-  await form.getByLabel('Primary address').fill('4 Adeola Odeku Street, Victoria Island');
   await form.getByRole('button', { name: 'Register customer' }).click();
   await page.waitForURL(/\/crm\/customers\/[^/?]+\?status=registered/);
   await expect(page.getByTestId('customer-whatsapp-consent')).toContainText('Agreed');
@@ -50,11 +48,8 @@ test('unticked at registration: nothing is recorded', async ({ page }) => {
   await as(page, 'receptionist');
   await page.goto('/crm?register=1');
   const form = page.locator('#register');
-  await form.getByLabel('Full name').fill(`Emeka Noconsent ${tag}`);
-  await form.getByLabel('Email').fill(email);
-  await form.getByLabel('Primary phone').fill('0800 000 0208');
+  await fillCustomer(form, { name: `Emeka Noconsent ${tag}`, email, phone: '0800 000 0208', address: '9 Awolowo Road, Ikoyi' });
   await form.getByTestId('whatsapp-consent').uncheck();
-  await form.getByLabel('Primary address').fill('9 Awolowo Road, Ikoyi');
   await form.getByRole('button', { name: 'Register customer' }).click();
   await page.waitForURL(/\/crm\/customers\/[^/?]+\?status=registered/);
   const saved = await db().customer.findUniqueOrThrow({ where: { email }, select: { whatsappOptIn: true, whatsappOptInAt: true } });

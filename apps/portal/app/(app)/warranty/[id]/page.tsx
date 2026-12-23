@@ -1,4 +1,7 @@
 import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { requireUser } from '@/lib/actions/workshop';
 import { allows } from '@/lib/authz/server';
 import type { ReactNode } from 'react';
@@ -55,6 +58,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 export default async function WarrantyDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ status?: string; error?: string }> }) {
   const refused = await layoutGuardAny(['warranty.view'], '/warranty');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { status, error } = await searchParams;
   const [w, trail, claims, roles, emails] = await Promise.all([getWarranty(id), getWarrantyAuditTrail(id), listWarrantyClaims({ warrantyId: id }), getWarrantyRoles(), getWarrantyEmailState(id)]);
@@ -136,7 +140,7 @@ export default async function WarrantyDetailPage({ params, searchParams }: { par
             <h2 className="mb-3 text-sm font-semibold text-[var(--ejo-text)]">Traceability</h2>
             <dl className="grid gap-4 sm:grid-cols-2">
               <Field label="Customer">
-                <CustomerLink id={w.customerId} name={w.customer.fullName} canView={canSeeCustomers} />
+                <CustomerLink id={w.customerId} name={customerName(w.customer, reveal)} canView={canSeeCustomers} />
                 <span className="block text-xs text-[var(--ejo-text-muted)]">{[w.customer.email, w.customer.phone].filter(Boolean).join(' · ')}</span>
               </Field>
               {w.vehicle ? (
@@ -145,7 +149,7 @@ export default async function WarrantyDetailPage({ params, searchParams }: { par
                     {[w.vehicle.year, w.vehicle.make, w.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}
                   </LoadingLink>
                   <span className="block text-xs text-[var(--ejo-text-muted)]">
-                    {[w.vehicle.plateNumber, w.vehicle.chassisNumber ? `VIN ${w.vehicle.chassisNumber}` : null, w.vehicle.mileage !== null ? `${w.vehicle.mileage.toLocaleString('en-NG')} km last recorded` : null].filter(Boolean).join(' · ')}
+                    {[vehicleTag(w.vehicle, reveal), w.vehicle.chassisNumber ? `VIN ${w.vehicle.chassisNumber}` : null, w.vehicle.mileage !== null ? `${w.vehicle.mileage.toLocaleString('en-NG')} km last recorded` : null].filter(Boolean).join(' · ')}
                   </span>
                 </Field>
               ) : null}

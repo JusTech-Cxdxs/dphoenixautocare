@@ -4,6 +4,8 @@ export type CustomerJobWorkUpdateEmailOptions = {
   /** RESUMED: parts arrived and work carried on. REWORK: sent back for further work after checks. */
   kind: 'RESUMED' | 'REWORK';
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   jobNumber: string;
   vehicleDescription: string;
   dashboardUrl: string;
@@ -21,7 +23,7 @@ export type CustomerJobWorkUpdateEmailOptions = {
 export function renderCustomerJobWorkUpdateEmail(o: CustomerJobWorkUpdateEmailOptions): string {
   const resumed = o.kind === 'RESUMED';
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${resumed
       ? para(`The parts we were waiting for have arrived, and work on your ${o.vehicleDescription} has started again.`)
       : para(`During our final checks on your ${o.vehicleDescription}, we found something we want to put right before we hand the vehicle back. It has gone back into the workshop for that work.`)}

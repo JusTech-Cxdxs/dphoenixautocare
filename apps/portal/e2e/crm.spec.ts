@@ -4,6 +4,7 @@ import { as, bellText, signIn, signOut, latestMail, linkIn, uniq, urlOrExplain }
 import { WEB, customerSignedIn, portal, submitSignIn, websiteUp } from './customer';
 import { db, resetCustomerAccount } from './db';
 import { publishBroadcast } from './workflows';
+import { fillCustomer } from './customer-form';
 
 /**
  * Customers (CRM): the hub, the customer 360 page, registering (primary
@@ -39,17 +40,16 @@ async function openCustomer(page: Page, name: string): Promise<string> {
   return new URL(page.url()).pathname;
 }
 
-test('register: primary phone and address are required — by the form and by the server', async ({ page }) => {
+test('register: a phone is the one thing needed; email and address are optional — by the form and by the server', async ({ page }) => {
   await as(page, 'receptionist');
   await page.goto('/crm?register=1');
   const form = page.locator('#register');
-  await form.getByLabel('Full name').fill('Nkem Noaddress');
-  await form.getByLabel('Email').fill(`crm.noaddress.${uniq().toLowerCase()}@e2e.test`);
+  await form.locator('input[name="fullName"]').fill('Nkem Nophone');
   await form.getByRole('button', { name: 'Register customer' }).click();
   // The browser refuses first…
-  for (const label of ['Primary phone', 'Primary address']) {
-    expect(await form.getByLabel(label).evaluate((el) => (el as HTMLInputElement).validity.valueMissing), `${label} is required`).toBe(true);
-  }
+  expect(await form.locator('input[name="phone"]').evaluate((el) => (el as HTMLInputElement).validity.valueMissing), 'the phone is required').toBe(true);
+  expect(await form.locator('input[name="email"]').evaluate((el) => (el as HTMLInputElement).required), 'the email is optional').toBe(false);
+  expect(await form.locator('input[name="address"]').evaluate((el) => (el as HTMLInputElement).required), 'the address is optional').toBe(false);
   // …and the server refuses too, if the browser's check is bypassed.
   await form.locator('form').first().evaluate((f) => { (f as HTMLFormElement).noValidate = true; });
   await form.getByRole('button', { name: 'Register customer' }).click();
@@ -62,10 +62,7 @@ test('register a customer: welcome email with a set-password link (no password);
   await as(page, 'receptionist');
   await page.goto('/crm?register=1');
   const form = page.locator('#register');
-  await form.getByLabel('Full name').fill('Chidi Newcustomer');
-  await form.getByLabel('Email').fill(email);
-  await form.getByLabel('Primary phone').fill('0803 111 2222');
-  await form.getByLabel('Primary address').fill('12 Allen Avenue, Ikeja');
+  await fillCustomer(form, { name: 'Chidi Newcustomer', email, phone: '0803 111 2222', address: '12 Allen Avenue, Ikeja' });
   await form.getByRole('button', { name: 'Register customer' }).click();
   await page.waitForURL(/\/crm\/customers\/[^/?]+\?status=registered/);
   await expect(page.getByRole('heading', { name: 'Chidi Newcustomer' })).toBeVisible();

@@ -86,7 +86,7 @@ export async function whatsAppEstimate(jobCardId: string, actorId: string | null
       select: {
         id: true, jobNumber: true, customerId: true,
         customer: { select: { customerType: true } },
-        vehicle: { select: { make: true, model: true, plateNumber: true } },
+        vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
         branch: { select: { businessUnit: { select: { organisation: { select: BILLING_SETTINGS_SELECT } } } } },
         estimate: { select: { status: true, ...ESTIMATE_TOTALS_SELECT } },
       },

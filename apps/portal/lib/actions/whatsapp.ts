@@ -1,5 +1,6 @@
 'use server';
 
+import { addressee } from '@/lib/addressee';
 import { prisma } from '@ejo/database';
 import { allows, authorize, refuseDuringAssist, seeJobCard } from '@/lib/authz/server';
 import { writeAuditLog, workshopContactFor } from '@/lib/workshop-core';
@@ -16,6 +17,7 @@ import { prepareEstimateWhatsApp, sendEstimateOnWhatsAppNow } from './customer-a
 import { customerWhatsAppRefusal } from '@/lib/whatsapp/send';
 import { whatsAppInvoice, whatsAppPaymentReceipt } from '@/lib/whatsapp/documents';
 import { sendCustomerAccessOnWhatsApp } from './crm';
+import { assertMayContactCustomer, assertMayContactJobCard } from '@/lib/private-customers';
 
 /**
  * "Send on WhatsApp" for a customer document — the estimate, the invoice, a
@@ -61,10 +63,12 @@ async function invoiceWhatsApp(invoiceId: string): Promise<string> {
   if (!inv) throw new WhatsAppError('Invoice not found.');
   await seeJobCard(inv.jobCardId, 'makeWhatsAppMessage');
   const user = await requireBiller(inv.branchId, 'makeWhatsAppMessage');
+  await assertMayContactJobCard(inv.jobCardId);
   if (!whatsAppShareUrlFor([inv.customer.phone, inv.customer.altPhone], 'x')) throw new WhatsAppError(NO_PHONE);
   const pdf = await issueDocumentLink({ organisationId: inv.organisationId, kind: 'INVOICE', recordId: inv.id, createdById: user.id });
   // What every copy of the invoice says: the total, less approved credit notes, less what was paid (lib/receipt-money).
   const url = customerWhatsAppUrl(inv.customer, invoiceWhatsAppText(inv, {
+    to: await addressee(inv.customer),
     portalUrl: customerLinks(websiteBaseUrl()).invoice(inv.jobCardId),
     pdfUrl: pdf.url,
     workshop: await workshopContactFor(inv.branchId),
@@ -80,11 +84,13 @@ async function receiptWhatsApp(paymentId: string): Promise<string> {
   const jc = p.jobCard;
   await seeJobCard(jc.id, 'makeWhatsAppMessage');
   const user = await requireEligibleFinanceOfficer(jc.branchId, 'workshop.payment.record');
+  await assertMayContactJobCard(jc.id);
   if (!whatsAppShareUrlFor([jc.customer.phone, jc.customer.altPhone], 'x')) throw new WhatsAppError(NO_PHONE);
   const organisationId = jc.branch.businessUnit.organisationId;
   const pdf = await issueDocumentLink({ organisationId, kind: 'RECEIPT', recordId: paymentId, createdById: user.id });
   // The balance as the receipt reads it: as it stood when the payment was recorded (lib/receipt-money).
   const url = customerWhatsAppUrl(jc.customer, receiptWhatsAppText({ ...p, receiptNumber: p.receiptNumber, jobCard: jc }, {
+    to: await addressee(jc.customer),
     pdfUrl: pdf.url,
     workshop: await workshopContactFor(jc.branchId),
   }));
@@ -124,6 +130,7 @@ export async function makeWelcomeWhatsAppMessage(input: { customerId: string; ki
   try {
     const id = typeof input?.customerId === 'string' ? input.customerId.trim() : '';
     if (!id) throw new WhatsAppError('Nothing to send.');
+    await assertMayContactCustomer(id);
     const made = await sendCustomerAccessOnWhatsApp(id, input.kind === 'welcome' ? 'welcome' : 'access');
     if (made.url === null) return { ok: false, message: made.reason };
     return { ok: true, url: made.url, note: `${STAFF_NOTE} This replaces the link we emailed: only the newest set-password link works.` };
@@ -155,6 +162,7 @@ export async function sendWhatsAppNow(input: { kind: DocumentKind; id: string })
       if (!inv) throw new WhatsAppError('Invoice not found.');
       await seeJobCard(inv.jobCardId, 'sendWhatsAppNow');
       const user = await requireBiller(inv.branchId, 'sendWhatsAppNow');
+      await assertMayContactCustomer(inv.customerId);
       const refusal = await customerWhatsAppRefusal(inv.customerId);
       if (refusal) throw new WhatsAppError(refusal);
       const sent = await whatsAppInvoice(inv.id, user.id);
@@ -165,6 +173,7 @@ export async function sendWhatsAppNow(input: { kind: DocumentKind; id: string })
     if (!p?.jobCard || !p.receiptNumber) throw new WhatsAppError('This payment has no receipt.');
     await seeJobCard(p.jobCard.id, 'sendWhatsAppNow');
     const user = await requireEligibleFinanceOfficer(p.jobCard.branchId, 'workshop.payment.record');
+    await assertMayContactCustomer(p.jobCard.customerId);
     const refusal = await customerWhatsAppRefusal(p.jobCard.customerId);
     if (refusal) throw new WhatsAppError(refusal);
     const sent = await whatsAppPaymentReceipt(id, user.id);

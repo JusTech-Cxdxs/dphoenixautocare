@@ -9,6 +9,7 @@
  * never the internal line types. On a Job Card, lines covered by warranty,
  * goodwill or the business are never charged, and show what covers them.
  */
+import { titledName } from '@ejo/utils/customer-name';
 import { customerGroupLabel, customerSubtotalRows } from '../estimate-line-types';
 import { invoiceFigures, lineQuantity } from '@ejo/utils/billing';
 import { groupBySection, hasSections } from '@ejo/utils/estimate-sections';
@@ -35,8 +36,8 @@ export const nairaForPdf = (value: number) => `₦${value.toLocaleString('en-NG'
 /** The deposit on a total at the fraction the one rule gave (depositFractionFor); 0 = none. */
 export const minimumDepositOf = (total: number, depositFraction = 0) => depositOf(total, depositFraction);
 
-type Vehicle = { make: string | null; model: string | null; year?: number | null; plateNumber: string | null; chassisNumber: string | null };
-type Customer = { fullName: string; address: string | null };
+type Vehicle = { make: string | null; model: string | null; year?: number | null; plateNumber: string | null; workshopNumber?: string | null; chassisNumber: string | null };
+type Customer = { fullName: string; title?: string | null; address: string | null };
 
 const JOB_SERVICES = new Set(['STORE_PART', 'EXTERNAL_PART', 'EXTERNAL_JOB', 'INTERNAL_JOB']);
 export type JobEstimateLine = { type: string; description: string; quantity: unknown; exactQuantity?: unknown; amount: unknown; unitOfMeasure: string | null; billTo?: string | null; discountAmount?: unknown; coveringWarranty?: { warrantyNumber: string } | null; section?: string | null };
@@ -127,10 +128,10 @@ export function jobEstimatePdfProps(p: {
   return {
     ...p.letterhead,
     jobNumber: p.jobNumber,
-    customerName: p.customer.fullName,
+    customerName: titledName(p.customer),
     customerAddress: p.customer.address,
     vehicleDescription,
-    plateNumber: p.vehicle.plateNumber,
+    plateNumber: p.vehicle.plateNumber ?? p.vehicle.workshopNumber ?? null,
     chassisNumber: p.vehicle.chassisNumber,
     lineItems: p.lineItems.map((li) => ({
       description: li.description,
@@ -162,7 +163,7 @@ export function jobEstimatePdfProps(p: {
     showPayment: p.owed === undefined || p.owed === null || p.owed > 0,
     ...p.bank,
     // Payment reference: number, vehicle, plate.
-    paymentRemarkSuggestion: [p.jobNumber, vehicleDescription, p.vehicle.plateNumber].filter(Boolean).join(' '),
+    paymentRemarkSuggestion: [p.jobNumber, vehicleDescription, p.vehicle.plateNumber ?? p.vehicle.workshopNumber].filter(Boolean).join(' '),
   };
 }
 
@@ -195,10 +196,10 @@ export function serviceEstimatePdfProps(p: { letterhead: Letterhead; bank: Bank;
     ...p.letterhead,
     jobNumber: p.serviceNumber,
     referenceLabel: 'VEHICLE SERVICE',
-    customerName: p.customer.fullName,
+    customerName: titledName(p.customer),
     customerAddress: p.customer.address,
     vehicleDescription: serviceVehicle(p.vehicle),
-    plateNumber: p.vehicle.plateNumber,
+    plateNumber: p.vehicle.plateNumber ?? p.vehicle.workshopNumber ?? null,
     chassisNumber: p.vehicle.chassisNumber,
     lineItems: p.lineItems.map((li) => ({
       description: li.description,
@@ -214,7 +215,7 @@ export function serviceEstimatePdfProps(p: { letterhead: Letterhead; bank: Bank;
     minimumDepositAmount: t.minimumDeposit > 0 ? nairaForPdf(t.minimumDeposit) : null,
     depositPercent: t.minimumDeposit > 0 ? depositPercentOf(p.depositFraction ?? 0) : null,
     ...p.bank,
-    paymentRemarkSuggestion: [p.serviceNumber, [p.vehicle.make, p.vehicle.model].filter(Boolean).join(' ') || 'Vehicle', p.vehicle.plateNumber].filter(Boolean).join(' '),
+    paymentRemarkSuggestion: [p.serviceNumber, [p.vehicle.make, p.vehicle.model].filter(Boolean).join(' ') || 'Vehicle', p.vehicle.plateNumber ?? p.vehicle.workshopNumber].filter(Boolean).join(' '),
   };
 }
 
@@ -227,7 +228,7 @@ export function inspectionPdfProps(p: { letterhead: Letterhead; serviceNumber: s
     serviceNumber: p.serviceNumber,
     customerName: p.customerName,
     vehicleDescription: serviceVehicle(p.vehicle),
-    plateNumber: p.vehicle.plateNumber,
+    plateNumber: p.vehicle.plateNumber ?? p.vehicle.workshopNumber ?? null,
     chassisNumber: p.vehicle.chassisNumber,
     inspectedByName: p.inspectedByName,
     completedOnLabel: p.completedOnLabel,
@@ -308,7 +309,7 @@ export function invoicePdfProps(p: {
     customerContact: p.customer.contact,
     customerAddress: p.customer.address,
     vehicleDescription,
-    plateNumber: p.vehicle.plateNumber,
+    plateNumber: p.vehicle.plateNumber ?? p.vehicle.workshopNumber ?? null,
     mileage: p.vehicle.mileage != null ? `${p.vehicle.mileage.toLocaleString('en-NG')} km` : null,
     lineItems: p.lines.map((l) => ({
       description: l.description,
@@ -328,7 +329,7 @@ export function invoicePdfProps(p: {
     amountPaid: nairaForPdf(Math.round(p.amountPaid * 100) / 100),
     balanceDue: nairaForPdf(balance),
     ...p.bank,
-    paymentRemarkSuggestion: [p.invoiceNumber, p.jobNumber, p.vehicle.plateNumber].filter(Boolean).join(' '),
+    paymentRemarkSuggestion: [p.invoiceNumber, p.jobNumber, p.vehicle.plateNumber ?? p.vehicle.workshopNumber].filter(Boolean).join(' '),
     closing: `Thank you for choosing ${p.letterhead.organisation.name}.`,
   };
 }
@@ -345,7 +346,7 @@ export function receiptPdfProps(p: {
   receivedOnLabel: string;
   customerName: string;
   jobNumber: string;
-  vehicle: { make: string | null; model: string | null; plateNumber: string | null };
+  vehicle: { make: string | null; model: string | null; plateNumber: string | null; workshopNumber?: string | null };
   amount: unknown;
   method: string;
   reference: string | null;
@@ -370,7 +371,7 @@ export function receiptPdfProps(p: {
     customerName: p.customerName,
     jobNumber: p.jobNumber,
     vehicleDescription: [p.vehicle.make, p.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
-    plateNumber: p.vehicle.plateNumber,
+    plateNumber: p.vehicle.plateNumber ?? p.vehicle.workshopNumber ?? null,
     amountReceived: nairaForPdf(money(p.amount)),
     methodLabel: p.method === 'CASH' ? 'Cash' : 'Bank Transfer',
     reference: p.reference?.trim() || null,

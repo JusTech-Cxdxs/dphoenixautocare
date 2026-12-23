@@ -1,5 +1,9 @@
+import { addressee } from '@/lib/addressee';
 import { VehicleRecordLink } from '@/components/VehicleRecordLink';
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { actorLabel } from '@/lib/assist/rules';
 import { readPaymentError } from '@/lib/payment-flash';
 import { lineQuantity } from '@ejo/utils/billing';
@@ -471,6 +475,7 @@ export default async function JobCardDetailPage({
 }) {
   const refused = await layoutGuardRoute('/workshop/job-cards/[id]');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { status, error, paymentError: paymentErrorFlag, editLineId, editStatus, technician: technicianParam } = await searchParams;
   // Why a payment was refused: the address only says "yes"; the words come from this browser's own short-lived cookie.
@@ -646,10 +651,11 @@ export default async function JobCardDetailPage({
   const mayLeaveOnCredit = Boolean(credit?.onCredit && (jobCard.status === 'CLOSED' || credit.withinLimit));
   // "Send on WhatsApp" next to the emails: the message is written here, the colleague sends it from their own phone.
   const workshopContact = await workshopContactFor(jobCard.branchId);
+  const addressed = await addressee(jobCard.customer);
   const asOrganisation = jobCard.customer.customerType === 'ORGANIZATION';
-  const waVehicle = { make: jobCard.vehicle.make, model: jobCard.vehicle.model, plateNumber: jobCard.vehicle.plateNumber };
+  const waVehicle = { make: jobCard.vehicle.make, model: jobCard.vehicle.model, plateNumber: vehicleTag(jobCard.vehicle, reveal) };
   const readyWhatsApp = mayMoney && jobCard.status === 'READY_FOR_COLLECTION'
-    ? customerWhatsAppUrl(jobCard.customer, readyForCollectionMessage({ customerName: jobCard.customer.fullName, organisation: asOrganisation, vehicle: waVehicle, jobNumber: jobCard.jobNumber, balance: outstanding, onCredit: Boolean(credit?.onCredit), workshop: workshopContact }))
+    ? customerWhatsAppUrl(jobCard.customer, readyForCollectionMessage({ ...addressed, organisation: asOrganisation, vehicle: waVehicle, jobNumber: jobCard.jobNumber, balance: outstanding, onCredit: Boolean(credit?.onCredit), workshop: workshopContact }))
     : null;
   // The estimate, the invoice and each receipt go with their PDF (a secure
   // link): the button asks the server to prepare the message, as the email
@@ -659,14 +665,14 @@ export default async function JobCardDetailPage({
   // The internal steps (quality check, passed) only when the organisation tells customers about them (off in this edition).
   const noticeKind = (jobCardNoticesFor(jobCard.branch.businessUnit.organisation.customerHearsInternalSteps === true) as readonly string[]).includes(jobCard.status) ? (jobCard.status as JobCardNotice) : null;
   const noticeWhatsApp = noticeKind
-    ? customerWhatsAppUrl(jobCard.customer, jobCardNoticeMessage({ notice: noticeKind, customerName: jobCard.customer.fullName, organisation: asOrganisation, vehicle: waVehicle, jobNumber: jobCard.jobNumber, collectedByName: jobCard.collectedByName ?? null, portalUrl: customerLinks(websiteBaseUrl()).jobCard(jobCard.id), workshop: workshopContact }))
+    ? customerWhatsAppUrl(jobCard.customer, jobCardNoticeMessage({ notice: noticeKind, ...addressed, organisation: asOrganisation, vehicle: waVehicle, jobNumber: jobCard.jobNumber, collectedByName: jobCard.collectedByName ?? null, portalUrl: customerLinks(websiteBaseUrl()).jobCard(jobCard.id), workshop: workshopContact }))
     : null;
   const NOTICE_LABEL: Record<JobCardNotice, string> = { CHECKED_IN: 'Checked in', IN_PROGRESS: 'Work started', QUALITY_CHECK: 'Final checks', COMPLETED: 'Checks passed', CHECKED_OUT: 'Collected', CANCELLED: 'Cancelled', CLOSED: 'Closed' };
   // A refund, as its receipt email (there is no refund PDF): Finance, who records refunds.
   const refundWhatsApp = (r: { referenceNumber: string; amount: unknown; method: string; recordedAt: Date }) => {
     const refundedBy = refunds.filter((x: (typeof refunds)[number]) => new Date(x.recordedAt).getTime() <= new Date(r.recordedAt).getTime()).reduce((sum: number, x: (typeof refunds)[number]) => sum + Number(x.amount ?? 0), 0);
     const owedBack = jobCard.status === 'CANCELLED' || approvedCancellation ? paymentsTotal : Math.max(0, paymentsTotal - estimateTotal);
-    return customerWhatsAppUrl(jobCard.customer, refundMessage({ customerName: jobCard.customer.fullName, organisation: asOrganisation, referenceNumber: r.referenceNumber, recordLabel: 'job card', recordNumber: jobCard.jobNumber, amount: Number(r.amount ?? 0), method: r.method, refundedAt: new Date(r.recordedAt), remaining: Math.max(0, Math.round((owedBack - refundedBy) * 100) / 100), workshop: workshopContact }));
+    return customerWhatsAppUrl(jobCard.customer, refundMessage({ ...addressed, organisation: asOrganisation, referenceNumber: r.referenceNumber, recordLabel: 'job card', recordNumber: jobCard.jobNumber, amount: Number(r.amount ?? 0), method: r.method, refundedAt: new Date(r.recordedAt), remaining: Math.max(0, Math.round((owedBack - refundedBy) * 100) / 100), workshop: workshopContact }));
   };
   // The customer's own answer to the estimate (approved by link, portal, phone or at the counter; or declined).
   const awaitingAnswer = jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' && estimate?.status === 'MANAGER_APPROVED' && Boolean(estimate.customerNotifiedAt) && !estimate.customerApprovedAt;
@@ -913,7 +919,7 @@ export default async function JobCardDetailPage({
               <div>
                 <dt className="text-[var(--ejo-text-muted)]">Customer</dt>
                 <dd className="mt-0.5 font-medium text-[var(--ejo-text)]">
-                  <CustomerLink id={jobCard.customerId} name={jobCard.customer.fullName} canView={canSeeCustomers} />
+                  <CustomerLink id={jobCard.customerId} name={customerName(jobCard.customer, reveal)} canView={canSeeCustomers} />
                   {jobCard.customer.customerType === 'ORGANIZATION' ? (
                     <span className="ml-2 rounded-full bg-[var(--ejo-info)]/15 px-2 py-0.5 text-[10px] font-medium text-[var(--ejo-info)]">
                       Organization
@@ -958,7 +964,7 @@ export default async function JobCardDetailPage({
               <div>
                 <dt className="text-[var(--ejo-text-muted)]">Plate</dt>
                 <dd className="mt-0.5 font-medium text-[var(--ejo-text)]">
-                  {jobCard.vehicle.plateNumber || '—'}
+                  {vehicleTag(jobCard.vehicle, reveal) || '—'}
                 </dd>
               </div>
               <div>
@@ -1542,7 +1548,7 @@ export default async function JobCardDetailPage({
                           <label className="inline-flex min-h-10 items-center gap-1.5"><input type="radio" name="via" value="WHATSAPP" /> On WhatsApp</label>
                         </fieldset>
                         <label htmlFor="jc-spoke-with" className="block text-xs font-medium text-[var(--ejo-text-muted)]">Who approved? (name)</label>
-                        <input id="jc-spoke-with" name="spokeWith" required minLength={2} maxLength={120} defaultValue={jobCard.customer.fullName} className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-2 py-2 text-xs text-[var(--ejo-text)]" />
+                        <input id="jc-spoke-with" name="spokeWith" required minLength={2} maxLength={120} defaultValue={customerName(jobCard.customer, reveal)} className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-2 py-2 text-xs text-[var(--ejo-text)]" />
                         <input name="note" maxLength={500} placeholder="Note (optional), e.g. the time of the call" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-2 py-2 text-xs text-[var(--ejo-text)]" />
                         <p className="text-[11px] text-[var(--ejo-text-muted)]">Recorded with your name. {minimumDeposit > 0 ? `The work starts once the deposit (${formatNaira(minimumDeposit)}) is paid.` : 'No deposit applies, so the Job Card moves to In Progress at once.'}</p>
                         <SubmitButton label="Record the approval" pendingLabel="Recording…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90" />
@@ -1610,7 +1616,7 @@ export default async function JobCardDetailPage({
               refunds={refunds}
               isCancelled={jobCard.status === 'CANCELLED' || Boolean(approvedCancellation)}
               canRecord={isEligibleFinance}
-              defaultPaidTo={jobCard.customer.fullName}
+              defaultPaidTo={customerName(jobCard.customer, reveal)}
               defaultReason={approvedCancellation?.reason ?? pendingCancellationRequest?.reason ?? ((billing?.overpaid ?? 0) > 0 ? 'Overpayment — lines now covered by warranty, goodwill or internally' : null)}
               customerOwes={jobCard.status === 'CANCELLED' || approvedCancellation ? 0 : owedTotal}
               whatsAppFor={isEligibleFinance ? refundWhatsApp : undefined}
@@ -2038,7 +2044,7 @@ export default async function JobCardDetailPage({
                       <input id="workshop-job-cards-collectedByName"
                         name="collectedByName"
                         required
-                        defaultValue={jobCard.customer.fullName}
+                        defaultValue={customerName(jobCard.customer, reveal)}
                         className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]"
                       />
                       {!isCancelled && !isPaidInFull && mayLeaveOnCredit ? (

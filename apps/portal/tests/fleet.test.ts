@@ -196,7 +196,7 @@ test('the fleet contact: the person looking after the fleet, else the first cont
   assert.deepEqual(fleetContactOf(company, [{ name: 'Fleet Manager', email: null, phone: '0800 000 0009', role: 'Fleet Manager' }]), { name: 'Fleet Manager', email: 'accounts@harbour.example', phone: '0800 000 0009', role: 'Fleet Manager' });
   // A contact nobody can reach is passed over.
   assert.equal(fleetContactOf(company, [{ name: 'Fleet Manager', email: null, phone: ' ', role: 'Fleet Manager' }]).name, 'Harbour Logistics');
-  assert.deepEqual(fleetContactOf(company, []), { name: 'Harbour Logistics', email: 'accounts@harbour.example', phone: '0800 000 0001', role: null });
+  assert.deepEqual(fleetContactOf(company, []), { name: 'Harbour Logistics', email: 'accounts@harbour.example', phone: '0800 000 0001', role: null, organisation: true });
 });
 
 test('the service reminder: one message naming each vehicle due, and not the ones already in the workshop', () => {
@@ -204,7 +204,7 @@ test('the service reminder: one message naming each vehicle due, and not the one
   assert.equal(lines.length, 1);
   assert.match(lines[0]!, /^LND 123 AB \(2019 Toyota Hilux\): overdue by 24 days.*Was due 10 Nov 2026 or 95,000 km\.$/);
   const one = fleetReminderMessage({ contactName: 'Transport Lead', fleetName: 'Harbour Logistics', lines, workshop: { name: 'The Workshop', phone: '0800 000 0003' } });
-  assert.match(one, /^Hello Transport Lead,\nOne vehicle of Harbour Logistics is due for service:\n• LND 123 AB/);
+  assert.match(one, /^Hello Transport,\nOne vehicle of Harbour Logistics is due for service:\n• LND 123 AB/);
   assert.match(one, /Reply to this message or call 0800 000 0003 to book it in\.\nThe Workshop$/);
   const two = fleetReminderMessage({ contactName: 'Transport Lead', fleetName: 'Harbour Logistics', lines: [...lines, 'KJA 221 XW (2021 Toyota Hiace): due in 24 days. Due 28 Dec 2026 or 60,500 km.'], workshop: { name: 'The Workshop', phone: null } });
   assert.match(two, /2 vehicles of Harbour Logistics are due for service/);

@@ -1,5 +1,8 @@
 import { allows } from '@/lib/authz/server';
 import { printGuard } from '@/lib/authz/print-guard';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { serviceVisible } from '@/lib/authz/server';
@@ -34,6 +37,7 @@ export default async function PrintVehicleServiceEstimatePage({
   const refused = await printGuard({ all: ['workshop.job_card.money'] }, '/print/vehicle-service/estimate');
   if (refused) return refused;
   const mayContact = await allows('workshop.customer.contact');
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { variant } = await searchParams;
   // An id the viewer can't see is a 404.
@@ -59,10 +63,10 @@ export default async function PrintVehicleServiceEstimatePage({
       logoUrl={`${portalUrl}/images/logo/logo.png`}
       kindLabel="Vehicle Service"
       referenceNumber={service.serviceNumber}
-      customer={{ name: service.customer.fullName, address: mayContact ? service.customer.address : null, phone: mayContact ? service.customer.phone : null, email: mayContact ? service.customer.email : null }}
+      customer={{ name: customerName(service.customer, reveal), address: mayContact ? service.customer.address : null, phone: mayContact ? service.customer.phone : null, email: mayContact ? service.customer.email : null }}
       vehicle={{
         summary: [service.vehicle.year, service.vehicle.make, service.vehicle.model, service.vehicle.engineType].filter(Boolean).join(' ') || 'No vehicle details on file',
-        plateNumber: service.vehicle.plateNumber,
+        plateNumber: vehicleTag(service.vehicle, reveal),
         chassisNumber: service.vehicle.chassisNumber,
         mileageKm: service.odometerAtService,
       }}
@@ -108,7 +112,7 @@ export default async function PrintVehicleServiceEstimatePage({
         .sort((a: (typeof auditTrail)[number], b: (typeof auditTrail)[number]) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())}
       bank={await bankDetailsFor(service.branchId)}
       minimumDepositFraction={depositFractionFor(organisation, service.customer.customerType)}
-      paymentReference={[service.serviceNumber, vehicleDescription, service.vehicle.plateNumber].filter(Boolean).join(' — ')}
+      paymentReference={[service.serviceNumber, vehicleDescription, vehicleTag(service.vehicle, reveal)].filter(Boolean).join(' — ')}
     />
   );
 }

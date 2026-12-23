@@ -1,4 +1,7 @@
 import { printGuard } from '@/lib/authz/print-guard';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { getRefund } from '@/lib/actions/refunds';
@@ -29,6 +32,7 @@ function Field({ label, value }: { label: string; value: string }) {
 export default async function PrintRefundPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ variant?: string }> }) {
   const refused = await printGuard({ all: ['workshop.job_card.money'] }, '/print/refunds');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';
@@ -56,10 +60,10 @@ export default async function PrintRefundPage({ params, searchParams }: { params
         accentColor="#D6890B"
       />
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 24px', marginTop: '20px' }}>
-        <Field label="CUSTOMER" value={record.customer.fullName} />
+        <Field label="CUSTOMER" value={customerName(record.customer, reveal)} />
         <Field label={recordLabel.toUpperCase()} value={recordNumber} />
         <Field label="VEHICLE" value={vehicle} />
-        <Field label="PLATE NO." value={record.vehicle.plateNumber ?? '—'} />
+        <Field label="PLATE NO." value={vehicleTag(record.vehicle, reveal) ?? '—'} />
         <Field label="AMOUNT REFUNDED" value={naira(Number(refund.amount))} />
         <Field label="PAID BY" value={refund.method === 'CASH' ? 'Cash' : 'Bank Transfer'} />
         <Field label="RECEIVED BY" value={refund.paidToName} />

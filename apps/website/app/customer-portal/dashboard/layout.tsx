@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { requireCustomer } from '@/lib/customer-portal/session';
 import { loadNotices } from '@/lib/customer-portal/notifications';
-import { firstName, initials } from '@/lib/customer-portal/format';
+import { addressedAs, initials } from '@/lib/customer-portal/format';
 import { PortalShell } from '@/components/customer/PortalShell';
 
 export const dynamic = 'force-dynamic';
@@ -35,7 +35,7 @@ export default async function CustomerDashboardLayout({ children }: { children: 
   }
   return (
     <PortalShell
-      who={{ fullName: me.fullName, firstName: firstName(me.fullName), email: me.email, initials: initials(me.fullName), greeting: greeting() }}
+      who={{ fullName: me.fullName, firstName: addressedAs(me.fullName, me.title), email: me.email, initials: initials(me.fullName), greeting: greeting() }}
       initialUnread={unread}
     >
       {children}

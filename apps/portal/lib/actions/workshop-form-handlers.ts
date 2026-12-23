@@ -2,6 +2,7 @@
 
 import { flashPaymentError } from '@/lib/payment-flash';
 import { jobsAssignedOnly } from '@/lib/authz/server';
+import { customerFormValues, customerInputFrom } from './customer-form-input';
 import { friendlyError } from '@/lib/errors';
 
 /**
@@ -73,18 +74,12 @@ function num(formData: FormData, key: string): number | undefined {
 export async function createCustomerFormAction(formData: FormData) {
   let query: string;
   try {
-    const { customer, wasExisting, welcomeEmailSent } = await findOrCreateCustomer({
-      customerType: str(formData, 'customerType') === 'ORGANIZATION' ? 'ORGANIZATION' : 'INDIVIDUAL',
-      fullName: str(formData, 'fullName'),
-      address: str(formData, 'address'),
-      email: str(formData, 'email'),
-      phone: str(formData, 'phone'),
-      altPhone: str(formData, 'altPhone') || undefined,
-      whatsappOptIn: str(formData, 'whatsappOptIn') === 'yes',
-    });
+    const { customer, wasExisting, welcomeEmailSent, portal } = await findOrCreateCustomer(customerInputFrom(customerFormValues(formData)));
     revalidatePath('/workshop/customers');
     if (wasExisting) {
       query = 'status=customer_existing';
+    } else if (portal === 'no_email') {
+      query = `status=customer_created_no_portal&customer=${encodeURIComponent(customer.id)}`;
     } else if (welcomeEmailSent) {
       query = `status=customer_created_emailed&customer=${encodeURIComponent(customer.id)}`;
     } else {

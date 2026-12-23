@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  cleanPhone, cleanPrimaryAddress, cleanEmail, normaliseTags, diffChanges, describeChanges, customerMoney, monthlySpend, lagosMonthKey,
+  cleanPhone, cleanPrimaryAddress, cleanEmail, cleanOptionalEmail, normaliseTags, diffChanges, describeChanges, customerMoney, monthlySpend, lagosMonthKey,
   lagosYearStart, profileGaps, applyCrmFilters, sortCrmRows, paginate, customerActionLabel, isOpenJob, type CrmJob, type CrmRow,
 } from '../lib/crm';
 import { renderCustomerWelcomeEmail } from '../lib/email-templates/customer-welcome';
@@ -34,11 +34,11 @@ test('phone: Nigerian-friendly — digits, spaces, a leading +, 7 to 20 characte
   assert.throws(() => cleanPhone('abc', { required: false, label: 'Second phone number' }), /^Error: Second phone number|Second phone number/);
 });
 
-test('primary address: required, one short line, at most 80 characters', () => {
+test('primary address: optional, one short line, at most 80 characters', () => {
   assert.equal(cleanPrimaryAddress('  Plot 3,   Cheesebrough, Lagos '), 'Plot 3, Cheesebrough, Lagos');
-  assert.throws(() => cleanPrimaryAddress(''), /required/);
-  assert.throws(() => cleanPrimaryAddress('   '), /required/);
-  assert.equal(cleanPrimaryAddress('x'.repeat(80)).length, 80);
+  assert.equal(cleanPrimaryAddress(''), null);
+  assert.equal(cleanPrimaryAddress('   '), null);
+  assert.equal(cleanPrimaryAddress('x'.repeat(80))?.length, 80);
   assert.throws(() => cleanPrimaryAddress('x'.repeat(81)), /80 characters or fewer/);
 });
 
@@ -46,6 +46,14 @@ test('email: lower-cased and checked', () => {
   assert.equal(cleanEmail('  Ada@Example.COM '), 'ada@example.com');
   assert.throws(() => cleanEmail('not-an-email'), /valid email/);
   assert.throws(() => cleanEmail(''), /required/);
+});
+
+test('email may be left empty: nothing is made up, a typed one must still be valid', () => {
+  assert.equal(cleanOptionalEmail(''), null);
+  assert.equal(cleanOptionalEmail('   '), null);
+  assert.equal(cleanOptionalEmail(undefined), null);
+  assert.equal(cleanOptionalEmail(' Ada@Example.COM '), 'ada@example.com');
+  assert.throws(() => cleanOptionalEmail('not-an-email'), /valid email/);
 });
 
 test('tags: trimmed, de-duplicated (first spelling kept), capped', () => {
@@ -122,8 +130,9 @@ test('spend by Lagos calendar month: 00:30 on the 1st is the new month', () => {
 });
 
 test('profile gaps, open jobs and the hub filters, sort and pages', () => {
-  assert.deepEqual(profileGaps({ address: null, phone: '0803' }), ['primary address']);
-  assert.deepEqual(profileGaps({ address: ' ', phone: null }), ['primary address', 'phone']);
+  // The address is optional (under "More details") and is no gap; the phone is the one contact needed.
+  assert.deepEqual(profileGaps({ address: null, phone: '0803' }), []);
+  assert.deepEqual(profileGaps({ address: ' ', phone: null }), ['phone']);
   assert.deepEqual(profileGaps({ address: 'Lagos', phone: '0803' }), []);
   assert.equal(isOpenJob('JC', 'IN_PROGRESS'), true);
   assert.equal(isOpenJob('JC', 'CHECKED_OUT'), false);
@@ -132,7 +141,7 @@ test('profile gaps, open jobs and the hub filters, sort and pages', () => {
   const row = (o: Partial<CrmRow> & Pick<CrmRow, 'id' | 'fullName'>): CrmRow => ({ customerType: 'INDIVIDUAL', tags: [], isActive: true, createdAt: at('2026-01-01T09:00:00'), address: 'Lagos', phone: '0803', hasPortalAccount: true, lastLoginAt: null, vehicles: 0, openJobs: 0, netPaid: 0, lastVisit: null, ...o });
   const rows = [
     row({ id: '1', fullName: 'Zed Motors', customerType: 'ORGANIZATION', tags: ['Fleet'], netPaid: 500, openJobs: 1, createdAt: at('2026-03-01T09:00:00') }),
-    row({ id: '2', fullName: 'ada', isActive: false, netPaid: 900, address: null, lastVisit: at('2026-09-01T09:00:00') }),
+    row({ id: '2', fullName: 'ada', isActive: false, netPaid: 900, phone: null, lastVisit: at('2026-09-01T09:00:00') }),
     row({ id: '3', fullName: 'Bola', lastLoginAt: at('2026-10-01T09:00:00'), createdAt: at('2026-02-01T09:00:00') }),
   ];
   assert.deepEqual(applyCrmFilters(rows, { type: 'ORGANIZATION' }).map((r) => r.id), ['1']);
@@ -208,9 +217,10 @@ test('CRM actions: authorised, fenced to the organisation, audited — and the t
   assert.doesNotMatch(access, /customerVerification\.create\(/);
   const ws = read('lib/actions/workshop.ts');
   const reg = ws.slice(ws.indexOf('export async function findOrCreateCustomer('), ws.indexOf('// VEHICLES'));
-  assert.match(reg, /cleanPrimaryAddress\(input\.address\)/);
-  assert.match(reg, /cleanPhone\(input\.phone, \{ required: true/);
-  assert.match(reg, /already registered on the platform/);
+  const core = read('lib/register-customer.ts');
+  assert.match(core, /cleanPrimaryAddress\(input\.address\)/);
+  assert.match(core, /cleanPhone\(input\.phone, \{ required: true/);
+  assert.match(core + reg, /already registered on the platform/);
   assert.doesNotMatch(reg, /temporaryPassword|generateSecurePassword/, 'no password is ever emailed');
 });
 

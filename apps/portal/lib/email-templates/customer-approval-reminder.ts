@@ -3,6 +3,8 @@ import { ordinal } from '../utils/ordinal';
 
 export type CustomerApprovalReminderEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   jobNumber: string;
   vehicleDescription: string;
   totalEstimate: string;
@@ -24,7 +26,7 @@ export type CustomerApprovalReminderEmailOptions = {
 export function renderCustomerApprovalReminderEmail(o: CustomerApprovalReminderEmailOptions): string {
   const deposit = o.minimumDepositAmount || null;
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(deposit
       ? `The estimate for your ${o.vehicleDescription} is still waiting for your go-ahead. Work starts once you approve it and the deposit is received, so answering early means your vehicle is ready sooner.`
       : `The estimate for your ${o.vehicleDescription} is still waiting for your go-ahead. Work starts as soon as you approve it, so answering early means your vehicle is ready sooner.`)}

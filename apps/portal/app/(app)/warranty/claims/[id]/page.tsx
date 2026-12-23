@@ -1,4 +1,6 @@
 import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { notFound } from 'next/navigation';
 import { pluralize } from '@/lib/utils/pluralize';
 import { humanizeAction } from '@/lib/humanize-action';
@@ -77,6 +79,7 @@ const ACTION_LABEL: Record<string, string> = {
 export default async function WarrantyClaimPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ status?: string; error?: string; edit?: string }> }) {
   const refused = await layoutGuardAny(['warranty.view'], '/warranty');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { status, error, edit } = await searchParams;
   const [c, trail, roles, viewer] = await Promise.all([getWarrantyClaim(id), getWarrantyClaimAuditTrail(id), getWarrantyRoles(), requireUser()]);
@@ -231,7 +234,7 @@ export default async function WarrantyClaimPage({ params, searchParams }: { para
               <p className="mt-1 text-[var(--ejo-text-muted)]">
                 Vehicle:{' '}
                 <LoadingLink href={`/workshop/vehicles/${c.vehicle.id}/edit`} className="text-[var(--ejo-primary)] hover:underline">{[c.vehicle.year, c.vehicle.make, c.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'}</LoadingLink>
-                {c.vehicle.chassisNumber ? ` · VIN ${c.vehicle.chassisNumber}` : ''}{c.vehicle.plateNumber ? ` · ${c.vehicle.plateNumber}` : ''}
+                {c.vehicle.chassisNumber ? ` · VIN ${c.vehicle.chassisNumber}` : ''}{vehicleTag(c.vehicle, reveal) ? ` · ${vehicleTag(c.vehicle, reveal)}` : ''}
               </p>
             ) : null}
             <p className="mt-3 text-xs font-medium text-[var(--ejo-text-muted)]">Service history (maintenance conditions) — {c.serviceHistory.length}</p>

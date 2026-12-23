@@ -1,0 +1,78 @@
+/**
+ * Private (VIP) customers: what a viewer who may not see them is shown instead
+ * (Phase 2). Pure: no database, no framework, so the tests read it directly.
+ *
+ * A record is hidden by what it says about itself: a customer or a vehicle that
+ * carries `isPrivate: true` is masked unless the viewer may reveal. A record
+ * read WITHOUT its `isPrivate` flag cannot be masked, so every select that
+ * brings a customer's name, phone, email or address, or a vehicle's plate or
+ * VIN, brings `isPrivate` with it (tests/private-customers-source.test.ts reads
+ * the source and fails a select that does not).
+ *
+ *   maskPrivate(value, reveal)  walks any result (objects, arrays, nested
+ *                               customers and vehicles) and masks every flagged
+ *                               record. Fails closed: with reveal false, nothing
+ *                               flagged is left readable.
+ */
+import { privateLabel } from '@ejo/utils/customer-name';
+
+/** Customer fields cleared for a viewer who may not see the customer. */
+const CUSTOMER_HIDDEN = ['phone', 'altPhone', 'email', 'address', 'whatsappOptIn', 'image', 'externalId', 'tags'] as const;
+/** Vehicle fields cleared (the plate and the VIN: the workshop number stands in for the plate). */
+const VEHICLE_HIDDEN = ['plateNumber', 'chassisNumber', 'engineNumber', 'externalId', 'vin'] as const;
+
+type Rec = Record<string, unknown>;
+
+const isPlain = (v: unknown): v is Rec => typeof v === 'object' && v !== null && Object.getPrototypeOf(v) === Object.prototype;
+
+/** A customer record (has a name) or a vehicle record (has a plate, a VIN or a workshop number). */
+function kindOf(r: Rec): 'customer' | 'vehicle' | null {
+  if ('fullName' in r || 'companyName' in r) return 'customer';
+  if ('plateNumber' in r || 'chassisNumber' in r || 'workshopNumber' in r) return 'vehicle';
+  return null;
+}
+
+/** One flagged record, masked. */
+function maskOne(r: Rec): Rec {
+  const kind = kindOf(r);
+  const out: Rec = { ...r };
+  if (kind === 'customer') {
+    const label = privateLabel(typeof r.privateNumber === 'number' ? r.privateNumber : null);
+    if ('fullName' in out) out.fullName = label;
+    if ('title' in out) out.title = null;
+    if ('companyName' in out) out.companyName = label;
+    for (const k of CUSTOMER_HIDDEN) if (k in out) out[k] = Array.isArray(out[k]) ? [] : k === 'whatsappOptIn' ? false : null;
+    // Contacts, addresses and notes of a hidden customer are not carried.
+    for (const k of ['contacts', 'addresses', 'notes']) if (k in out) out[k] = [];
+    // A company customer's own company name is the customer's name too.
+    if ('customerCompany' in out) out.customerCompany = null;
+  } else if (kind === 'vehicle') {
+    for (const k of VEHICLE_HIDDEN) if (k in out) out[k] = null;
+  }
+  return out;
+}
+
+/** Walks a result and masks every flagged customer or vehicle in it. */
+export function maskPrivate<T>(value: T, reveal: boolean): T {
+  if (reveal) return value;
+  return walk(value) as T;
+}
+
+function walk(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(walk);
+  if (!isPlain(v)) return v;
+  const base = v.isPrivate === true ? maskOne(v) : v;
+  // A private customer's vehicle is private with them, whether or not its own flag was read.
+  const owner = base.customer;
+  const vehicle = base.vehicle;
+  const withVehicle: Rec = isPlain(owner) && owner.isPrivate === true && isPlain(vehicle) && vehicle.isPrivate !== true ? { ...base, vehicle: { ...vehicle, isPrivate: true } } : base;
+  const out: Rec = {};
+  for (const [k, x] of Object.entries(withVehicle)) out[k] = Array.isArray(x) || isPlain(x) ? walk(x) : x;
+  return out;
+}
+
+/** Whether anything flagged private is still readable in a result (the test and the dev guard use it). */
+export function leaksPrivate(value: unknown, needles: string[]): boolean {
+  const text = JSON.stringify(value) ?? '';
+  return needles.some((n) => n && text.includes(n));
+}

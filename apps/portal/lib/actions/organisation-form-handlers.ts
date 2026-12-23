@@ -4,7 +4,7 @@ import { friendlyError } from '@/lib/errors';
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { updateBillingSettings, updateOrganisation, updateWorkshopRules } from './organisation';
+import { updateBillingSettings, updateOrganisation, updateVehicleNumberPrefix, updateWorkshopRules } from './organisation';
 
 function str(formData: FormData, key: string): string {
   const value = formData.get(key);
@@ -77,4 +77,15 @@ export async function updateWorkshopRulesFormAction(formData: FormData) {
   }
   revalidatePath('/organisation');
   redirect('/organisation?status=rules-updated#how-the-workshop-runs');
+}
+
+export async function updateVehiclePrefixFormAction(formData: FormData) {
+  try {
+    await updateVehicleNumberPrefix(str(formData, 'organisationId'), str(formData, 'vehicleNumberPrefix'));
+  } catch (err) {
+    const message = friendlyError(err, 'Could not save the vehicle number prefix.', 'organisation-form-handlers');
+    redirect(`/organisation?error=${encodeURIComponent(message)}#vehicle-numbers`);
+  }
+  revalidatePath('/organisation');
+  redirect('/organisation?status=prefix-updated#vehicle-numbers');
 }

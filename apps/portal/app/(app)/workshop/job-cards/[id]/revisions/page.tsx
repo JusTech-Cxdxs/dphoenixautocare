@@ -1,4 +1,7 @@
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
 import { getJobCard } from '@/lib/actions/workshop';
 import { getEstimateRevisions, type RevisionView } from '@/lib/actions/estimate-revisions';
@@ -62,6 +65,7 @@ const VIA: Record<string, string> = { LINK: 'by the link', PORTAL: 'in the clien
 export default async function RevisionsPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; status?: string }> }) {
   const refused = await layoutGuardRoute('/workshop/job-cards/[id]/revisions');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const sp = await searchParams;
   const jobCard = await getJobCard(id);
@@ -74,7 +78,7 @@ export default async function RevisionsPage({ params, searchParams }: { params: 
     <div className="mx-auto max-w-4xl px-4 pb-28 pt-6 sm:px-8">
       <BackLink href={`/workshop/job-cards/${id}`} label={<>Back to Job Card {jobCard.jobNumber}</>} className="mb-4" />
       <PageTitle icon="file">Estimate versions and extra work</PageTitle>
-      <p className="mb-5 mt-1 text-sm text-[var(--ejo-text-muted)]">Job Card {jobCard.jobNumber} · {jobCard.vehicle.plateNumber ?? 'no plate'} · {jobCard.customer.fullName}</p>
+      <p className="mb-5 mt-1 text-sm text-[var(--ejo-text-muted)]">Job Card {jobCard.jobNumber} · {vehicleTag(jobCard.vehicle, reveal) ?? 'no plate'} · {customerName(jobCard.customer, reveal)}</p>
 
       {sp.error ? <FormFeedbackBanner kind="error" message={sp.error} /> : null}
       {message ? <FormFeedbackBanner kind="success" message={message} /> : null}

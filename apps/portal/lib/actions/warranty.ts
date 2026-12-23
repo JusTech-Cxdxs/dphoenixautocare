@@ -1,4 +1,6 @@
 'use server';
+import { addressee } from '@/lib/addressee';
+import { assertMayContactCustomer, presentPrivate } from '@/lib/private-customers';
 import { highestSequence } from '@/lib/recycle-bin/numbers';
 import { masterAdminsFor } from '@/lib/master-fallback';
 import { actorLabel } from '@/lib/assist/rules';
@@ -592,8 +594,8 @@ export async function issuePartWarrantiesForSlip(slipId: string): Promise<{ issu
 // ── Queries ───────────────────────────────────────────────────────────
 
 const LIST_INCLUDE = {
-  customer: { select: { id: true, fullName: true } },
-  vehicle: { select: { id: true, make: true, model: true, plateNumber: true, chassisNumber: true, mileage: true, vehicleType: true } },
+  customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } },
+  vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, chassisNumber: true, mileage: true, vehicleType: true } },
   policy: { select: { id: true, code: true, name: true, isSample: true } },
   provider: { select: { id: true, name: true } },
   jobCard: { select: { id: true, jobNumber: true } },
@@ -646,14 +648,19 @@ export async function listWarrantiesFor(
   return prisma.warranty.findMany({ where: { AND: [where, { customer: await orgWhere() }] }, orderBy: { issuedAt: 'asc' }, include: LIST_INCLUDE });
 }
 
+/** getWarranty: a private customer's contact details and a private vehicle's plate and VIN are blank for a person who may not see them. */
 export async function getWarranty(id: string) {
+  return presentPrivate(await getWarrantyRaw(id));
+}
+
+async function getWarrantyRaw(id: string) {
   await requireUser();
   return prisma.warranty.findFirst({
     where: { customer: await orgWhere(), id },
     include: {
       ...LIST_INCLUDE,
-      customer: { select: { id: true, fullName: true, email: true, phone: true, address: true } },
-      vehicle: { select: { id: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true, engineNumber: true, mileage: true, vehicleType: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true, email: true, phone: true, address: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true, engineNumber: true, mileage: true, vehicleType: true } },
       policy: { select: { id: true, code: true, name: true, isSample: true, durationMonths: true, durationUnit: true, distanceLimit: true, coversParts: true, coversLabour: true, defaultRemedy: true } },
       provider: { select: { id: true, name: true, type: true, contactName: true, email: true, phone: true, claimSubmissionDays: true, partRetentionDays: true } },
       jobCard: { select: { id: true, jobNumber: true, branch: true } },
@@ -1218,7 +1225,7 @@ async function loadForCustomerEmail(warrantyId: string) {
     select: {
       id: true, warrantyNumber: true, status: true, startsAt: true, endsAt: true, startReading: true, distanceLimit: true, statusReason: true,
       subjectDescription: true, coverageSnapshot: true, exclusionsSnapshot: true, conditionsSnapshot: true,
-      customer: { select: { fullName: true, email: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
       vehicle: { select: { mileage: true } },
       provider: { select: { name: true } },
       policy: { select: { isSample: true } },
@@ -1261,6 +1268,7 @@ export async function getWarrantyEmailState(warrantyId: string) {
 export async function sendWarrantyCertificateEmail(warrantyId: string): Promise<void> {
   const user = await requireWarrantyStaff();
   const w = await loadForCustomerEmail(warrantyId);
+  await assertMayContactCustomer(w.customer);
   if (w.status !== 'ACTIVE') throw new WarrantyActionError('Only an active (verified) warranty can be sent to the customer.');
   if (!w.customer.email) throw new WarrantyActionError('The customer has no email address on file.');
   const previous = await prisma.auditLog.count({ where: { entityType: 'Warranty', entityId: warrantyId, action: 'warranty.certificate_emailed' } });
@@ -1271,7 +1279,7 @@ export async function sendWarrantyCertificateEmail(warrantyId: string): Promise<
     w.customer.email,
     `Your warranty certificate ${w.warrantyNumber}`,
     renderCustomerWarrantyCertificateEmail({
-      customerName: w.customer.fullName,
+      ...(await addressee(w.customer)),
       warrantyNumber: w.warrantyNumber,
       subject: w.subjectDescription,
       providerName: w.provider.name,
@@ -1294,6 +1302,7 @@ export async function sendWarrantyCertificateEmail(warrantyId: string): Promise<
 export async function sendWarrantyExpiryReminder(warrantyId: string): Promise<void> {
   const user = await requireWarrantyStaff();
   const w = await loadForCustomerEmail(warrantyId);
+  await assertMayContactCustomer(w.customer);
   if (!w.customer.email) throw new WarrantyActionError('The customer has no email address on file.');
   const sent = await prisma.auditLog.findMany({ where: { entityType: 'Warranty', entityId: warrantyId, action: 'warranty.expiry_reminder_sent' }, select: { metadata: true } });
   const sentStages = sent.map((e: { metadata: unknown }) => Number((e.metadata as { stage?: number } | null)?.stage ?? 0));
@@ -1318,7 +1327,7 @@ export async function sendWarrantyExpiryReminder(warrantyId: string): Promise<vo
     w.customer.email,
     `Your warranty ${w.warrantyNumber} ends on ${fmtDate(w.endsAt)}`,
     renderCustomerWarrantyExpiryEmail({
-      customerName: w.customer.fullName,
+      ...(await addressee(w.customer)),
       warrantyNumber: w.warrantyNumber,
       subject: w.subjectDescription,
       endsOn: fmtDate(w.endsAt),
@@ -1415,8 +1424,8 @@ export async function getPartWarrantyTrace(partId: string) {
     orderBy: { issuedAt: 'desc' },
     select: {
       id: true, warrantyNumber: true, status: true, startsAt: true, endsAt: true, startReading: true, distanceLimit: true, statusReason: true, quantity: true, issuedAt: true,
-      customer: { select: { id: true, fullName: true } },
-      vehicle: { select: { id: true, make: true, model: true, plateNumber: true, mileage: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, mileage: true } },
       jobCard: { select: { id: true, jobNumber: true } },
       vehicleService: { select: { id: true, serviceNumber: true } },
       partSerial: { select: { serialNumber: true, goodsReceiptLine: { select: { goodsReceipt: { select: { id: true, referenceNumber: true } } } } } },

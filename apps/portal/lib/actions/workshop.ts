@@ -1,4 +1,11 @@
 'use server';
+
+import { vehicleWithPlate, customerIdsByPhone, vehicleIdsByPlate } from '@/lib/match-keys-server';
+import { looksLikePhone, plateKey } from '@ejo/utils/match-keys';
+import { addressee } from '@/lib/addressee';
+import { customerName } from '@ejo/utils/customer-name';
+import { customerNameForStaffText } from '@ejo/utils/customer-name';
+import type { CustomerNameFields } from '@ejo/utils/customer-name';
 import { completionBlockedByRevision } from '@/lib/workshop/revisions';
 import { NO_CUSTOMER_EMAIL } from '@/lib/customer-email';
 import { cleanColour, colourSuggestions } from '@/lib/vehicle-colours';
@@ -12,7 +19,8 @@ import { emailColleaguesLater } from '@/lib/workflow-notify';
 import { historyWithoutMoney, withoutContact, withoutEstimatePrices } from '@/lib/authz/redact';
 import { allows, authorize, authorizeOnJobCard, getPrincipal, authorizeOnService, canSeeRecord, inMyOrganisation, jobReach, mayOpenJobCard, onMyJobsOnly, myOrganisationId, orgWhere, reachWhere, refuse, seeJobCard, seeVehicle, seePart, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
 import { givesFinalEstimateWord } from '@/lib/authz/catalogue';
-import { cleanEmail, cleanName, cleanPhone, cleanPrimaryAddress, normaliseTags } from '@/lib/crm';
+import { registerCustomerCore, registerVehicleCore, checkVehicleFields, normalizePlate } from '@/lib/register-customer';
+import { assertMayContactCustomer, assertMayContactJobCard, canFindPrivate, canRevealPrivate, nextWorkshopNumber, presentPrivate, withoutPrivateCustomers, withoutPrivateVehicles } from '@/lib/private-customers';
 import { sendCustomerAccessEmail } from '@/lib/customer-access';
 import { withdrawOpenSourcing } from '@/lib/sourcing-lifecycle';
 import { ESCALATION_CLAIM_MS } from '@/lib/vehicle-service-cycle';
@@ -234,7 +242,7 @@ async function notifyJobCardCreatorOfDecision(params: {
     const jobCard = await prisma.jobCard.findUnique({
       where: { id: params.jobCardId },
       select: {
-        customer: { select: { fullName: true } },
+        customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
         createdBy: { select: { id: true, fullName: true, email: true } },
         department: { select: { name: true } },
       },
@@ -250,7 +258,7 @@ async function notifyJobCardCreatorOfDecision(params: {
       to: [jobCard.createdBy], key: 'staff_update', related: { type: 'JobCard', id: params.jobCardId },
       values: {
         what: params.decision === 'APPROVED' ? `Job Card ${params.jobNumber} approved` : `Job Card ${params.jobNumber} returned for correction`,
-        details: detailsLine([['Customer', jobCard.customer.fullName], ['By', approver?.fullName ?? 'Supervisor'], ['Reason', params.rejectionReason]]),
+        details: detailsLine([['Customer', customerNameForStaffText(jobCard.customer)], ['By', approver?.fullName ?? 'Supervisor'], ['Reason', params.rejectionReason]]),
         link: `${portalUrl}/workshop/job-cards/${params.jobCardId}`,
       },
     });
@@ -264,7 +272,7 @@ async function notifyJobCardCreatorOfDecision(params: {
         decision: params.decision,
         recipientName: jobCard.createdBy.fullName,
         jobNumber: params.jobNumber,
-        customerName: jobCard.customer.fullName,
+        customerName: customerNameForStaffText(jobCard.customer),
         approverName: approver?.fullName ?? 'Supervisor',
         rejectionReason: params.rejectionReason,
         notes: params.notes,
@@ -368,11 +376,13 @@ export async function listCustomers(search?: string) {
   // A technician lists only customers and related counts for their assigned work.
   const mine = await onMyJobsOnly();
   const assignedJobs = mine ? await jobReach({ lens: false }) : null;
-  return prisma.customer.findMany({
+  const rows = await prisma.customer.findMany({
     where: search
       ? {
           ...(await orgWhere()),
           ...(mine ?? {}),
+          // A private customer is found by name or phone only by someone who may find them.
+          ...(await withoutPrivateCustomers()),
           OR: [
             { fullName: { contains: search, mode: 'insensitive' } },
             { email: { contains: search, mode: 'insensitive' } },
@@ -392,41 +402,64 @@ export async function listCustomers(search?: string) {
       createdBy: { select: { fullName: true } },
     },
   });
+  return presentPrivate(rows);
 }
 
 export type CustomerSearchResult = {
   id: string;
+  title: string | null;
   fullName: string;
-  email: string | null; // null: no email on file (an imported customer)
+  isPrivate: boolean;
+  privateNumber: number | null;
+  email: string | null; // null: no email on file
   phone: string | null;
 };
 
 const PICKER_RESULT_LIMIT = 20;
+const PICKER_SELECT = { id: true, title: true, fullName: true, isPrivate: true, privateNumber: true, email: true, phone: true } as const;
+
+/**
+ * Conditions that find a customer by what a phone says rather than how it was typed ("08037911001" for "0803 791 1001"),
+ * and, for the MD alone, a private customer by their number ("P-0006"). Private customers are still left out of the
+ * query itself for everyone who may not find them (withoutPrivateCustomers).
+ */
+async function customerKeyMatches(q: string, organisationId: string | null): Promise<Prisma.CustomerWhereInput[]> {
+  const mayFind = await canFindPrivate();
+  const phoneIds = looksLikePhone(q) ? await customerIdsByPhone(q, organisationId, mayFind) : [];
+  const privateNo = mayFind ? /^p-?(\d{1,6})$/i.exec(q.trim()) : null;
+  return [...(phoneIds.length ? [{ id: { in: phoneIds } }] : []), ...(privateNo ? [{ isPrivate: true, privateNumber: Number(privateNo[1]) }] : [])];
+}
 
 /**
  * Typeahead search for SearchableSelect. Separate from listCustomers(),
- * which serves the full table page. Queries the whole customer table and
- * returns the top 20 matches; a blank query returns nothing.
+ * which serves the full table page. Queries the customers of the person's
+ * own organisation and returns the top 20 matches; a blank query returns
+ * nothing. A private customer is offered only to someone who may FIND them
+ * (the MD): they are kept out of search for everyone else, the Administrator included.
  */
 export async function searchCustomers(query: string): Promise<CustomerSearchResult[]> {
   await requireUser();
   await authorizeCustomerLookup('searchCustomers');
   const q = query.trim();
   if (!q) return [];
+  const fence = await orgWhere();
   const mine = (await onMyJobsOnly()) ?? {};
+  const keyed = await customerKeyMatches(q, fence.organisationId ?? null);
   return prisma.customer.findMany({
     where: {
-      ...(await orgWhere()),
+      ...fence,
+      ...(await withoutPrivateCustomers()),
       ...mine,
       OR: [
         { fullName: { contains: q, mode: 'insensitive' } },
         { email: { contains: q, mode: 'insensitive' } },
         { phone: { contains: q, mode: 'insensitive' } },
+        ...keyed,
       ],
     },
     orderBy: { fullName: 'asc' },
     take: PICKER_RESULT_LIMIT,
-    select: { id: true, fullName: true, email: true, phone: true },
+    select: PICKER_SELECT,
   });
 }
 
@@ -436,87 +469,49 @@ export async function listRecentCustomers(): Promise<CustomerSearchResult[]> {
   await authorizeCustomerLookup('listRecentCustomers');
   const mine = (await onMyJobsOnly()) ?? {};
   return prisma.customer.findMany({
-    where: { ...(await orgWhere()), ...mine },
+    where: { ...(await orgWhere()), ...mine, ...(await withoutPrivateCustomers()) },
     orderBy: { createdAt: 'desc' },
     take: 8,
-    select: { id: true, fullName: true, email: true, phone: true },
+    select: PICKER_SELECT,
   });
 }
 
 export type CreateCustomerInput = {
   customerType: 'INDIVIDUAL' | 'ORGANIZATION';
+  title?: string;
+  /** The person's name, or the company's name for a fleet. */
   fullName: string;
-  /** Primary address, required from v28 (one short line, max 80 characters). */
-  address: string;
-  email: string;
-  /** Primary phone, required from v28. */
+  /** Optional from Phase 2 (one short line, max 80 characters). */
+  address?: string;
+  /** Optional: with none there is no Client Portal account and no welcome email. */
+  email?: string;
+  /** Primary phone: the one contact a customer needs. */
   phone: string;
   altPhone?: string;
   tags?: string[];
   /** The customer agrees to receive updates on WhatsApp (the registration tick box; recorded with who and when). */
   whatsappOptIn?: boolean;
+  /** Private (VIP) customer: only the MD and the Administrator may tick it. */
+  isPrivate?: boolean;
+  /** A fleet's contact person (title, name, phone). */
+  contact?: { title?: string; name?: string; phone?: string };
 };
 
-/** Returns the existing customer with this email, or creates one, so a
- * returning customer never gets a duplicate record. New customers need a
- * primary address and phone, and receive a welcome email with a one-time
- * set-password link (never a password). Front desk registers customers;
- * CRM managers and administrators may too. */
+/** Returns the existing customer with this email (or, with no email, this name and phone), or
+ * creates one, so a returning customer never gets a duplicate record. New customers need a
+ * phone; a new customer WITH an email receives a welcome email with a one-time set-password
+ * link (never a password); one without an email, and a private customer, get no portal and no
+ * welcome. Front desk registers customers; CRM managers and administrators may too. */
 export async function findOrCreateCustomer(input: CreateCustomerInput) {
   if (!(await allows('workshop.customer.manage'))) await authorize('crm.manage', undefined, 'findOrCreateCustomer', 'Only front desk, managers and administrators can register customers.');
   const currentUser = await requireUser();
-  const email = cleanEmail(input.email);
-  const fullName = cleanName(input.fullName, input.customerType === 'ORGANIZATION' ? 'Organisation name' : 'Customer name');
-
-  const existing = await prisma.customer.findUnique({ where: { email } });
-  if (existing) {
-    // Never hand back (or attach work to) another organisation's customer.
-    if (!(await inMyOrganisation(existing.organisationId))) {
-      throw new WorkshopActionError('That email address is already registered on the platform — use a different email for this customer.');
-    }
-    return { customer: existing, wasExisting: true, welcomeEmailSent: false };
-  }
-
-  // Required for new customers (older records may lack them).
-  const address = cleanPrimaryAddress(input.address);
-  const phone = cleanPhone(input.phone, { required: true, label: 'Phone number' })!;
-  const altPhone = cleanPhone(input.altPhone, { required: false, label: 'Second phone number' });
-  const tags = normaliseTags(input.tags ?? []);
-
-  const branchId = await getWorkshopBranchId();
-  const branch = await prisma.branch.findUniqueOrThrow({
-    where: { id: branchId },
-    select: { businessUnit: { select: { organisationId: true } } },
-  });
-
-  const customer = await prisma.customer.create({
-    data: {
-      organisationId: branch.businessUnit.organisationId,
-      customerType: input.customerType,
-      fullName,
-      address,
-      email,
-      phone,
-      altPhone,
-      tags,
-      createdById: currentUser.id,
-      // WhatsApp agreement, as the colleague recorded it on the form (off unless ticked).
-      ...(input.whatsappOptIn === true ? { whatsappOptIn: true, whatsappOptInAt: new Date(), whatsappOptInById: currentUser.id } : {}),
-    },
-  });
-
-  await writeAuditLog({
-    userId: currentUser.id,
-    organisationId: customer.organisationId,
-    action: 'customer.created',
-    entityType: 'Customer',
-    entityId: customer.id,
-    metadata: { actor: 'staff', fullName: customer.fullName, email: customer.email, customerType: customer.customerType, phone, address, whatsappOptIn: input.whatsappOptIn === true },
-  });
-
-  const welcome = await sendCustomerAccessEmail(customer.id, 'welcome', currentUser.id);
-
-  return { customer, wasExisting: false, welcomeEmailSent: welcome.sent };
+  if (input.isPrivate && !(await canRevealPrivate())) throw new WorkshopActionError('Only the MD and the Administrator can mark a customer as private.');
+  const organisationId = (await myOrganisationId()) ?? (await prisma.branch.findUniqueOrThrow({ where: { id: await getWorkshopBranchId() }, select: { businessUnit: { select: { organisationId: true } } } })).businessUnit.organisationId;
+  const { customer, wasExisting, portal } = await registerCustomerCore(currentUser.id, { ...input, organisationId });
+  if (wasExisting && !(await inMyOrganisation(customer.organisationId))) throw new WorkshopActionError('That email address is already registered on the platform — use a different email for this customer.');
+  // The welcome email only when there is an address of the customer's own and the customer is not private.
+  const welcome = !wasExisting && portal === 'welcome' ? await sendCustomerAccessEmail(customer.id, 'welcome', currentUser.id) : null;
+  return { customer, wasExisting, portal, welcomeEmailSent: Boolean(welcome?.sent) };
 }
 
 // ---------------------------------------------------------------------------
@@ -526,6 +521,8 @@ export async function findOrCreateCustomer(input: CreateCustomerInput) {
 export type VehicleSearchResult = {
   id: string;
   plateNumber: string | null;
+  workshopNumber: string | null;
+  isPrivate: boolean;
   chassisNumber: string | null;
   make: string | null;
   model: string | null;
@@ -543,12 +540,13 @@ export async function listVehiclesForCustomer(customerId: string): Promise<Vehic
   await authorizeCustomerLookup('listVehiclesForCustomer');
   if (!customerId) return [];
   const mine = (await onMyJobsOnly()) ?? {};
-  return prisma.customerVehicle.findMany({
+  const rows = await prisma.customerVehicle.findMany({
     where: { customerId, customer: await orgWhere(), ...mine },
     orderBy: { createdAt: 'desc' },
     take: 50,
-    select: { id: true, plateNumber: true, chassisNumber: true, make: true, model: true, year: true, vehicleType: true },
+    select: { id: true, plateNumber: true, workshopNumber: true, isPrivate: true, chassisNumber: true, make: true, model: true, year: true, vehicleType: true },
   });
+  return presentPrivate(rows);
 }
 
 export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', origin: Partial<Record<(typeof SOURCE_PARAMS)[number], string>> = {}) {
@@ -559,9 +557,11 @@ export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER'
   // Where each vehicle came from (created here or imported, which import) and when it entered EJO.
   const sf = parseSourceFilter(origin);
   const byOrigin = sourceWhere(sf, await importIdsFor(fence.organisationId ?? (await myOrganisationId()), sf)) as Prisma.CustomerVehicleWhereInput;
+  // A plate typed in another spacing still finds the vehicle ("LAG456KJ" for "LAG 456 KJ").
+  const plateIds = q && /^[A-Za-z0-9 -]+$/.test(q) && plateKey(q).length >= 3 ? await vehicleIdsByPlate(q, fence.organisationId ?? null, await canFindPrivate()) : [];
   // A technician lists only the vehicles on the jobs assigned to them.
   const mine = (await onMyJobsOnly()) ?? {};
-  return prisma.customerVehicle.findMany({
+  const rows = await prisma.customerVehicle.findMany({
     where: {
       customer: fence,
       ...mine,
@@ -569,8 +569,12 @@ export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER'
       ...(vehicleType ? { vehicleType } : {}),
       ...(q
         ? {
+            // Searching never finds a private customer's vehicle unless the person may find them.
+            ...(await withoutPrivateVehicles()),
             OR: [
               { plateNumber: { contains: q, mode: 'insensitive' } },
+              ...(plateIds.length ? [{ id: { in: plateIds } }] : []),
+              { workshopNumber: { contains: q, mode: 'insensitive' } },
               { chassisNumber: { contains: q, mode: 'insensitive' } },
               { make: { contains: q, mode: 'insensitive' } },
               { model: { contains: q, mode: 'insensitive' } },
@@ -583,10 +587,11 @@ export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER'
     orderBy: { createdAt: 'desc' },
     take: 100,
     include: {
-      customer: { select: { fullName: true, email: true } },
+      customer: { select: { customerType: true, title: true, fullName: true, email: true, isPrivate: true, privateNumber: true } },
       createdBy: { select: { fullName: true } },
     },
   });
+  return presentPrivate(rows);
 }
 
 export async function getVehicle(id: string) {
@@ -594,13 +599,16 @@ export async function getVehicle(id: string) {
   await authorizeCustomerLookup('getVehicle');
   // Another organisation's or another technician's vehicle behaves as "not found".
   const mine = (await onMyJobsOnly()) ?? {};
-  return prisma.customerVehicle.findFirst({
+  const vehicle = await prisma.customerVehicle.findFirst({
     where: { id, customer: await orgWhere(), ...mine },
     include: {
-      customer: { select: { fullName: true, organisationId: true } },
+      customer: { select: { customerType: true, title: true, fullName: true, organisationId: true, isPrivate: true, privateNumber: true } },
       createdBy: { select: { fullName: true } },
     },
   });
+  // A private customer's vehicle page is for the MD and the Administrator: anyone else gets "not found".
+  if (vehicle?.isPrivate && !(await canRevealPrivate())) return null;
+  return vehicle;
 }
 
 /** Colour suggestions for the vehicle forms: the colours already recorded in this organisation (most used first), then the common ones. */
@@ -631,80 +639,19 @@ export type CreateVehicleInput = {
   mileage?: number;
 };
 
-/** Nigerian plates are written like "LAG 123 AA". Stored uppercased with
- * single spaces so "lag 123  aa" and "LAG 123 AA" count as the same plate. */
-function normalizePlate(value: string): string {
-  return value.trim().toUpperCase().replace(/\s+/g, ' ');
-}
-
-/** VINs are 17 characters with no spaces. Stored uppercased for duplicate matching. */
-function normalizeChassis(value: string): string {
-  return value.trim().toUpperCase().replace(/\s+/g, '');
-}
-
 export async function createVehicle(input: CreateVehicleInput) {
   await authorize('workshop.customer.manage', undefined, 'createVehicle');
   const currentUser = await requireUser();
   if (!input.customerId) {
     throw new WorkshopActionError('A vehicle must belong to a customer.');
   }
-  const owner = await prisma.customer.findFirst({ where: { id: input.customerId, ...(await orgWhere()) }, select: { id: true } });
+  const owner = await prisma.customer.findFirst({ where: { id: input.customerId, ...(await orgWhere()) }, select: { id: true, isPrivate: true } });
   if (!owner) throw new WorkshopActionError('That customer could not be found.');
-
-  // Enforced server-side; the form's `required` attributes can be bypassed.
-  // Mileage and engine number stay optional (mileage is captured at Job Card
-  // check-in; engine numbers are sometimes unavailable).
-  const make = input.make?.trim();
-  const model = input.model?.trim();
-  const plateNumberRaw = input.plateNumber?.trim();
-  const chassisNumberRaw = input.chassisNumber?.trim();
-  if (!make || !model || !input.year || !plateNumberRaw || !chassisNumberRaw || !input.vehicleType) {
-    throw new WorkshopActionError('Vehicle type, make, model, year, plate number, and chassis/VIN are all required to register a vehicle.');
-  }
-
-  const plateNumber = normalizePlate(plateNumberRaw);
-  const chassisNumber = normalizeChassis(chassisNumberRaw);
-
-  if (chassisNumber.length !== 17) {
-    throw new WorkshopActionError('Chassis / VIN must be exactly 17 characters.');
-  }
-
-  // Friendly error before the unique constraint, which still catches two
-  // submissions racing past this check.
-  const existingByPlate = await prisma.customerVehicle.findUnique({ where: { plateNumber } });
-  if (existingByPlate) {
-    throw new WorkshopActionError(`A vehicle with plate number "${plateNumber}" is already registered.`);
-  }
-  const existingByChassis = await prisma.customerVehicle.findUnique({ where: { chassisNumber } });
-  if (existingByChassis) {
-    throw new WorkshopActionError(`A vehicle with chassis/VIN "${chassisNumber}" is already registered.`);
-  }
-
-  const vehicle = await prisma.customerVehicle.create({
-    data: {
-      customerId: input.customerId,
-      make,
-      model,
-      vehicleType: input.vehicleType,
-      year: input.year,
-      plateNumber,
-      chassisNumber,
-      engineNumber: input.engineNumber?.trim() || null,
-      engineType: input.engineType?.trim() || null,
-      colour: cleanColour(input.colour),
-      mileage: input.mileage ?? null,
-      createdById: currentUser.id,
-    },
-  });
-  // "Vehicle registered": the first entry on the vehicle's trail.
-  await writeAuditLog({
-    userId: currentUser.id,
-    action: 'vehicle.created',
-    entityType: 'CustomerVehicle',
-    entityId: vehicle.id,
-    metadata: { plateNumber: vehicle.plateNumber, chassisNumber: vehicle.chassisNumber, make: vehicle.make, model: vehicle.model, year: vehicle.year, colour: vehicle.colour, customerId: vehicle.customerId },
-  });
-  return vehicle;
+  // A private customer's vehicles are registered only by someone who may see that customer.
+  if (owner.isPrivate && !(await canRevealPrivate())) throw new WorkshopActionError('That customer could not be found.');
+  // Make and model are enough to start; the plate, the chassis number (VIN) and the year are optional.
+  // With no plate (and for every private customer) the vehicle gets the workshop's own number.
+  return registerVehicleCore(currentUser.id, { ...input, make: input.make ?? '', model: input.model ?? '' }, cleanColour(input.colour));
 }
 
 export type UpdateVehicleInput = {
@@ -723,55 +670,54 @@ export type UpdateVehicleInput = {
   serviceIntervalDays?: number;
 };
 
-/** Same validation as createVehicle(); duplicate checks exclude this vehicle's own row. */
+/** Same validation as createVehicle(); duplicate checks exclude this vehicle's own row. A plate added
+ * now never removes the workshop number the vehicle already has; a vehicle that still has neither is given one. */
 export async function updateVehicle(input: UpdateVehicleInput): Promise<void> {
   await authorize('workshop.customer.manage', undefined, 'updateVehicle');
   const currentUser = await requireUser();
-  const existing = await prisma.customerVehicle.findFirst({ where: { id: input.id, customer: await orgWhere() } });
-  if (!existing) {
+  const existing = await prisma.customerVehicle.findFirst({ where: { id: input.id, customer: await orgWhere() }, include: { customer: { select: { organisationId: true, isPrivate: true } } } });
+  if (!existing || (existing.customer.isPrivate && !(await canRevealPrivate()))) {
     throw new WorkshopActionError('Vehicle not found.');
   }
 
-  const make = input.make?.trim();
-  const model = input.model?.trim();
-  const plateNumberRaw = input.plateNumber?.trim();
-  const chassisNumberRaw = input.chassisNumber?.trim();
-  if (!make || !model || !input.year || !plateNumberRaw || !chassisNumberRaw || !input.vehicleType) {
-    throw new WorkshopActionError('Vehicle type, make, model, year, plate number, and chassis/VIN are all required.');
+  const { make, model, chassisNumber, year } = checkVehicleFields(input);
+  const plateRaw = input.plateNumber?.trim();
+  const plateNumber = plateRaw ? normalizePlate(plateRaw) : null;
+
+  if (plateNumber) {
+    // The same plate whatever its spacing or case ("LAG456KJ" is "LAG 456 KJ").
+    const existingByPlate = await vehicleWithPlate(plateNumber, input.id);
+    if (existingByPlate) {
+      throw new WorkshopActionError(`A vehicle with plate number "${plateNumber}" is already registered.`);
+    }
+  }
+  if (chassisNumber) {
+    const existingByChassis = await prisma.customerVehicle.findUnique({ where: { chassisNumber } });
+    if (existingByChassis && existingByChassis.id !== input.id) {
+      throw new WorkshopActionError(`A vehicle with chassis/VIN "${chassisNumber}" is already registered.`);
+    }
   }
 
-  const plateNumber = normalizePlate(plateNumberRaw);
-  const chassisNumber = normalizeChassis(chassisNumberRaw);
-
-  if (chassisNumber.length !== 17) {
-    throw new WorkshopActionError('Chassis / VIN must be exactly 17 characters.');
-  }
-
-  const existingByPlate = await prisma.customerVehicle.findUnique({ where: { plateNumber } });
-  if (existingByPlate && existingByPlate.id !== input.id) {
-    throw new WorkshopActionError(`A vehicle with plate number "${plateNumber}" is already registered.`);
-  }
-  const existingByChassis = await prisma.customerVehicle.findUnique({ where: { chassisNumber } });
-  if (existingByChassis && existingByChassis.id !== input.id) {
-    throw new WorkshopActionError(`A vehicle with chassis/VIN "${chassisNumber}" is already registered.`);
-  }
-
-  await prisma.customerVehicle.update({
-    where: { id: input.id },
-    data: {
-      make,
-      model,
-      vehicleType: input.vehicleType,
-      year: input.year,
-      plateNumber,
-      chassisNumber,
-      engineNumber: input.engineNumber?.trim() || null,
-      engineType: input.engineType?.trim() || null,
-      colour: cleanColour(input.colour),
-      mileage: input.mileage ?? null,
-      serviceIntervalKm: input.serviceIntervalKm ?? null,
-      serviceIntervalDays: input.serviceIntervalDays ?? null,
-    },
+  await prisma.$transaction(async (tx) => {
+    const number = !plateNumber && !existing.workshopNumber ? await nextWorkshopNumber(tx, existing.customer.organisationId) : null;
+    await tx.customerVehicle.update({
+      where: { id: input.id },
+      data: {
+        make,
+        model,
+        vehicleType: input.vehicleType ?? existing.vehicleType,
+        year,
+        plateNumber,
+        chassisNumber,
+        engineNumber: input.engineNumber?.trim() || null,
+        engineType: input.engineType?.trim() || null,
+        colour: cleanColour(input.colour),
+        mileage: input.mileage ?? null,
+        serviceIntervalKm: input.serviceIntervalKm ?? null,
+        serviceIntervalDays: input.serviceIntervalDays ?? null,
+        ...(number ?? {}),
+      },
+    });
   });
 
   await writeAuditLog({
@@ -779,7 +725,7 @@ export async function updateVehicle(input: UpdateVehicleInput): Promise<void> {
     action: 'vehicle.updated',
     entityType: 'CustomerVehicle',
     entityId: input.id,
-    metadata: { plateNumber, make, model },
+    metadata: existing.customer.isPrivate ? { workshopNumber: existing.workshopNumber, make, model, private: true } : { plateNumber, workshopNumber: existing.workshopNumber, make, model },
   });
 }
 
@@ -894,8 +840,8 @@ export async function listJobCards(status?: JobCardStatus, search?: string, vehi
     // A list behind a figure (statuses) shows every job it counts.
     take: statuses ? 2000 : 100,
     include: {
-      customer: { select: { fullName: true, phone: true } },
-      vehicle: { select: { id: true, make: true, model: true, plateNumber: true, vehicleType: true, chassisNumber: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, phone: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, vehicleType: true, chassisNumber: true } },
       assignedTechnician: { select: { fullName: true } },
       escalatedFromVehicleService: { select: { id: true, serviceNumber: true } },
     },
@@ -1122,7 +1068,7 @@ export async function createJobCard(input: CreateJobCardInput) {
         },
       },
       include: {
-        customer: { select: { fullName: true, email: true } },
+        customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
         supervisor: { select: { fullName: true, email: true } },
         complaints: { orderBy: { sequenceNumber: 'asc' } },
       },
@@ -1166,7 +1112,7 @@ export async function createJobCard(input: CreateJobCardInput) {
     const portalUrl = portalBaseUrl();
     await whatsAppToStaff({
       to: [created.supervisor], key: 'staff_assigned', related: { type: 'JobCard', id: created.id },
-      values: { what: `Job Card ${created.jobNumber}, to supervise`, details: detailsLine([['Customer', created.customer.fullName], ['Vehicle', vehicleText(vehicle)]]), link: `${portalUrl}/workshop/job-cards/${created.id}` },
+      values: { what: `Job Card ${created.jobNumber}, to supervise`, details: detailsLine([['Customer', customerNameForStaffText(created.customer)], ['Vehicle', vehicleText(vehicle)]]), link: `${portalUrl}/workshop/job-cards/${created.id}` },
     });
     await sendEmail(
       created.supervisor!.email,
@@ -1174,7 +1120,7 @@ export async function createJobCard(input: CreateJobCardInput) {
       renderSupervisorJobCardAssignedEmail({
         supervisorName: created.supervisor!.fullName,
         jobNumber: created.jobNumber,
-        customerName: created.customer.fullName,
+        customerName: customerNameForStaffText(created.customer),
         vehicleDescription: [vehicle.make, vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
         complaints: created.complaints.map((c: (typeof created.complaints)[number]) => c.description),
         jobCardUrl: `${portalUrl}/workshop/job-cards/${created.id}`,
@@ -1203,7 +1149,7 @@ export async function createJobCard(input: CreateJobCardInput) {
         ? `Your service continues as job card ${created.jobNumber}`
         : `Your vehicle is checked in: job card ${created.jobNumber}`,
       renderCustomerJobCardAcknowledgmentEmail({
-        customerName: created.customer.fullName,
+        ...(await addressee(created.customer)),
         jobNumber: created.jobNumber,
         vehicleDescription: [vehicle.make, vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
         complaints: created.complaints.map((c: (typeof created.complaints)[number]) => c.description),
@@ -1282,8 +1228,8 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
       assignedTechnicianId: true,
       customerId: true,
       department: { select: { name: true } },
-      customer: { select: { fullName: true, email: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       estimate: { select: ESTIMATE_TOTALS_SELECT },
       ...JOB_CARD_BILLING_SELECT,
       payments: { select: { amount: true } },
@@ -1497,7 +1443,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
       const dashboardUrl = `${customerLinks(websiteUrl).jobCard(id)}`;
       const logoUrl = `${websiteUrl}/images/logo/email-logo.png`;
       const shared = {
-        customerName: jobCard.customer.fullName,
+        ...(await addressee(jobCard.customer)),
         jobNumber: jobCard.jobNumber,
         vehicleDescription,
         dashboardUrl,
@@ -1578,7 +1524,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
         subject: `Ready for quality check — Job Card ${jobCard.jobNumber}`,
         heading: 'A vehicle is ready for quality check',
         intro: `The work on Job Card ${jobCard.jobNumber} is done and waiting for its quality check.`,
-        facts: [['Job Card', jobCard.jobNumber], ['Customer', jobCard.customer.fullName], ['Vehicle', [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle']],
+        facts: [['Job Card', jobCard.jobNumber], ['Customer', customerNameForStaffText(jobCard.customer)], ['Vehicle', [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle']],
         next: 'Inspect the work, then mark it Completed — or send it back for rework with the reason.',
         status: { label: 'Quality check', tone: 'info' },
         ctaLabel: 'Open the Job Card',
@@ -1639,7 +1585,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
         jobCard.customer.email,
         `Your vehicle has been collected: job card ${jobCard.jobNumber}`,
         renderCustomerVehicleCheckedOutEmail({
-          customerName: jobCard.customer.fullName,
+          ...(await addressee(jobCard.customer)),
           jobNumber: jobCard.jobNumber,
           vehicleDescription,
           collectedByName: realCollectedByName,
@@ -1671,7 +1617,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
           renderVehicleCheckedOutStaffEmail({
             recipientName: recipient.fullName,
             jobNumber: jobCard.jobNumber,
-            customerName: jobCard.customer.fullName,
+            customerName: customerNameForStaffText(jobCard.customer),
             collectedByName: realCollectedByName,
             jobCardUrl,
             logoUrl: portalLogoUrl,
@@ -1807,7 +1753,7 @@ export async function reassignSupervisor(jobCardId: string, newSupervisorId: str
       departmentId: true,
       jobNumber: true,
       supervisorId: true,
-      customer: { select: { fullName: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       vehicle: { select: { make: true, model: true } },
       complaints: { orderBy: { sequenceNumber: 'asc' } },
     },
@@ -1857,7 +1803,7 @@ export async function reassignSupervisor(jobCardId: string, newSupervisorId: str
       notice: {
         subject: `Job Card ${jobCard.jobNumber} has a new supervisor`,
         heading: 'A Job Card was given to another supervisor',
-        intro: `Job Card ${jobCard.jobNumber} (${jobCard.customer.fullName}) now has another supervisor. You no longer need to approve or supervise it.`,
+        intro: `Job Card ${jobCard.jobNumber} (${customerNameForStaffText(jobCard.customer)}) now has another supervisor. You no longer need to approve or supervise it.`,
         status: { label: 'Reassigned', tone: 'neutral' },
         ctaLabel: 'Open the Job Card',
       },
@@ -1878,7 +1824,7 @@ export async function reassignSupervisor(jobCardId: string, newSupervisorId: str
     const portalUrl = portalBaseUrl();
     await whatsAppToStaff({
       to: [{ id: newSupervisorId }], key: 'staff_assigned', related: { type: 'JobCard', id: jobCardId },
-      values: { what: `Job Card ${jobCard.jobNumber}, to supervise`, details: detailsLine([['Customer', jobCard.customer.fullName], ['Vehicle', vehicleText(jobCard.vehicle)]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
+      values: { what: `Job Card ${jobCard.jobNumber}, to supervise`, details: detailsLine([['Customer', customerNameForStaffText(jobCard.customer)], ['Vehicle', vehicleText(jobCard.vehicle)]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
     });
     await sendEmail(
       supervisor.email,
@@ -1886,7 +1832,7 @@ export async function reassignSupervisor(jobCardId: string, newSupervisorId: str
       renderSupervisorJobCardAssignedEmail({
         supervisorName: supervisor.fullName,
         jobNumber: jobCard.jobNumber,
-        customerName: jobCard.customer.fullName,
+        customerName: customerNameForStaffText(jobCard.customer),
         vehicleDescription: [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
         complaints: jobCard.complaints.map((c: (typeof jobCard.complaints)[number]) => c.description),
         jobCardUrl: `${portalUrl}/workshop/job-cards/${jobCardId}`,
@@ -1944,7 +1890,7 @@ export async function assignTechnician(jobCardId: string, technicianId: string) 
     select: {
       id: true,
       jobNumber: true,
-      customer: { select: { fullName: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       supervisor: { select: { fullName: true } },
       department: { select: { name: true } },
       vehicle: { select: { make: true, model: true } },
@@ -1982,7 +1928,7 @@ export async function assignTechnician(jobCardId: string, technicianId: string) 
  * login hears it at the desk. Fail-soft: never undoes the assignment.
  */
 async function tellTechnicianOfAssignment(
-  jobCard: { id: string; jobNumber: string; customer: { fullName: string }; supervisor: { fullName: string } | null; department: { name: string } | null; vehicle: { make: string | null; model: string | null }; complaints: { description: string }[] },
+  jobCard: { id: string; jobNumber: string; customer: CustomerNameFields; supervisor: { fullName: string } | null; department: { name: string } | null; vehicle: { make: string | null; model: string | null }; complaints: { description: string }[] },
   tech: { id: string; fullName: string; email: string; hasLogin: boolean; emailVerified: boolean },
 ) {
   if (!isVerifiedStaff(tech)) return;
@@ -1991,7 +1937,7 @@ async function tellTechnicianOfAssignment(
     const portalUrl = portalBaseUrl();
     await whatsAppToStaff({
       to: [{ id: tech.id }], key: 'staff_assigned', related: { type: 'JobCard', id: jobCard.id },
-      values: { what: `Job Card ${jobCard.jobNumber}, to work on`, details: detailsLine([['Customer', jobCard.customer.fullName], ['Vehicle', vehicleText(jobCard.vehicle)], ['Supervisor', jobCard.supervisor?.fullName]]), link: `${portalUrl}/workshop/job-cards/${jobCard.id}` },
+      values: { what: `Job Card ${jobCard.jobNumber}, to work on`, details: detailsLine([['Customer', customerNameForStaffText(jobCard.customer)], ['Vehicle', vehicleText(jobCard.vehicle)], ['Supervisor', jobCard.supervisor?.fullName]]), link: `${portalUrl}/workshop/job-cards/${jobCard.id}` },
     });
     await sendEmail(
       tech.email,
@@ -1999,7 +1945,7 @@ async function tellTechnicianOfAssignment(
       renderTechnicianJobCardAssignedEmail({
         technicianName: tech.fullName,
         jobNumber: jobCard.jobNumber,
-        customerName: jobCard.customer.fullName,
+        customerName: customerNameForStaffText(jobCard.customer),
         vehicleDescription: [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
         complaints: jobCard.complaints.map((c) => c.description),
         supervisorName: jobCard.supervisor?.fullName ?? 'Supervisor',
@@ -2028,7 +1974,7 @@ async function notifySupervisorOfTechnicianResponse(params: {
     const jobCard = await prisma.jobCard.findUnique({
       where: { id: params.jobCardId },
       select: {
-        customer: { select: { fullName: true } },
+        customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
         supervisor: { select: { id: true, fullName: true, email: true, hasLogin: true, emailVerified: true } },
         department: { select: { name: true } },
       },
@@ -2046,7 +1992,7 @@ async function notifySupervisorOfTechnicianResponse(params: {
       to: [jobCard.supervisor], key: 'staff_update', related: { type: 'JobCard', id: params.jobCardId },
       values: {
         what: params.response === 'ACCEPTED' ? `Assignment accepted on Job Card ${params.jobNumber}` : `Assignment declined on Job Card ${params.jobNumber}`,
-        details: detailsLine([['Technician', technician?.fullName ?? 'Technician'], ['Customer', jobCard.customer.fullName], ['Reason', params.rejectionReason]]),
+        details: detailsLine([['Technician', technician?.fullName ?? 'Technician'], ['Customer', customerNameForStaffText(jobCard.customer)], ['Reason', params.rejectionReason]]),
         link: `${portalUrl}/workshop/job-cards/${params.jobCardId}`,
       },
     });
@@ -2059,7 +2005,7 @@ async function notifySupervisorOfTechnicianResponse(params: {
         response: params.response,
         supervisorName: jobCard.supervisor.fullName,
         jobNumber: params.jobNumber,
-        customerName: jobCard.customer.fullName,
+        customerName: customerNameForStaffText(jobCard.customer),
         technicianName: technician?.fullName ?? 'Technician',
         rejectionReason: params.rejectionReason,
         jobCardUrl: `${portalUrl}/workshop/job-cards/${params.jobCardId}`,
@@ -2961,7 +2907,7 @@ async function sendEstimateNudge(params: {
     where: { id: params.jobCardId },
     select: {
       jobNumber: true,
-      customer: { select: { fullName: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       department: { select: { name: true } },
     },
   });
@@ -2987,7 +2933,7 @@ async function sendEstimateNudge(params: {
     const portalUrl = portalBaseUrl();
     await whatsAppToStaff({
       to: [{ id: params.toUserId }], key: 'staff_update', related: { type: 'JobCard', id: params.jobCardId },
-      values: { what: `Please look at the estimate on Job Card ${jobCard.jobNumber}`, details: detailsLine([['From', fromUser?.fullName ?? 'A team member'], ['Customer', jobCard.customer.fullName], ['Note', params.note]]), link: `${portalUrl}/workshop/job-cards/${params.jobCardId}` },
+      values: { what: `Please look at the estimate on Job Card ${jobCard.jobNumber}`, details: detailsLine([['From', fromUser?.fullName ?? 'A team member'], ['Customer', customerNameForStaffText(jobCard.customer)], ['Note', params.note]]), link: `${portalUrl}/workshop/job-cards/${params.jobCardId}` },
     });
     await sendEmail(
       toUser.email,
@@ -2997,7 +2943,7 @@ async function sendEstimateNudge(params: {
         fromName: fromUser?.fullName ?? 'A team member',
         fromRole: params.fromRole,
         jobNumber: jobCard.jobNumber,
-        customerName: jobCard.customer.fullName,
+        customerName: customerNameForStaffText(jobCard.customer),
         note: params.note,
         jobCardUrl: `${portalUrl}/workshop/job-cards/${params.jobCardId}`,
         logoUrl: `${portalUrl}/images/logo/email-logo.png`,
@@ -3073,7 +3019,7 @@ export async function submitEstimateForValidation(jobCardId: string): Promise<vo
           supervisorId: true,
           branchId: true, assignedTechnicianId: true,
           department: { select: { name: true } },
-          customer: { select: { fullName: true } },
+          customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
           supervisor: { select: { fullName: true, email: true } },
         },
       },
@@ -3144,7 +3090,7 @@ export async function submitEstimateForValidation(jobCardId: string): Promise<vo
     const total = (await jobCardTotalsNow(jobCardId)).total;
     await whatsAppToStaff({
       to: [estimate.jobCard.supervisor], key: 'staff_approval', related: { type: 'JobCard', id: jobCardId },
-      values: { what: `the estimate on Job Card ${estimate.jobCard.jobNumber}, to validate`, details: detailsLine([['Customer', estimate.jobCard.customer.fullName], ['Total', nairaText(total)], ['Submitted by', submitter?.fullName]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
+      values: { what: `the estimate on Job Card ${estimate.jobCard.jobNumber}, to validate`, details: detailsLine([['Customer', customerNameForStaffText(estimate.jobCard.customer)], ['Total', nairaText(total)], ['Submitted by', submitter?.fullName]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
     });
     await sendEmail(
       estimate.jobCard.supervisor.email,
@@ -3152,7 +3098,7 @@ export async function submitEstimateForValidation(jobCardId: string): Promise<vo
       renderEstimateSubmittedEmail({
         supervisorName: estimate.jobCard.supervisor.fullName,
         jobNumber: estimate.jobCard.jobNumber,
-        customerName: estimate.jobCard.customer.fullName,
+        customerName: customerNameForStaffText(estimate.jobCard.customer),
         submittedByName: submitter?.fullName ?? 'A team member',
         totalAmount: `₦${total.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
         jobCardUrl: `${portalUrl}/workshop/job-cards/${jobCardId}`,
@@ -3227,7 +3173,7 @@ export async function approveEstimate(jobCardId: string): Promise<void> {
           supervisorId: true,
           branchId: true,
           jobNumber: true,
-          customer: { select: { fullName: true } },
+          customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
           branch: { select: { name: true, businessUnit: { select: { organisation: { select: { name: true } } } } } },
         },
       },
@@ -3275,7 +3221,7 @@ export async function approveEstimate(jobCardId: string): Promise<void> {
     const branchName = estimate.jobCard.branch.name;
     await whatsAppToStaff({
       to: managers.supervisors, key: 'staff_approval', related: { type: 'JobCard', id: jobCardId },
-      values: { what: `the estimate on Job Card ${estimate.jobCard.jobNumber}, for final approval`, details: detailsLine([['Customer', estimate.jobCard.customer.fullName], ['Total', nairaText(total)], ['Validated by', approver?.fullName]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
+      values: { what: `the estimate on Job Card ${estimate.jobCard.jobNumber}, for final approval`, details: detailsLine([['Customer', customerNameForStaffText(estimate.jobCard.customer)], ['Total', nairaText(total)], ['Validated by', approver?.fullName]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
     });
     for (const manager of managers.supervisors) {
       await sendEmail(
@@ -3284,7 +3230,7 @@ export async function approveEstimate(jobCardId: string): Promise<void> {
         renderEstimateReadyForManagerEmail({
           managerName: manager.fullName,
           jobNumber: estimate.jobCard.jobNumber,
-          customerName: estimate.jobCard.customer.fullName,
+          customerName: customerNameForStaffText(estimate.jobCard.customer),
           approvedByName: approver?.fullName ?? 'The supervisor',
           totalAmount: `₦${total.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
           jobCardUrl: `${portalUrl}/workshop/job-cards/${jobCardId}`,
@@ -3327,7 +3273,7 @@ export async function approveEstimateAsManager(jobCardId: string, approveDiscoun
           branchId: true,
           jobNumber: true,
           createdBy: { select: { fullName: true, email: true } },
-          customer: { select: { fullName: true } },
+          customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
           branch: { select: { name: true, businessUnit: { select: { organisation: { select: { name: true, ...BILLING_SETTINGS_SELECT } } } } } },
         },
       },
@@ -3399,7 +3345,7 @@ export async function approveEstimateAsManager(jobCardId: string, approveDiscoun
     const portalUrl = portalBaseUrl();
     await whatsAppToStaff({
       to: [estimate.jobCard.createdBy], key: 'staff_update', related: { type: 'JobCard', id: jobCardId },
-      values: { what: `The estimate on Job Card ${estimate.jobCard.jobNumber} is approved and ready to send to the customer`, details: detailsLine([['Customer', estimate.jobCard.customer.fullName], ['Total', nairaText(total)], ['Approved by', manager?.fullName ?? 'The manager']]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
+      values: { what: `The estimate on Job Card ${estimate.jobCard.jobNumber} is approved and ready to send to the customer`, details: detailsLine([['Customer', customerNameForStaffText(estimate.jobCard.customer)], ['Total', nairaText(total)], ['Approved by', manager?.fullName ?? 'The manager']]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
     });
     await sendEmail(
       estimate.jobCard.createdBy.email,
@@ -3407,7 +3353,7 @@ export async function approveEstimateAsManager(jobCardId: string, approveDiscoun
       renderEstimateReadyForCustomerNotificationEmail({
         recipientName: estimate.jobCard.createdBy.fullName,
         jobNumber: estimate.jobCard.jobNumber,
-        customerName: estimate.jobCard.customer.fullName,
+        customerName: customerNameForStaffText(estimate.jobCard.customer),
         approvedByManagerName: manager?.fullName ?? 'The manager',
         totalAmount: `₦${total.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
         jobCardUrl: `${portalUrl}/workshop/job-cards/${jobCardId}`,
@@ -3487,8 +3433,8 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
           branchId: true,
           customerId: true,
           jobNumber: true,
-          vehicle: { select: { make: true, model: true, plateNumber: true, chassisNumber: true } },
-          customer: { select: { fullName: true, email: true, phone: true, altPhone: true, address: true, customerType: true } },
+          vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true, chassisNumber: true } },
+          customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, phone: true, altPhone: true, address: true, customerType: true } },
           branch: { select: { id: true, name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, ...BILLING_SETTINGS_SELECT } } } } } },
         },
       },
@@ -3506,6 +3452,7 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
   if (user.id !== estimate.jobCard.createdById && !isMasterAdmin) {
     return refuse('workshop.customer.notify', 'notifyCustomerOfApprovedEstimate', 'Only whoever created this Job Card can notify the customer.');
   }
+  await assertMayContactCustomer(estimate.jobCard.customer);
   if (estimate.customerNotifiedAt) {
     throw new WorkshopActionError('The customer has already been notified about this estimate.');
   }
@@ -3575,12 +3522,12 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
     });
     await sendEmail(
       estimate.jobCard.customer.email,
-      `Your estimate is ready: job card ${estimate.jobCard.jobNumber}, ${[vehicleDescription, estimate.jobCard.vehicle.plateNumber ? `(${estimate.jobCard.vehicle.plateNumber})` : ''].filter(Boolean).join(' ')}`,
+      `Your estimate is ready: job card ${estimate.jobCard.jobNumber}, ${[vehicleDescription, (estimate.jobCard.vehicle.plateNumber ?? estimate.jobCard.vehicle.workshopNumber) ? `(${estimate.jobCard.vehicle.plateNumber ?? estimate.jobCard.vehicle.workshopNumber})` : ''].filter(Boolean).join(' ')}`,
       renderCustomerEstimateApprovedEmail({
-        customerName: estimate.jobCard.customer.fullName,
+        ...(await addressee(estimate.jobCard.customer)),
         jobNumber: estimate.jobCard.jobNumber,
         vehicleDescription,
-        plateNumber: estimate.jobCard.vehicle.plateNumber,
+        plateNumber: estimate.jobCard.vehicle.plateNumber ?? estimate.jobCard.vehicle.workshopNumber,
         lineItems: rawLineItems.map((li) => ({
           description: li.description,
           quantity: lineQuantity(li),
@@ -3723,7 +3670,7 @@ export async function recordPayment(
       supervisorId: true,
       assignedTechnicianId: true,
       workStartedAt: true,
-      customer: { select: { fullName: true, email: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
       department: { select: { name: true } },
       estimate: { select: ESTIMATE_TOTALS_SELECT },
       ...JOB_CARD_BILLING_SELECT,
@@ -3918,7 +3865,7 @@ export async function recordPayment(
         renderPaymentRecordedUpdateEmail({
           recipientName: recipient.fullName,
           jobNumber: jobCard.jobNumber,
-          customerName: jobCard.customer.fullName,
+          customerName: customerNameForStaffText(jobCard.customer),
           amountReceived: formatNaira(roundedAmount),
           totalPaidSoFar: formatNaira(newTotal),
           totalEstimate: formatNaira(settled.totalNow),
@@ -3961,7 +3908,7 @@ export async function recordPayment(
       if (!justCompletedFull) {
         await whatsAppToStaff({
           to: recipients, key: 'staff_update', related: { type: 'JobCard', id: jobCardId },
-          values: { what: `Deposit paid, work can start on Job Card ${jobCard.jobNumber}`, details: detailsLine([['Customer', jobCard.customer.fullName], ['Paid so far', formatNaira(newTotal)], ['Estimate', formatNaira(settled.totalNow)]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
+          values: { what: `Deposit paid, work can start on Job Card ${jobCard.jobNumber}`, details: detailsLine([['Customer', customerNameForStaffText(jobCard.customer)], ['Paid so far', formatNaira(newTotal)], ['Estimate', formatNaira(settled.totalNow)]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
         });
       }
       for (const recipient of recipients) {
@@ -3972,7 +3919,7 @@ export async function recordPayment(
             renderPaymentCompletedInFullEmail({
               recipientName: recipient.fullName,
               jobNumber: jobCard.jobNumber,
-              customerName: jobCard.customer.fullName,
+              customerName: customerNameForStaffText(jobCard.customer),
               totalPaid: formatNaira(newTotal),
               jobCardUrl: `${portalUrl}/workshop/job-cards/${jobCardId}`,
               logoUrl: `${portalUrl}/images/logo/email-logo.png`,
@@ -3988,7 +3935,7 @@ export async function recordPayment(
             renderPaymentRequirementMetEmail({
               recipientName: recipient.fullName,
               jobNumber: jobCard.jobNumber,
-              customerName: jobCard.customer.fullName,
+              customerName: customerNameForStaffText(jobCard.customer),
               totalPaidSoFar: formatNaira(newTotal),
               totalEstimate: formatNaira(settled.totalNow),
               jobCardUrl: `${portalUrl}/workshop/job-cards/${jobCardId}`,
@@ -4022,7 +3969,7 @@ export async function recordPayment(
       jobCard.customer.email,
       `Payment received: job card ${jobCard.jobNumber}`,
       renderCustomerPaymentReceivedEmail({
-        customerName: jobCard.customer.fullName,
+        ...(await addressee(jobCard.customer)),
         jobNumber: jobCard.jobNumber,
         receiptNumber: settled.receiptNumber,
         amountReceived: formatNaira(roundedAmount),
@@ -4120,7 +4067,7 @@ export async function requestJobCardCancellation(jobCardId: string, reason: stri
       jobNumber: true,
       createdById: true,
       supervisorId: true,
-      customer: { select: { fullName: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       department: { select: { name: true } },
     },
   });
@@ -4163,7 +4110,7 @@ export async function requestJobCardCancellation(jobCardId: string, reason: stri
     const managers = await listEligibleManagersForBranch(jobCard.branchId);
     await whatsAppToStaff({
       to: managers.supervisors, key: 'staff_approval', related: { type: 'JobCard', id: jobCardId },
-      values: { what: `a request to cancel Job Card ${jobCard.jobNumber}`, details: detailsLine([['Customer', jobCard.customer.fullName], ['Requested by', requester?.fullName], ['Reason', trimmedReason]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
+      values: { what: `a request to cancel Job Card ${jobCard.jobNumber}`, details: detailsLine([['Customer', customerNameForStaffText(jobCard.customer)], ['Requested by', requester?.fullName], ['Reason', trimmedReason]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
     });
     for (const manager of managers.supervisors) {
       await sendEmail(
@@ -4172,7 +4119,7 @@ export async function requestJobCardCancellation(jobCardId: string, reason: stri
         renderCancellationRequestedEmail({
           managerName: manager.fullName,
           jobNumber: jobCard.jobNumber,
-          customerName: jobCard.customer.fullName,
+          customerName: customerNameForStaffText(jobCard.customer),
           requestedByName: requester?.fullName ?? 'A team member',
           reason: trimmedReason,
           jobCardUrl: `${portalUrl}/workshop/job-cards/${jobCardId}`,
@@ -4208,8 +4155,8 @@ export async function approveCancellationRequest(requestId: string, decisionNote
           supervisorId: true,
           assignedTechnicianId: true,
           customerId: true,
-          customer: { select: { fullName: true, email: true } },
-          vehicle: { select: { make: true, model: true, plateNumber: true } },
+          customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
+          vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
           department: { select: { name: true } },
         },
       },
@@ -4297,7 +4244,7 @@ export async function approveCancellationRequest(requestId: string, decisionNote
         renderJobCardCancelledStaffEmail({
           recipientName: recipient.fullName,
           jobNumber: request.jobCard.jobNumber,
-          customerName: request.jobCard.customer.fullName,
+          customerName: customerNameForStaffText(request.jobCard.customer),
           approvedByName: approver?.fullName ?? 'The manager',
           reason: request.reason,
           jobCardUrl: `${portalUrl}/workshop/job-cards/${request.jobCardId}`,
@@ -4320,7 +4267,7 @@ export async function approveCancellationRequest(requestId: string, decisionNote
       request.jobCard.customer.email,
       `Your job card ${request.jobCard.jobNumber} has been cancelled`,
       renderCustomerJobCardCancelledEmail({
-        customerName: request.jobCard.customer.fullName,
+        ...(await addressee(request.jobCard.customer)),
         jobNumber: request.jobCard.jobNumber,
         vehicleDescription: [request.jobCard.vehicle.make, request.jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
         dashboardUrl: `${customerLinks(websiteUrl).jobCard(request.jobCardId)}`,
@@ -4349,7 +4296,7 @@ export async function declineCancellationRequest(requestId: string, decisionNote
         select: {
           branchId: true,
           jobNumber: true,
-          customer: { select: { fullName: true } },
+          customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
           department: { select: { name: true } },
         },
       },
@@ -4391,7 +4338,7 @@ export async function declineCancellationRequest(requestId: string, decisionNote
     const portalUrl = portalBaseUrl();
     await whatsAppToStaff({
       to: [{ id: request.requestedById }], key: 'staff_update', related: { type: 'JobCard', id: request.jobCardId },
-      values: { what: `Your request to cancel Job Card ${request.jobCard.jobNumber} was declined`, details: detailsLine([['Customer', request.jobCard.customer.fullName], ['By', decliner?.fullName ?? 'The manager'], ['Note', decisionNotes?.trim()]]), link: `${portalUrl}/workshop/job-cards/${request.jobCardId}` },
+      values: { what: `Your request to cancel Job Card ${request.jobCard.jobNumber} was declined`, details: detailsLine([['Customer', customerNameForStaffText(request.jobCard.customer)], ['By', decliner?.fullName ?? 'The manager'], ['Note', decisionNotes?.trim()]]), link: `${portalUrl}/workshop/job-cards/${request.jobCardId}` },
     });
     await sendEmail(
       requester.email,
@@ -4399,7 +4346,7 @@ export async function declineCancellationRequest(requestId: string, decisionNote
       renderCancellationDeclinedEmail({
         recipientName: requester.fullName,
         jobNumber: request.jobCard.jobNumber,
-        customerName: request.jobCard.customer.fullName,
+        customerName: customerNameForStaffText(request.jobCard.customer),
         declinedByName: decliner?.fullName ?? 'The manager',
         decisionNotes,
         jobCardUrl: `${portalUrl}/workshop/job-cards/${request.jobCardId}`,
@@ -4437,7 +4384,7 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
       jobNumber: true,
       createdById: true,
       supervisorId: true,
-      customer: { select: { fullName: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
       department: { select: { name: true } },
       estimate: { select: ESTIMATE_TOTALS_SELECT },
       ...JOB_CARD_BILLING_SELECT,
@@ -4502,7 +4449,7 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
     const managers = await listEligibleManagersForBranch(jobCard.branchId);
     await whatsAppToStaff({
       to: managers.supervisors, key: 'staff_approval', related: { type: 'JobCard', id: jobCardId },
-      values: { what: `a request to close Job Card ${jobCard.jobNumber}`, details: detailsLine([['Customer', jobCard.customer.fullName], ['Requested by', requester?.fullName]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
+      values: { what: `a request to close Job Card ${jobCard.jobNumber}`, details: detailsLine([['Customer', customerNameForStaffText(jobCard.customer)], ['Requested by', requester?.fullName]]), link: `${portalUrl}/workshop/job-cards/${jobCardId}` },
     });
     for (const manager of managers.supervisors) {
       await sendEmail(
@@ -4511,7 +4458,7 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
         renderCloseRequestedEmail({
           managerName: manager.fullName,
           jobNumber: jobCard.jobNumber,
-          customerName: jobCard.customer.fullName,
+          customerName: customerNameForStaffText(jobCard.customer),
           requestedByName: requester?.fullName ?? 'A team member',
           jobCardUrl: `${portalUrl}/workshop/job-cards/${jobCardId}`,
           logoUrl: `${portalUrl}/images/logo/email-logo.png`,
@@ -4549,8 +4496,8 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
           supervisorId: true,
           assignedTechnicianId: true,
           customerId: true,
-          customer: { select: { fullName: true, email: true } },
-          vehicle: { select: { make: true, model: true, plateNumber: true } },
+          customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
+          vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
           department: { select: { name: true } },
         },
       },
@@ -4644,7 +4591,7 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
         request.jobCard.customer.email,
         `Your job card ${request.jobCard.jobNumber} is closed`,
         renderCustomerJobCardClosedEmail({
-          customerName: request.jobCard.customer.fullName,
+          ...(await addressee(request.jobCard.customer)),
           jobNumber: request.jobCard.jobNumber,
           vehicleDescription,
           dashboardUrl: `${websiteUrl}/customer-portal/dashboard`,
@@ -4674,7 +4621,7 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
         renderJobCardClosedStaffEmail({
           recipientName: recipient.fullName,
           jobNumber: request.jobCard.jobNumber,
-          customerName: request.jobCard.customer.fullName,
+          customerName: customerNameForStaffText(request.jobCard.customer),
           closedByName: approver?.fullName ?? 'The manager',
           jobCardUrl: `${portalUrl}/workshop/job-cards/${request.jobCardId}`,
           logoUrl: `${portalUrl}/images/logo/email-logo.png`,
@@ -4704,7 +4651,7 @@ export async function declineCloseRequest(requestId: string, decisionNotes?: str
         select: {
           branchId: true,
           jobNumber: true,
-          customer: { select: { fullName: true } },
+          customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
           department: { select: { name: true } },
         },
       },
@@ -4746,7 +4693,7 @@ export async function declineCloseRequest(requestId: string, decisionNotes?: str
     const portalUrl = portalBaseUrl();
     await whatsAppToStaff({
       to: [{ id: request.requestedById }], key: 'staff_update', related: { type: 'JobCard', id: request.jobCardId },
-      values: { what: `Your request to close Job Card ${request.jobCard.jobNumber} was declined`, details: detailsLine([['Customer', request.jobCard.customer.fullName], ['By', decliner?.fullName ?? 'The manager'], ['Note', decisionNotes?.trim()]]), link: `${portalUrl}/workshop/job-cards/${request.jobCardId}` },
+      values: { what: `Your request to close Job Card ${request.jobCard.jobNumber} was declined`, details: detailsLine([['Customer', customerNameForStaffText(request.jobCard.customer)], ['By', decliner?.fullName ?? 'The manager'], ['Note', decisionNotes?.trim()]]), link: `${portalUrl}/workshop/job-cards/${request.jobCardId}` },
     });
     await sendEmail(
       requester.email,
@@ -4754,7 +4701,7 @@ export async function declineCloseRequest(requestId: string, decisionNotes?: str
       renderCloseRequestDeclinedEmail({
         recipientName: requester.fullName,
         jobNumber: request.jobCard.jobNumber,
-        customerName: request.jobCard.customer.fullName,
+        customerName: customerNameForStaffText(request.jobCard.customer),
         declinedByName: decliner?.fullName ?? 'The manager',
         decisionNotes,
         jobCardUrl: `${portalUrl}/workshop/job-cards/${request.jobCardId}`,
@@ -4823,6 +4770,7 @@ export async function getWorkshopCustodySummary(search?: string): Promise<{
   readyForCollection: WorkshopCustodyEntry[];
   inService: WorkshopCustodyEntry[];
 }> {
+  const reveal = await canRevealPrivate();
   await requireUser();
   const trimmedSearch = search?.trim();
   const jobCards = await prisma.jobCard.findMany({
@@ -4848,8 +4796,8 @@ export async function getWorkshopCustodySummary(search?: string): Promise<{
       isService: true,
       status: true,
       readyForCollectionAt: true,
-      customer: { select: { id: true, fullName: true, phone: true, altPhone: true, customerType: true } },
-      vehicle: { select: { id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
+      customer: { select: { title: true, isPrivate: true, privateNumber: true, id: true, fullName: true, phone: true, altPhone: true, customerType: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
       estimate: { select: { customerNotifiedAt: true } },
       // All requests: gives both the latest approval (cancelled entries) and any
       // pending request (awaiting-approval entries) from one query.
@@ -4879,8 +4827,8 @@ export async function getWorkshopCustodySummary(search?: string): Promise<{
     isService: boolean;
     status: string;
     readyForCollectionAt: Date | null;
-    customer: { id: string; fullName: string; phone: string | null; altPhone: string | null; customerType: string };
-    vehicle: { id: string; make: string | null; model: string | null; plateNumber: string | null; vehicleType: string | null };
+    customer: { id: string; fullName: string; title: string | null; isPrivate: boolean; privateNumber: number | null; phone: string | null; altPhone: string | null; customerType: string };
+    vehicle: { id: string; make: string | null; model: string | null; plateNumber: string | null; workshopNumber?: string | null; vehicleType: string | null };
     estimate: { customerNotifiedAt: Date | null } | null;
     cancellationRequests: { id: string; status: string; reason: string; decidedAt: Date | null; requestedBy: { fullName: string } }[];
   }>) {
@@ -4892,11 +4840,11 @@ export async function getWorkshopCustodySummary(search?: string): Promise<{
       jobNumber: jc.jobNumber,
       isService: jc.isService,
       customerId: jc.customer.id,
-      customerName: jc.customer.fullName,
+      customerName: customerName(jc.customer, reveal),
       vehicleDescription,
       status: jc.status,
       // For "Send on WhatsApp" beside the emailed reminders (no usable phone, no button).
-      whatsApp: { phone: jc.customer.phone, altPhone: jc.customer.altPhone, organisation: String(jc.customer.customerType) === 'ORGANIZATION', plateNumber: jc.vehicle.plateNumber, make: jc.vehicle.make, model: jc.vehicle.model },
+      whatsApp: jc.customer.isPrivate && !reveal ? undefined : { phone: jc.customer.phone, altPhone: jc.customer.altPhone, organisation: String(jc.customer.customerType) === 'ORGANIZATION', plateNumber: jc.vehicle.plateNumber ?? jc.vehicle.workshopNumber ?? null, make: jc.vehicle.make, model: jc.vehicle.model },
     };
 
     if (jc.status === JobCardStatus.AWAITING_CUSTOMER_APPROVAL && jc.estimate?.customerNotifiedAt) {
@@ -5009,14 +4957,15 @@ export async function getWorkshopCustodySummary(search?: string): Promise<{
 export async function sendApprovalReminder(jobCardId: string): Promise<void> {
   await authorizeOnJobCard('workshop.customer.notify', jobCardId, 'sendApprovalReminder');
   const user = await requireUser();
+  await assertMayContactJobCard(jobCardId);
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
     select: {
       status: true,
       jobNumber: true,
       customerId: true,
-      customer: { select: { fullName: true, email: true, customerType: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, customerType: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       estimate: {
         select: {
           id: true,
@@ -5076,7 +5025,7 @@ export async function sendApprovalReminder(jobCardId: string): Promise<void> {
     jobCard.customer.email,
     `Reminder: your estimate is waiting: job card ${jobCard.jobNumber}`,
     renderCustomerApprovalReminderEmail({
-      customerName: jobCard.customer.fullName,
+      ...(await addressee(jobCard.customer)),
       jobNumber: jobCard.jobNumber,
       vehicleDescription: [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
       totalEstimate: formatNaira(total),
@@ -5144,8 +5093,8 @@ export async function notifyOverdueCancelledVehicle(jobCardId: string, notes?: s
       branchId: true,
       jobNumber: true,
       customerId: true,
-      customer: { select: { fullName: true, email: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       cancellationRequests: {
         where: { status: 'APPROVED' },
         orderBy: { decidedAt: 'desc' },
@@ -5162,6 +5111,7 @@ export async function notifyOverdueCancelledVehicle(jobCardId: string, notes?: s
     throw new WorkshopActionError('No cancellation record found for this Job Card.');
   }
   const user = await requireEligibleManager(jobCard.branchId, 'workshop.close.approve');
+  await assertMayContactCustomer(jobCard.customer);
   // Staged reminders (lib/custody-reminders): refused until due.
   const priorSends = await prisma.auditLog.findMany({ where: { entityId: jobCardId, action: 'collection.overdue_notice_sent' }, select: { createdAt: true } });
   const reminderState = custodyReminderState('CANCELLED_COLLECTION', anchor, priorSends.map((r: { createdAt: Date }) => r.createdAt));
@@ -5193,7 +5143,7 @@ export async function notifyOverdueCancelledVehicle(jobCardId: string, notes?: s
     jobCard.customer.email,
     `Please collect your vehicle: job card ${jobCard.jobNumber}`,
     renderCustomerCollectionOverdueEmail({
-      customerName: jobCard.customer.fullName,
+      ...(await addressee(jobCard.customer)),
       jobNumber: jobCard.jobNumber,
       vehicleDescription: [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
       daysSinceCancellationLabel: pluralize(daysElapsed, 'working day'),
@@ -5213,6 +5163,7 @@ export async function sendReadyForCollectionReminder(jobCardId: string): Promise
   const user = await requireUser();
   // Telling the customer is front-desk work, on a Job Card within reach.
   await authorizeOnJobCard('workshop.customer.notify', jobCardId, 'sendReadyForCollectionReminder');
+  await assertMayContactJobCard(jobCardId);
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
     select: {
@@ -5220,8 +5171,8 @@ export async function sendReadyForCollectionReminder(jobCardId: string): Promise
       jobNumber: true,
       readyForCollectionAt: true,
       customerId: true,
-      customer: { select: { fullName: true, email: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
     },
   });
   if (!jobCard || jobCard.status !== JobCardStatus.READY_FOR_COLLECTION || !jobCard.readyForCollectionAt) {
@@ -5259,7 +5210,7 @@ export async function sendReadyForCollectionReminder(jobCardId: string): Promise
     jobCard.customer.email,
     `Reminder: your vehicle is ready for collection: job card ${jobCard.jobNumber}`,
     renderCustomerReadyForCollectionEmail({
-      customerName: jobCard.customer.fullName,
+      ...(await addressee(jobCard.customer)),
       jobNumber: jobCard.jobNumber,
       vehicleDescription: [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
       dueDate: dueDate.toLocaleDateString('en-NG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Africa/Lagos' }),
@@ -5296,11 +5247,11 @@ export async function getJobCard(id: string) {
   if (!allowed) return null;
   // Cut where it is read: no prices, payments or refunds without the money permission, no phone, email or address without the contact one.
   const [money, contact] = await Promise.all([allows('workshop.job_card.money'), allows('workshop.customer.contact')]);
-  return {
+  return presentPrivate({
     ...rec,
     customer: contact ? rec.customer : withoutContact(rec.customer),
     estimate: money ? rec.estimate : withoutEstimatePrices(rec.estimate),
     payments: money ? rec.payments : [],
     refunds: money ? rec.refunds : [],
-  };
+  });
 }

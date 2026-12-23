@@ -1,5 +1,8 @@
 'use server';
 
+import { assertMayContactCustomer } from '@/lib/private-customers';
+import { addressee } from '@/lib/addressee';
+import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { revalidatePath } from 'next/cache';
 import { prisma, answerEstimateRevision, RevisionAnswerRefused, type Prisma } from '@ejo/database';
 import { APPROVAL_LINK_MS, approvalLinkUrl, newApprovalToken } from '@ejo/utils/approval-link';
@@ -44,8 +47,8 @@ async function jobFor(jobCardId: string) {
     select: {
       id: true, jobNumber: true, status: true, branchId: true, createdById: true, supervisorId: true, assignedTechnicianId: true, customerId: true,
       invoice: { select: { id: true } },
-      customer: { select: { fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true } },
+      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
+      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       branch: { select: { name: true, businessUnit: { select: { organisationId: true } } } },
       estimate: { select: { id: true, status: true, customerApprovedAt: true, version: true, revisions: { select: { id: true, status: true, number: true } } } },
     },
@@ -374,6 +377,7 @@ export async function sendEstimateRevisionToCustomer(revisionId: string): Promis
   await refuseDuringAssist('sendEstimateRevisionToCustomer');
   const { rev, job } = await revisionWithJob(revisionId);
   const user = await revisionDesk(job, 'sendEstimateRevisionToCustomer');
+  await assertMayContactCustomer(job.customerId);
   if (rev.status !== 'MD_APPROVED') throw new RevisionError(rev.status === 'SUBMITTED' ? 'The MD approves the extra work before the customer sees it.' : 'This revision is not waiting for the customer.');
   const { token, tokenHash } = newApprovalToken();
   const now = new Date();
@@ -398,8 +402,8 @@ export async function sendEstimateRevisionToCustomer(revisionId: string): Promis
   if (job.customer.email) {
     try {
       const m = renderCustomerEstimateRevisionEmail({
-        customerName: job.customer.fullName, organisation, companyName: workshop.name, jobNumber: job.jobNumber,
-        vehicleDescription: [job.vehicle.make, job.vehicle.model].filter(Boolean).join(' ') || 'your vehicle', plateNumber: job.vehicle.plateNumber,
+        ...(await addressee(job.customer)), organisation, companyName: workshop.name, jobNumber: job.jobNumber,
+        vehicleDescription: [job.vehicle.make, job.vehicle.model].filter(Boolean).join(' ') || 'your vehicle', plateNumber: job.vehicle.plateNumber ?? job.vehicle.workshopNumber,
         reason: rev.reason, added: nairaText(change.added), removed: change.removed ? nairaText(change.removed) : null,
         removals: change.removals.map((r) => ({ description: r.description, amount: nairaText(r.amount) })),
         branchName: job.branch.name,
@@ -413,7 +417,7 @@ export async function sendEstimateRevisionToCustomer(revisionId: string): Promis
     }
   }
   const whatsAppUrl = customerWhatsAppUrl(job.customer, revisionMessage({
-    customerName: job.customer.fullName, organisation, vehicle: job.vehicle, jobNumber: job.jobNumber,
+    ...(await addressee(job.customer)), organisation, vehicle: job.vehicle, jobNumber: job.jobNumber,
     reason: rev.reason, added: change.added, removed: change.removed, removals: change.removals, approvalUrl: url, workshop: { name: workshop.name, phone: workshop.phone },
   }));
   await writeAuditLog({ userId: user.id, action: 'estimate.revision_sent', entityType: 'JobCard', entityId: job.id, metadata: { revision: rev.number, emailed, whatsApp: Boolean(whatsAppUrl), expiresAt: expiresAt.toISOString() } });
@@ -456,7 +460,7 @@ export async function recordEstimateRevisionAnswer(revisionId: string, answer: '
     notice: {
       subject: `Customer ${answer === 'approve' ? 'approved' : 'declined'} the extra work: Job Card ${job.jobNumber}`,
       heading: answer === 'approve' ? 'The customer approved the extra work' : 'The customer declined the extra work',
-      intro: `${job.customer.fullName} ${answer === 'approve' ? 'approved' : 'declined'} ${revisionName(rev.number)} on Job Card ${job.jobNumber} (${via === 'WHATSAPP' ? 'on WhatsApp' : 'by phone'}).`,
+      intro: `${customerNameForStaffText(job.customer)} ${answer === 'approve' ? 'approved' : 'declined'} ${revisionName(rev.number)} on Job Card ${job.jobNumber} (${via === 'WHATSAPP' ? 'on WhatsApp' : 'by phone'}).`,
       facts: [['Job Card', job.jobNumber], ['Spoke with', who]],
       next: answer === 'approve' ? 'The new lines are on the estimate: the work can go ahead.' : 'Do only the work already approved.',
       status: answer === 'approve' ? { label: 'Approved', tone: 'success' } : { label: 'Declined', tone: 'warning' },

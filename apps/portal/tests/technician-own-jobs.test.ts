@@ -96,8 +96,8 @@ test('a technician finds only the vehicles and customers on their jobs (lists, v
   assert.match(read('app/(app)/workshop/job-cards/page.tsx'), /\{canCreateJobCard \? \(/);
   assert.match(read('lib/actions/vehicle-passport.ts'), /const onMine = await onMyJobsOnly\(\);[\s\S]{0,250}customerVehicle\.count\(\{ where: \{ id: vehicle\.id, \.\.\.onMine \} \}\)\)\) return null;/);
   const search = read('lib/actions/search.ts');
-  assert.match(search, /find\(access !== 'none' && \{ customer: mineOrg, \.\.\.\(access === 'own-jobs' \? \(onMine \?\? \{\}\) : \{\}\) \}, \{ text: \['make', 'model'\]/);
-  assert.match(search, /find\(canCustomers && mineOrg && \{ \.\.\.mineOrg, \.\.\.\(onMine && !allowed\('crm\.view'\) \? onMine : \{\}\) \}/);
+  assert.match(search, /find\(access !== 'none' && \{ customer: mineOrg, \.\.\.\(hidePrivate \? \{ isPrivate: false \} : \{\}\), \.\.\.\(access === 'own-jobs' \? \(onMine \?\? \{\}\) : \{\}\) \}, \{ text: \['make', 'model'\]/);
+  assert.match(search, /find\(canCustomers && mineOrg && { \.\.\.mineOrg, \.\.\.\(hidePrivate \? \{ isPrivate: false \} : \{\}\), \.\.\.\(onMine && !allowed\('crm\.view'\) \? onMine : \{\}\) \}/);
 });
 
 

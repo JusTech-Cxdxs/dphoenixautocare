@@ -1,5 +1,8 @@
 import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { allows } from '@/lib/authz/server';
+import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { canRevealPrivate } from '@/lib/private-customers';
+import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
 import { getVehicleGateExit, getVehicleExitHistory } from '@/lib/actions/security';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -13,11 +16,12 @@ import { BackLink, PageTitle } from '@/components/ui';
 export default async function VehicleExitPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ status?: string }> }) {
   const refused = await layoutGuardAny(['security.view'], '/security/vehicles');
   if (refused) return refused;
+  const reveal = await canRevealPrivate();
   const { id } = await params;
   const { status } = await searchParams;
   const [x, history] = await Promise.all([getVehicleGateExit(id), getVehicleExitHistory(id)]);
   if (!x) notFound();
-  const rec = x.jobCard ? { number: x.jobCard.jobNumber, href: `/workshop/job-cards/${x.jobCardId}`, released: x.jobCard.checkedOutAt, customer: x.jobCard.customer.fullName } : x.vehicleService ? { number: x.vehicleService.serviceNumber, href: `/workshop/vehicle-service/${x.vehicleServiceId}`, released: x.vehicleService.collectedAt, customer: x.vehicleService.customer.fullName } : null;
+  const rec = x.jobCard ? { number: x.jobCard.jobNumber, href: `/workshop/job-cards/${x.jobCardId}`, released: x.jobCard.checkedOutAt, customer: customerName(x.jobCard.customer, reveal) } : x.vehicleService ? { number: x.vehicleService.serviceNumber, href: `/workshop/vehicle-service/${x.vehicleServiceId}`, released: x.vehicleService.collectedAt, customer: customerName(x.vehicleService.customer, reveal) } : null;
   const Row = ({ k, val }: { k: string; val: string | null | undefined }) => <div className="flex justify-between gap-3 py-1.5 text-sm"><dt className="text-[var(--ejo-text-muted)]">{k}</dt><dd className="text-right font-medium text-[var(--ejo-text)]">{val || '—'}</dd></div>;
   return (
     <div className="p-4 sm:p-8">
@@ -33,7 +37,7 @@ export default async function VehicleExitPage({ params, searchParams }: { params
       {status === 'vehicle_out' ? <div className="mb-6 max-w-2xl"><FormFeedbackBanner kind="success" message="Exit recorded — print the gate pass (Customer copy for the collector, Organisation copy for the gate file)." /></div> : null}
       <dl className="mb-6 max-w-2xl rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6">
         <Row k="Vehicle" val={[x.vehicle.make, x.vehicle.model].filter(Boolean).join(' ') || 'Vehicle'} />
-        <Row k="Plate" val={x.vehicle.plateNumber} />
+        <Row k="Plate" val={vehicleTag(x.vehicle, reveal)} />
         <Row k="VIN" val={x.vehicle.chassisNumber} />
         <Row k="Record" val={rec?.number} />
         <Row k="Customer" val={rec?.customer} />

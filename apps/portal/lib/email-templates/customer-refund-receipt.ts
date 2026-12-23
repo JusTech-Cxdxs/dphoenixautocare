@@ -2,6 +2,8 @@ import { renderEmailLayout, html, greeting, para, details, highlight } from './l
 
 export type CustomerRefundReceiptEmailOptions = {
   customerName: string;
+  customerTitle?: string | null;
+  customerOrganisation?: boolean;
   referenceNumber: string;
   /** "Job Card" or "Vehicle Service" */
   recordLabel: string;
@@ -21,7 +23,7 @@ export type CustomerRefundReceiptEmailOptions = {
 /** The customer's receipt for each refund payment. */
 export function renderCustomerRefundReceiptEmail(o: CustomerRefundReceiptEmailOptions): string {
   const bodyHtml = html`
-    ${greeting(o.customerName)}
+    ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`We have refunded ${o.amount} relating to ${o.recordLabel} ${o.recordNumber} for your ${o.vehicleDescription}. Please keep this email as your receipt.`)}
     ${highlight('Amount refunded', o.amount, o.remaining ? `Still to be refunded: ${o.remaining}` : 'Your refund is complete.', 'success')}
     ${details([
