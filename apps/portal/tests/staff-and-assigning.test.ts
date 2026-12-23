@@ -180,7 +180,7 @@ test('every staff-record action checks staff.records.manage, and touches records
   const create = fn(src, 'createStaff');
   assert.match(create, /mode === 'records'\) input = \{ \.\.\.input, companyEmail: undefined, branchId: p\.branchId \?\? undefined, giveLogin: Boolean\(\(input\.email \?\? ''\)\.trim\(\)\), showLink: false \}/);
   assert.match(create, /by: mode === 'records' \? 'front-desk' : 'md'/);
-  assert.match(create, /if \(mode === 'records' && giveLogin && !role\) role = await workshopStaffRole/);
+  assert.match(create, /if \(mode === 'records' && giveLogin && !roles\.length\) \{\s*const tech = await workshopStaffRole/);
   // The MD's own ways in still need admin.users.manage.
   assert.match(fn(src, 'createStaffMember'), /authorize\('admin\.users\.manage'/);
   assert.match(fn(src, 'giveStaffLogin'), /authorize\('admin\.users\.manage'/);

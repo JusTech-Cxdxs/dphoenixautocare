@@ -9,6 +9,7 @@ import { authorizeAsSignedIn, getSignedInPrincipal, inMyOrganisation, refuseDuri
 import { scopeFor } from '@/lib/authz/catalogue';
 import { endAssistSessionRecord, loadParty, roleLabelOf, signedInContext, toParty } from '@/lib/assist/server';
 import { ASSIST_ATTEMPT_WINDOW_MS, ASSIST_MAX_FAILED_ATTEMPTS, END_REASON_LABEL, assistMinutes, assistRefusal, minutesBetween } from '@/lib/assist/rules';
+import { forgetRequestMemo } from '@/lib/request-memo';
 import { ASSIST_COOKIE, signAssistToken } from '@/lib/assist/token';
 import { pluralize } from '@/lib/utils/pluralize';
 
@@ -154,6 +155,7 @@ export async function startAssistSession(input: { colleagueId: string; password:
     path: '/',
     expires: expiresAt,
   });
+  forgetRequestMemo(); // from here on this request acts for the colleague
   await writeAuditLog({
     userId: me.id,
     organisationId: me.organisationId,
@@ -178,6 +180,7 @@ export async function endAssistSession(): Promise<void> {
     revalidatePath('/', 'layout');
   }
   if (jar.has(ASSIST_COOKIE)) jar.set(ASSIST_COOKIE, '', { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 0 });
+  forgetRequestMemo();
 }
 
 export type AssistSessionRow = {

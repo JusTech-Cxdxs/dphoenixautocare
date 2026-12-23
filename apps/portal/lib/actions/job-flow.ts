@@ -146,7 +146,7 @@ export async function listJobStaff(jobCardId: string): Promise<{ id: string; ful
     // The platform team is invisible to organisations.
     where: { organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } } },
     orderBy: { fullName: 'asc' },
-    select: { id: true, fullName: true, hasLogin: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
+    select: { id: true, fullName: true, employeeId: true, hasLogin: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
   });
-  return rows.map((r) => ({ id: r.id, fullName: r.fullName, hasLogin: r.hasLogin, department: r.department?.name ?? null, jobTitle: r.employeeProfile?.jobTitle ?? null }));
+  return rows.map((r) => ({ id: r.id, fullName: r.fullName, employeeId: r.employeeId, hasLogin: r.hasLogin, department: r.department?.name ?? null, jobTitle: r.employeeProfile?.jobTitle ?? null }));
 }

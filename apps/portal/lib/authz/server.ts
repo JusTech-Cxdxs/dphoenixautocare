@@ -1,4 +1,5 @@
 import { cache } from 'react';
+import { perRequest } from '@/lib/request-memo';
 import { unstable_cache } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { prisma } from '@ejo/database';
@@ -48,7 +49,7 @@ const soleOrganisationId = unstable_cache(
 );
 
 /** A person's principal, loaded once per request. */
-const principalFor = cache(async (userId: string): Promise<Principal> => {
+const principalFor = perRequest('principalFor', async (userId: string): Promise<Principal> => {
   const u = await prisma.user.findUnique({
     where: { id: userId },
     select: { id: true, branchId: true, departmentId: true, organisationId: true, accessGrants: true, organisation: { select: { frontDeskSeesMoney: true, extraRoles: true } }, roles: { select: { role: { select: { slug: true, isSuperAdmin: true, permissions: { select: { permission: { select: { key: true } } } } } } } } },
@@ -96,7 +97,7 @@ export async function colleaguePrincipal(userId: string): Promise<Principal> {
  * assisted session this is the colleague being helped (see requireUser), so
  * every check below applies the colleague's own permissions, never more.
  */
-export const getPrincipal = cache(async (): Promise<Principal> => {
+export const getPrincipal = perRequest('getPrincipal', async (): Promise<Principal> => {
   const user = await requireUser();
   const p = await principalFor(user.id);
   // The branch lens (headquarters roles): one branch of their own organisation, for now.
@@ -126,7 +127,7 @@ export async function lensPeopleWhere(): Promise<{ userId?: { in: string[] } }> 
  * through the branch bar — for the menu (lib/authz/navigation: a plant has no
  * Inventory, a workshop has no line). Read once per request.
  */
-export const getBranchView = cache(async (): Promise<{ ownBranchType: string | null; lensBranchType: string | null }> => {
+export const getBranchView = perRequest('getBranchView', async (): Promise<{ ownBranchType: string | null; lensBranchType: string | null }> => {
   const p = await getPrincipal();
   const ids = [p.branchId, p.lensBranchId].filter((x): x is string => Boolean(x));
   if (!ids.length) return { ownBranchType: null, lensBranchType: null };
@@ -170,7 +171,7 @@ async function readBranchLens(): Promise<string | null> {
  * The person who actually signed in — the assistant during an assisted
  * session. Only for starting, ending and listing assisted sessions.
  */
-export const getSignedInPrincipal = cache(async (): Promise<Principal> => {
+export const getSignedInPrincipal = perRequest('getSignedInPrincipal', async (): Promise<Principal> => {
   const ctx = await signedInContext();
   if (!ctx) throw new Error('Not authenticated.');
   return principalFor(ctx.userId);
@@ -583,7 +584,7 @@ export async function seeVehicle(vehicleId: string, where: string): Promise<void
 }
 
 /** How the signed-in person reaches vehicles (lib/authz/vehicle-link): their workshop record, a vehicle's page by VIN, only vehicles on their own jobs, or none. */
-export const vehicleAccess = cache(async (): Promise<VehicleAccess> => {
+export const vehicleAccess = perRequest('vehicleAccess', async (): Promise<VehicleAccess> => {
   const p = await getPrincipal();
   const allowed = (k: PermissionKey) => decide(p, k).allowed;
   return vehicleAccessFor(allowed, decide(p, 'workshop.job_card.view').scope === 'ASSIGNED');

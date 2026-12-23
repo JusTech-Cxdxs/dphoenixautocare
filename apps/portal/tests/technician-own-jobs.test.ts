@@ -81,7 +81,8 @@ test('a technician finds only the vehicles and customers on their jobs (lists, v
   assert.match(mine, /jobCards: \{ some: reach \}/);
   assert.match(mine, /vehicleServices: \{ some: reach \}/);
   const w = read('lib/actions/workshop.ts');
-  assert.match(w, /export async function listAllVehicles[\s\S]{0,900}const mine = \(await onMyJobsOnly\(\)\) \?\? \{\};[\s\S]{0,120}customer: fence,\s*\.\.\.mine,/);
+  assert.match(w, /async function vehicleListWhere[\s\S]{0,1100}const mine = \(await onMyJobsOnly\(\)\) \?\? \{\};[\s\S]{0,120}customer: fence,\s*\.\.\.mine,/);
+  assert.match(w, /export async function listAllVehicles[\s\S]{0,400}vehicleListWhere\(await orgWhere\(\)/);
   assert.match(w, /export async function listCustomers[\s\S]{0,220}const mine = await onMyJobsOnly\(\);[\s\S]{0,250}\.\.\.\(mine \?\? \{\}\)/);
   assert.match(w, /export async function searchCustomers[\s\S]{0,500}const mine = \(await onMyJobsOnly\(\)\) \?\? \{\};[\s\S]{0,250}\.\.\.mine/);
   assert.match(w, /export async function listRecentCustomers[\s\S]{0,300}const mine = \(await onMyJobsOnly\(\)\) \?\? \{\};[\s\S]{0,200}\.\.\.mine/);

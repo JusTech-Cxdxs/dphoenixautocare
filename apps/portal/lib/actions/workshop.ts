@@ -1,6 +1,7 @@
 'use server';
 
 import { vehicleWithPlate, customerIdsByPhone, vehicleIdsByPlate } from '@/lib/match-keys-server';
+import { perRequest } from '@/lib/request-memo';
 import { looksLikePhone, plateKey } from '@ejo/utils/match-keys';
 import { addressee } from '@/lib/addressee';
 import { customerName } from '@ejo/utils/customer-name';
@@ -115,7 +116,7 @@ import { answerLine, REASON_MAX, type AssignmentAnswer } from '@/lib/workshop/on
 class WorkshopActionError extends Error {}
 
 /** The signed-in session — looked up once per request, then reused. */
-const sessionForRequest = cache(async () => {
+const sessionForRequest = perRequest('sessionForRequest', async () => {
   const session = await signedInSession();
   if (!session?.user?.id) return null;
   // A deactivated person is signed out immediately; an open session (or the
@@ -144,7 +145,7 @@ setAuditActorResolver(async () => {
  * helped, so "only the assigned technician" checks see the technician; the
  * assistant is carried alongside and named in every audit entry.
  */
-const actingForRequest = cache(async (): Promise<{ id: string; organisationId: string | null; assist: ActiveAssist | null } | null> => {
+const actingForRequest = perRequest('actingForRequest', async (): Promise<{ id: string; organisationId: string | null; assist: ActiveAssist | null } | null> => {
   const session = await sessionForRequest();
   if (!session?.user?.id) return null;
   const organisationId = (session.user as { organisationId?: string | null }).organisationId ?? null;
@@ -198,7 +199,7 @@ async function actsForAnyRoleUncached(branchId: string | null): Promise<boolean>
   const org = await prisma.branch.findUnique({ where: { id: branchId }, select: { businessUnit: { select: { organisation: { select: { frontDeskActsAsSupervisor: true } } } } } });
   return org?.businessUnit.organisation.frontDeskActsAsSupervisor !== false;
 }
-const actsForAnyRoleCached = cache(actsForAnyRoleUncached);
+const actsForAnyRoleCached = perRequest('actsForAnyRole', actsForAnyRoleUncached);
 export async function actsForAnyRole(branchId?: string | null): Promise<boolean> {
   return actsForAnyRoleCached(branchId ?? null);
 }
@@ -293,7 +294,7 @@ async function notifyJobCardCreatorOfDecision(params: {
 
 
 
-export type EligibleSupervisor = { id: string; fullName: string; email: string };
+export type EligibleSupervisor = { id: string; fullName: string; email: string; employeeId?: string | null; jobTitle?: string | null };
 export type EligibleSupervisorResult = {
   supervisors: EligibleSupervisor[];
   // True when nobody holds the Workshop Supervisor role in this department yet
@@ -309,6 +310,12 @@ export type EligibleSupervisorResult = {
 /** The eligibility query shared by the creation picker (by vehicle type) and
  * the reassignment picker (by Job Card), so the rule and its fallback live
  * in one place. */
+/** What a supervisor picker shows of each person: name, job title and staff ID (lib/staff-label.ts). */
+const SUPERVISOR_PICK_SELECT = { id: true, fullName: true, email: true, employeeId: true, employeeProfile: { select: { jobTitle: true } } } as const;
+function pickRow(u: { id: string; fullName: string; email: string; employeeId: string | null; employeeProfile: { jobTitle: string | null } | null }): EligibleSupervisor {
+  return { id: u.id, fullName: u.fullName, email: u.email, employeeId: u.employeeId, jobTitle: u.employeeProfile?.jobTitle ?? null };
+}
+
 async function listEligibleSupervisorsForDepartmentId(departmentId: string): Promise<EligibleSupervisorResult> {
   const departmentSupervisors = await prisma.user.findMany({
     where: {
@@ -317,25 +324,25 @@ async function listEligibleSupervisorsForDepartmentId(departmentId: string): Pro
       roles: { some: { role: { slug: 'workshop-supervisor' } } },
     },
     orderBy: { fullName: 'asc' },
-    select: { id: true, fullName: true, email: true },
+    select: SUPERVISOR_PICK_SELECT,
   });
   if (departmentSupervisors.length > 0) {
-    return { supervisors: departmentSupervisors, usingFallback: false };
+    return { supervisors: departmentSupervisors.map(pickRow), usingFallback: false };
   }
   // No Workshop Supervisor: the MD always can, so the MD is offered. The
   // platform's stand-in only when the organisation has no MD either.
   const mdWhere = await mdSupervisorWhere(departmentId);
-  const mds = mdWhere ? await prisma.user.findMany({ where: mdWhere, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true, email: true } }) : [];
-  if (mds.length > 0) return { supervisors: mds, usingFallback: false };
+  const mds = mdWhere ? await prisma.user.findMany({ where: mdWhere, orderBy: { fullName: 'asc' }, select: SUPERVISOR_PICK_SELECT }) : [];
+  if (mds.length > 0) return { supervisors: mds.map(pickRow), usingFallback: false };
   const masterAdmins = await prisma.user.findMany({
     where: {
       isActive: true,
       roles: { some: { role: { isSuperAdmin: true } } },
     },
     orderBy: { fullName: 'asc' },
-    select: { id: true, fullName: true, email: true },
+    select: SUPERVISOR_PICK_SELECT,
   });
-  return { supervisors: masterAdmins, usingFallback: true };
+  return { supervisors: masterAdmins.map(pickRow), usingFallback: true };
 }
 
 export async function listEligibleSupervisorsForVehicleType(
@@ -550,11 +557,8 @@ export async function listVehiclesForCustomer(customerId: string): Promise<Vehic
   return presentPrivate(rows);
 }
 
-export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', origin: Partial<Record<(typeof SOURCE_PARAMS)[number], string>> = {}) {
-  await requireUser();
-  await authorizeCustomerLookup('listAllVehicles');
+async function vehicleListWhere(fence: Awaited<ReturnType<typeof orgWhere>>, search: string | undefined, vehicleType: 'PASSENGER' | 'COMMERCIAL' | undefined, origin: Partial<Record<(typeof SOURCE_PARAMS)[number], string>>): Promise<Prisma.CustomerVehicleWhereInput> {
   const q = search?.trim();
-  const fence = await orgWhere();
   // Where each vehicle came from (created here or imported, which import) and when it entered EJO.
   const sf = parseSourceFilter(origin);
   const byOrigin = sourceWhere(sf, await importIdsFor(fence.organisationId ?? (await myOrganisationId()), sf)) as Prisma.CustomerVehicleWhereInput;
@@ -562,37 +566,58 @@ export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER'
   const plateIds = q && /^[A-Za-z0-9 -]+$/.test(q) && plateKey(q).length >= 3 ? await vehicleIdsByPlate(q, fence.organisationId ?? null, await canFindPrivate()) : [];
   // A technician lists only the vehicles on the jobs assigned to them.
   const mine = (await onMyJobsOnly()) ?? {};
+  return {
+    customer: fence,
+    ...mine,
+    ...byOrigin,
+    ...(vehicleType ? { vehicleType } : {}),
+    ...(q
+      ? {
+          // Searching never finds a private customer's vehicle unless the person may find them.
+          ...(await withoutPrivateVehicles()),
+          OR: [
+            { plateNumber: { contains: q, mode: 'insensitive' } },
+            ...(plateIds.length ? [{ id: { in: plateIds } }] : []),
+            { workshopNumber: { contains: q, mode: 'insensitive' } },
+            { chassisNumber: { contains: q, mode: 'insensitive' } },
+            { make: { contains: q, mode: 'insensitive' } },
+            { model: { contains: q, mode: 'insensitive' } },
+            // The SAP equipment number (EQUNR), with or without its leading zeros.
+            { externalId: { in: [q, q.replace(/^0+(?=\w)/, '')] } },
+          ],
+        }
+      : {}),
+  };
+}
+
+const VEHICLE_LIST_INCLUDE = {
+  customer: { select: { customerType: true, title: true, fullName: true, email: true, isPrivate: true, privateNumber: true } },
+  createdBy: { select: { fullName: true } },
+} as const;
+
+export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', origin: Partial<Record<(typeof SOURCE_PARAMS)[number], string>> = {}) {
+  await requireUser();
+  await authorizeCustomerLookup('listAllVehicles');
   const rows = await prisma.customerVehicle.findMany({
-    where: {
-      customer: fence,
-      ...mine,
-      ...byOrigin,
-      ...(vehicleType ? { vehicleType } : {}),
-      ...(q
-        ? {
-            // Searching never finds a private customer's vehicle unless the person may find them.
-            ...(await withoutPrivateVehicles()),
-            OR: [
-              { plateNumber: { contains: q, mode: 'insensitive' } },
-              ...(plateIds.length ? [{ id: { in: plateIds } }] : []),
-              { workshopNumber: { contains: q, mode: 'insensitive' } },
-              { chassisNumber: { contains: q, mode: 'insensitive' } },
-              { make: { contains: q, mode: 'insensitive' } },
-              { model: { contains: q, mode: 'insensitive' } },
-              // The SAP equipment number (EQUNR), with or without its leading zeros.
-              { externalId: { in: [q, q.replace(/^0+(?=\w)/, '')] } },
-            ],
-          }
-        : {}),
-    },
+    // The organisation fence (orgWhere) and a technician's own jobs (inside vehicleListWhere).
+    where: await vehicleListWhere(await orgWhere(), search, vehicleType, origin),
     orderBy: { createdAt: 'desc' },
     take: 100,
-    include: {
-      customer: { select: { customerType: true, title: true, fullName: true, email: true, isPrivate: true, privateNumber: true } },
-      createdBy: { select: { fullName: true } },
-    },
+    include: VEHICLE_LIST_INCLUDE,
   });
   return presentPrivate(rows);
+}
+
+/** One page of the Vehicles list (25 or 50 rows), newest first, with how many vehicles match. */
+export async function listVehiclePage(search: string | undefined, vehicleType: 'PASSENGER' | 'COMMERCIAL' | undefined, origin: Partial<Record<(typeof SOURCE_PARAMS)[number], string>>, paging: { page: number; size: number }) {
+  await requireUser();
+  await authorizeCustomerLookup('listAllVehicles');
+  const where = await vehicleListWhere(await orgWhere(), search, vehicleType, origin);
+  const size = paging.size === 50 ? 50 : 25;
+  const total = await prisma.customerVehicle.count({ where });
+  const page = Math.min(Math.max(1, Math.floor(paging.page) || 1), Math.max(1, Math.ceil(total / size)));
+  const rows = await prisma.customerVehicle.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * size, take: size, include: VEHICLE_LIST_INCLUDE });
+  return { rows: await presentPrivate(rows), total, page, size };
 }
 
 export async function getVehicle(id: string) {
@@ -814,40 +839,76 @@ async function generateJobNumber(): Promise<string> {
   return `${prefix}${String(nextSequence).padStart(6, '0')}`;
 }
 
+function jobCardListWhere(reach: Prisma.JobCardWhereInput, status?: JobCardStatus, search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', statuses?: readonly JobCardStatus[]): Prisma.JobCardWhereInput {
+  const q = search?.trim();
+  return {
+    ...reach,
+    ...(status ? { status } : statuses ? { status: { in: [...statuses] } } : {}),
+    ...(vehicleType ? { vehicle: { vehicleType } } : {}),
+    ...(q
+      ? {
+          OR: [
+            { jobNumber: { contains: q, mode: 'insensitive' } },
+            { customer: { fullName: { contains: q, mode: 'insensitive' } } },
+            { vehicle: { plateNumber: { contains: q, mode: 'insensitive' } } },
+            { vehicle: { chassisNumber: { contains: q, mode: 'insensitive' } } },
+            { assignedTechnician: { fullName: { contains: q, mode: 'insensitive' } } },
+          ],
+        }
+      : {}),
+  };
+}
+
+const JOB_CARD_LIST_INCLUDE = {
+  customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, phone: true } },
+  vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, vehicleType: true, chassisNumber: true } },
+  assignedTechnician: { select: { fullName: true } },
+  escalatedFromVehicleService: { select: { id: true, serviceNumber: true } },
+} as const;
+
 export async function listJobCards(status?: JobCardStatus, search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', statuses?: readonly JobCardStatus[]) {
   await requireUser();
-  const q = search?.trim();
-  const reach = await jobReach();
-  const mayContact = await allows('workshop.customer.contact');
+  const [reach, mayContact] = await Promise.all([jobReach(), allows('workshop.customer.contact')]);
 
   const rows = await prisma.jobCard.findMany({
-    where: {
-      ...reach,
-      ...(status ? { status } : statuses ? { status: { in: [...statuses] } } : {}),
-      ...(vehicleType ? { vehicle: { vehicleType } } : {}),
-      ...(q
-        ? {
-            OR: [
-              { jobNumber: { contains: q, mode: 'insensitive' } },
-              { customer: { fullName: { contains: q, mode: 'insensitive' } } },
-              { vehicle: { plateNumber: { contains: q, mode: 'insensitive' } } },
-              { vehicle: { chassisNumber: { contains: q, mode: 'insensitive' } } },
-              { assignedTechnician: { fullName: { contains: q, mode: 'insensitive' } } },
-            ],
-          }
-        : {}),
-    },
+    where: jobCardListWhere(reach, status, search, vehicleType, statuses),
     orderBy: { createdAt: 'desc' },
     // A list behind a figure (statuses) shows every job it counts.
     take: statuses ? 2000 : 100,
-    include: {
-      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, phone: true } },
-      vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, vehicleType: true, chassisNumber: true } },
-      assignedTechnician: { select: { fullName: true } },
-      escalatedFromVehicleService: { select: { id: true, serviceNumber: true } },
-    },
+    include: JOB_CARD_LIST_INCLUDE,
   });
   return mayContact ? rows : rows.map((r) => ({ ...r, customer: { ...r.customer, phone: null } }));
+}
+
+/**
+ * One page of the Job Cards list (25 or 50 rows), newest first, with the
+ * number of Job Cards the search and filters match. With an outcome filter
+ * ("Cancelled — refunded"…) only finished Job Cards can match: their ids are
+ * worked out first (at most 2,000), then the page is read.
+ */
+export async function listJobCardPage(o: { search?: string; vehicleType?: 'PASSENGER' | 'COMMERCIAL'; statuses?: readonly JobCardStatus[]; onlyIds?: string[]; page: number; size: number }) {
+  await requireUser();
+  const [reach, mayContact] = await Promise.all([jobReach(), allows('workshop.customer.contact')]);
+  const size = o.size === 50 ? 50 : 25;
+  const where: Prisma.JobCardWhereInput = { ...jobCardListWhere(reach, undefined, o.search, o.vehicleType, o.statuses), ...(o.onlyIds ? { id: { in: o.onlyIds.slice(0, 2000) } } : {}) };
+  const total = await prisma.jobCard.count({ where });
+  const pages = Math.max(1, Math.ceil(total / size));
+  const page = Math.min(Math.max(1, Math.floor(o.page) || 1), pages);
+  const rows = await prisma.jobCard.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * size, take: size, include: JOB_CARD_LIST_INCLUDE });
+  return { rows: mayContact ? rows : rows.map((r) => ({ ...r, customer: { ...r.customer, phone: null } })), total, page, size };
+}
+
+/** The finished Job Cards (checked out, cancelled, or with an approved cancellation) the list's search and filters match: ids only, newest first, at most 2,000. */
+export async function listFinishedJobCardIds(o: { search?: string; vehicleType?: 'PASSENGER' | 'COMMERCIAL'; statuses?: readonly JobCardStatus[] }): Promise<string[]> {
+  await requireUser();
+  const reach = await jobReach();
+  const rows = await prisma.jobCard.findMany({
+    where: { AND: [jobCardListWhere(reach, undefined, o.search, o.vehicleType, o.statuses), { OR: [{ status: { in: [JobCardStatus.CHECKED_OUT, JobCardStatus.CANCELLED] } }, { cancellationRequests: { some: { status: 'APPROVED' } } }] }] },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: 2000,
+    select: { id: true },
+  });
+  return rows.map((r: { id: string }) => r.id);
 }
 
 async function getJobCardUnscoped(id: string) {
@@ -2101,7 +2162,7 @@ export async function rejectTechnicianAssignment(jobCardId: string, reason?: str
 }
 
 /** The staff records a technician can be picked from: active, with the Technician or Workshop Supervisor role (or no role set yet); a login is not needed. */
-export async function listAssignableStaff(jobCardId: string): Promise<{ id: string; fullName: string; department: string | null; jobTitle: string | null; verified: boolean }[]> {
+export async function listAssignableStaff(jobCardId: string): Promise<{ id: string; fullName: string; department: string | null; jobTitle: string | null; verified: boolean; employeeId: string | null }[]> {
   const job = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true, branch: { select: { businessUnit: { select: { organisationId: true } } } } } });
   if (!job) return [];
   const user = await requireUser();
@@ -2112,14 +2173,14 @@ export async function listAssignableStaff(jobCardId: string): Promise<{ id: stri
     // The platform team is invisible to organisations; the role decides who is offered (lib/staff-roles.ts).
     where: { organisationId: job.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } }, ...technicianPickerWhere() },
     orderBy: { fullName: 'asc' },
-    select: { id: true, fullName: true, email: true, hasLogin: true, emailVerified: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
+    select: { id: true, fullName: true, email: true, employeeId: true, hasLogin: true, emailVerified: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
     take: 500,
   });
-  return rows.map((r) => ({ id: r.id, fullName: r.fullName, department: r.department?.name ?? null, jobTitle: r.employeeProfile?.jobTitle ?? null, verified: isVerifiedStaff(r) }));
+  return rows.map((r) => ({ id: r.id, fullName: r.fullName, department: r.department?.name ?? null, jobTitle: r.employeeProfile?.jobTitle ?? null, verified: isVerifiedStaff(r), employeeId: r.employeeId }));
 }
 
 /** The staff list for choosing the technician when a Job Card is opened (empty for someone who may not assign). */
-export async function listStaffForNewJobCard(): Promise<{ id: string; fullName: string; department: string | null; jobTitle: string | null; verified: boolean }[]> {
+export async function listStaffForNewJobCard(): Promise<{ id: string; fullName: string; department: string | null; jobTitle: string | null; verified: boolean; employeeId: string | null }[]> {
   await requireUser();
   const branchId = await getWorkshopBranchId().catch(() => null);
   // A supervisor opening a job supervises it, so their own reach counts here too.
@@ -2130,10 +2191,10 @@ export async function listStaffForNewJobCard(): Promise<{ id: string; fullName: 
     // The platform team is invisible to organisations; the role decides who is offered (lib/staff-roles.ts).
     where: { organisationId: org, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } }, ...technicianPickerWhere() },
     orderBy: { fullName: 'asc' },
-    select: { id: true, fullName: true, email: true, hasLogin: true, emailVerified: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
+    select: { id: true, fullName: true, email: true, employeeId: true, hasLogin: true, emailVerified: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
     take: 500,
   });
-  return rows.map((r) => ({ id: r.id, fullName: r.fullName, department: r.department?.name ?? null, jobTitle: r.employeeProfile?.jobTitle ?? null, verified: isVerifiedStaff(r) }));
+  return rows.map((r) => ({ id: r.id, fullName: r.fullName, department: r.department?.name ?? null, jobTitle: r.employeeProfile?.jobTitle ?? null, verified: isVerifiedStaff(r), employeeId: r.employeeId }));
 }
 
 /** People who can be assigned to a Job Card, with their role names shown. */
@@ -5243,7 +5304,7 @@ export async function sendReadyForCollectionReminder(jobCardId: string): Promise
 
 
 // Cached per request.
-const currentUserIsMasterAdminCached = cache(currentUserIsMasterAdminUncached);
+const currentUserIsMasterAdminCached = perRequest('currentUserIsMasterAdmin', currentUserIsMasterAdminUncached);
 export async function currentUserIsMasterAdmin(): Promise<boolean> {
   return currentUserIsMasterAdminCached();
 }
