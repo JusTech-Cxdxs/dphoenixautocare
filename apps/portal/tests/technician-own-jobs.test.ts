@@ -184,4 +184,7 @@ test('roles add up for vehicles: a technician who is also in Accounts keeps the 
   // A wider vehicle role still wins: the technician who is also Front Desk opens the workshop record.
   const desk = who(['technician', 'receptionist']);
   assert.equal(vehicleAccessFor((k) => decide(desk, k).allowed, worksOwnJobs(desk)), 'record');
+  // The page guard lets 'own-jobs' through to the page, which checks the vehicle is on one of THEIR jobs.
+  assert.match(read('lib/authz/layout-guard.tsx'), /const ownJobs = rule\.ownJobs && [^;]*\(await vehicleAccess\(\)\) === 'own-jobs';/);
+  assert.match(read('lib/actions/vehicle-passport.ts'), /if \(access === 'own-jobs'\) \{\s*const onMine = await onMyOwnJobs\(\);\s*if \(!vehicle \|\| !\(await prisma\.customerVehicle\.count\(\{ where: \{ id: vehicle\.id, \.\.\.onMine \} \}\)\)\) return null;/);
 });

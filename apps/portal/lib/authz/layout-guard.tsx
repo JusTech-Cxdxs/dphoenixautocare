@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { AccessDeniedRedirect } from '@/components/AccessDeniedRedirect';
-import { anyPageRefusal, jobsAssignedOnly, organisationWideRefusal, pageRefusal } from './server';
+import { anyPageRefusal, organisationWideRefusal, pageRefusal, vehicleAccess } from './server';
 import { RECORD_PAGES, ruleFor } from './page-areas';
 import type { PermissionKey } from './catalogue';
 
@@ -48,8 +48,10 @@ export async function layoutGuardOrganisationWide(key: PermissionKey, where: str
 export async function layoutGuardRoute(url: string, where: string = url): Promise<ReactNode | null> {
   const rule = ruleFor(url);
   if (!rule) throw new Error(`No access rule for ${url}: add it to lib/authz/page-areas.ts`);
-  // A person on their own jobs only may open the pages that say so, for what is on their own jobs.
-  const ownJobs = rule.ownJobs && RECORD_PAGES.some((r) => r.url === url && r.ownJobs) && (await jobsAssignedOnly());
+  // A person who works their own jobs (a technician, a supervisor; also when another role of theirs, such as
+  // Accounts, reaches more jobs) may open the pages that say so, for what is on their own jobs: the page itself
+  // checks the record is on one of them (the vehicle page: getVehiclePassport with onMyOwnJobs).
+  const ownJobs = rule.ownJobs && RECORD_PAGES.some((r) => r.url === url && r.ownJobs) && (await vehicleAccess()) === 'own-jobs';
   if (!ownJobs && rule.any.length) {
     const refused = await layoutGuardAny(rule.any, where);
     if (refused) return refused;
