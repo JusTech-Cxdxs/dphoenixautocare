@@ -116,7 +116,7 @@ export function isContactRefused(r: unknown): r is ContactRefused {
 
 /** For a form handler that reports through its own error path: the refusal becomes the plain message it shows. */
 export function throwIfRefused<T>(r: T | ContactRefused): T {
-  if (isContactRefused(r)) throw new Error(r.message);
+  if (isContactRefused(r) || (Boolean(r) && typeof r === 'object' && (r as { ok?: unknown }).ok === false && typeof (r as { message?: unknown }).message === 'string')) throw new Error((r as ContactRefused).message);
   return r as T;
 }
 

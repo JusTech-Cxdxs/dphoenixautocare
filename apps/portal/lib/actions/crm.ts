@@ -650,10 +650,12 @@ export async function setCustomerPortalAccess(customerId: string, active: boolea
 export async function sendCustomerSetPasswordLink(customerId: string): Promise<{ sent: boolean; reason?: string } | ContactRefused> {
   await authorize('crm.manage', undefined, 'sendCustomerSetPasswordLink', 'Only front desk, managers and administrators can send portal links.');
   const me = await requireUser();
-  const c = await fencedCustomer(customerId);
+  // Called directly (not only through its button), a record the person may not see is a plain refusal, never an error page.
+  const c = await fencedCustomer(customerId).catch((err) => { if (err instanceof CrmError) return null; throw err; });
+  if (!c) return { ok: false, message: NOT_AVAILABLE };
   const refused = await privateContactRefusal(c);
   if (refused) return refused;
-  if (!c.isActive) throw new CrmError('Their portal access is switched off — switch it on first.');
+  if (!c.isActive) return { ok: false, message: 'Their portal access is switched off — switch it on first.' };
   return sendCustomerAccessEmail(c.id, 'access', me.id);
 }
 
@@ -673,10 +675,11 @@ export async function sendCustomerAccessOnWhatsApp(customerId: string, kind: 'we
     await authorize('crm.manage', undefined, 'sendCustomerAccessOnWhatsApp', 'Only front desk, managers and administrators can send portal links.');
   }
   const me = await requireUser();
-  const c = await fencedCustomer(customerId);
+  const c = await fencedCustomer(customerId).catch((err) => { if (err instanceof CrmError) return null; throw err; });
+  if (!c) return { ok: false, message: NOT_AVAILABLE };
   const refused = await privateContactRefusal(c);
   if (refused) return refused;
-  if (!c.isActive) throw new CrmError('Their portal access is switched off — switch it on first.');
+  if (!c.isActive) return { ok: false, message: 'Their portal access is switched off — switch it on first.' };
   return prepareCustomerAccessWhatsApp(c.id, kind, me.id);
 }
 

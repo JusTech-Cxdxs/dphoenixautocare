@@ -391,17 +391,21 @@ export async function sendEstimateAction(_prev: SendEstimateState, formData: For
 
 export async function recordPaymentFormAction(formData: FormData) {
   const jobCardId = str(formData, 'jobCardId');
+  let refused: string | null = null;
   try {
-    await recordPayment(
+    const r = await recordPayment(
       jobCardId,
       num(formData, 'amount') ?? NaN,
       str(formData, 'method') === 'CASH' ? 'CASH' : 'BANK_TRANSFER',
       str(formData, 'notes') || undefined,
       str(formData, 'idempotencyKey') || undefined,
     );
+    if (!r.ok) refused = r.message;
   } catch (err) {
-    const message = friendlyError(err, 'Could not record payment.', 'workshop-form-handlers');
-    await flashPaymentError(jobCardId, message);
+    refused = friendlyError(err, 'Could not record payment.', 'workshop-form-handlers');
+  }
+  if (refused) {
+    await flashPaymentError(jobCardId, refused);
     redirect(`/workshop/job-cards/${encodeURIComponent(jobCardId)}?paymentError=1#payment-error`);
   }
   revalidatePath(`/workshop/job-cards/${jobCardId}`);

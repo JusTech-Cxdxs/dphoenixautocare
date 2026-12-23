@@ -3737,6 +3737,24 @@ export async function recordPayment(
   method: PaymentMethod,
   notes?: string,
   idempotencyKey?: string,
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  // A refusal (an overpayment, a replayed form, the wrong moment) is a plain message for whoever called, never an
+  // error page: the form shows it beside the payment form, and a direct caller reads it.
+  try {
+    await recordPaymentNow(jobCardId, amount, method, notes, idempotencyKey);
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof WorkshopActionError) return { ok: false, message: err.message };
+    throw err;
+  }
+}
+
+async function recordPaymentNow(
+  jobCardId: string,
+  amount: number,
+  method: PaymentMethod,
+  notes?: string,
+  idempotencyKey?: string,
 ): Promise<void> {
   // Catalogue check first (who may attempt this); branch eligibility and
   // workflow state are checked below.

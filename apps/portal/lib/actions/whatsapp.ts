@@ -112,7 +112,7 @@ export async function makeWhatsAppMessage(input: { kind: DocumentKind; id: strin
     await authorize('workshop.customer.contact', undefined, 'makeWhatsAppMessage', 'You are not allowed to use the customer’s contact details.');
     if (input.kind === 'ESTIMATE') {
       const made = await prepareEstimateWhatsApp(id);
-      if (isContactRefused(made)) return made;
+      if (isContactRefused(made) || ('ok' in made && made.ok === false)) return made as { ok: false; message: string };
       return { ok: true, url: made.whatsAppUrl, note: `${DOCUMENT_NOTE} The approval link in it replaces the one we emailed: only the newest link works.` };
     }
     const url = input.kind === 'INVOICE' ? await invoiceWhatsApp(id) : await receiptWhatsApp(id);
@@ -133,7 +133,7 @@ export async function makeWelcomeWhatsAppMessage(input: { customerId: string; ki
     if (!id) throw new WhatsAppError('Nothing to send.');
     await assertMayContactCustomer(id);
     const made = await sendCustomerAccessOnWhatsApp(id, input.kind === 'welcome' ? 'welcome' : 'access');
-    if (isContactRefused(made)) return made;
+    if (isContactRefused(made) || ('ok' in made && made.ok === false)) return made as { ok: false; message: string };
     if (made.url === null) return { ok: false, message: made.reason };
     return { ok: true, url: made.url, note: `${STAFF_NOTE} This replaces the link we emailed: only the newest set-password link works.` };
   } catch (err) {
