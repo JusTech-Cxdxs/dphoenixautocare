@@ -503,8 +503,11 @@ test('the MD gives the Manager record a login (only the MD may)', async ({ brows
 test('the Organisation check shows the accounts and counts, read-only, and flags test leftovers', async ({ browser }) => {
   const { ctx, page } = await platformContext(browser, true);
   await page.goto('/organisation');
-  await page.getByRole('link', { name: 'Organisation check' }).click();
-  await expect(page).toHaveURL(/\/organisation\/check/);
+  // A click made while the page is still starting up can be lost: click again until it opens.
+  await expect(async () => {
+    if (!/\/organisation\/check/.test(page.url())) await page.getByRole('link', { name: 'Organisation check' }).click({ timeout: 5_000 });
+    await expect(page).toHaveURL(/\/organisation\/check/, { timeout: 5_000 });
+  }).toPass({ timeout: 30_000 });
   await expect(page.getByRole('heading', { name: 'Organisation check', level: 1 })).toBeVisible();
   const counts = page.getByTestId('check-counts');
   for (const label of ['Staff records', 'Customers', 'Vehicles', 'Job cards', 'Estimates', 'Invoices', 'Payments']) await expect(counts.getByText(label, { exact: true })).toBeVisible();

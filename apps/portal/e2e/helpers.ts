@@ -292,9 +292,16 @@ export async function underLauncher(page: Page): Promise<string[]> {
   await expect(page.locator('[data-enyo-launcher]')).toBeVisible();
   return page.evaluate(async () => {
     const main = document.getElementById('main');
-    if (main) main.scrollTop = main.scrollHeight;
-    window.scrollTo(0, document.documentElement.scrollHeight);
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    // To the end of the page, again until its height holds: parts that load after the page (What's new,
+    // streamed cards) make it longer, and what was at the end then sits mid-page.
+    const height = () => Math.max(main?.scrollHeight ?? 0, document.documentElement.scrollHeight);
+    for (let i = 0, last = -1; i < 10 && height() !== last; i++) {
+      last = height();
+      if (main) main.scrollTop = main.scrollHeight;
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      await new Promise((r) => setTimeout(r, 300));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    }
     const l = document.querySelector('[data-enyo-launcher]')!.getBoundingClientRect();
     return [...(main ?? document.body).querySelectorAll<HTMLElement>('button, a[href], input:not([type=hidden]), select, textarea')]
       .filter((el) => !el.closest('[data-enyo-launcher]'))
