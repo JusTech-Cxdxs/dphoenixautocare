@@ -20,7 +20,7 @@ import { historyWithoutMoney, withoutContact, withoutEstimatePrices } from '@/li
 import { allows, authorize, authorizeOnJobCard, getPrincipal, authorizeOnService, canSeeRecord, inMyOrganisation, jobReach, mayOpenJobCard, onMyJobsOnly, myOrganisationId, orgWhere, reachWhere, refuse, seeJobCard, seeVehicle, seePart, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
 import { givesFinalEstimateWord } from '@/lib/authz/catalogue';
 import { registerCustomerCore, registerVehicleCore, checkVehicleFields, normalizePlate } from '@/lib/register-customer';
-import { assertMayContactCustomer, assertMayContactJobCard, canFindPrivate, canRevealPrivate, nextWorkshopNumber, presentPrivate, withoutPrivateCustomers, withoutPrivateVehicles } from '@/lib/private-customers';
+import { canFindPrivate, canRevealPrivate, isContactRefused, nextWorkshopNumber, presentPrivate, withoutPrivateCustomers, withoutPrivateVehicles, privateContactRefusal, privateContactRefusalJobCard, type ContactRefused } from '@/lib/private-customers';
 import { sendCustomerAccessEmail } from '@/lib/customer-access';
 import { withdrawOpenSourcing } from '@/lib/sourcing-lifecycle';
 import { ESCALATION_CLAIM_MS } from '@/lib/vehicle-service-cycle';
@@ -3423,7 +3423,7 @@ export type EstimateSent = { emailed: boolean; whatsAppUrl: string | null };
 /** Sends the Manager-approved estimate to the customer. Only the Job Card's
  * creator or a Master Admin, and only after Manager approval. Not automatic:
  * approval means the numbers are right, not that the customer should be told yet. */
-export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promise<EstimateSent> {
+export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promise<EstimateSent | ContactRefused> {
   const estimate = await prisma.estimate.findUnique({
     where: { jobCardId },
     select: {
@@ -3457,7 +3457,8 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
   if (user.id !== estimate.jobCard.createdById && !isMasterAdmin) {
     return refuse('workshop.customer.notify', 'notifyCustomerOfApprovedEstimate', 'Only whoever created this Job Card can notify the customer.');
   }
-  await assertMayContactCustomer(estimate.jobCard.customer);
+  const refused = await privateContactRefusal(estimate.jobCard.customer);
+  if (refused) return refused;
   if (estimate.customerNotifiedAt) {
     throw new WorkshopActionError('The customer has already been notified about this estimate.');
   }
@@ -4968,10 +4969,11 @@ export async function getWorkshopCustodySummary(search?: string): Promise<{
  * send is audited (`approval.reminder_sent`), which is where the dashboard
  * count comes from. `reminderSentAt` holds the latest send. Used by the
  * front desk (workshop.customer.notify) and by runApprovalDeadlineChecks(). */
-export async function sendApprovalReminder(jobCardId: string): Promise<void> {
+export async function sendApprovalReminder(jobCardId: string): Promise<void | ContactRefused> {
   await authorizeOnJobCard('workshop.customer.notify', jobCardId, 'sendApprovalReminder');
   const user = await requireUser();
-  await assertMayContactJobCard(jobCardId);
+  const refused = await privateContactRefusalJobCard(jobCardId);
+  if (refused) return refused;
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
     select: {
@@ -5086,8 +5088,8 @@ export async function runApprovalDeadlineChecks(): Promise<{ remindersSent: numb
       overdueCount += 1;
     } else if (daysElapsed >= APPROVAL_REMINDER_WORKING_DAYS && !jc.estimate.reminderSentAt) {
       try {
-        await sendApprovalReminder(jc.id);
-        remindersSent += 1;
+        // A private client's reminder is sent by the MD or the Administrator, not by the scheduled run.
+        if (!isContactRefused(await sendApprovalReminder(jc.id))) remindersSent += 1;
       } catch (err) {
         logFailure('Failed to send approval reminder', jc.id, err);
       }
@@ -5099,7 +5101,7 @@ export async function runApprovalDeadlineChecks(): Promise<{ remindersSent: numb
 
 /** Manually notifies the customer of a cancelled Job Card's uncollected
  * vehicle. Only an eligible Manager (or Master Admin). Never automatic. */
-export async function notifyOverdueCancelledVehicle(jobCardId: string, notes?: string): Promise<void> {
+export async function notifyOverdueCancelledVehicle(jobCardId: string, notes?: string): Promise<void | ContactRefused> {
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
     select: {
@@ -5125,7 +5127,8 @@ export async function notifyOverdueCancelledVehicle(jobCardId: string, notes?: s
     throw new WorkshopActionError('No cancellation record found for this Job Card.');
   }
   const user = await requireEligibleManager(jobCard.branchId, 'workshop.close.approve');
-  await assertMayContactCustomer(jobCard.customer);
+  const refused = await privateContactRefusal(jobCard.customer);
+  if (refused) return refused;
   // Staged reminders (lib/custody-reminders): refused until due.
   const priorSends = await prisma.auditLog.findMany({ where: { entityId: jobCardId, action: 'collection.overdue_notice_sent' }, select: { createdAt: true } });
   const reminderState = custodyReminderState('CANCELLED_COLLECTION', anchor, priorSends.map((r: { createdAt: Date }) => r.createdAt));
@@ -5173,11 +5176,12 @@ export async function notifyOverdueCancelledVehicle(jobCardId: string, notes?: s
 /** Reminds a customer whose vehicle is ready for collection. Repeatable and
  * audited (`collection.ready_reminder_sent`); front desk
  * (workshop.customer.notify). Reuses the original "ready for collection" email. */
-export async function sendReadyForCollectionReminder(jobCardId: string): Promise<void> {
+export async function sendReadyForCollectionReminder(jobCardId: string): Promise<void | ContactRefused> {
   const user = await requireUser();
   // Telling the customer is front-desk work, on a Job Card within reach.
   await authorizeOnJobCard('workshop.customer.notify', jobCardId, 'sendReadyForCollectionReminder');
-  await assertMayContactJobCard(jobCardId);
+  const refused = await privateContactRefusalJobCard(jobCardId);
+  if (refused) return refused;
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
     select: {

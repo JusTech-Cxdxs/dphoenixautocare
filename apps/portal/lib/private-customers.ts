@@ -88,6 +88,38 @@ export async function assertMayContactVehicleService(serviceId: string): Promise
   await assertMayContactCustomer(v?.customer);
 }
 
+/**
+ * The same guard for an action called directly (not only through its button): instead of throwing, which reaches
+ * a direct caller as a bare error code, it hands back the refusal with the private-client message, as
+ * `{ ok: false, message }`, for the action to return. null when the person may contact the customer.
+ */
+export type ContactRefused = { ok: false; message: string };
+async function refusalOf(check: () => Promise<void>): Promise<ContactRefused | null> {
+  try {
+    await check();
+    return null;
+  } catch (err) {
+    if (err instanceof Error && err.message === PRIVATE_CONTACT_MESSAGE) return { ok: false, message: PRIVATE_CONTACT_MESSAGE };
+    throw err;
+  }
+}
+export const privateContactRefusal = (customer: Parameters<typeof assertMayContactCustomer>[0]) => refusalOf(() => assertMayContactCustomer(customer));
+export const privateContactRefusalJobCard = (jobCardId: string) => refusalOf(() => assertMayContactJobCard(jobCardId));
+export const privateContactRefusalVehicleService = (serviceId: string) => refusalOf(() => assertMayContactVehicleService(serviceId));
+export const privateContactRefusalVehicleOwner = (vehicleId: string) => refusalOf(() => assertMayContactVehicleOwner(vehicleId));
+export const privateEmailRefusal = (addresses: string[]) => refusalOf(() => assertMayEmailAddresses(addresses));
+
+/** Whether an action's answer is a private-client refusal (see privateContactRefusal). */
+export function isContactRefused(r: unknown): r is ContactRefused {
+  return Boolean(r) && typeof r === 'object' && (r as { ok?: unknown }).ok === false && (r as { message?: unknown }).message === PRIVATE_CONTACT_MESSAGE;
+}
+
+/** For a form handler that reports through its own error path: the refusal becomes the plain message it shows. */
+export function throwIfRefused<T>(r: T | ContactRefused): T {
+  if (isContactRefused(r)) throw new Error(r.message);
+  return r as T;
+}
+
 /** Masks a result for the person asking (see maskPrivate). The display getters call it on what they return. */
 export async function presentPrivate<T>(value: T): Promise<T> {
   return maskPrivate(value, await canRevealPrivate());

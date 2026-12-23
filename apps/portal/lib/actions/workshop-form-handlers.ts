@@ -1,6 +1,7 @@
 'use server';
 
 import { flashPaymentError } from '@/lib/payment-flash';
+import { throwIfRefused } from '@/lib/private-customers';
 import { jobsAssignedOnly } from '@/lib/authz/server';
 import { customerFormValues, customerInputFrom } from './customer-form-input';
 import { friendlyError } from '@/lib/errors';
@@ -361,7 +362,7 @@ export async function returnEstimateForChangesFormAction(formData: FormData) {
 export async function notifyCustomerOfApprovedEstimateFormAction(formData: FormData) {
   const jobCardId = str(formData, 'jobCardId');
   try {
-    await notifyCustomerOfApprovedEstimate(jobCardId);
+    throwIfRefused(await notifyCustomerOfApprovedEstimate(jobCardId));
   } catch (err) {
     const message = friendlyError(err, 'Could not send the estimate.', 'workshop-form-handlers');
     redirect(`/workshop/job-cards/${jobCardId}?error=${encodeURIComponent(message)}`);
@@ -380,7 +381,7 @@ export type SendEstimateState = { ok: true; at: number; emailed: boolean; whatsA
 export async function sendEstimateAction(_prev: SendEstimateState, formData: FormData): Promise<SendEstimateState> {
   const jobCardId = str(formData, 'jobCardId');
   try {
-    const sent = await notifyCustomerOfApprovedEstimate(jobCardId);
+    const sent = throwIfRefused(await notifyCustomerOfApprovedEstimate(jobCardId));
     revalidatePath(`/workshop/job-cards/${jobCardId}`);
     return { ok: true, at: Date.now(), emailed: sent.emailed, whatsAppUrl: sent.whatsAppUrl };
   } catch (err) {
@@ -496,7 +497,7 @@ export async function declineCloseRequestFormAction(formData: FormData) {
 export async function sendApprovalReminderFormAction(formData: FormData) {
   const jobCardId = str(formData, 'jobCardId');
   try {
-    await sendApprovalReminder(jobCardId);
+    throwIfRefused(await sendApprovalReminder(jobCardId));
   } catch (err) {
     const message = friendlyError(err, 'Could not send reminder.', 'workshop-form-handlers');
     redirect(`/workshop/custody?error=${encodeURIComponent(message)}`);
@@ -523,7 +524,7 @@ export async function runApprovalDeadlineChecksFormAction() {
 export async function notifyOverdueCancelledVehicleFormAction(formData: FormData) {
   const jobCardId = str(formData, 'jobCardId');
   try {
-    await notifyOverdueCancelledVehicle(jobCardId, str(formData, 'notes') || undefined);
+    throwIfRefused(await notifyOverdueCancelledVehicle(jobCardId, str(formData, 'notes') || undefined));
   } catch (err) {
     const message = friendlyError(err, 'Could not send collection notice.', 'workshop-form-handlers');
     redirect(`/workshop/custody?error=${encodeURIComponent(message)}`);
@@ -534,7 +535,7 @@ export async function notifyOverdueCancelledVehicleFormAction(formData: FormData
 export async function sendReadyForCollectionReminderFormAction(formData: FormData) {
   const jobCardId = str(formData, 'jobCardId');
   try {
-    await sendReadyForCollectionReminder(jobCardId);
+    throwIfRefused(await sendReadyForCollectionReminder(jobCardId));
   } catch (err) {
     const message = friendlyError(err, 'Could not send reminder.', 'workshop-form-handlers');
     redirect(`/workshop/custody?error=${encodeURIComponent(message)}`);

@@ -10,7 +10,7 @@ import { allows, authorize, getPrincipal, orgWhere, reachWhere, myOrganisationId
 import { owedOnInvoices } from '@/lib/credit';
 import { creditLimitOf, isOnCredit } from '@/lib/credit-core';
 import { writeAuditLog } from '@/lib/workshop-core';
-import { assertMayContactCustomer, canFindPrivate, canRevealPrivate, nextPrivateNumber, withoutPrivateCustomers } from '@/lib/private-customers';
+import { canFindPrivate, canRevealPrivate, nextPrivateNumber, withoutPrivateCustomers, privateContactRefusal, type ContactRefused } from '@/lib/private-customers';
 import { cleanTitle } from '@ejo/utils/customer-name';
 import { vehicleRef } from '@ejo/utils/vehicle-ref';
 import { billingOf, jobCardTotals, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT } from '@/lib/estimate-billing';
@@ -647,11 +647,12 @@ export async function setCustomerPortalAccess(customerId: string, active: boolea
 }
 
 /** Email a new set-password link (72 hours; earlier links stop working). */
-export async function sendCustomerSetPasswordLink(customerId: string): Promise<{ sent: boolean; reason?: string }> {
+export async function sendCustomerSetPasswordLink(customerId: string): Promise<{ sent: boolean; reason?: string } | ContactRefused> {
   await authorize('crm.manage', undefined, 'sendCustomerSetPasswordLink', 'Only front desk, managers and administrators can send portal links.');
   const me = await requireUser();
   const c = await fencedCustomer(customerId);
-  await assertMayContactCustomer(c);
+  const refused = await privateContactRefusal(c);
+  if (refused) return refused;
   if (!c.isActive) throw new CrmError('Their portal access is switched off — switch it on first.');
   return sendCustomerAccessEmail(c.id, 'access', me.id);
 }
@@ -664,7 +665,7 @@ export async function sendCustomerSetPasswordLink(customerId: string): Promise<{
  * (the front desk, as findOrCreateCustomer); the link sent again needs
  * crm.manage, as the email does.
  */
-export async function sendCustomerAccessOnWhatsApp(customerId: string, kind: 'welcome' | 'access'): Promise<CustomerWhatsAppResult> {
+export async function sendCustomerAccessOnWhatsApp(customerId: string, kind: 'welcome' | 'access'): Promise<CustomerWhatsAppResult | ContactRefused> {
   await refuseDuringAssist('sendCustomerAccessOnWhatsApp');
   if (kind === 'welcome') {
     if (!(await allows('workshop.customer.manage'))) await authorize('crm.manage', undefined, 'sendCustomerAccessOnWhatsApp', 'Only front desk, managers and administrators can send portal links.');
@@ -673,7 +674,8 @@ export async function sendCustomerAccessOnWhatsApp(customerId: string, kind: 'we
   }
   const me = await requireUser();
   const c = await fencedCustomer(customerId);
-  await assertMayContactCustomer(c);
+  const refused = await privateContactRefusal(c);
+  if (refused) return refused;
   if (!c.isActive) throw new CrmError('Their portal access is switched off — switch it on first.');
   return prepareCustomerAccessWhatsApp(c.id, kind, me.id);
 }

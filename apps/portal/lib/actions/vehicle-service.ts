@@ -2,7 +2,7 @@
 
 import { addressee } from '@/lib/addressee';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
-import { assertMayContactCustomer, assertMayContactVehicleService, canRevealPrivate, presentPrivate } from '@/lib/private-customers';
+import { canRevealPrivate, presentPrivate, privateContactRefusal, privateContactRefusalVehicleService, type ContactRefused } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { NO_CUSTOMER_EMAIL } from '@/lib/customer-email';
@@ -1430,11 +1430,12 @@ async function vehicleServiceStaffRecipients(service: { createdById: string; sup
  * version of sendReadyForCollectionReminder). Repeatable, audited
  * (`vehicle_service.collection_reminder_sent`) and numbered; reuses the
  * original notice email and collection date. */
-export async function sendVehicleServiceCollectionReminder(serviceId: string): Promise<void> {
+export async function sendVehicleServiceCollectionReminder(serviceId: string): Promise<void | ContactRefused> {
   const user = await requireUser();
   // Telling the customer is front-desk work, on a service within reach.
   await authorizeOnService('workshop.customer.notify', serviceId, 'sendVehicleServiceCollectionReminder');
-  await assertMayContactVehicleService(serviceId);
+  const refused = await privateContactRefusalVehicleService(serviceId);
+  if (refused) return refused;
   const service = await prisma.vehicleService.findUnique({
     where: { id: serviceId },
     select: {
@@ -1833,7 +1834,7 @@ export async function handBackCancelledVehicleService(serviceId: string, collect
  * Manager only; staged per lib/custody-reminders CANCELLED_COLLECTION
  * (first after the 7-working-day grace, then every 2 working days);
  * refused until due; audited. */
-export async function sendVehicleServiceCancelledCollectionNotice(serviceId: string, notes?: string): Promise<void> {
+export async function sendVehicleServiceCancelledCollectionNotice(serviceId: string, notes?: string): Promise<void | ContactRefused> {
   const service = await prisma.vehicleService.findUnique({
     where: { id: serviceId },
     select: { status: true, branchId: true, serviceNumber: true, cancelledAt: true, collectedAt: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } }, vehicle: { select: { make: true, model: true } } },
@@ -1843,7 +1844,8 @@ export async function sendVehicleServiceCancelledCollectionNotice(serviceId: str
   }
   if (service.collectedAt) throw new VehicleServiceActionError('This vehicle has already been handed back.');
   const user = await requireEligibleManager(service.branchId, 'workshop.close.approve');
-  await assertMayContactCustomer(service.customer);
+  const refused = await privateContactRefusal(service.customer);
+  if (refused) return refused;
   const priorSends = await prisma.auditLog.findMany({ where: { entityId: serviceId, action: 'vehicle_service.cancelled_collection_notice_sent' }, select: { createdAt: true } });
   const reminderState = custodyReminderState('CANCELLED_COLLECTION', service.cancelledAt, priorSends.map((r: { createdAt: Date }) => r.createdAt));
   if (!reminderState.dueNow) {
