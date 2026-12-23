@@ -24,7 +24,7 @@ const addresses = () => [
   `/print/job-cards/${job.id}`, `/print/job-cards/${job.id}/estimate`, `/print/job-cards/${job.id}/release`,
   `/vehicles/${job.vin}`, `/v/${job.vin}`, `/crm/customers/${job.customerId}`,
   // Phase 5: what customers owe (the MD's alone).
-  '/workshop/owed', `/workshop/owed?customer=${job.customerId}&view=invoices`,
+  '/workshop/owed', `/workshop/owed?customer=${job.customerId}&view=invoice`,
 ];
 
 /** People who have no way to this job: a technician who is not on it, and a department head (no jobs at all). */

@@ -17,7 +17,7 @@ const WIDTHS = [360, 390] as const;
 const ACCOUNTS: Person[] = [MATRIX_MD, MATRIX_ADMIN, ...PEOPLE.filter((p) => p !== SWITCHABLE)];
 /** Pages reached from a hub card rather than the menu (Phase 5), swept for the person who may open them. */
 const HUB_PAGES: Record<string, string[]> = {
-  [MATRIX_MD.email]: ['/workshop/owed', '/workshop/owed?view=invoices'],
+  [MATRIX_MD.email]: ['/workshop/owed', '/workshop/owed?view=invoice'],
 };
 
 test.describe.configure({ mode: 'parallel' });

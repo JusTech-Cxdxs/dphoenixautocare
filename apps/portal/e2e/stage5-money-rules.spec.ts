@@ -304,11 +304,13 @@ test('Owed and overdue: the MD only; by company and by invoice; a reminder by em
   await expect(page.getByTestId('owed-company-row').filter({ hasText: FLEET.name })).toHaveCount(1);
   await expect(page.getByTestId('owed-company-row').filter({ hasText: CUSTOMER.name })).toHaveCount(0);
   // By invoice: a page of 25 at a time (the demo data has more than that); the search finds this one by its number.
-  await open(page, '/workshop/owed?view=invoices&size=25');
+  await open(page, '/workshop/owed?view=invoice&size=25');
   await expect(page.getByTestId('owed-pager')).toBeVisible();
   expect(await page.locator('[data-testid="owed-invoice"][data-invoice]').count()).toBeLessThanOrEqual(25);
-  await open(page, `/workshop/owed?view=invoices&size=25&q=${encodeURIComponent(F.number)}`);
-  await expect(page.locator(`[data-testid="owed-invoice"][data-invoice="${F.invoiceId}"]`)).toHaveCount(1);
+  await open(page, `/workshop/owed?view=invoice&size=25&q=${encodeURIComponent(F.number)}`);
+  const fNumber = (await db().invoice.findUniqueOrThrow({ where: { id: F.invoiceId }, select: { invoiceNumber: true } })).invoiceNumber;
+  await expect(page.locator(`[data-testid="owed-invoice"][data-invoice="${fNumber}"]`)).toHaveCount(1);
+  await expect(page.locator('[data-testid="owed-invoice"][data-invoice]')).toHaveCount(1);
   await open(page, '/workshop/owed');
   await phone(page, '/workshop/owed', 'stage5-owed-by-company');
 
@@ -458,7 +460,7 @@ test('each new page and action, by role: the MD has it; the Administrator, Manag
     await expect(page.getByRole('heading', { name: REFUSED }), role).toBeVisible();
     await expect(page.getByTestId('owed-company-row'), role).toHaveCount(0);
     await expect(page.getByTestId('reminder-buttons'), role).toHaveCount(0);
-    await open(page, `/workshop/owed?customer=${F.customerId}&view=invoices`);
+    await open(page, `/workshop/owed?customer=${F.customerId}&view=invoice`);
     await expect(page.getByRole('heading', { name: REFUSED }), role).toBeVisible();
     await open(page, '/workshop');
     await expect(page.getByRole('link', { name: /Owed and overdue/ }), role).toHaveCount(0);
