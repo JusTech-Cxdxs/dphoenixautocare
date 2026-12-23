@@ -24,7 +24,7 @@ test.describe.configure({ mode: 'serial' });
 const RUNS = Number(process.env.PERF_RUNS ?? 5);
 const WEB = process.env.E2E_WEBSITE_URL ?? 'http://localhost:3002';
 const DEMO = 'demo.dphoenix.example';
-type Row = { kind: 'page' | 'action'; who: string; what: string; url: string; ms: number; queries: number; slowestMs: number; slowest: string; status?: number; runs?: number[] };
+type Row = { kind: 'page' | 'action'; who: string; what: string; url: string; ms: number; queries: number; slowestMs: number; slowest: string; status?: number; runs?: number[]; polledMs?: number };
 const rows: Row[] = [];
 
 /* ---------- the query log ---------- */
@@ -204,7 +204,7 @@ async function timeAction(who: string, what: string, page: Page, button: Locator
   }
   const q = await queriesSince(m);
   if (process.env.PERF_TRACE_ACTIONS) printQueries(what, m);
-  rows.push({ kind: 'action', who, what, url: new URL(page.url()).pathname, ms: Math.round(ms), queries: q.count, slowestMs: q.slowestMs, slowest: q.slowest });
+  rows.push({ kind: 'action', who, what, url: new URL(page.url()).pathname, ms: Math.round(ms), polledMs: Math.round(polled), queries: q.count, slowestMs: q.slowestMs, slowest: q.slowest });
 }
 
 test('actions: a walk-in checked in, its Job Order saved, the estimate saved and sent, a payment, the release', async ({ page }) => {
@@ -337,7 +337,7 @@ test.afterAll(async () => {
     if (merged.some((x) => x.who === r.who && x.what === r.what)) continue;
     const same = rows.filter((x) => x.who === r.who && x.what === r.what);
     const mid = <T,>(xs: T[], by: (x: T) => number) => [...xs].sort((a, b) => by(a) - by(b))[Math.floor(xs.length / 2)]!;
-    merged.push(same.length === 1 ? r : { ...mid(same, (x) => x.ms), queries: mid(same, (x) => x.queries).queries, runs: same.map((x) => x.ms) } as Row);
+    merged.push(same.length === 1 ? r : { ...mid(same, (x) => x.ms), queries: mid(same, (x) => x.queries).queries, runs: same.map((x) => x.ms), polledMs: mid(same, (x) => x.polledMs ?? x.ms).polledMs } as Row);
   }
   rows.splice(0, rows.length, ...merged);
   if (process.env.PERF_OUT) writeFileSync(process.env.PERF_OUT, JSON.stringify({ at: new Date().toISOString(), label: process.env.PERF_LABEL ?? '', rows }, null, 2));

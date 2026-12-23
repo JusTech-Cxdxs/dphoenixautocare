@@ -424,6 +424,8 @@ body {
   /* Every button on the page (Submit, Approve, Record payment, Edit, Remove, the menus' toggles…) and every
      fold-out heading gets the same thumb-sized height (Phase 4: 44 px tap targets on a phone). */
   .ejo-page :is(button, summary, [role="button"]) { min-height: 2.75rem; }
+  /* Room under the last control for the assistant's round button (bottom right), so nothing sits under it. */
+  .ejo-page { padding-bottom: 6rem; }
 }
 
 /* Keyboard focus: a clear green ring everywhere (in the base layer, so a

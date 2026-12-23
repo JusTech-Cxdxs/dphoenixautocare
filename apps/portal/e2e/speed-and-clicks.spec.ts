@@ -199,13 +199,14 @@ test('releasing a vehicle: the MD only, 2 taps (the collector’s name is filled
   await waitOutcome(page, /status=flow-ready/);
   // The Administrator has no release: not on the page, and the address answers no.
   await expect(page.getByTestId('status-release-link')).toHaveCount(0);
+  await expect(page.getByTestId('flow-release')).toHaveCount(0);
   await page.goto(`/workshop/job-cards/${C.jobId}/release`);
   await expect(page.getByRole('heading', { name: "You don't have access to this page" })).toBeVisible();
 
   await as(page, P4_MD);
   await page.goto(`/workshop/job-cards/${C.jobId}`);
   const taps = new Taps();
-  await taps.tap(page.getByTestId('status-release-link').filter({ visible: true }), 'open the release');
+  await taps.tap(page.getByTestId('flow-release').or(page.getByTestId('status-release-link')).filter({ visible: true }).first(), 'open the release');
   await page.waitForURL(/\/release$/);
   const release = page.getByTestId('release-form').filter({ visible: true });
   await expect(release.getByLabel('Name of the person collecting the vehicle')).not.toHaveValue('');
