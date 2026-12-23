@@ -8,7 +8,8 @@ import { newNonce, nonceCsp, themeScriptHash } from '@/lib/security-headers';
  *  - /customer-portal is the sign-in page: public, but someone already
  *    signed in goes straight to the dashboard (unless they arrive with a
  *    notice to read — ?error= / ?reset= — e.g. after a session ended).
- *  - /customer-portal/forgot-password, /reset-password and /session-ended
+ *  - /customer-portal/forgot-password, /reset-password, /session-ended and
+ *    /install (how to install the app, linked from every customer email)
  *    are always open.
  *  - Everything under /customer-portal/dashboard requires a customer
  *    session cookie.

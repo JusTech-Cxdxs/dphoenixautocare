@@ -369,7 +369,7 @@ test.describe('after the reset: a fresh installation', () => {
     expect(job.jobNumber).toBe(`JC-${YEAR}-000001`);
     expect(numbers.invoices).toEqual([`INV-${YEAR}-000001`]);
     expect(numbers.receipts).toEqual([`RCT-${YEAR}-000001`]);
-    expect(staff.map((s) => s.employeeId)).toEqual(['DPA-DPA-0001', 'DPA-DPA-0002', 'DPA-DPA-0003']);
+    expect(staff.map((s) => s.employeeId)).toEqual(['DPA-0001', 'DPA-0002', 'DPA-0003']);
     expect(staff.map((s) => s.fullName)).toEqual([MD.name, DESK.name, TECH]);
   });
 });

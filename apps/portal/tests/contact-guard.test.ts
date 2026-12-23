@@ -35,6 +35,8 @@ const GUARD = /\b(assertMayContact(Customer|JobCard|VehicleService|VehicleOwner)
  * their own news, and nothing built from the customer's details comes back to the person who clicked.
  */
 const AUTOMATIC: Record<string, string> = {
+  // Stage 7: a colleague's own set-password link on WhatsApp (staff, never a customer)
+  staffSetPasswordOnWhatsApp: 'a staff member, not a customer: their set-password link',
   // the workflow step's own customer notice (ready, started, collected, approved, declined, cancelled, closed)
   updateJobCardStatus: 'status emails to the customer follow the step',
   createJobCard: 'check-in summary follows the check-in',

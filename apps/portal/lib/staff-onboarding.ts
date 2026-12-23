@@ -7,7 +7,7 @@ import { redact } from '@/lib/errors';
 import { PERMISSIONS, type PermissionKey, type Principal } from '@/lib/authz/catalogue';
 import { describeAccess, roleLabel } from '@/lib/authz/describe-access';
 import { renderStaffAccessEmail } from '@/lib/email-templates/staff-access';
-import { formatEmployeeId, uniqueBranchPrefixes } from '@/lib/employee-id';
+import { earlierPrefixes, formatEmployeeId, uniqueBranchPrefixes } from '@/lib/employee-id';
 import { portalConfig } from '@/lib/site-config';
 import { portalBaseUrl } from '@/lib/portal-url';
 
@@ -20,7 +20,7 @@ export const SET_PASSWORD_HOURS = 72;
 
 const portalUrl = portalBaseUrl;
 
-/** The next free employee ID for a branch (ORG-BRANCH-NNNN). The column is
+/** The next free employee ID for a branch (ORG-BRANCH-NNNN, or ORG-NNNN). The column is
  * unique, so two administrators adding people at the same moment can never
  * get the same number — the caller retries on a clash. */
 export async function nextEmployeeId(branchId: string): Promise<string> {
@@ -31,9 +31,11 @@ export async function nextEmployeeId(branchId: string): Promise<string> {
   // one gets a digit (ISO, ISO2) — and an existing branch's code never changes.
   const siblings = await prisma.branch.findMany({ where: { businessUnit: { organisationId: branch.businessUnit.organisationId } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, name: true, code: true } });
   const prefix = uniqueBranchPrefixes(branch.businessUnit.organisation.name, siblings).get(branchId)!;
+  // Prefixes are letters, digits and hyphens only (lib/employee-id), so they are safe inside the pattern.
+  const pattern = `^(${[prefix, ...earlierPrefixes(prefix)].join('|')})-[0-9]{1,9}$`;
   const rows = await prisma.$queryRaw<{ max: number | null }[]>`
     SELECT MAX(CAST(SUBSTRING("employeeId" FROM '([0-9]{1,9})$') AS INTEGER)) AS max
-    FROM "users" WHERE "employeeId" ~ ${`^${prefix}-[0-9]{1,9}$`}`;
+    FROM "users" WHERE "employeeId" ~ ${pattern}`;
   return formatEmployeeId(prefix, Number(rows[0]?.max ?? 0) + 1);
 }
 
@@ -45,7 +47,33 @@ export async function issueSetPasswordLink(userId: string, hours = SET_PASSWORD_
   await prisma.verification.deleteMany({ where: { value: userId, identifier: { startsWith: 'reset-password:' } } });
   const token = randomBytes(32).toString('base64url');
   await ctx.internalAdapter.createVerificationValue({ value: userId, identifier: `reset-password:${token}`, expiresAt: new Date(Date.now() + hours * 3600_000) });
-  return `${ctx.baseURL}/reset-password/${token}?callbackURL=${encodeURIComponent('/reset-password')}`;
+  return setPasswordAddress(ctx.baseURL, token);
+}
+
+const setPasswordAddress = (baseURL: string, token: string) => `${baseURL}/reset-password/${token}?callbackURL=${encodeURIComponent('/reset-password')}`;
+
+/** A link with less time left than this is not sent again: a new one is made (and emailed). */
+const SHORTEST_LINK_MS = 30 * 60_000;
+
+/**
+ * The set-password link for WhatsApp (Stage 7): the SAME single-use,
+ * expiring link the email carries. The person's current unused link is
+ * sent as it is; when there is none (or it is about to run out), a new one
+ * is made and emailed first, so the email and the WhatsApp message always
+ * carry one and the same link. Only the newest link works.
+ */
+export async function setPasswordLinkForWhatsApp(userId: string): Promise<{ url: string; expiresAt: Date; emailed: boolean | null }> {
+  const ctx = await auth.$context;
+  const live = await prisma.verification.findFirst({
+    where: { value: userId, identifier: { startsWith: 'reset-password:' }, expiresAt: { gt: new Date(Date.now() + SHORTEST_LINK_MS) } },
+    orderBy: { expiresAt: 'desc' },
+    select: { identifier: true, expiresAt: true },
+  });
+  const token = live?.identifier.slice('reset-password:'.length) ?? '';
+  if (live && token) return { url: setPasswordAddress(ctx.baseURL, token), expiresAt: live.expiresAt, emailed: null };
+  const url = await issueSetPasswordLink(userId);
+  const emailed = await sendStaffAccessEmail(userId, 'welcome', undefined, url);
+  return { url, expiresAt: new Date(Date.now() + SET_PASSWORD_HOURS * 3600_000), emailed };
 }
 
 /** Everything the email needs about a person, built from the same catalogue the system enforces. */
@@ -73,12 +101,13 @@ async function accessOf(userId: string) {
 
 /** Welcome email (with the set-password link) or access-changed email. Returns
  * whether the mail server accepted it; never throws. */
-export async function sendStaffAccessEmail(userId: string, kind: 'welcome' | 'updated', changeNote?: string): Promise<boolean> {
+export async function sendStaffAccessEmail(userId: string, kind: 'welcome' | 'updated', changeNote?: string, givenLink?: string): Promise<boolean> {
   try {
     const a = await accessOf(userId);
     // Nobody without a login is emailed (a staff record only, with a placeholder address).
     if (!a || !a.user.isActive || !a.user.hasLogin) return false;
-    const setPasswordUrl = kind === 'welcome' ? await issueSetPasswordLink(userId) : undefined;
+    // A link just made for WhatsApp too (setPasswordLinkForWhatsApp): the email carries that same link.
+    const setPasswordUrl = kind === 'welcome' ? (givenLink ?? await issueSetPasswordLink(userId)) : undefined;
     const base = portalUrl();
     const { subject, html } = renderStaffAccessEmail({
       kind,

@@ -4,6 +4,8 @@ import { portalConfig } from '@/lib/site-config';
 import { THEME_BOOT_SCRIPT } from '@/lib/theme';
 import { CrashNet } from '@/components/CrashNet';
 import { CommitNudge } from '@/components/CommitNudge';
+import { appNames } from '@ejo/utils/pwa';
+import { ServiceWorkerRegister } from '@/components/install/AppInstall';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -17,8 +19,8 @@ export const metadata: Metadata = {
   // page and the installed app; "Powered by EJO 100" stays in the description.
   title: portalConfig.organisationName,
   description: portalConfig.poweredBy,
-  // Added to an iPhone's home screen it opens full screen, named after the organisation.
-  appleWebApp: { capable: true, title: portalConfig.organisationName, statusBarStyle: 'default' },
+  // Added to an iPhone's home screen it opens full screen as "D'Phoenix Staff" (Stage 7).
+  appleWebApp: { capable: true, title: appNames(portalConfig.organisationName).staff, statusBarStyle: 'default' },
   formatDetection: { telephone: false },
 };
 
@@ -56,6 +58,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <CrashNet />
         {/* Shows the answer to a tap as soon as it is in (see the component). */}
         <CommitNudge />
+        {/* The installed app's service worker (public/sw.js): static files and the offline page only, and notifications. */}
+        <ServiceWorkerRegister home="/dashboard" api="/api/push" />
       </body>
     </html>
   );

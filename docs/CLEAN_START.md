@@ -9,7 +9,7 @@ short phone checklist is built from it. When it is done:
 - The demo never comes back. Nothing makes, loads, refreshes or "pulses" it.
 - The first job card is `JC-<year>-000001`, the first invoice
   `INV-<year>-000001`, the first receipt `RCT-<year>-000001`. The first member
-  of staff (the Owner / MD) is `DPA-DPA-0001`.
+  of staff (the Owner / MD) is `DPA-0001`.
 
 Until the clean start, the demo on live stays as it is and keeps working.
 
@@ -42,7 +42,7 @@ The staff project's build (`npm run vercel:portal`) runs these steps on every
        roles, and Master Administrator;
      - the platform account from `MASTER_ADMIN_EMAIL` and
        `MASTER_ADMIN_PASSWORD`. It has no branch and no staff ID, so it never
-       takes `DPA-DPA-0001`.
+       takes `DPA-0001`.
    - **Any organisation already there.** It does nothing and says so:
      `[first-install] Skipped: the database already has 1 organisation;
      nothing is created or changed.`

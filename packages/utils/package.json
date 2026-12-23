@@ -17,7 +17,9 @@
     "./customer-name": "./src/customer-name.ts",
     "./vehicle-ref": "./src/vehicle-ref.ts",
     "./match-keys": "./src/match-keys.ts",
-    "./document-terms": "./src/document-terms.ts"
+    "./document-terms": "./src/document-terms.ts",
+    "./pwa": "./src/pwa.ts",
+    "./web-push": "./src/web-push.ts"
   },
   "typesVersions": {
     "*": {
@@ -56,6 +58,12 @@
       ],
       "document-terms": [
         "src/document-terms.ts"
+      ],
+      "pwa": [
+        "src/pwa.ts"
+      ],
+      "web-push": [
+        "src/web-push.ts"
       ]
     }
   }

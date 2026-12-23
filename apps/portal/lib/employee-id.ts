@@ -2,6 +2,7 @@
  * Employee IDs — short, memorable, and they say where the person belongs.
  *
  * Format:  ORG-BRANCH-NNNN   e.g.  DPA-VI-0007
+ *          ORG-NNNN          when the branch's code is the organisation's own (DPA-0007)
  *   ORG     the organisation's initials (2–3 letters: "D'Phoenix Autocare" → DPA)
  *   BRANCH  the branch's code (its own short code when set, otherwise
  *           letters from its name: "Victoria Island Workshop" → VI, "Ikeja Branch" → IKE)
@@ -68,7 +69,19 @@ export function uniqueBranchPrefixes(organisationName: string, branchesOldestFir
     let code = base;
     for (let n = 2; used.has(code); n += 1) code = `${base}${n}`;
     used.add(code);
-    out.set(b.id, `${org}-${code}`);
+    // A branch whose code is the organisation's own (a one-workshop business:
+    // "D'Phoenix Autocare", branch code DPA) gives DPA-0001, never DPA-DPA-0001.
+    out.set(b.id, code === org ? org : `${org}-${code}`);
   }
   return out;
+}
+
+/**
+ * Earlier prefixes of the same branch whose numbers still count: before the
+ * organisation-only prefix (DPA), a branch coded like its organisation gave
+ * DPA-DPA-NNNN. Those IDs stay as they are; new numbers carry on after them,
+ * so a number is never issued twice in the branch.
+ */
+export function earlierPrefixes(prefix: string): string[] {
+  return /^[A-Z0-9]+$/.test(prefix) ? [`${prefix}-${prefix}`] : [];
 }

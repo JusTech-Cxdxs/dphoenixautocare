@@ -177,7 +177,7 @@ Owner / MD**. Copy the one-time link shown on screen and send it to the MD.
 The MD opens it, sets a password and signs in.
 
 You should see: the MD's dashboard says "Good morning/afternoon/evening, …".
-Under **Users**, the MD's staff ID is **DPA-DPA-0001**.
+Under **Users**, the MD's staff ID is **DPA-0001**.
 
 If it fails: the link works once and expires in 72 hours. On **Organisation
 → Owner / MD**, press **Get a new set-password link** (shown until the MD
@@ -192,7 +192,7 @@ As the MD: **Users → Add staff** → name, job title, work email → tick
 **Add and show the link**. Send the link to the Front Desk.
 
 You should see: the Front Desk signs in and sees the dashboard. Their staff ID
-is **DPA-DPA-0002**.
+is **DPA-0002**.
 
 If it fails: check the email is not already used. Make a new link from the
 person's page.
@@ -213,7 +213,7 @@ A new installation runs on two roles only: Owner / MD and Front Desk.
      their password.
 
 You should see: each technician in the list with role "Technician", and staff
-IDs **DPA-DPA-0003**, 0004 and so on.
+IDs **DPA-0003**, 0004 and so on.
 
 If it fails:
 - **The role list says "No role to choose yet"** or **Technician is not in

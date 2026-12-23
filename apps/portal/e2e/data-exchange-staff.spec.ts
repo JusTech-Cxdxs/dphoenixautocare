@@ -77,7 +77,7 @@ test('the staff file: refusals and the totals; the Organisation Administrator ap
   expect(people.every((u) => !u.isActive && !u.invitedAt && u.importJobId && u.branchId === branch.id && u.externalSource === IMPORT_SOURCE)).toBe(true);
   expect(people[0]!.employeeId).toBe(`P7-${D}-1`);
   expect(people[0]!.departmentId).toBe(dept.id);
-  expect(people[1]!.employeeId).toMatch(/^[A-Z0-9]+-[A-Z0-9]+-\d{4}$/); // issued by EJO for the branch
+  expect(people[1]!.employeeId).toMatch(/^[A-Z0-9]+(-[A-Z0-9]+)?-\d{4}$/); // issued by EJO for the branch (ORG-NNNN when the branch code is the organisation's)
   expect(people[0]!.roles.map((r) => r.role.slug)).toEqual(['technician']);
   expect(people[1]!.roles.map((r) => r.role.slug).sort()).toEqual(['customer-care', 'receptionist']);
   expect(people[2]!.roles).toEqual([]);

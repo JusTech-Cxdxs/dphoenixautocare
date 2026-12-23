@@ -9,6 +9,7 @@ import { VisitTracker } from '@/components/site/VisitTracker';
 import { ThemeProvider } from '@/lib/theme';
 import { siteConfig } from '@/lib/site-config';
 import { CrashNet } from '@/components/CrashNet';
+import { appNames } from '@ejo/utils/pwa';
 import { themeInitScript } from '@/lib/theme-init-script';
 import './globals.css';
 
@@ -36,8 +37,8 @@ export const metadata: Metadata = {
     shortcut: '/icons/favicon-32.png',
     apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180' }],
   },
-  // Added to an iPhone's home screen, the customer portal opens full screen.
-  appleWebApp: { capable: true, title: siteConfig.organisationName, statusBarStyle: 'default' },
+  // Added to an iPhone's home screen, the customer portal opens full screen as "D'Phoenix Client" (Stage 7).
+  appleWebApp: { capable: true, title: appNames(siteConfig.organisationName).client, statusBarStyle: 'default' },
 };
 
 export const viewport: Viewport = {

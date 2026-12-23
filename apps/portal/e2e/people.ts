@@ -86,6 +86,9 @@ export const REFUSE_DESK: Person = { email: 'desk-refuse@e2e.test', name: 'Rafiu
 /** The MD and the Administrator of the role-scope specs (technician-day, front-desk-md-keep-everything, refusal-no-crash, wrong-role-replay); switched on only while those run. */
 export const SCOPE_MD: Person = { email: 'md-scope@e2e.test', name: 'Soji Scopemd', role: 'owner' };
 export const SCOPE_ADMIN: Person = { email: 'admin-scope@e2e.test', name: 'Sade Scopeadmin', role: 'front-desk-admin' };
+/** Stage 7 (install and share): the MD and the Front Desk who send set-password links on WhatsApp; switched on only for that spec. */
+export const INSTALL_MD: Person = { email: 'md-install@e2e.test', name: 'Ireti Installmd', role: 'owner' };
+export const INSTALL_DESK: Person = { email: 'desk-install@e2e.test', name: 'Ini Installdesk', role: 'front-desk-admin' };
 
 /** One account per role (the FIRST person with a role is the one `who(role)` returns). */
 export const PEOPLE: readonly Person[] = [

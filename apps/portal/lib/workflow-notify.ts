@@ -8,6 +8,7 @@ import { letterheadFor } from '@/lib/support/server';
 import { renderWorkflowNoticeEmail, type WorkflowNoticeOptions } from '@/lib/email-templates/workflow-notice';
 import { whatsAppToStaff } from '@/lib/whatsapp/send';
 import { VERIFIED_STAFF_WHERE } from '@/lib/staff-status';
+import { pushToStaff } from '@/lib/push';
 
 /**
  * Emails colleagues at a workflow step: the people who must act next, or who
@@ -40,8 +41,10 @@ export async function emailColleagues(o: {
       letterheadFor(organisationId, o.branchId),
     ]);
     const url = `${portalBaseUrl()}${o.path}`;
+    // Stage 7: every notice also goes to the colleagues' installed app (free, when push is set up).
+    await pushToStaff({ to: ids.map((id) => ({ id })), message: { title: o.notice.heading, body: [o.notice.intro, o.notice.next].filter(Boolean).join(' '), url: o.path, tag: o.where.slice(0, 64) } });
     if (o.notice.next) {
-      await whatsAppToStaff({ to: ids.map((id) => ({ id })), key: 'staff_update', related: { type: 'Workflow', id: o.where }, values: { what: o.notice.heading, details: `${o.notice.intro} ${o.notice.next}`, link: url } });
+      await whatsAppToStaff({ to: ids.map((id) => ({ id })), key: 'staff_update', related: { type: 'Workflow', id: o.where }, values: { what: o.notice.heading, details: `${o.notice.intro} ${o.notice.next}`, link: url }, push: false });
     }
     let sent = 0;
     for (const p of people) {

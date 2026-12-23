@@ -4,15 +4,19 @@ import { forgetRequestMemo } from '@/lib/request-memo';
 import { lockRows } from '@/lib/integrity';
 import { isUniqueClashOn, retryOnNumberClash } from '@/lib/integrity-core';
 import { after } from 'next/server';
-import { issueSetPasswordLink, nextEmployeeId, sendStaffAccessEmail, SET_PASSWORD_HOURS } from '@/lib/staff-onboarding';
+import { issueSetPasswordLink, nextEmployeeId, sendStaffAccessEmail, setPasswordLinkForWhatsApp, SET_PASSWORD_HOURS } from '@/lib/staff-onboarding';
 import { frontDeskMayGiveRole, loginRoleRefusal, roleRefusal, noWiderThanTechnician } from '@/lib/staff-roles';
 import { revalidatePath } from 'next/cache';
 import { prisma, type Prisma } from '@ejo/database';
 import { clampPaging, type Paging } from '@/lib/list-paging';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { eraseStaffAccount } from '@/lib/staff-delete';
-import { allows, authorize, getPrincipal, inMyOrganisation } from '@/lib/authz/server';
-import { ACCESS_GRANT_KEYS, roleInUse, scopeFor } from '@/lib/authz/catalogue';
+import { allows, authorize, getPrincipal, inMyOrganisation, refuseDuringAssist } from '@/lib/authz/server';
+import { ACCESS_GRANT_KEYS, decide, roleInUse, scopeFor } from '@/lib/authz/catalogue';
+import { whatsAppNumber, whatsAppShareUrlFor } from '@ejo/utils/whatsapp';
+import { staffSetPasswordMessage } from '@/lib/staff-whatsapp';
+import { friendlyError } from '@/lib/errors';
+import type { WhatsAppPrepared } from '@/lib/actions/whatsapp';
 import { featureOn } from '@/lib/modules';
 import { moveStaffToBin } from '@/lib/recycle-bin/server';
 import { roleShown } from '@/lib/edition';
@@ -711,6 +715,69 @@ export async function resendWelcomeEmail(userId: string): Promise<boolean> {
   const sent = await sendStaffAccessEmail(user.id, 'welcome');
   await writeAuditLog({ userId: p.userId, action: 'user.welcome_resent', entityType: 'User', entityId: user.id, metadata: { person: user.fullName, sent } });
   return sent;
+}
+
+/** Roles whose set-password link only the MD sends (never the Front Desk). */
+const MD_ONLY_TARGET_ROLES = ['owner', 'executive', 'administrator', 'branch-administrator', 'it-administrator'];
+
+/**
+ * Stage 7: "Send on WhatsApp" beside the set-password email. The message
+ * carries the SAME single-use, expiring link as the email (lib/staff-onboarding
+ * setPasswordLinkForWhatsApp: the current link, or a new one that is emailed
+ * too). Nothing is sent by the server: WhatsApp opens on the colleague's own
+ * phone or computer with the message written.
+ *
+ * Who may: the MD (user management, Users), for anyone with a login they
+ * manage; the Front Desk (staff records), only for someone they invited who
+ * has not set their password yet, and never for an administrator or the MD.
+ * Recorded on the audit trail, without the link.
+ */
+export async function staffSetPasswordOnWhatsApp(input: { userId: string }): Promise<WhatsAppPrepared> {
+  try {
+    await refuseDuringAssist('users.set_password_whatsapp');
+    const userId = typeof input?.userId === 'string' ? input.userId.trim() : '';
+    if (!userId) throw new Error('Nothing to send.');
+    const p = await getPrincipal();
+    const asMd = decide(p, 'admin.users.manage').allowed;
+    if (asMd) {
+      await authorize('admin.users.manage', undefined, 'users.set_password_whatsapp');
+      await manageableStaff(userId);
+    } else {
+      await authorize('staff.records.manage', undefined, 'staff_records.set_password_whatsapp');
+      const { organisationId } = await actorOrg();
+      // The true reason first, whoever asks: someone without a login has no set-password link to send.
+      const record = await prisma.user.findFirst({ where: { id: userId, organisationId: organisationId ?? '__none__', accountType: 'EMPLOYEE', binnedAt: null, erasedAt: null }, select: { fullName: true, email: true, hasLogin: true } });
+      if (record && (!record.hasLogin || isNoLoginEmail(record.email))) throw new Error(`${record.fullName} has no login yet. Send the invitation first.`);
+      const invited = await prisma.user.findFirst({
+        where: { id: userId, organisationId: organisationId ?? '__none__', accountType: 'EMPLOYEE', binnedAt: null, erasedAt: null, hasLogin: true, emailVerified: false, NOT: { roles: { some: { role: { OR: [{ isSuperAdmin: true }, { slug: { in: MD_ONLY_TARGET_ROLES } }] } } } } },
+        select: { id: true },
+      });
+      if (!invited) throw new Error('Only the MD can send this person a set-password link.');
+    }
+    const u = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { id: true, fullName: true, email: true, phone: true, isActive: true, hasLogin: true, emailVerified: true, organisation: { select: { name: true } }, employeeProfile: { select: { secondPhone: true } } } });
+    if (!u.isActive) throw new Error('Switch the account back on first.');
+    if (!u.hasLogin || isNoLoginEmail(u.email)) throw new Error(`${u.fullName} has no login yet. Send the invitation first.`);
+    const phones = [u.phone, u.employeeProfile?.secondPhone];
+    if (!phones.some((ph) => whatsAppNumber(ph))) return { ok: false, message: `There is no mobile number WhatsApp can take on ${u.fullName}'s record. Add their phone number first.` };
+    const issued = await setPasswordLinkForWhatsApp(u.id);
+    const base = portalBaseUrl();
+    const text = staffSetPasswordMessage({
+      fullName: u.fullName, organisationName: u.organisation?.name ?? portalConfig.organisationName, email: u.email,
+      setPasswordUrl: issued.url, expiresAt: issued.expiresAt, signInUrl: `${base}/login`, installUrl: /^https?:\/\//.test(base) ? `${base}/install` : null, verified: u.emailVerified,
+    });
+    const url = whatsAppShareUrlFor(phones, text);
+    if (!url) return { ok: false, message: `There is no mobile number WhatsApp can take on ${u.fullName}'s record. Add their phone number first.` };
+    await writeAuditLog({ userId: p.userId, action: 'user.set_password_whatsapp', entityType: 'User', entityId: u.id, metadata: { person: u.fullName, as: asMd ? 'MD' : 'Front Desk', newOneEmailed: issued.emailed } });
+    return {
+      ok: true,
+      url,
+      note: issued.emailed === null
+        ? 'The message is ready, with the same set-password link as the email: nothing has been sent yet.'
+        : `The message is ready: nothing has been sent yet. The earlier link had run out, so a new one was made${issued.emailed ? ' and emailed' : ''}; the email and this message carry the same link.`,
+    };
+  } catch (err) {
+    return { ok: false, message: friendlyError(err, 'Could not prepare the WhatsApp message.', 'users.set_password_whatsapp') };
+  }
 }
 
 /** Give an employee ID to everyone in reach who has none yet (people with a branch). */

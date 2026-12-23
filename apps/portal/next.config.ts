@@ -53,6 +53,8 @@ const nextConfig: NextConfig = {
       },
       // The logo is shown inside emails, which load it from another site.
       { source: '/images/:path*', headers: [{ key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' }] },
+      // The installed app's service worker: always checked for a new version, never kept by a cache.
+      { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache, max-age=0' }] },
       // A customer's document from a WhatsApp link (app/d/[token]): never
       // cached, indexed or passed on as a referrer.
       { source: '/d/:token', headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }, { key: 'X-Robots-Tag', value: 'noindex, nofollow' }, { key: 'Cache-Control', value: 'private, no-store' }] },

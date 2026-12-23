@@ -364,6 +364,25 @@ client company with its vehicles in one view.
   a private customer is named as "Private client P-…" for anyone who may
   not see them. The old outside-purchase addresses open the new pages.
 
+### Installing the apps and sharing on WhatsApp (Phase 5, Stage 7)
+
+- **Install** (`/install` on the staff portal, `/customer-portal/install` on
+  the website) opens for everyone, signed in or not. After sign-in, the
+  dashboard shows a slim "Install the app" strip that can be dismissed. The
+  service worker keeps only static files, icons and an offline notice, never
+  a page or any data.
+- **Notifications** (Web Push) are optional. Without `VAPID_PUBLIC_KEY` and
+  `VAPID_PRIVATE_KEY` nothing is offered and nothing fails.
+- **Sharing a document** keeps each document's own rules. The free one-tap
+  link (`wa.me`, or WhatsApp Web on a computer) opens WhatsApp on the
+  colleague's own device with the message and the secure PDF link: nothing
+  is sent by the server. Email stays beside it.
+- **A private customer** is sent nothing by anyone who may not see private
+  customers (`assertMayContactCustomer`).
+- **A colleague's set-password link on WhatsApp**: the MD from Users, the
+  Front Desk from Staff records, only for someone they invited who has not
+  set a password yet. Recorded on the audit trail without the link.
+
 ### Bringing records in and taking them out
 
 *Data Exchange* (the MD's) opens with "Moving from Zoho": customers, vehicles, past

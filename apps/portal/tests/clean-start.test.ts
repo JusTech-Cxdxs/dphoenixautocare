@@ -20,7 +20,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { demoLoadAllowed, demoOffReason, pulseEnabled } from '../lib/demo/pulse-core';
-import { employeeIdPrefix, formatEmployeeId } from '../lib/employee-id';
+import { formatEmployeeId, uniqueBranchPrefixes } from '../lib/employee-id';
 
 const ROOT = join(__dirname, '..', '..', '..', '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -190,6 +190,7 @@ test('numbers on a fresh database: the platform account takes no staff number, s
   assert.match(read('apps/portal/lib/actions/users-admin.ts'), /where: \{ employeeId: null, branchId: branchOnly \?\? \{ not: null \}/);
   // The seeded workshop's prefix, and the first number on an empty database (MAX of nothing + 1).
   assert.match(seed, /name: 'Victoria Island Workshop',\s*code: 'DPA',/);
-  assert.equal(formatEmployeeId(employeeIdPrefix("D'Phoenix Autocare", 'Victoria Island Workshop', 'DPA'), 0 + 1), 'DPA-DPA-0001');
+  // The branch is coded like its organisation, so the ID carries the code once (Stage 7): DPA-0001.
+  assert.equal(formatEmployeeId(uniqueBranchPrefixes("D'Phoenix Autocare", [{ id: 'vi', name: 'Victoria Island Workshop', code: 'DPA' }]).get('vi')!, 0 + 1), 'DPA-0001');
   assert.match(read('apps/portal/lib/staff-onboarding.ts'), /formatEmployeeId\(prefix, Number\(rows\[0\]\?\.max \?\? 0\) \+ 1\)/);
 });

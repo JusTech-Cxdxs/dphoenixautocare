@@ -12,6 +12,7 @@ import { NotificationBell } from './NotificationBell';
 import { Icon, type IconName } from './Icon';
 import { EnyoChat } from '@/components/enyo/EnyoChat';
 import { moduleOn } from '@/lib/edition';
+import { forgetThisDevice } from '@/components/install/AppInstall';
 
 const BASE = '/customer-portal/dashboard';
 
@@ -52,7 +53,7 @@ type Who = { fullName: string; firstName: string; email: string; initials: strin
  * bottom. The sticky header carries the greeting, the notification bell,
  * the theme switch and the account menu.
  */
-export function PortalShell({ who, initialUnread, children }: { who: Who; initialUnread: number; children: ReactNode }) {
+export function PortalShell({ who, initialUnread, installBanner, children }: { who: Who; initialUnread: number; installBanner?: ReactNode; children: ReactNode }) {
   const pathname = usePathname() ?? BASE;
   const router = useRouter();
   const [drawer, setDrawer] = useState(false);
@@ -94,6 +95,8 @@ export function PortalShell({ who, initialUnread, children }: { who: Who; initia
   const signOut = useCallback(async () => {
     if (signingOut) return;
     setSigningOut(true);
+    // This device stops getting this customer's notifications (a shared phone).
+    await forgetThisDevice('/api/customer/push');
     try { await customerAuthClient.signOut(); } catch { /* the page below clears it anyway */ }
     router.replace('/customer-portal?error=signed_out');
     router.refresh();
@@ -180,6 +183,8 @@ export function PortalShell({ who, initialUnread, children }: { who: Who; initia
             <AccountMenu who={who} onSignOut={signOut} signingOut={signingOut} />
           </div>
         </header>
+        {/* "Install the app" (or, in the installed app, notifications): a slim strip, never over the page. */}
+        {installBanner}
 
         <main id="portal-main" className="flex-1 px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-12 lg:pt-8">
           <div className="mx-auto w-full max-w-6xl">
@@ -292,6 +297,7 @@ function AccountMenu({ who, onSignOut, signingOut }: { who: Who; onSignOut: () =
           </div>
           <Link role="menuitem" href={`${BASE}/profile`} className="flex items-center gap-2.5 px-4 py-3 text-sm text-[var(--ejo-text)] hover:bg-[var(--ejo-surface)]"><Icon name="user" size={16} /> Profile & settings</Link>
           <Link role="menuitem" href={`${BASE}/support`} className="flex items-center gap-2.5 px-4 py-3 text-sm text-[var(--ejo-text)] hover:bg-[var(--ejo-surface)]"><Icon name="help" size={16} /> Help & support</Link>
+          <Link role="menuitem" href="/customer-portal/install" data-testid="menu-install" className="flex items-center gap-2.5 px-4 py-3 text-sm text-[var(--ejo-text)] hover:bg-[var(--ejo-surface)]"><Icon name="phone" size={16} /> Install the app</Link>
           <button role="menuitem" type="button" onClick={onSignOut} className="flex w-full items-center gap-2.5 border-t border-[var(--ejo-border)] px-4 py-3 text-left text-sm text-[var(--ejo-error)] hover:bg-[var(--ejo-surface)]">
             <Icon name="logout" size={16} /> {signingOut ? 'Signing out…' : 'Sign out'}
           </button>
