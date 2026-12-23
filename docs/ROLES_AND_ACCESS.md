@@ -183,6 +183,7 @@ the table for any other page.
 | `/workshop/job-cards/[id]/qc` | Opens | Opens | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/release` | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/revisions` | Opens | Opens | – | – | – | – | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – |
+| `/workshop/owed` | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/qc` | Opens | If set | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/refunds` | Opens | Opens | – | – | – | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/service-tracker` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
@@ -287,6 +288,41 @@ client company with its vehicles in one view.
   recorded on each vehicle and as `fleet.service_reminder_sent`.
 - A fleet is read inside the organisation and the branches the person
   reaches; a pasted address to another organisation's fleet opens nothing.
+
+### Money rules: release, credit, what is owed, and reworks (Phase 5, Stage 5)
+
+- **Release.** An individual customer's vehicle is released once at least
+  80% of the invoice (after approved credit notes) is paid; the percentage is
+  a setting on *Organisation* (`releaseMinPaidPercent`, 80 by default). With
+  less, only the MD can release, giving a reason: the release records
+  `MD_OVERRIDE` and the reason, and `job_card.release_payment_override` goes
+  into the history. The balance stays owed on the invoice, due at once.
+- **Fleet credit.** A client company's payment days (one tap for 1, 2, 3, 7,
+  12, 14, 30 or 31 days, or any number typed) and credit limit are set on its
+  fleet page by whoever records payments or approves closing jobs
+  (`workshop.payment.record` or `workshop.close.approve`). Its vehicle leaves
+  on credit and the invoice shows the due date. Going over the credit limit
+  at the close needs the MD.
+- **Owed and overdue** (`/workshop/owed`, a card on the Workshop hub) needs
+  `finance.receivables.view`: the MD's alone, never handed to the
+  Administrator, and to another role only if switched on. It lists what is
+  owed by company and by invoice, 25 or 50 to a page, with a search by name,
+  company, plate, invoice or job number. A reminder goes by email or by
+  one-tap WhatsApp (`wa.me`), and each is logged with who sent it. The daily
+  run (`/api/cron/pricing-alerts`, recorded as `payment-reminders`) emails
+  the reminder due that day once per stage. A private customer is listed
+  only for someone who may find private customers, is named as "Private
+  client P-…" for anyone who may not see them, is contacted only through the
+  private-customer guard, and gets automatic reminders only when the MD has
+  switched reminders on for them.
+- **Reworks (comebacks).** A rework is opened from the finished job on the
+  same vehicle and the two are linked both ways; if the original is not
+  fully paid, the MD is told. Only the MD decides whether it is free or
+  charged (`workshop.rework.decide`, the MD's alone). A free rework needs no
+  customer approval: once its estimate is approved, the MD or the Front Desk
+  starts the work with one press, nothing is charged and nothing is sent to
+  the customer (`estimate.customer_approval_not_needed` in the history). Its
+  invoice comes out at no charge.
 
 ### Bringing records in and taking them out
 

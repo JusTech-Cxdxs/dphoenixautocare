@@ -15,6 +15,10 @@ import { inEdition } from './edition';
 
 const WIDTHS = [360, 390] as const;
 const ACCOUNTS: Person[] = [MATRIX_MD, MATRIX_ADMIN, ...PEOPLE.filter((p) => p !== SWITCHABLE)];
+/** Pages reached from a hub card rather than the menu (Phase 5), swept for the person who may open them. */
+const HUB_PAGES: Record<string, string[]> = {
+  [MATRIX_MD.email]: ['/workshop/owed', '/workshop/owed?view=invoices'],
+};
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -82,7 +86,7 @@ for (const person of ACCOUNTS) {
       const problems: string[] = [];
       for (const width of WIDTHS) {
         await page.setViewportSize({ width, height: 800 });
-        for (const href of ['/dashboard', ...hrefs.filter((h) => h !== '/dashboard')]) {
+        for (const href of ['/dashboard', ...hrefs.filter((h) => h !== '/dashboard'), ...(HUB_PAGES[person.email] ?? [])]) {
           const res = await gotoSettled(page, href);
           expect(res?.status() ?? 0, `${href} status`).toBeLessThan(500);
           await expect(page, `${href} is in the menu, so it must open`).not.toHaveURL(/\/access-denied/);

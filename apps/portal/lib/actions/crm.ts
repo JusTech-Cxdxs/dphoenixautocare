@@ -469,7 +469,7 @@ export async function getCustomer360(customerId: string) {
     months,
     scope: branchId ? { branchOnly: true as const, branchName: branch?.name ?? 'your branch' } : { branchOnly: false as const, branchName: null },
     account,
-    can: { manage: canManage, openJobs: canOpenJobs, warranty: canWarranty, broadcast: canBroadcast && !customer.isPrivate, credit: canCredit, private: reveal, findPrivate: await canFindPrivate() },
+    can: { manage: canManage, openJobs: canOpenJobs, warranty: canWarranty, broadcast: canBroadcast && !customer.isPrivate, credit: canCredit, private: reveal, findPrivate: await canFindPrivate(), owed: await allows('finance.receivables.view') },
   };
 }
 export type Customer360 = NonNullable<Awaited<ReturnType<typeof getCustomer360>>>;

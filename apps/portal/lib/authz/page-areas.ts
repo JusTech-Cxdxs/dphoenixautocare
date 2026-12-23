@@ -35,6 +35,8 @@ export const AREAS: { url: string; needs: PermissionKey[] }[] = [
   { url: '/workshop/external-procurement', needs: ['procurement.epr.review', 'procurement.epr.approve', 'procurement.epr.disburse'] },
   { url: '/workshop/vehicle-service-custody', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage'] },
   { url: '/workshop/staff', needs: ['staff.records.manage'] },
+  // Stage 5: what customers owe and what is overdue, with the reminders (the MD's).
+  { url: '/workshop/owed', needs: ['finance.receivables.view'] },
   { url: '/inventory', needs: ['store.view'] },
   { url: '/inventory/parts', needs: ['store.view'] },
   // Delivery costs and margins: the Store, Finance, management and Warranty — not the workshop floor.

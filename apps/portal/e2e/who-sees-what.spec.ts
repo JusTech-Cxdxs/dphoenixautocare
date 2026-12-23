@@ -68,6 +68,10 @@ const MUST: { who: Account; url: string; allowed: boolean }[] = [
   // The MD's: people, roles, the Recycle bin and Data Exchange (imports and exports).
   ...['/users', '/users/new', '/roles', '/permissions', '/recycle-bin', '/data-exchange', '/data-exchange/exports', '/data-exchange/new'].map((url) => ({ who: ADMIN, url, allowed: false })),
   ...['/analytics', '/settings', '/organisation', '/it', '/audit-logs', '/enyo/models'].map((url) => ({ who: ADMIN, url, allowed: false })),
+  // Phase 5: Owed and overdue is the MD's alone (the Administrator never has it, whatever else is granted).
+  { who: MD, url: '/workshop/owed', allowed: true },
+  { who: ADMIN, url: '/workshop/owed', allowed: false },
+  ...ACCOUNTS.filter((a) => ['Supervisor', 'Technician', 'Accounts'].includes(a.label)).map((who) => ({ who, url: '/workshop/owed', allowed: false })),
   { who: ADMIN_WITH_ANALYTICS, url: '/analytics', allowed: true },
   { who: ADMIN_WITH_ANALYTICS, url: '/settings', allowed: false },
   // Not even with every grant: the MD's areas stay the MD's.

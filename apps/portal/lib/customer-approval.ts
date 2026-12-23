@@ -23,6 +23,8 @@ export const APPROVED_VIA_LABEL: Record<string, string> = {
   WHATSAPP: 'on WhatsApp',
   DEPOSIT: 'by paying at the counter',
   IMPORT: 'before EJO',
+  // Stage 5: a free rework (the MD's decision) needs no approval: nothing is charged.
+  FREE_REWORK: 'not needed: a free rework',
 };
 
 /**

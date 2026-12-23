@@ -7,6 +7,8 @@ import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { actorLabel } from '@/lib/assist/rules';
 import { readPaymentError } from '@/lib/payment-flash';
+import { getReworkView } from '@/lib/actions/rework';
+import { ReworkPanel } from '@/components/workshop/ReworkPanel';
 import { lineQuantity } from '@ejo/utils/billing';
 import { canRequestRoadTestOn } from '@/lib/actions/security';
 import { jobCardVisible, can, allows, getPrincipal } from '@/lib/authz/server';
@@ -569,7 +571,8 @@ export default async function JobCardDetailPage({
   // The check-in Job Order and the photos (photos stay off until the storage is set up).
   // The check-in page and its print are the front desk's (and the Manager's): the card is offered only to someone they open for.
   // Stage 3 (in the same round): the examination's findings, the repairs and old parts, QC and the MD's release.
-  const [mayCreateHere, mayRemoveAnyPhoto, photoData, examination, repairData, qcView, mayReleaseHere] = await Promise.all([
+  // Stage 5 (in the same round): rework (comeback) links and the MD's free-or-charged decision.
+  const [mayCreateHere, mayRemoveAnyPhoto, photoData, examination, repairData, qcView, mayReleaseHere, reworkView] = await Promise.all([
     allows('workshop.job_card.create'),
     allows('workshop.close.approve'),
     listJobCardPhotos(id).catch(() => ({ photos: [], canAdd: false, storageReady: false })),
@@ -577,6 +580,7 @@ export default async function JobCardDetailPage({
     listRepairs(id).catch(() => ({ repairs: [], mayRecord: false })),
     getQualityCheck(id).catch(() => null),
     allows('workshop.vehicle.release', { branchId: jobCard.branchId }),
+    getReworkView(id).catch(() => null),
   ]);
   const mayOpenCheckIn = mayCreateHere || mayRemoveAnyPhoto;
   const checkIn = mayOpenCheckIn ? await checkInStatus(id).catch(() => null) : null;
@@ -810,6 +814,10 @@ export default async function JobCardDetailPage({
           </span>
         ) : null}
       </div>
+
+      {reworkView ? <ReworkPanel jobCardId={id} v={reworkView} /> : null}
+      {status === 'rework_decided' ? <div className="mb-6 max-w-xl"><FormFeedbackBanner kind="success" message="Decision saved and written to the activity history." /></div> : null}
+      {status === 'rework_started' ? <div className="mb-6 max-w-xl"><FormFeedbackBanner kind="success" message="Work started. A free rework needs no customer approval." /></div> : null}
 
       <div className="mb-6 flex flex-wrap items-center gap-2">
         {(() => {
@@ -1528,7 +1536,7 @@ export default async function JobCardDetailPage({
               </details>
             ) : null}
 
-            {estimate?.status === 'MANAGER_APPROVED' ? (
+            {estimate?.status === 'MANAGER_APPROVED' && !(reworkView?.charge === 'FREE' && !estimate.customerNotifiedAt) ? (
               <SendEstimatePanel
                 jobCardId={jobCard.id}
                 notifiedOn={estimate.customerNotifiedAt ? formatDateTime(estimate.customerNotifiedAt) : null}
@@ -2239,10 +2247,14 @@ export default async function JobCardDetailPage({
                     <div className={`rounded-[var(--ejo-radius-md)] border px-3 py-2 text-xs text-[var(--ejo-text)] ${credit.withinLimit ? 'border-[var(--ejo-info)]/40 bg-[var(--ejo-info)]/10' : 'border-[var(--ejo-warning)]/40 bg-[var(--ejo-warning)]/10'}`} data-testid="close-on-credit">
                       <p>On credit: {formatNaira(outstanding)} stays on the invoice. {credit.companyName ?? 'The organisation'} would owe {formatNaira(credit.owedIncludingThis)}{credit.limit !== null ? ` against a credit limit of ${formatNaira(credit.limit)}` : ''}.</p>
                       {!credit.withinLimit ? (
-                        <label className="mt-2 flex items-center gap-2 font-medium">
-                          <input type="checkbox" name="overCreditLimit" required />
-                          Close over the credit limit
-                        </label>
+                        mayReleaseHere ? (
+                          <label className="mt-2 flex items-center gap-2 font-medium">
+                            <input type="checkbox" name="overCreditLimit" required />
+                            Close over the credit limit
+                          </label>
+                        ) : (
+                          <p className="mt-2 font-medium">Over the credit limit: only the MD can close it.</p>
+                        )
                       ) : null}
                     </div>
                   ) : null}

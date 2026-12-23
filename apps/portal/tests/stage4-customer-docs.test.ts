@@ -302,7 +302,8 @@ test('the invoice is issued once, at completion, from the approved lines, and lo
     };
     walk(join(root, d));
   }
-  assert.deepEqual(writes, ["invoice.updateMany({ where: { id: invoiceId, dueDate: null }, data: { dueDate: invoiceDueDate(inv.issuedAt, paymentTermsDays) } });"]);
+  // Stage 5: an individual released owing (the 80% rule, or the MD's override) owes the rest at once.
+  assert.deepEqual(writes, ["invoice.updateMany({ where: { id: invoiceId, dueDate: null }, data: { dueDate: invoiceDueDate(inv.issuedAt, paymentTermsDays) } });", 'invoice.updateMany({ where: { id: invoiceId, dueDate: null }, data: { dueDate: new Date() } });']);
   // Extra work after the invoice is refused.
   assert.match(read('lib/actions/estimate-revisions.ts'), /'The invoice has been issued, so the estimate can no longer change\.'/);
 });
@@ -348,7 +349,10 @@ test('an approved credit note lowers what must be paid everywhere: the release, 
   assert.match(body(ws, 'updateJobCardStatus'), lowered, 'check-out');
   assert.match(body(ws, 'requestJobCardClose'), lowered, 'the close request');
   assert.match(ws, /const owedTotal = money \? Math\.max\(0, Math\.round\(\(jobCardTotals\(money\.estimate, billingOf\(money\)\)\.total - \(await creditedOnJobCard\(request\.jobCardId\)\)\)/, 'the close decision');
-  assert.match(read('lib/actions/release.ts'), /const total = Math\.max\(0, Math\.round\(\(jobCardTotals\(j\.estimate, billingOf\(j\)\)\.total - \(await creditedOnJobCard\(j\.id\)\)\)/, 'the release');
+  // Stage 5: the release passes the credited amount to the one payment rule (releasePayment), which takes it off.
+  const rel = read('lib/actions/release.ts');
+  assert.match(rel, /const credited = await creditedOnJobCard\(j\.id\);/, 'the release');
+  assert.match(rel, /releasePayment\(\{\s*customerType: String\(j\.customer\.customerType\), total, credited, paid,/, 'the release rule');
   const page = read('app/(app)/workshop/job-cards/[id]/page.tsx');
   // The credited amount is read with the page's other lookups (one round), then taken off.
   assert.match(page, /creditedHere[\s\S]*?creditedOnJobCard\(id\),/);
