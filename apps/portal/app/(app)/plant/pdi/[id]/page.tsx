@@ -1,6 +1,6 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { guardPage } from '@/lib/authz/server';
 import { getPdi } from '@/lib/actions/plant';
 import { PageHeader, SectionCard, StatusChip, Icon } from '@/components/ui';
 import { PdiChecklist } from '@/components/plant/PdiChecklist';
@@ -15,7 +15,8 @@ const TONE = { IN_PROGRESS: 'info', REWORK: 'warning', SUBMITTED: 'brand', PASSE
 /** One pre-delivery inspection: the vehicle, its checklist, readings and fault codes, rework and the approval. */
 export default async function PdiPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await guardPage('plant.view', `/plant/pdi/${id}`);
+  const refused = await layoutGuard('plant.view', `/plant/pdi/${id}`);
+  if (refused) return refused;
   const v = await getPdi(id);
   if (!v) notFound();
   const sap = [['Plant (WERKS)', v.vehicle.sapPlant], ['Material (MATNR)', v.vehicle.sapMaterial], ['Production order (AUFNR)', v.vehicle.sapProductionOrder], ['Equipment (EQUNR)', v.vehicle.sapEquipment]] as const;

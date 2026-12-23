@@ -1,4 +1,5 @@
-import { allows, guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { allows } from '@/lib/authz/server';
 import { STORE_COST_PERMISSIONS } from '@/lib/authz/catalogue';
 import { OrgTrail } from '@/components/OrgTrail';
 import { PageHeader, NavCard, type IconName } from '@/components/ui';
@@ -15,7 +16,8 @@ const sections: { name: string; href: string; desc: string; icon: IconName }[] =
 
 /** Inventory landing page: links to each Store area the viewer may open. */
 export default async function InventoryPage() {
-  await guardAnyPage(['store.view'], '/inventory');
+  const refused = await layoutGuardAny(['store.view'], '/inventory');
+  if (refused) return refused;
   // Show only what this person may open (the same rule the pages enforce).
   const [canAnalytics, canSeeCosts] = await Promise.all([allows('analytics.inventory.view'), Promise.all(STORE_COST_PERMISSIONS.map((k) => allows(k))).then((xs) => xs.some(Boolean))]);
   const COSTS = ['/inventory/goods-receipts', '/inventory/pricing'];

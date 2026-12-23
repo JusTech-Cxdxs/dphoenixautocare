@@ -1,6 +1,6 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { guardPage } from '@/lib/authz/server';
 import { getAudit } from '@/lib/actions/plant-line';
 import { PageHeader, SectionCard, StatusChip } from '@/components/ui';
 import { AuditSheet } from '@/components/plant/AuditSheet';
@@ -11,7 +11,8 @@ export const dynamic = 'force-dynamic';
 /** One QA audit: findings by section with severity, the score, and the result. */
 export default async function AuditPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await guardPage('plant.view', `/plant/qa/${id}`);
+  const refused = await layoutGuard('plant.view', `/plant/qa/${id}`);
+  if (refused) return refused;
   const a = await getAudit(id);
   if (!a) notFound();
   return (

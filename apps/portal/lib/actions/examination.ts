@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@ejo/database';
 import { allows, refuse, refuseDuringAssist, seeJobCard, NOT_AVAILABLE } from '@/lib/authz/server';
+import { ROLE_GRANTS, type PermissionKey } from '@/lib/authz/catalogue';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { addEstimateLineItem, deleteEstimateLineItem, requireUser } from './workshop';
 import { findingLineText, GRADE_ORDER, isFindingGrade, mayGoToEstimate, type FindingGrade } from '@/lib/workshop/examination';
@@ -275,18 +276,31 @@ export async function bringFindingForward(jobCardId: string, earlierFindingId: s
   return f;
 }
 
-/** The staff records to pick "Examined by" (or "QC by") from: anyone on the staff of this job's organisation, login or not. */
-export async function listJobStaffFor(jobCardId: string): Promise<{ id: string; fullName: string; department: string | null; jobTitle: string | null }[]> {
-  await requireUser();
+/**
+ * The staff records to pick "Examined by" (`examine`) or "QC by" (`qc`) from: the signed-in person, the people whose
+ * role lets them do that step, and staff records without a login (who work the bay without signing in). Never the
+ * whole staff list: a technician is not given every colleague's name to choose from.
+ */
+export async function listJobStaffFor(jobCardId: string, step: 'examine' | 'qc' = 'examine'): Promise<{ id: string; fullName: string; department: string | null; jobTitle: string | null }[]> {
+  const me = await requireUser();
   await seeJobCard(jobCardId, 'listJobStaffFor');
   const j = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branch: { select: { businessUnit: { select: { organisationId: true } } } } } });
   if (!j) return [];
+  const keys: PermissionKey[] = step === 'qc' ? ['workshop.qc.perform', 'workshop.job.run_alone'] : ['workshop.inspection.perform', 'workshop.job.run_alone'];
   const rows = await prisma.user.findMany({
     // The platform team is invisible to organisations.
-    where: { organisationId: j.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } } },
+    where: {
+      organisationId: j.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } },
+      OR: [{ id: me.id }, { hasLogin: false }, { roles: { some: { role: { slug: { in: rolesThatHold(keys) } } } } }],
+    },
     orderBy: { fullName: 'asc' },
     take: 300,
     select: { id: true, fullName: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
   });
   return rows.map((r) => ({ id: r.id, fullName: r.fullName, department: r.department?.name ?? null, jobTitle: r.employeeProfile?.jobTitle ?? null }));
+}
+
+/** The roles of the catalogue that hold any of these permissions. */
+function rolesThatHold(keys: PermissionKey[]): string[] {
+  return Object.entries(ROLE_GRANTS).filter(([, grants]) => keys.some((k) => grants[k])).map(([slug]) => slug);
 }

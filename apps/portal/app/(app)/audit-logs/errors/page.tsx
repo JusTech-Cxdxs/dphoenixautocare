@@ -1,4 +1,4 @@
-import { guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { getErrorLogPage, type ErrorLogRow } from '@/lib/actions/error-log';
 import { ERROR_KINDS } from '@/lib/error-events-core';
 import { formatDateTime } from '@/lib/utils/format-date';
@@ -66,7 +66,8 @@ function Row({ r, open }: { r: ErrorLogRow; open: boolean }) {
 
 /** Audit Logs → Error log: look up the reference a person quotes from an error screen. */
 export default async function ErrorLogPage({ searchParams }: { searchParams: Promise<SP> }) {
-  await guardPage('audit.view', '/audit-logs/errors');
+  const refused = await layoutGuard('audit.view', '/audit-logs/errors');
+  if (refused) return refused;
   const sp = await searchParams;
   const { rows, nextCursor, ref } = await getErrorLogPage(sp);
   const keep = (extra: Partial<SP>) => {

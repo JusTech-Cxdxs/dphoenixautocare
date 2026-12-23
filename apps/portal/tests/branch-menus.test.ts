@@ -101,8 +101,8 @@ test('dashboard tiles and shortcuts never lead into an area the branch in view d
   const dash = read('app/(app)/dashboard/page.tsx');
   assert.match(dash, /quickAllowed\[i\] && inView\(q\.href\)/);
   assert.match(dash, /glance\.filter\(\(t\) => inView\(t\.href\) && pageOpens\(/);
-  for (const page of ['app/(app)/headquarters/page.tsx', 'app/(app)/headquarters/team/page.tsx']) assert.match(read(page), /await guardOrganisationWide\('analytics\.business\.view'/, page);
-  assert.match(read('lib/authz/server.ts'), /if \(!isOffPermission\(key\) && \(p\.isSuperAdmin \|\| scopeFor\(p, key\) === 'ALL'\)\) return;/);
+  for (const page of ['app/(app)/headquarters/page.tsx', 'app/(app)/headquarters/team/page.tsx']) assert.match(read(page), /layoutGuardOrganisationWide\('analytics\.business\.view'/, page);
+  assert.match(read('lib/authz/server.ts'), /if \(!isOffPermission\(key\) && \(p\.isSuperAdmin \|\| scopeFor\(p, key\) === 'ALL'\)\) return null;/);
   const dx = read('lib/actions/data-exchange.ts');
   assert.match(dx, /if \(!\(await allows\('dataexchange\.import\.run', \{ branchId: b\.id \}\)\)\) throw new DataExchangeError\(`You may bring records into your own branch only/, 'an import loads only into a branch the importer may use');
   assert.match(read('lib/actions/leadership.ts'), /const reach = await typedReach\('plant\.view', AREA_BRANCH_TYPES\.plant\);/, 'the plant’s figures on the director’s dashboard are fenced like every plant page');

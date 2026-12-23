@@ -1,3 +1,5 @@
+import { allows } from '@/lib/authz/server';
+import { printGuard } from '@/lib/authz/print-guard';
 import { notFound } from 'next/navigation';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { getJobCard } from '@/lib/actions/workshop';
@@ -33,6 +35,9 @@ function Field({ label, value }: { label: string; value: string }) {
  * Works before the check-in is filled in too: a blank form to fill by hand.
  */
 export default async function PrintCheckInPage({ params }: { params: Promise<{ id: string }> }) {
+  const refused = await printGuard({ any: ['workshop.job_card.create', 'workshop.close.approve'], all: ['workshop.job_card.view'] }, '/print/job-cards/check-in');
+  if (refused) return refused;
+  const mayContact = await allows('workshop.customer.contact');
   const { id } = await params;
   const [jobCard, organisation] = await orNotFound(Promise.all([getJobCard(id), getOrganisation()]));
   if (!jobCard || !organisation) notFound();
@@ -56,10 +61,10 @@ export default async function PrintCheckInPage({ params }: { params: Promise<{ i
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px 20px', marginTop: '16px' }}>
         <Field label="CUSTOMER" value={v.customer.fullName} />
-        <Field label="ADDRESS" value={v.customer.address ?? ''} />
-        <Field label="EMAIL" value={v.customer.email && !v.customer.email.endsWith('.invalid') ? v.customer.email : ''} />
-        <Field label="PHONE (WORK)" value={v.customer.phone ?? ''} />
-        <Field label="PHONE (HOME)" value={v.customer.altPhone ?? ''} />
+        <Field label="ADDRESS" value={mayContact ? v.customer.address ?? '' : ''} />
+        <Field label="EMAIL" value={mayContact && v.customer.email && !v.customer.email.endsWith('.invalid') ? v.customer.email : ''} />
+        <Field label="PHONE (WORK)" value={mayContact ? v.customer.phone ?? '' : ''} />
+        <Field label="PHONE (HOME)" value={mayContact ? v.customer.altPhone ?? '' : ''} />
         <Field label="DATE IN" value={formatDateTime(new Date(jobCard.createdAt))} />
         <Field label="REGISTRATION" value={v.vehicle.plateNumber ?? ''} />
         <Field label="MAKE / MODEL" value={[v.vehicle.make, v.vehicle.model].filter(Boolean).join(' ')} />

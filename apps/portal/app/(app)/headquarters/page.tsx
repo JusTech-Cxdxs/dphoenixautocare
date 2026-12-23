@@ -1,7 +1,7 @@
+import { layoutGuardOrganisationWide } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { BRANCH_TYPE_WORDS, isBranchType } from '@/lib/branch-types';
-import { guardOrganisationWide } from '@/lib/authz/server';
 import { HistoryToggle } from '@/components/HistoryToggle';
 import { getHeadquarters, type HqRow } from '@/lib/actions/headquarters';
 import { getMasterAnalytics } from '@/lib/actions/master-analytics';
@@ -101,7 +101,8 @@ function BranchTable({ rows, period }: { rows: HqRow[]; period: string }) {
  * with, and decisions stay with the managers who own them.
  */
 export default async function HeadquartersPage({ searchParams }: { searchParams: Promise<{ period?: string; history?: string }> }) {
-  await guardOrganisationWide('analytics.business.view', '/headquarters');
+  const refused = await layoutGuardOrganisationWide('analytics.business.view', '/headquarters');
+  if (refused) return refused;
   const sp = await searchParams;
   // History from before EJO (SAP invoices) is included unless the viewer chooses EJO's own figures only.
   const history = sp.history !== 'exclude';

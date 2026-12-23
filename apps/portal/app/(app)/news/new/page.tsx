@@ -1,4 +1,4 @@
-import { guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { listNews } from '@/lib/actions/news';
 import { publishNewsFormAction, saveNewsFormAction } from '@/lib/actions/news-form-handlers';
 import { NewsEditor } from '@/components/news/NewsEditor';
@@ -9,7 +9,8 @@ export const metadata = { title: 'Write a story' };
 export const dynamic = 'force-dynamic';
 
 export default async function NewNewsPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  await guardPage('website.news.manage', '/news/new');
+  const refused = await layoutGuard('website.news.manage', '/news/new');
+  if (refused) return refused;
   const { error } = await searchParams;
   const { areas, websiteUrl } = await listNews();
   return (

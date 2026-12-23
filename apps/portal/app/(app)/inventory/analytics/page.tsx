@@ -1,4 +1,4 @@
-import { guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import type { ReactNode } from 'react';
 import { getStoreBranchId } from '@/lib/actions/store';
 import { getInventoryAnalytics } from '@/lib/actions/inventory-analytics';
@@ -79,7 +79,8 @@ function Bars({ rows }: { rows: { label: string; value: number; note: string }[]
 }
 
 export default async function InventoryAnalyticsPage({ searchParams }: { searchParams: Promise<{ lead?: string; service?: string; show?: string; focus?: string; status?: string; error?: string }> }) {
-  await guardPage('analytics.inventory.view', '/inventory/analytics');
+  const refused = await layoutGuard('analytics.inventory.view', '/inventory/analytics');
+  if (refused) return refused;
   const params = await searchParams;
   const branchId = await getStoreBranchId();
   if (!branchId) return <div className="w-full p-4 sm:p-8"><PageHeader icon="chart" title="Inventory analytics" description="No Store branch is set up yet." back={{ href: '/inventory', label: 'Back to Inventory' }} /></div>;

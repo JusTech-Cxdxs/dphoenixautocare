@@ -220,7 +220,7 @@ test('Fleet is on the menu for the people who see customers, and every page is g
   assert.equal(mod!.href, '/fleet');
   assert.equal((PAGE_PERMISSIONS as Record<string, string>).fleet, 'crm.view');
   for (const page of ['app/(app)/fleet/layout.tsx', 'app/(app)/fleet/page.tsx', 'app/(app)/fleet/[id]/page.tsx']) {
-    assert.match(src(page), /guardPage\('crm\.view', '\/fleet'/, `${page} is guarded`);
+    assert.match(src(page), /layoutGuard\('crm\.view', '\/fleet'/, `${page} is guarded`);
   }
 });
 

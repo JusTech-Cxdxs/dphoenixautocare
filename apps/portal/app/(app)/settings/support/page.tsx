@@ -1,4 +1,4 @@
-import { guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { getSupportSetup } from '@/lib/actions/support-admin';
 import { LoadingLink } from '@/components/LoadingLink';
 import { Icon, SectionCard, StatusChip } from '@/components/ui';
@@ -18,7 +18,8 @@ const ENYO_COULD_NOT = ['no_knowledge', 'low_confidence', 'needs_records', 'unve
  * Each part is set on its own page (the tabs).
  */
 export default async function SupportSetupOverview({ searchParams }: { searchParams: Promise<{ status?: string; error?: string }> }) {
-  await guardPage('support.manage', '/settings/support');
+  const refused = await layoutGuard('support.manage', '/settings/support');
+  if (refused) return refused;
   const sp = await searchParams;
   const s = await getSupportSetup();
   const active = s.queues.filter((q) => q.active);

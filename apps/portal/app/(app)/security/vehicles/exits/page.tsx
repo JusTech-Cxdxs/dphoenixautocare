@@ -1,4 +1,5 @@
-import { guardAnyPage, allows } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { allows } from '@/lib/authz/server';
 import { JobRef } from '@/components/JobRef';
 import { listVehicleExits } from '@/lib/actions/security';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -10,7 +11,8 @@ import { PageHeader } from '@/components/ui';
 import { CustomerLink } from '@/components/CustomerLink';
 
 export default async function VehicleExitsPage({ searchParams }: { searchParams: Promise<{ q?: string; kind?: string }> }) {
-  await guardAnyPage(['security.view'], '/security/vehicles');
+  const refused = await layoutGuardAny(['security.view'], '/security/vehicles');
+  if (refused) return refused;
   const { q, kind } = await searchParams;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');

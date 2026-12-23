@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { AccessDeniedRedirect } from '@/components/AccessDeniedRedirect';
-import { anyPageRefusal, pageRefusal } from './server';
+import { anyPageRefusal, jobsAssignedOnly, organisationWideRefusal, pageRefusal } from './server';
+import { RECORD_PAGES, ruleFor } from './page-areas';
 import type { PermissionKey } from './catalogue';
 
 /**
@@ -26,4 +27,36 @@ export async function layoutGuard(key: PermissionKey, where: string): Promise<Re
 export async function layoutGuardAny(keys: PermissionKey[], where: string): Promise<ReactNode | null> {
   const to = await anyPageRefusal(keys, where);
   return to ? <AccessDeniedRedirect href={to} /> : null;
+}
+
+/** layoutGuard for pages about the whole organisation (Headquarters): holding the permission for one's own branch is not enough. */
+export async function layoutGuardOrganisationWide(key: PermissionKey, where: string): Promise<ReactNode | null> {
+  const to = await organisationWideRefusal(key, where);
+  return to ? <AccessDeniedRedirect href={to} /> : null;
+}
+
+/**
+ * The guard of a page by its own address (with [id] for its record), taking
+ * the permission from the page-access map (lib/authz/page-areas: AREAS, BOTH
+ * and RECORD_PAGES), so the page, the menu, the hub, the dashboard and the
+ * page-by-role table in docs/ROLES_AND_ACCESS.md all say the same thing
+ * (tests/page-access-table.test.ts). Returns the refusal, like layoutGuard.
+ *
+ *   const refused = await layoutGuardRoute('/workshop/job-cards/[id]/check-in');
+ *   if (refused) return refused;
+ */
+export async function layoutGuardRoute(url: string, where: string = url): Promise<ReactNode | null> {
+  const rule = ruleFor(url);
+  if (!rule) throw new Error(`No access rule for ${url}: add it to lib/authz/page-areas.ts`);
+  // A person on their own jobs only may open the pages that say so, for what is on their own jobs.
+  const ownJobs = rule.ownJobs && RECORD_PAGES.some((r) => r.url === url && r.ownJobs) && (await jobsAssignedOnly());
+  if (!ownJobs && rule.any.length) {
+    const refused = await layoutGuardAny(rule.any, where);
+    if (refused) return refused;
+  }
+  for (const key of rule.all) {
+    const refused = await layoutGuard(key, where);
+    if (refused) return refused;
+  }
+  return null;
 }

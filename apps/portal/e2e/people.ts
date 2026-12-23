@@ -73,6 +73,10 @@ export const BIN_MD: Person = { email: 'md-bin@e2e.test', name: 'Bisi Mdbin', ro
 /** The Front Desk refused the MD-only screens (stage4-refusals.spec); switched on only for that spec. */
 export const REFUSE_DESK: Person = { email: 'desk-refuse@e2e.test', name: 'Rafiu Refusedesk', role: 'front-desk-admin' };
 
+/** The MD and the Administrator of the role-scope specs (technician-day, front-desk-md-keep-everything, refusal-no-crash, wrong-role-replay); switched on only while those run. */
+export const SCOPE_MD: Person = { email: 'md-scope@e2e.test', name: 'Soji Scopemd', role: 'owner' };
+export const SCOPE_ADMIN: Person = { email: 'admin-scope@e2e.test', name: 'Sade Scopeadmin', role: 'front-desk-admin' };
+
 /** One account per role (the FIRST person with a role is the one `who(role)` returns). */
 export const PEOPLE: readonly Person[] = [
   { email: 'admin@e2e.test', name: 'Hannah Admin', role: 'administrator' },

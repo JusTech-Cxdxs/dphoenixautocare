@@ -82,7 +82,11 @@ export function navigationFor(p: Principal, view: BranchView = {}): NavItem[] {
     if (m.key === 'branches' && !featureOn('multiBranch')) continue;
     if (EVERYONE.has(m.key)) { out.push({ key: m.key, name: m.name, href: m.href, status: m.status }); continue; }
     const needs = MODULE_NEEDS[m.key];
-    if ((!needs || needs.some(can)) && hosted(m.key, needs)) out.push({ key: m.key, name: m.key === 'structure' && !featureOn('multiBranch') ? 'Departments' : m.name, href: m.href, status: m.status });
+    // A person who works only their own jobs (a technician, a supervisor) has no Workshop to browse: the menu reads "My jobs" and opens them.
+    const ownJobsOnly = m.key === 'workshop' && scopeFor(p, 'workshop.job_card.view') === 'ASSIGNED' && !p.isSuperAdmin;
+    if ((!needs || needs.some(can)) && hosted(m.key, needs)) out.push(ownJobsOnly
+      ? { key: m.key, name: 'My jobs', href: '/workshop/job-cards', status: m.status }
+      : { key: m.key, name: m.key === 'structure' && !featureOn('multiBranch') ? 'Departments' : m.name, href: m.href, status: m.status });
     // Customers handed over by Enyo, right under Customers.
     if (m.key === 'crm' && can('support.tickets.manage')) out.push({ key: 'support-inbox', name: 'Support centre', href: '/crm/support', status: m.status });
   }

@@ -1,6 +1,6 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { guardAnyPage } from '@/lib/authz/server';
 import { getCutover } from '@/lib/actions/data-exchange-cutover';
 import { ENTITIES } from '@/lib/data-exchange/fields';
 import { STEP_WORDS, type StepState } from '@/lib/data-exchange/cutover';
@@ -19,7 +19,8 @@ const MARK_WORDS = { not_needed: 'Marked not needed', needed: 'Marked needed aga
 
 /** One branch's cut-over: each file in order, where it stands, the next one to do, and the sign-off. */
 export default async function BranchCutoverPage({ params }: { params: Promise<{ branchId: string }> }) {
-  await guardAnyPage(['dataexchange.import.run', 'dataexchange.import.approve'], '/data-exchange/cutover');
+  const refused = await layoutGuardAny(['dataexchange.import.run', 'dataexchange.import.approve'], '/data-exchange/cutover');
+  if (refused) return refused;
   const { branchId } = await params;
   const page = await getCutover(branchId);
   if (!page) notFound();

@@ -1,6 +1,6 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { guardPage } from '@/lib/authz/server';
 import { getFleet } from '@/lib/actions/fleet';
 import { JOB_STATUS_LABEL, jobTone, naira, type Tone } from '@/lib/crm';
 import { DUE_LABEL, dayText, dueText, jobListHref, lastServiceText, nextDueText, vehicleListHref, type DueStatus } from '@/lib/fleet';
@@ -18,7 +18,8 @@ const td = 'px-3 py-2.5 align-top text-sm text-[var(--ejo-text)]';
 
 /** One fleet: the client company, its vehicles with their figures, the report, the reminders and the full job history. */
 export default async function FleetDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  await guardPage('crm.view', '/fleet');
+  const refused = await layoutGuard('crm.view', '/fleet');
+  if (refused) return refused;
   const { id } = await params;
   const fleet = await getFleet(id);
   if (!fleet) notFound();

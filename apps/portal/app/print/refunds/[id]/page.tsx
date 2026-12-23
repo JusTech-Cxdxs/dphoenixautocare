@@ -1,3 +1,4 @@
+import { printGuard } from '@/lib/authz/print-guard';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { getRefund } from '@/lib/actions/refunds';
@@ -26,6 +27,8 @@ function Field({ label, value }: { label: string; value: string }) {
  * customer signs "Received By" on handover.
  */
 export default async function PrintRefundPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ variant?: string }> }) {
+  const refused = await printGuard({ all: ['workshop.job_card.money'] }, '/print/refunds');
+  if (refused) return refused;
   const { id } = await params;
   const { variant } = await searchParams;
   const isOrgCopy = variant !== 'client';

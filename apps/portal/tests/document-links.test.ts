@@ -376,7 +376,7 @@ test('the buttons: next to each email, a real link to tap (no pop-up), only with
   assert.match(btn, /Open WhatsApp/);
   assert.doesNotMatch(btn, /window\.open|location\.href\s*=/, 'the colleague taps the link: nothing for a pop-up blocker to stop');
   const jc = read('app/(app)/workshop/job-cards/[id]/page.tsx');
-  assert.match(jc, /const canWhatsApp = customerCanWhatsApp\(jobCard\.customer\);/);
+  assert.match(jc, /const canWhatsApp = mayMoney && customerCanWhatsApp\(jobCard\.customer\);/);
   assert.match(jc, /\{mayInvoice && canWhatsApp \? <WhatsAppSendButton prepare=\{\{ document: \{ kind: 'INVOICE'/);
   assert.match(jc, /\{isEligibleFinance && canWhatsApp \? <WhatsAppSendButton prepare=\{\{ document: \{ kind: 'RECEIPT'/);
   assert.ok(jc.indexOf('<ApprovalLinkPanel jobCardId={jobCard.id} />') < jc.indexOf("kind: 'ESTIMATE', id: jobCard.id"), 'the estimate one next to "Send approval link"');

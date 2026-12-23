@@ -1,4 +1,5 @@
-import { getPrincipal, guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
+import { getPrincipal } from '@/lib/authz/server';
 import { listKitBranches } from '@/lib/actions/plant-kits';
 import { PageHeader, SectionCard } from '@/components/ui';
 import { ShipmentForm } from '@/components/plant/ShipmentForm';
@@ -7,7 +8,8 @@ export const dynamic = 'force-dynamic';
 
 /** Record a shipment as it arrives, with its kits from the packing list. */
 export default async function NewShipmentPage() {
-  await guardPage('plant.kit.receive', '/plant/shipments/new');
+  const refused = await layoutGuard('plant.kit.receive', '/plant/shipments/new');
+  if (refused) return refused;
   const [branches, me] = await Promise.all([listKitBranches(), getPrincipal()]);
   return (
     <div className="w-full space-y-6 p-4 sm:p-8">

@@ -1,6 +1,6 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { guardAnyPage } from '@/lib/authz/server';
 import { getSapPostingFile } from '@/lib/actions/sap-postings';
 import { KINDS, LINE_STATUS_WORDS } from '@/lib/sap/postings';
 import { formatDateTimeCompact } from '@/lib/utils/format-date';
@@ -18,7 +18,8 @@ const HREF: Record<string, (id: string) => string> = { Customer: (id) => `/crm/c
 
 /** One postings file: its control totals and checksum, the download, SAP's return file, and every line with its status. */
 export default async function SapPostingFilePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ status?: string; page?: string }> }) {
-  await guardAnyPage(['dataexchange.export.run', 'dataexchange.import.approve'], '/data-exchange/sap');
+  const refused = await layoutGuardAny(['dataexchange.export.run', 'dataexchange.import.approve'], '/data-exchange/sap');
+  if (refused) return refused;
   const [{ id }, q] = await Promise.all([params, searchParams]);
   const status = FILTERS.includes(q.status as (typeof FILTERS)[number]) ? q.status! : 'ALL';
   const page = Math.max(0, Math.min(999, Number(q.page) || 0));

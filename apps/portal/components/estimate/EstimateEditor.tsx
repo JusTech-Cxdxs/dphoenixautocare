@@ -76,10 +76,11 @@ const typedQuantity = (text: string): string => {
 const FIELD = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 text-base text-[var(--ejo-text)] placeholder:text-[var(--ejo-text-muted)] focus:border-[var(--ejo-primary)] focus:outline-none disabled:opacity-60 min-h-12 @[38rem]:min-h-10 @[38rem]:px-2 @[38rem]:text-sm';
 const LABEL = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)] @[38rem]:sr-only';
 // The table's columns (description, type, quantity, unit, unit price, line total, remove): tighter in a narrow box, roomier in a wide one.
+const COLUMNS_NO_MONEY = '@[38rem]:grid-cols-[minmax(0,1fr)_6.25rem_3.5rem_4.5rem_6rem_2rem] @[60rem]:grid-cols-[minmax(0,1fr)_8.5rem_4rem_5.5rem_6.5rem_2rem]';
 const COLUMNS = '@[38rem]:grid-cols-[minmax(0,1fr)_6.25rem_3.5rem_4.5rem_6rem_6.5rem_2rem] @[60rem]:grid-cols-[minmax(0,1fr)_8.5rem_4rem_5.5rem_6.5rem_6.75rem_2rem]';
 
 export function EstimateEditor({
-  jobCardId, lines, discountAmount, discountReason, vat, vatOn, mileage, canAdd, canPrice, discountNote, suggestions = [],
+  jobCardId, lines, discountAmount, discountReason, vat, vatOn, mileage, canAdd, canPrice, discountNote, suggestions = [], hideMoney = false,
 }: {
   jobCardId: string;
   lines: EditorLine[];
@@ -96,6 +97,12 @@ export function EstimateEditor({
   discountNote?: string;
   /** Common descriptions, offered after this workshop's own. */
   suggestions?: string[];
+  /**
+   * Someone who may not see money (workshop.job_card.money): no line totals, subtotals, discount, VAT or total, and a saved
+   * price is never shown back. They may still type a price on the lines they may price; a price box left empty on a
+   * saved line means "keep it" (the server does that, saveEstimate).
+   */
+  hideMoney?: boolean;
 }) {
   const router = useRouter();
   const [items, setItems] = useState<Item[]>(() => firstKeys(lines.length ? toItems(lines) : canAdd ? [blankRow()] : []));
@@ -171,7 +178,7 @@ export function EstimateEditor({
     const onPrefill = (e: Event) => {
       const p = cleanPrefill((e as CustomEvent<unknown>).detail, { wholeQuantity: false });
       if (!p || !isEntryType(p.type)) return;
-      const fill: Partial<Row> = { type: p.type, description: p.description ?? '', quantity: String(p.quantity ?? 1), price: p.unitPrice == null ? '' : String(p.unitPrice) };
+      const fill: Partial<Row> = { type: p.type, description: p.description ?? '', quantity: String(p.quantity ?? 1), price: hideMoney || p.unitPrice == null ? '' : String(p.unitPrice) };
       setItems((is) => {
         const spare = is.find((it): it is Row => isLine(it) && !it.locked && !it.description.trim() && !it.price.trim());
         if (spare) return is.map((it) => (it.key === spare.key ? { ...spare, ...fill } : it));
@@ -182,7 +189,7 @@ export function EstimateEditor({
     };
     window.addEventListener(ESTIMATE_PREFILL_EVENT, onPrefill);
     return () => window.removeEventListener(ESTIMATE_PREFILL_EVENT, onPrefill);
-  }, [canAdd, touch]);
+  }, [canAdd, touch, hideMoney]);
 
   // A description written before here: its type, unit and price come with it, where this line has none yet.
   const describe = (r: Row, text: string) => {
@@ -192,7 +199,7 @@ export function EstimateEditor({
       const type = isEntryType(s.type) && EVERYDAY_TYPES.includes(s.type) && r.type === DEFAULT_TYPE ? s.type : r.type;
       if (type !== r.type) patch.type = type;
       if (!r.unit.trim() && s.unit) patch.unit = s.unit.slice(0, MAX_UNIT);
-      if (!r.price.trim() && s.unitPrice !== null && canPrice.includes(type)) patch.price = String(s.unitPrice);
+      if (!hideMoney && !r.price.trim() && s.unitPrice !== null && canPrice.includes(type)) patch.price = String(s.unitPrice);
     }
     change(r.key, patch);
   };
@@ -306,8 +313,8 @@ export function EstimateEditor({
       {more ? <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">More: other kinds of line (a workshop job, sundries). None of it is needed to save or send an estimate.</p> : null}
 
       <div ref={list} className="mt-4" role="group" aria-label="Estimate lines">
-        <div className={`hidden gap-2 border-b border-[var(--ejo-border)] pb-2 text-left text-xs font-medium text-[var(--ejo-text-muted)] @[38rem]:grid ${COLUMNS}`} aria-hidden="true">
-          <span>Description</span><span>Type</span><span className="text-right">Quantity</span><span>Unit</span><span className="text-right">Unit price</span><span className="text-right">Line total</span><span />
+        <div className={`hidden gap-2 border-b border-[var(--ejo-border)] pb-2 text-left text-xs font-medium text-[var(--ejo-text-muted)] @[38rem]:grid ${hideMoney ? COLUMNS_NO_MONEY : COLUMNS}`} aria-hidden="true">
+          <span>Description</span><span>Type</span><span className="text-right">Quantity</span><span>Unit</span><span className="text-right">Unit price</span>{hideMoney ? null : <span className="text-right">Line total</span>}<span />
         </div>
         {rows.length === 0 ? <p className="py-3 text-sm text-[var(--ejo-text-muted)]">No estimate lines yet.</p> : null}
         {items.map((it) => {
@@ -324,10 +331,12 @@ export function EstimateEditor({
                     placeholder="Section, e.g. Brakes" onChange={(e) => rename(h.key, e.target.value)} onKeyDown={(e) => onEnter(e, h)}
                     className={`${FIELD} font-semibold @[38rem]:w-auto @[38rem]:min-w-0 @[38rem]:flex-1`}
                   />
-                  <p className="text-sm text-[var(--ejo-text-muted)] @[38rem]:whitespace-nowrap">
-                    {h.title.trim() || 'Section'} subtotal{' '}
-                    <span className="font-semibold tabular-nums text-[var(--ejo-text)]" data-testid="estimate-section-subtotal">{naira((sections.get(h.key)?.kobo ?? 0) / 100)}</span>
-                  </p>
+                  {hideMoney ? null : (
+                    <p className="text-sm text-[var(--ejo-text-muted)] @[38rem]:whitespace-nowrap">
+                      {h.title.trim() || 'Section'} subtotal{' '}
+                      <span className="font-semibold tabular-nums text-[var(--ejo-text)]" data-testid="estimate-section-subtotal">{naira((sections.get(h.key)?.kobo ?? 0) / 100)}</span>
+                    </p>
+                  )}
                   <button type="button" aria-label={`Remove the heading of section ${sn}`} onClick={() => { setItems((is) => is.filter((x) => x.key !== h.key)); touch(); }}
                     className="ml-auto flex min-h-10 items-center gap-1 rounded-[var(--ejo-radius-md)] px-2 text-sm text-[var(--ejo-text-muted)] hover:bg-[var(--ejo-error)]/10 hover:text-[var(--ejo-error)] @[38rem]:min-h-9">
                     <span aria-hidden="true">✕</span><span className="@[38rem]:sr-only">Remove heading</span>
@@ -347,7 +356,7 @@ export function EstimateEditor({
               key={r.key}
               data-row={r.key}
               data-testid="estimate-row"
-              className={`mb-3 grid grid-cols-2 gap-3 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] p-3 @[38rem]:mb-0 @[38rem]:items-start @[38rem]:gap-2 @[38rem]:rounded-none @[38rem]:border-0 @[38rem]:border-b @[38rem]:bg-transparent @[38rem]:px-0 @[38rem]:py-2 ${COLUMNS}`}
+              className={`mb-3 grid grid-cols-2 gap-3 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] p-3 @[38rem]:mb-0 @[38rem]:items-start @[38rem]:gap-2 @[38rem]:rounded-none @[38rem]:border-0 @[38rem]:border-b @[38rem]:bg-transparent @[38rem]:px-0 @[38rem]:py-2 ${hideMoney ? COLUMNS_NO_MONEY : COLUMNS}`}
             >
               <div className="col-span-2 @[38rem]:col-span-1">
                 <label htmlFor={`d-${r.key}`} className={LABEL}>Line {n} description</label>
@@ -380,12 +389,14 @@ export function EstimateEditor({
               </div>
               <div className="min-w-0">
                 <label htmlFor={`p-${r.key}`} className={LABEL}>Unit price (₦)</label>
-                <input id={`p-${r.key}`} aria-label={`Line ${n} unit price`} inputMode="decimal" data-field="price" value={r.price} disabled={!mayPrice} placeholder={mayPrice ? '0.00' : 'Priced by the supervisor'} onChange={(e) => change(r.key, { price: e.target.value })} onKeyDown={(e) => onEnter(e, r)} onFocus={(e) => e.target.select()} className={`${FIELD} @[38rem]:text-right`} />
+                <input id={`p-${r.key}`} aria-label={`Line ${n} unit price`} inputMode="decimal" data-field="price" value={r.price} disabled={!mayPrice} placeholder={mayPrice ? (hideMoney && r.id ? 'Leave empty to keep' : '0.00') : 'Priced by the supervisor'} onChange={(e) => change(r.key, { price: e.target.value })} onKeyDown={(e) => onEnter(e, r)} onFocus={(e) => e.target.select()} className={`${FIELD} @[38rem]:text-right`} />
               </div>
-              <div className="col-span-2 flex items-center justify-between gap-3 @[38rem]:col-span-1 @[38rem]:block @[38rem]:pt-2 @[38rem]:text-right">
-                <span className="text-xs font-medium text-[var(--ejo-text-muted)] @[38rem]:hidden">Line total</span>
-                <span className="text-base font-semibold tabular-nums text-[var(--ejo-text)] @[38rem]:text-sm" data-testid="estimate-row-total">{total === null ? '—' : naira(total)}</span>
-              </div>
+              {hideMoney ? null : (
+                <div className="col-span-2 flex items-center justify-between gap-3 @[38rem]:col-span-1 @[38rem]:block @[38rem]:pt-2 @[38rem]:text-right">
+                  <span className="text-xs font-medium text-[var(--ejo-text-muted)] @[38rem]:hidden">Line total</span>
+                  <span className="text-base font-semibold tabular-nums text-[var(--ejo-text)] @[38rem]:text-sm" data-testid="estimate-row-total">{total === null ? '—' : naira(total)}</span>
+                </div>
+              )}
               <div className="col-span-2 flex justify-end @[38rem]:col-span-1">
                 {!r.locked && (canAdd || r.id) ? (
                   <button type="button" aria-label={`Remove line ${n}`} onClick={() => { setItems((is) => is.filter((x) => x.key !== r.key)); touch(); }}
@@ -416,6 +427,7 @@ export function EstimateEditor({
         </div>
       ) : null}
 
+      {hideMoney ? null : (
       <div className="mt-5 grid gap-4 @[38rem]:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="space-y-3">
           {showDiscount ? (
@@ -452,14 +464,15 @@ export function EstimateEditor({
           <div className="flex justify-between gap-3 border-t border-[var(--ejo-border)] pt-2 text-base font-bold text-[var(--ejo-text)]"><dt>Total</dt><dd className="tabular-nums" data-testid="estimate-total">{naira(figures.total)}</dd></div>
         </dl>
       </div>
+      )}
 
       {error ? <p role="alert" className="mt-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-error)]/40 bg-[var(--ejo-error)]/10 px-3 py-2 text-sm text-[var(--ejo-error)]">{error}</p> : null}
 
       {/* On a phone the total and Save stay at the bottom of the screen; the corner is left free for the assistant's button. */}
       <div className="sticky bottom-[calc(-1*var(--ejo-launcher-room,0px))] z-10 -mx-6 mt-4 border-t border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-6 py-3 @[38rem]:static @[38rem]:mx-0 @[38rem]:flex @[38rem]:items-center @[38rem]:justify-end @[38rem]:gap-3 @[38rem]:border-0 @[38rem]:bg-transparent @[38rem]:px-0">
         <div className="flex items-baseline justify-between gap-3 @[38rem]:hidden">
-          <span className="text-xs font-medium text-[var(--ejo-text-muted)]">Total · {filledCount} {filledCount === 1 ? 'line' : 'lines'}</span>
-          <span className="text-lg font-bold tabular-nums text-[var(--ejo-text)]">{naira(figures.total)}</span>
+          <span className="text-xs font-medium text-[var(--ejo-text-muted)]">{hideMoney ? '' : 'Total · '}{filledCount} {filledCount === 1 ? 'line' : 'lines'}</span>
+          {hideMoney ? null : <span className="text-lg font-bold tabular-nums text-[var(--ejo-text)]">{naira(figures.total)}</span>}
         </div>
         <p className="hidden text-sm text-[var(--ejo-text-muted)] @[38rem]:block" role="status">{pending ? 'Saving…' : saved && !dirty ? 'Saved.' : dirty ? 'Not saved yet.' : ''}</p>
         <button type="button" onClick={save} disabled={pending || (!dirty && filledCount === 0)}

@@ -508,7 +508,7 @@ test('consent: the registration tick box (ticked once a phone is typed), recorde
 
 test('Settings → WhatsApp: administrators only; no secrets; template approvals; the latest messages; an audited test send; the 90-day clean-up', () => {
   const page = read('app/(app)/settings/whatsapp/page.tsx');
-  assert.match(page, /await guardPage\('admin\.settings\.manage', '\/settings\/whatsapp'\);/);
+  assert.match(page, /layoutGuard\('admin\.settings\.manage', '\/settings\/whatsapp'\);/);
   assert.doesNotMatch(page, /accessToken|phoneNumberId/, 'only whether each setting is there');
   assert.match(page, /listWhatsAppTemplates\(cfg\)/);
   assert.match(page, /'MISSING'/);

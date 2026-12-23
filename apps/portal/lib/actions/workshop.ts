@@ -9,6 +9,7 @@ import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
 import { emailColleaguesLater } from '@/lib/workflow-notify';
 
+import { historyWithoutMoney, withoutContact, withoutEstimatePrices } from '@/lib/authz/redact';
 import { allows, authorize, authorizeOnJobCard, getPrincipal, authorizeOnService, canSeeRecord, inMyOrganisation, jobReach, mayOpenJobCard, onMyJobsOnly, myOrganisationId, orgWhere, reachWhere, refuse, seeJobCard, seeVehicle, seePart, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
 import { givesFinalEstimateWord } from '@/lib/authz/catalogue';
 import { cleanEmail, cleanName, cleanPhone, cleanPrimaryAddress, normaliseTags } from '@/lib/crm';
@@ -355,26 +356,39 @@ export async function listEligibleSupervisorsForJobCard(jobCardId: string): Prom
 // CUSTOMERS
 // ---------------------------------------------------------------------------
 
+/** Customer names, contact details and vehicle ownership are CRM data. A job assignment alone does not grant CRM access. */
+async function authorizeCustomerLookup(where: string): Promise<void> {
+  if (await allows('crm.view') || await allows('crm.manage') || await allows('workshop.customer.manage')) return;
+  await authorize('crm.view', undefined, where, 'Customer records are not part of your role.');
+}
+
 export async function listCustomers(search?: string) {
   await requireUser();
-  // A technician lists only the customers on the jobs assigned to them.
-  const mine = (await onMyJobsOnly()) ?? {};
+  await authorizeCustomerLookup('listCustomers');
+  // A technician lists only customers and related counts for their assigned work.
+  const mine = await onMyJobsOnly();
+  const assignedJobs = mine ? await jobReach({ lens: false }) : null;
   return prisma.customer.findMany({
     where: search
       ? {
           ...(await orgWhere()),
-          ...mine,
+          ...(mine ?? {}),
           OR: [
             { fullName: { contains: search, mode: 'insensitive' } },
             { email: { contains: search, mode: 'insensitive' } },
             { phone: { contains: search, mode: 'insensitive' } },
           ],
         }
-      : { ...(await orgWhere()), ...mine },
+      : { ...(await orgWhere()), ...(mine ?? {}) },
     orderBy: { createdAt: 'desc' },
     take: 100,
     include: {
-      _count: { select: { vehicles: true, jobCards: true } },
+      _count: {
+        select: {
+          vehicles: mine ? { where: mine } : true,
+          jobCards: assignedJobs ? { where: assignedJobs } : true,
+        },
+      },
       createdBy: { select: { fullName: true } },
     },
   });
@@ -396,11 +410,14 @@ const PICKER_RESULT_LIMIT = 20;
  */
 export async function searchCustomers(query: string): Promise<CustomerSearchResult[]> {
   await requireUser();
+  await authorizeCustomerLookup('searchCustomers');
   const q = query.trim();
   if (!q) return [];
+  const mine = (await onMyJobsOnly()) ?? {};
   return prisma.customer.findMany({
     where: {
       ...(await orgWhere()),
+      ...mine,
       OR: [
         { fullName: { contains: q, mode: 'insensitive' } },
         { email: { contains: q, mode: 'insensitive' } },
@@ -416,8 +433,10 @@ export async function searchCustomers(query: string): Promise<CustomerSearchResu
 /** Default picker suggestions before anything is typed: most recently registered customers. */
 export async function listRecentCustomers(): Promise<CustomerSearchResult[]> {
   await requireUser();
+  await authorizeCustomerLookup('listRecentCustomers');
+  const mine = (await onMyJobsOnly()) ?? {};
   return prisma.customer.findMany({
-    where: await orgWhere(),
+    where: { ...(await orgWhere()), ...mine },
     orderBy: { createdAt: 'desc' },
     take: 8,
     select: { id: true, fullName: true, email: true, phone: true },
@@ -521,9 +540,11 @@ export type VehicleSearchResult = {
  */
 export async function listVehiclesForCustomer(customerId: string): Promise<VehicleSearchResult[]> {
   await requireUser();
+  await authorizeCustomerLookup('listVehiclesForCustomer');
   if (!customerId) return [];
+  const mine = (await onMyJobsOnly()) ?? {};
   return prisma.customerVehicle.findMany({
-    where: { customerId, customer: await orgWhere() },
+    where: { customerId, customer: await orgWhere(), ...mine },
     orderBy: { createdAt: 'desc' },
     take: 50,
     select: { id: true, plateNumber: true, chassisNumber: true, make: true, model: true, year: true, vehicleType: true },
@@ -532,6 +553,7 @@ export async function listVehiclesForCustomer(customerId: string): Promise<Vehic
 
 export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', origin: Partial<Record<(typeof SOURCE_PARAMS)[number], string>> = {}) {
   await requireUser();
+  await authorizeCustomerLookup('listAllVehicles');
   const q = search?.trim();
   const fence = await orgWhere();
   // Where each vehicle came from (created here or imported, which import) and when it entered EJO.
@@ -569,9 +591,11 @@ export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER'
 
 export async function getVehicle(id: string) {
   await requireUser();
-  // Another organisation's vehicle behaves as "not found".
+  await authorizeCustomerLookup('getVehicle');
+  // Another organisation's or another technician's vehicle behaves as "not found".
+  const mine = (await onMyJobsOnly()) ?? {};
   return prisma.customerVehicle.findFirst({
-    where: { id, customer: await orgWhere() },
+    where: { id, customer: await orgWhere(), ...mine },
     include: {
       customer: { select: { fullName: true, organisationId: true } },
       createdBy: { select: { fullName: true } },
@@ -581,10 +605,11 @@ export async function getVehicle(id: string) {
 
 /** Colour suggestions for the vehicle forms: the colours already recorded in this organisation (most used first), then the common ones. */
 export async function getVehicleColourSuggestions(): Promise<string[]> {
-  await authorize('workshop.view', undefined, 'getVehicleColourSuggestions');
+  await authorizeCustomerLookup('getVehicleColourSuggestions');
+  const mine = (await onMyJobsOnly()) ?? {};
   const rows = await prisma.customerVehicle.groupBy({
     by: ['colour'],
-    where: { colour: { not: null }, customer: await orgWhere() },
+    where: { colour: { not: null }, customer: await orgWhere(), ...mine },
     _count: { _all: true },
     orderBy: { _count: { colour: 'desc' } },
     take: 30,
@@ -846,8 +871,9 @@ export async function listJobCards(status?: JobCardStatus, search?: string, vehi
   await requireUser();
   const q = search?.trim();
   const reach = await jobReach();
+  const mayContact = await allows('workshop.customer.contact');
 
-  return prisma.jobCard.findMany({
+  const rows = await prisma.jobCard.findMany({
     where: {
       ...reach,
       ...(status ? { status } : statuses ? { status: { in: [...statuses] } } : {}),
@@ -869,11 +895,12 @@ export async function listJobCards(status?: JobCardStatus, search?: string, vehi
     take: statuses ? 2000 : 100,
     include: {
       customer: { select: { fullName: true, phone: true } },
-      vehicle: { select: { id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
+      vehicle: { select: { id: true, make: true, model: true, plateNumber: true, vehicleType: true, chassisNumber: true } },
       assignedTechnician: { select: { fullName: true } },
       escalatedFromVehicleService: { select: { id: true, serviceNumber: true } },
     },
   });
+  return mayContact ? rows : rows.map((r) => ({ ...r, customer: { ...r.customer, phone: null } }));
 }
 
 async function getJobCardUnscoped(id: string) {
@@ -945,13 +972,14 @@ export async function getJobCardAuditTrail(jobCardId: string): Promise<JobCardAu
     ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } })
     : [];
   const userById = new Map(users.map((u: (typeof users)[number]) => [u.id, u]));
-  return entries.map((e: (typeof entries)[number]) => ({
+  const trail = entries.map((e: (typeof entries)[number]) => ({
     id: e.id,
     action: e.action,
     createdAt: e.createdAt,
     metadata: e.metadata,
     user: e.userId ? (userById.get(e.userId) ?? null) : null,
   }));
+  return (await allows('workshop.job_card.money')) ? trail : historyWithoutMoney(trail);
 }
 
 export type CreateJobCardInput = {
@@ -2188,19 +2216,36 @@ export async function listTechnicianCandidates() {
 // ---------------------------------------------------------------------------
 
 export async function getWorkshopDashboardCounts() {
-  await requireUser();
-  // Uses the shared definitions in lib/custody.ts (the same "active" and
-  // "still inside" as the custody pages and Security dashboard) and the same
-  // reach (a branch-scoped person counts their branch).
-  const reach = await jobReach();
-  const [activeJobCards, totalCustomers, totalVehicles, inWorkshop, servicesInWorkshop] = await Promise.all([
-    prisma.jobCard.count({ where: { ...reach, ...jobCardActive() } }),
-    prisma.customer.count({ where: await orgWhere() }),
-    prisma.customerVehicle.count({ where: { customer: await orgWhere() } }),
-    prisma.jobCard.count({ where: { ...reach, ...jobCardInside() } }),
-    prisma.vehicleService.count({ where: { ...reach, ...serviceInside() } }),
+  const [canViewJobs, canSeeCustomerRecords] = await Promise.all([
+    allows('workshop.job_card.view'),
+    Promise.all([allows('crm.view'), allows('crm.manage'), allows('workshop.customer.manage')]).then((xs) => xs.some(Boolean)),
   ]);
-  return { activeJobCards, totalCustomers, totalVehicles, inWorkshop, servicesInWorkshop };
+  if (!canViewJobs && !canSeeCustomerRecords) {
+    await authorize('workshop.job_card.view', undefined, 'getWorkshopDashboardCounts');
+  }
+
+  const jobStats = canViewJobs
+    ? await (async () => {
+        const reach = await jobReach();
+        const [activeJobCards, inWorkshop, servicesInWorkshop] = await Promise.all([
+          prisma.jobCard.count({ where: { ...reach, ...jobCardActive() } }),
+          prisma.jobCard.count({ where: { ...reach, ...jobCardInside() } }),
+          prisma.vehicleService.count({ where: { ...reach, ...serviceInside() } }),
+        ]);
+        return { activeJobCards, inWorkshop, servicesInWorkshop };
+      })()
+    : { activeJobCards: null, inWorkshop: null, servicesInWorkshop: null };
+
+  if (!canSeeCustomerRecords) {
+    return { ...jobStats, totalCustomers: null, totalVehicles: null };
+  }
+  const customerFence = await orgWhere();
+  const mine = (await onMyJobsOnly()) ?? {};
+  const [totalCustomers, totalVehicles] = await Promise.all([
+    prisma.customer.count({ where: { ...customerFence, ...mine } }),
+    prisma.customerVehicle.count({ where: { customer: { ...customerFence, ...mine } } }),
+  ]);
+  return { ...jobStats, totalCustomers, totalVehicles };
 }
 
 // ---------------------------------------------------------------------------
@@ -2283,7 +2328,7 @@ async function requirePricingAuthority(
 export async function getJobCardEstimate(jobCardId: string) {
   await requireUser();
   await seeJobCard(jobCardId, 'getJobCardEstimate');
-  return prisma.estimate.findUnique({
+  const estimate = await prisma.estimate.findUnique({
     where: { jobCardId },
     include: {
       lineItems: {
@@ -2302,6 +2347,7 @@ export async function getJobCardEstimate(jobCardId: string) {
       revisions: { select: { id: true, number: true, status: true, reason: true }, orderBy: { number: 'desc' } },
     },
   });
+  return (await allows('workshop.job_card.money')) ? estimate : withoutEstimatePrices(estimate);
 }
 
 /** Adds a line, creating the estimate on first use. Only on a Job Card its
@@ -2658,7 +2704,9 @@ export async function estimateLineSuggestions(jobCardId: string): Promise<LineSu
     take: 3000,
     select: { description: true, type: true, unitOfMeasure: true, unitPrice: true },
   });
-  return pastLineSuggestions(rows.map((r) => ({ ...r, unitPrice: r.unitPrice === null ? null : Number(r.unitPrice) })), MAX_SUGGESTIONS);
+  // Someone who may not see money is offered what was written before, never what it cost.
+  const money = await allows('workshop.job_card.money');
+  return pastLineSuggestions(rows.map((r) => ({ ...r, unitPrice: !money || r.unitPrice === null ? null : Number(r.unitPrice) })), MAX_SUGGESTIONS);
 }
 
 /**
@@ -2703,6 +2751,18 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
   }
   const settings = billingOf(jobCard);
   const existing = jobCard.estimate?.lineItems ?? [];
+  // Someone who may not see money is never shown a saved price, so their screen sends none back for it: a blank
+  // price, the discount and the VAT choice on their form mean "leave as it is", not "clear it".
+  if (!(await allows('workshop.job_card.money'))) {
+    const saved = new Map(existing.map((l) => [l.id, l.unitPrice === null ? null : Number(l.unitPrice)]));
+    entry = {
+      ...entry,
+      lines: entry.lines.map((l) => (l.id && l.unitPrice === null && saved.get(l.id) != null ? { ...l, unitPrice: saved.get(l.id) ?? null } : l)),
+      discountAmount: jobCard.estimate?.discountAmount == null ? 0 : Number(jobCard.estimate.discountAmount),
+      discountReason: jobCard.estimate?.discountReason ?? '',
+      vatOn: !(jobCard.estimate?.vatExempt ?? false),
+    };
+  }
   const mine: SavedLine[] = existing.filter((l) => l.type !== 'STORE_PART').map((l) => ({ id: l.id, type: l.type, description: l.description, quantity: lineQuantity(l), unitPrice: l.unitPrice === null ? null : Number(l.unitPrice), unitOfMeasure: l.unitOfMeasure }));
   const diff = diffLines(mine, entry.lines);
   // Each line's heading and place on the estimate, as shown on the screen (nothing to do with what is charged).
@@ -3603,13 +3663,14 @@ export async function listEligibleFinanceOfficersForBranch(branchId: string): Pr
 
 export async function requireEligibleFinanceOfficer(branchId: string, key: 'workshop.payment.record' | 'workshop.refund.record' = 'workshop.payment.record'): Promise<{ id: string }> {
   const user = await requireUser();
-  await authorize(key, { branchId, homeBranch: true }, `finance:${key}`, 'Only a Finance Officer for this branch can do this.');
+  await authorize(key, { branchId, homeBranch: true }, `finance:${key}`, key === 'workshop.refund.record' ? 'You are not allowed to record refunds. Accounts, the Administrator or the MD can.' : 'You are not allowed to record payments. Accounts, the Administrator or the MD can.');
   return user;
 }
 
 export async function getJobCardPayments(jobCardId: string) {
   await requireUser();
   await seeJobCard(jobCardId, 'getJobCardPayments');
+  if (!(await allows('workshop.job_card.money'))) return [];
   return prisma.payment.findMany({
     where: { jobCardId },
     orderBy: { recordedAt: 'asc' },
@@ -5232,5 +5293,14 @@ export async function getJobCard(id: string) {
   if (!rec) return rec;
   // The people on the job count: a technician opens only the jobs assigned to them.
   const allowed = await mayOpenJobCard(id, `JobCard:${id}`);
-  return allowed ? rec : null;
+  if (!allowed) return null;
+  // Cut where it is read: no prices, payments or refunds without the money permission, no phone, email or address without the contact one.
+  const [money, contact] = await Promise.all([allows('workshop.job_card.money'), allows('workshop.customer.contact')]);
+  return {
+    ...rec,
+    customer: contact ? rec.customer : withoutContact(rec.customer),
+    estimate: money ? rec.estimate : withoutEstimatePrices(rec.estimate),
+    payments: money ? rec.payments : [],
+    refunds: money ? rec.refunds : [],
+  };
 }

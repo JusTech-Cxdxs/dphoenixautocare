@@ -1,4 +1,5 @@
-import { allows, getPrincipal, guardAnyPage, myOrganisationId } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
+import { allows, getPrincipal, myOrganisationId } from '@/lib/authz/server';
 import { getEnyoSettings } from '@/lib/enyo/settings';
 import { CAPABILITIES, type Level } from '@/lib/enyo/ml/capabilities';
 import { durationStats, listModels, type ModelRow } from '@/lib/enyo/ml/overview';
@@ -50,7 +51,8 @@ const STATUS_MESSAGES: Record<string, string> = { model_in_use: 'The model is no
  * used until they do.
  */
 export default async function EnyoModelsPage({ searchParams }: { searchParams: Promise<{ status?: string; error?: string }> }) {
-  await guardAnyPage(['enyo.manage', 'analytics.business.view'], '/enyo/models');
+  const refused = await layoutGuardAny(['enyo.manage', 'analytics.business.view'], '/enyo/models');
+  if (refused) return refused;
   const sp = await searchParams;
   const p = await getPrincipal();
   const orgId = p.organisationId ?? (await myOrganisationId());

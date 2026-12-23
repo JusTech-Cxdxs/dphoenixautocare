@@ -1,5 +1,6 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
-import { allows, guardPage } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
 import { listExports } from '@/lib/actions/exports';
 import { listMyExportSchedules } from '@/lib/actions/export-schedules';
 import { ScheduleList } from '@/components/data-exchange/ExportSchedules';
@@ -18,7 +19,8 @@ const fileSize = (b: number | null) => (b === null ? '' : b < 1024 * 1024 ? `${M
  * organisation for those who read the audit trail.
  */
 export default async function ExportsPage() {
-  await guardPage('dataexchange.export.run', '/data-exchange/exports');
+  const refused = await layoutGuard('dataexchange.export.run', '/data-exchange/exports');
+  if (refused) return refused;
   const [{ rows, everyone }, schedules] = await Promise.all([listExports({ take: 200 }), listMyExportSchedules()]);
   const now = Date.now();
   const canDocuments = await allows('dataexchange.export.sensitive');

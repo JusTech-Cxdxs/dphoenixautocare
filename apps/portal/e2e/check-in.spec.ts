@@ -197,17 +197,16 @@ test('the printable check-in sheet has the signature lines and the inventory tic
   await expect(page.getByText(/CHECK-IN PHOTOS \(3\)/)).toBeVisible();
 });
 
-test('a technician reads the check-in and its photos but cannot change it', async ({ page }) => {
-  // The technician sees the job once it is theirs.
+test('a technician does not open the check-in: it is the front desk\'s, and the refusal says so', async ({ page }) => {
+  // Even on a job that is theirs.
   await db().jobCard.update({ where: { id: S.id }, data: { assignedTechnicianId: (await db().user.findUniqueOrThrow({ where: { email: who('technician').email } })).id } });
   await as(page, 'technician');
   await open(page, `${S.url}/check-in`);
-  await expect(page.getByTestId('check-in-summary')).toBeVisible();
+  await expect(page.getByRole('heading', { name: "You don't have access to this page" })).toBeVisible();
+  await expect(page.getByTestId('check-in-summary')).toHaveCount(0);
   await expect(page.getByTestId('check-in-form')).toHaveCount(0);
   await expect(page.getByTestId('check-in-sign')).toHaveCount(0);
-  await expect(page.getByTestId('job-card-photos').getByTestId('photo')).toHaveCount(3);
-  // A signed check-in keeps its photos: no adding to it, by anyone.
-  await expect(page.getByTestId('job-card-photo-input')).toHaveCount(0);
+  await expect(page.getByTestId('photo')).toHaveCount(0);
 });
 
 test('the customer sees the signed check-in and its photos in their portal; nobody else gets the photos', async ({ page, browser }) => {

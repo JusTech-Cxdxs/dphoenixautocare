@@ -1,5 +1,6 @@
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
-import { guardAnyPage, allows } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
 import { STORE_COST_PERMISSIONS } from '@/lib/authz/catalogue';
 import { GrnRef } from '@/components/GrnRef';
 import { notFound } from 'next/navigation';
@@ -52,7 +53,8 @@ export default async function PartRequestSlipDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ error?: string; status?: string }>;
 }) {
-  await guardAnyPage(['workshop.view'], '/workshop');
+  const refused = await layoutGuardRoute('/workshop/parts-requests/[id]');
+  if (refused) return refused;
   const { id } = await params;
   const { error, status } = await searchParams;
   const slip = await getPartRequestSlip(id);

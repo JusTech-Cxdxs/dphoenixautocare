@@ -1,5 +1,6 @@
-import { notFound, redirect } from 'next/navigation';
-import { guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
+import { PageRedirect } from '@/components/PageRedirect';
+import { notFound } from 'next/navigation';
 import { featureOn } from '@/lib/modules';
 import { getBranch } from '@/lib/actions/branches';
 import { updateWorkshopDetailsFormAction } from '@/lib/actions/branches-form-handlers';
@@ -24,10 +25,11 @@ const label = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]';
  * Organisation's own (its layout), and the same guarded save (updateBranch).
  */
 export default async function WorkshopDetailsPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
-  await guardPage('admin.structure.manage', '/organisation');
+  const refused = await layoutGuard('admin.structure.manage', '/organisation');
+  if (refused) return refused;
   const { id } = await params;
   // With several branches, each branch keeps its own page.
-  if (featureOn('multiBranch')) redirect(`/branches/${encodeURIComponent(id)}?edit=true`);
+  if (featureOn('multiBranch')) return <PageRedirect to={`/branches/${encodeURIComponent(id)}?edit=true`} />;
   const { error } = await searchParams;
   const branch = await getBranch(id);
   if (!branch) notFound();

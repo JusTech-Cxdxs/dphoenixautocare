@@ -1,5 +1,5 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
-import { guardPage } from '@/lib/authz/server';
 import { getFleets } from '@/lib/actions/fleet';
 import { naira } from '@/lib/crm';
 import { jobListHref, vehicleListHref } from '@/lib/fleet';
@@ -13,7 +13,8 @@ export const metadata = { title: 'Fleet' };
  * with vehicles overdue or due for service come first.
  */
 export default async function FleetPage() {
-  await guardPage('crm.view', '/fleet');
+  const refused = await layoutGuard('crm.view', '/fleet');
+  if (refused) return refused;
   const { fleets, money } = await getFleets();
   const sum = (pick: (f: (typeof fleets)[number]) => number) => fleets.reduce((s, f) => s + pick(f), 0);
 

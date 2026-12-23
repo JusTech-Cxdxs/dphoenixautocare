@@ -7,7 +7,8 @@ import { logFailure } from '@/lib/log';
 import { claimed, lockExisting } from '@/lib/integrity';
 import { retryOnNumberClash } from '@/lib/integrity-core';
 import { withdrawOpenSourcing } from '@/lib/sourcing-lifecycle';
-import { authorize, canSeeRecord, jobReach, reachWhere, serviceVisible, authorizeOnService, authorizeOnJobCard, refuse, branchWithinReach, orgWhere, seeService, seeVehicle, refuseDuringAssist, inMyOrganisation } from '@/lib/authz/server';
+import { historyWithoutMoney, withoutContact } from '@/lib/authz/redact';
+import { allows, authorize, canSeeRecord, jobReach, reachWhere, serviceVisible, authorizeOnService, authorizeOnJobCard, refuse, branchWithinReach, orgWhere, seeService, seeVehicle, refuseDuringAssist, inMyOrganisation } from '@/lib/authz/server';
 
 import { notifyGateOfRelease } from '@/lib/security-notify';
 import { billingOf, jobCardTotals, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT } from '@/lib/estimate-billing';
@@ -193,13 +194,14 @@ export async function getVehicleServiceAuditTrail(serviceId: string): Promise<Ve
     ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } })
     : [];
   const userById = new Map(users.map((u: (typeof users)[number]) => [u.id, u]));
-  return entries.map((e: (typeof entries)[number]) => ({
+  const trail = entries.map((e: (typeof entries)[number]) => ({
     id: e.id,
     action: e.action,
     createdAt: e.createdAt,
     metadata: e.metadata,
     user: e.userId ? (userById.get(e.userId) ?? null) : null,
   }));
+  return (await allows('workshop.job_card.money')) ? trail : historyWithoutMoney(trail);
 }
 
 export async function approveVehicleService(serviceId: string, notes?: string): Promise<void> {
@@ -562,6 +564,7 @@ export type VehicleServiceHealth = {
  */
 export async function getVehicleServiceHealth(vehicleId: string): Promise<VehicleServiceHealth | null> {
   await requireUser();
+  await seeVehicle(vehicleId, 'getVehicleServiceHealth');
   // Shared calculation, so custody, the Service Tracker and reminders agree.
   const [t] = await loadServiceTracking({ vehicleId });
   if (!t) return null;
@@ -884,6 +887,10 @@ export type VehicleServiceCustodyEntry = {
  * listVehiclesDueForService()).
  */
 export async function getVehicleServiceCustodySummary(branchId: string, search?: string) {
+  await requireUser();
+  if (!(await allows('crm.view')) && !(await allows('crm.manage')) && !(await allows('workshop.customer.manage'))) {
+    await authorize('crm.view', undefined, 'getVehicleServiceCustodySummary', 'Vehicle Service custody is not part of your role.');
+  }
   branchId = await branchWithinReach('workshop.job_card.view', branchId);
   const [checkedIn, inService, completed, dueForService, cancelledAwaitingHandBack] = await Promise.all([
     listVehicleServicesByStatuses(branchId, ['CHECKED_IN'], search),
@@ -1480,6 +1487,9 @@ export async function sendVehicleServiceCollectionReminder(serviceId: string): P
  */
 export async function getServiceTracker(branchId: string) {
   await requireUser();
+  if (!(await allows('crm.view')) && !(await allows('crm.manage')) && !(await allows('workshop.customer.manage'))) {
+    await authorize('crm.view', undefined, 'getServiceTracker', 'The Service Tracker is not part of your role.');
+  }
   branchId = await branchWithinReach('workshop.job_card.view', branchId);
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
   const [vehicles, remindersLast30Days, isMasterAdmin, managers] = await Promise.all([
@@ -2333,5 +2343,7 @@ export async function getVehicleService(serviceId: string) {
   if (!rec) return rec;
   // The people on the job count: a technician opens only the services assigned to them.
   const allowed = await serviceVisible(serviceId, `VehicleService:${serviceId}`);
-  return allowed ? rec : null;
+  if (!allowed) return null;
+  // Cut where it is read: no phone, email or address without the contact permission.
+  return (await allows('workshop.customer.contact')) ? rec : { ...rec, customer: withoutContact(rec.customer) };
 }

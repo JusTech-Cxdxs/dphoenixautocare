@@ -1,5 +1,5 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { notFound } from 'next/navigation';
-import { guardPage } from '@/lib/authz/server';
 import { getExportDetail } from '@/lib/actions/exports';
 import { LoadingLink } from '@/components/LoadingLink';
 import { PageHeader, SectionCard, StatusChip } from '@/components/ui';
@@ -14,7 +14,8 @@ const size = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 102
 /** One export: which list and filters, who made it, its download for you, and everyone who has downloaded it. */
 export default async function ExportPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await guardPage('dataexchange.export.run', `/data-exchange/exports/${id}`);
+  const refused = await layoutGuard('dataexchange.export.run', `/data-exchange/exports/${id}`);
+  if (refused) return refused;
   const e = await getExportDetail(id);
   if (!e) notFound();
   return (

@@ -1,5 +1,5 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
-import { guardPage } from '@/lib/authz/server';
 import { listAudits } from '@/lib/actions/plant-line';
 import { EmptyState, PageHeader, SectionCard, StatusChip } from '@/components/ui';
 import { StartAuditButton } from '@/components/plant/StartAuditButton';
@@ -10,7 +10,8 @@ export const dynamic = 'force-dynamic';
 
 /** The QA audit: finished vehicles not yet audited (the day's sample), and every audit with its score. */
 export default async function QaPage() {
-  await guardPage('plant.view', '/plant/qa');
+  const refused = await layoutGuard('plant.view', '/plant/qa');
+  if (refused) return refused;
   const q = await listAudits();
   return (
     <div className="w-full space-y-6 p-4 sm:p-8">

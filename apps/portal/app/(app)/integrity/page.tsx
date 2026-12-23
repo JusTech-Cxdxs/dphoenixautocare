@@ -1,5 +1,5 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
-import { guardPage } from '@/lib/authz/server';
 import { getIntegrityOverview } from '@/lib/actions/integrity';
 import { runIntegrityScanAction } from '@/lib/actions/integrity-form-handlers';
 import { PageHeader, SectionCard, EmptyState, StatTile } from '@/components/ui';
@@ -25,7 +25,8 @@ const select = 'min-h-10 rounded-[var(--ejo-radius-md)] border border-[var(--ejo
  * proof. Alerts about you are shown to the other reviewers only.
  */
 export default async function IntegrityPage({ searchParams }: { searchParams: Promise<{ status?: string; severity?: string; rule?: string; found?: string; new?: string; error?: string }> }) {
-  await guardPage('integrity.review', '/integrity');
+  const refused = await layoutGuard('integrity.review', '/integrity');
+  if (refused) return refused;
   const sp = await searchParams;
   const o = await getIntegrityOverview({ status: sp.status === 'scanned' ? undefined : sp.status, severity: sp.severity, rule: sp.rule });
   return (

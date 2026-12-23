@@ -1,5 +1,6 @@
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { notFound } from 'next/navigation';
-import { allows, guardAnyPage } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
 import { getJobCard } from '@/lib/actions/workshop';
 import { feedbackWhatsApp, getReleaseView } from '@/lib/actions/release';
 import { WhatsAppLink } from '@/components/WhatsAppLink';
@@ -32,7 +33,8 @@ function Row({ k, v, bad = false }: { k: string; v: React.ReactNode; bad?: boole
  * customer can sign on the screen; the next-service reminder is given here.
  */
 export default async function ReleasePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; status?: string }> }) {
-  await guardAnyPage(['workshop.view'], '/workshop');
+  const refused = await layoutGuardRoute('/workshop/job-cards/[id]/release');
+  if (refused) return refused;
   const { id } = await params;
   const sp = await searchParams;
   const jobCard = await getJobCard(id);

@@ -2,7 +2,7 @@
 import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
 
-import { authorize, seeService } from '@/lib/authz/server';
+import { allows, authorize, seeService } from '@/lib/authz/server';
 
 import { prisma } from '@ejo/database';
 import { claimed, lockExisting } from '@/lib/integrity';
@@ -26,6 +26,7 @@ class ServicePaymentActionError extends Error {}
 export async function getVehicleServicePayments(vehicleServiceId: string) {
   await requireUser();
   await seeService(vehicleServiceId, 'getVehicleServicePayments');
+  if (!(await allows('workshop.job_card.money'))) return [];
   return prisma.payment.findMany({
     where: { vehicleServiceId },
     orderBy: { recordedAt: 'asc' },

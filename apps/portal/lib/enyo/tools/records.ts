@@ -7,7 +7,7 @@
  */
 import { prisma } from '@ejo/database';
 import { lineQuantity, quantityText } from '@ejo/utils/billing';
-import { allows, getPrincipal, orgWhere, jobReach } from '@/lib/authz/server';
+import { allows, getPrincipal, orgWhere, jobReach, vehicleHref } from '@/lib/authz/server';
 import { globalSearch, type SearchGroup } from '@/lib/actions/search';
 import { getJobCard } from '@/lib/actions/workshop';
 import { getVehicleService } from '@/lib/actions/vehicle-service';
@@ -83,6 +83,8 @@ export const recordTools: StaffTool[] = [
     },
     run: async (args) => {
       if (!(await allows('workshop.job_card.view'))) return refused('Job Cards are for the workshop, the Store, Finance, Warranty and management.');
+      // The answer carries prices, payments and the balance: only for people who may see money.
+      if (!(await allows('workshop.job_card.money'))) return refused('This person may not see prices or payments, so the details of a Job Card are not given here. They can open the Job Card page.');
       const r = await resolve(text(args.reference, 60), 'JC', 'Job Cards', '/workshop/job-cards/');
       if (!r) return nothing('No Job Card with that reference that this person can open.');
       if ('candidates' in r) return ok({ matches: r.candidates, note: 'Several Job Cards match. Ask which one.' });
@@ -110,7 +112,7 @@ export const recordTools: StaffTool[] = [
         opened: day(jc.createdAt),
         openedBy: person(jc.createdBy),
         customer: { name: jc.customer.fullName, ...(crm ? { href: `/crm/customers/${jc.customerId}` } : {}) },
-        vehicle: { plate: jc.vehicle.plateNumber, description: vehicleLabel(jc.vehicle), mileageAtCheckIn: jc.mileageAtCheckIn, href: `/workshop/vehicles/${jc.vehicleId}/edit` },
+        vehicle: { plate: jc.vehicle.plateNumber, description: vehicleLabel(jc.vehicle), mileageAtCheckIn: jc.mileageAtCheckIn, href: await vehicleHref(jc.vehicle) ?? undefined },
         complaints,
         diagnosis: jc.diagnosis ?? null,
         supervisor: person(jc.supervisor),
@@ -151,6 +153,7 @@ export const recordTools: StaffTool[] = [
     },
     run: async (args) => {
       if (!(await allows('workshop.job_card.view'))) return refused('Vehicle Services are for the workshop, the Store, Finance, Warranty and management.');
+      if (!(await allows('workshop.job_card.money'))) return refused('This person may not see prices or payments, so the details of a Vehicle Service are not given here. They can open its page.');
       const r = await resolve(text(args.reference, 60), 'SV', 'Vehicle Services', '/workshop/vehicle-service/');
       if (!r) return nothing('No Vehicle Service with that reference that this person can open.');
       if ('candidates' in r) return ok({ matches: r.candidates, note: 'Several Vehicle Services match. Ask which one.' });
@@ -174,7 +177,7 @@ export const recordTools: StaffTool[] = [
         branch: sv.branch?.name ?? null,
         opened: day(sv.createdAt),
         customer: { name: sv.customer.fullName, ...(crm ? { href: `/crm/customers/${sv.customerId}` } : {}) },
-        vehicle: { plate: sv.vehicle.plateNumber, description: vehicleLabel(sv.vehicle), odometer: sv.odometerAtService, href: `/workshop/vehicles/${sv.vehicleId}/edit` },
+        vehicle: { plate: sv.vehicle.plateNumber, description: vehicleLabel(sv.vehicle), odometer: sv.odometerAtService, href: await vehicleHref(sv.vehicle) ?? undefined },
         customerAskedFor: asked,
         technicianNotes: sv.technicianNotes ?? null,
         supervisor: person(sv.supervisor),

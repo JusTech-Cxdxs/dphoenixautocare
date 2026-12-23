@@ -258,10 +258,10 @@ test('work done goes to QC by the MD; Front Desk marks it ready and takes the pa
   await expect(page.getByTestId('flow-release-waiting')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Release the vehicle' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Request close' })).toHaveCount(0);
-  // Front Desk never sees the release page: opened by its address, it is "Page not found" (the job card
+  // Front Desk never sees the release page: opened by its address, it is "You don't have access to this page" (the job card
   // pages stream behind a loading screen, so the answer is shown in the page rather than as a 404 status).
   await page.goto(`/workshop/job-cards/${S.id}/release`);
-  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: "You don't have access to this page" })).toBeVisible();
   await expect(page.getByTestId('release-form')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Release the vehicle' })).toHaveCount(0);
 
@@ -309,7 +309,12 @@ test('the Owner / MD sets how the workshop runs; the Front Desk cannot open the 
   const rules = page.locator('#how-the-workshop-runs');
   await expect(rules.getByLabel('The MD approves every estimate')).not.toBeChecked();
   await expect(rules.getByLabel('Front Desk sees money totals')).toBeChecked();
-  await rules.getByLabel('Front Desk sees money totals').uncheck();
+  // A click made while the page is still starting up can be lost (the box springs back): untick until it stays unticked.
+  const money = rules.getByLabel('Front Desk sees money totals');
+  await expect(async () => {
+    if (await money.isChecked()) await money.uncheck({ timeout: 5_000 });
+    await expect(money).not.toBeChecked({ timeout: 2_000 });
+  }).toPass({ timeout: 45_000 });
   await rules.getByRole('button', { name: 'Save' }).click();
   await waitOutcome(page, /status=rules-updated/);
   expect((await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { frontDeskSeesMoney: true } })).frontDeskSeesMoney).toBe(false);

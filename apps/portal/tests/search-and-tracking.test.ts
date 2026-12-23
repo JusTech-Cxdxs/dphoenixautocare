@@ -24,7 +24,7 @@ test('search lists every SAP match, labelled with its kind and year, inside the 
   const src = read('lib/actions/search.ts');
   for (const label of ['customer ${c.externalId}', 'vehicle ${v.externalId}', 'supplier ${x.externalId}', 'material ${p.externalId}', 'invoice ${i.invoiceNumber} · ${i.fiscalYear ?? i.invoiceDate.getUTCFullYear()}']) assert.ok(src.includes(label), label);
   assert.match(src, /voidedAt: null, invoiceNumber: ext, \.\.\.\(n\.year \? \{ fiscalYear: n\.year \} : \{\}\)/);
-  assert.match(src, /ctx\.canCrm \? prisma\.historicalInvoice/);
+  assert.match(src, /ctx\.canCrm && ctx\.mayMoney \? prisma\.historicalInvoice/);
   assert.match(src, /plan\.kind === 'reference' \|\| plan\.kind === 'prefix' \? \[\]/);
 });
 

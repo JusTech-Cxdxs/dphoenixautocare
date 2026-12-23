@@ -1,9 +1,10 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { provenanceOf } from '@/lib/data-exchange/provenance-server';
 import { ProvenanceCard } from '@/components/ProvenanceCard';
 import { getRecycleBinOffer } from '@/lib/actions/recycle-bin';
 import { RecycleBinPanel } from '@/components/RecycleBinPanel';
-import { guardAnyPage, allows } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
 import { STORE_COST_PERMISSIONS } from '@/lib/authz/catalogue';
 import { notFound } from 'next/navigation';
 import { durationLabel } from '@/lib/warranty-state';
@@ -70,7 +71,8 @@ export default async function PartDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ error?: string; status?: string; editFitmentId?: string; editWarranty?: string }>;
 }) {
-  await guardAnyPage(['store.view'], '/inventory');
+  const refused = await layoutGuardAny(['store.view'], '/inventory');
+  if (refused) return refused;
   const { id } = await params;
   const { error, status, editFitmentId, editWarranty } = await searchParams;
   const part = await getPart(id);

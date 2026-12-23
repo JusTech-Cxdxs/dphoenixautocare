@@ -1,4 +1,5 @@
-import { getPrincipal, guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
+import { getPrincipal } from '@/lib/authz/server';
 import { DEFAULT_WARRANTY_TEXT } from '@/lib/invoices';
 import { prisma } from '@ejo/database';
 import { getOrganisation } from '@/lib/actions/organisation';
@@ -21,7 +22,8 @@ import { featureOn } from '@/lib/modules';
  * Read-only by default; `?edit=true` shows the form.
  */
 export default async function OrganisationPage({ searchParams }: { searchParams: Promise<{ error?: string; status?: string; edit?: string; editBilling?: string }> }) {
-  await guardPage('admin.organisation.manage', '/organisation');
+  const refused = await layoutGuard('admin.organisation.manage', '/organisation');
+  if (refused) return refused;
   const { error, status, edit, editBilling } = await searchParams;
   const organisation = await getOrganisation();
   const isEditing = edit === 'true';

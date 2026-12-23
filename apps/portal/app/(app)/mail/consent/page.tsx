@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { redirect } from 'next/navigation';
+import { PageRedirect } from '@/components/PageRedirect';
 import { currentAssist, NOT_DURING_ASSIST } from '@/lib/authz/server';
 import { getMyMailbox } from '@/lib/actions/mail';
 import { PageHeader, EmptyState, HeaderAction } from '@/components/ui';
@@ -13,7 +13,7 @@ export default async function MailConsentPage() {
     return <div className="p-4 sm:p-8"><PageHeader icon="mail" title="Enyo and your email" /><EmptyState icon="lock" title="Not available during an assisted session">{NOT_DURING_ASSIST}</EmptyState></div>;
   }
   const box = await getMyMailbox();
-  if (!box.account) redirect('/mail');
+  if (!box.account) return <PageRedirect to="/mail" />;
   return (
     <div className="p-4 sm:p-8">
       <PageHeader icon="sparkles" title="Enyo and your email" description={`Your mailbox ${box.account.address} is connected.`} />

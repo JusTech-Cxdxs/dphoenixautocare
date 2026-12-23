@@ -141,7 +141,7 @@ test('work, technician\'s work done, QC, ready and released by the right person'
   await open(page, J.url);
   await expect(page.getByTestId('flow-release')).toHaveCount(0);
   await open(page, `${J.url}/release`);
-  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: "You don't have access to this page" })).toBeVisible();
   await expect(page.getByTestId('release-form')).toHaveCount(0);
 
   await as(page, FLOW_MD);

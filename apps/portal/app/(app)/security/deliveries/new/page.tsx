@@ -1,4 +1,4 @@
-import { guardAnyPage } from '@/lib/authz/server';
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { getSecurityRoles } from '@/lib/actions/security';
 import { registerDeliveryFormAction } from '@/lib/actions/security-form-handlers';
 import { SecurityNav } from '@/components/SecurityNav';
@@ -7,7 +7,8 @@ import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { PageHeader } from '@/components/ui';
 
 export default async function NewDeliveryPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  await guardAnyPage(['security.view', 'store.grn.record'], '/security/deliveries');
+  const refused = await layoutGuardAny(['security.view', 'store.grn.record'], '/security/deliveries');
+  if (refused) return refused;
   const { error } = await searchParams;
   const roles = await getSecurityRoles();
   return (

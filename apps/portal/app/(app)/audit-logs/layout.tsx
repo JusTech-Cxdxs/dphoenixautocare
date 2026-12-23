@@ -1,8 +1,9 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import type { ReactNode } from 'react';
-import { guardPage } from '@/lib/authz/server';
 
 /** Server-side guard for everything under /audit-logs — pasted links included. */
 export default async function Guard({ children }: { children: ReactNode }) {
-  await guardPage('audit.view', '/audit-logs');
+  const refused = await layoutGuard('audit.view', '/audit-logs');
+  if (refused) return refused;
   return children;
 }

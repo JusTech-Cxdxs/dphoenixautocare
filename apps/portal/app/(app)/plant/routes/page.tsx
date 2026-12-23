@@ -1,4 +1,4 @@
-import { guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { listRoutes } from '@/lib/actions/plant-line';
 import { PageHeader, SectionCard } from '@/components/ui';
 import { RouteEditor } from '@/components/plant/RouteEditor';
@@ -9,7 +9,8 @@ export const dynamic = 'force-dynamic';
 
 /** The routes down the line, one per model family: stations, checks and standard times, saved in versions. */
 export default async function RoutesPage() {
-  await guardPage('plant.view', '/plant/routes');
+  const refused = await layoutGuard('plant.view', '/plant/routes');
+  if (refused) return refused;
   const r = await listRoutes();
   return (
     <div className="w-full space-y-6 p-4 sm:p-8">

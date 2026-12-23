@@ -1,4 +1,5 @@
-import { guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
+import { PageRedirect } from '@/components/PageRedirect';
 import { listUsersForAdmin, staffPlacementOptions } from '@/lib/actions/users-admin';
 import { assignRoleFormAction, removeRoleFormAction, setStaffActiveFormAction, resendWelcomeFormAction, assignMissingEmployeeIdsFormAction, deleteStaffFormAction, setCompanyEmailFormAction, giveStaffLoginFormAction, setStaffDepartmentFormAction, setAccessGrantsFormAction, setStaffDetailsFormAction } from '@/lib/actions/users-admin-form-handlers';
 import { ACCESS_GRANTS, ACCESS_GRANT_KEYS } from '@/lib/authz/catalogue';
@@ -7,7 +8,6 @@ import { LiveSearchInput } from '@/components/LiveSearchInput';
 import { SubmitButton } from '@/components/SubmitButton';
 import { FilterSelect } from '@/components/FilterSelect';
 import { Avatar } from '@/components/Avatar';
-import { redirect } from 'next/navigation';
 import { PageTitle } from '@/components/ui';
 import { ExportAction } from '@/components/ExportAction';
 import { StaffLinkButton } from '@/components/StaffLinkButton';
@@ -45,10 +45,11 @@ function Stat({ label, value, tone, href }: { label: string; value: number; tone
 }
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<{ q?: string; error?: string; status?: string; id?: string; show?: string; branch?: string; role?: string; department?: string; add?: string }> }) {
-  await guardPage('admin.users.manage', '/users');
+  const refused = await layoutGuard('admin.users.manage', '/users');
+  if (refused) return refused;
   const sp = await searchParams;
   // Adding a person has its own page (old links still work).
-  if (sp.add === '1') redirect('/users/new');
+  if (sp.add === '1') return <PageRedirect to="/users/new" />;
   const { q, error, status } = sp;
   // Only something shaped like an employee ID is ever shown back.
   const id = sp.id && /^[A-Z0-9-]{3,24}$/.test(sp.id) ? sp.id : undefined;

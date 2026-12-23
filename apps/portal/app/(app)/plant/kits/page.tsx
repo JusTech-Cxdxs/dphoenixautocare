@@ -1,5 +1,6 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
-import { allows, guardPage } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
 import { getPlantReach } from '@/lib/actions/plant';
 import { PlantReachNotice } from '@/components/plant/PlantReachNotice';
 import { listKits } from '@/lib/actions/plant-kits';
@@ -15,7 +16,8 @@ const FILTERS: [string, string][] = [['', 'Every kit'], ['SUBMITTED', KIT_STATUS
 
 /** Every kit: search by VIN, kit or lot number, engine number or model; filter by where it is. */
 export default async function KitsPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string }> }) {
-  await guardPage('plant.view', '/plant/kits');
+  const refused = await layoutGuard('plant.view', '/plant/kits');
+  if (refused) return refused;
   const [reach, canStructure] = await Promise.all([getPlantReach(), allows('admin.structure.manage')]);
   const sp = await searchParams;
   const status = FILTERS.some(([k]) => k && k === sp.status) ? sp.status : undefined;

@@ -159,7 +159,7 @@ test('every Refine button points at a field with that id in the same file', () =
 
 test('the panel is mounted in the signed-in layout and the settings page is guarded by enyo.manage', () => {
   assert.match(read('app/(app)/layout.tsx'), /<EnyoPanel[\s\S]*canManage=\{decide\(principal, 'enyo\.manage'\)\.allowed\}/);
-  assert.match(read('app/(app)/settings/enyo/page.tsx'), /guardPage\('enyo\.manage', '\/settings\/enyo'\)/);
+  assert.match(read('app/(app)/settings/enyo/page.tsx'), /layoutGuard\('enyo\.manage', '\/settings\/enyo'\)/);
   assert.match(read('app/(app)/profile/enyo/page.tsx'), /currentAssist\(\)/);
 });
 

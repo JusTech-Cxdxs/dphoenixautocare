@@ -1,3 +1,5 @@
+import { allows } from '@/lib/authz/server';
+import { printGuard } from '@/lib/authz/print-guard';
 import { Fragment } from 'react';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
@@ -37,6 +39,9 @@ function Field({ label, value, sub }: { label: string; value: string; sub?: (str
  * and "Balance due" show the payments as they are today.
  */
 export default async function PrintInvoicePage({ params }: { params: Promise<{ id: string }> }) {
+  const refused = await printGuard({ all: ['workshop.job_card.money'] }, '/print/invoices');
+  if (refused) return refused;
+  const mayContact = await allows('workshop.customer.contact');
   const { id } = await params;
   const inv = await orNotFound(getInvoice(id));
   if (!inv) notFound();
@@ -76,7 +81,7 @@ export default async function PrintInvoicePage({ params }: { params: Promise<{ i
       />
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 24px', marginTop: '20px' }}>
-        <Field label="BILL TO" value={billToName(c)} sub={[isCompany ? `Attn: ${c.fullName}` : null, c.phone, c.email, c.address]} />
+        <Field label="BILL TO" value={billToName(c)} sub={[isCompany ? `Attn: ${c.fullName}` : null, ...(mayContact ? [c.phone, c.email, c.address] : [])]} />
         <Field label="INVOICE DATE" value={invoiceDate(inv.issuedAt)} sub={[`Job Card ${inv.jobCard.jobNumber}`, inv.dueDate ? `Payment due by ${invoiceDate(inv.dueDate)}` : null, vatRate > 0 && inv.vatNumber ? `Tax ID (TIN): ${inv.vatNumber}` : null]} />
         <Field label="VEHICLE" value={[vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(' ') || 'Vehicle'} sub={[vehicle.chassisNumber ? `VIN / chassis ${vehicle.chassisNumber}` : null]} />
         <Field label="PLATE NO. / MILEAGE" value={[vehicle.plateNumber ?? '—', inv.jobCard.mileageAtCheckIn != null ? `${inv.jobCard.mileageAtCheckIn.toLocaleString('en-NG')} km` : null].filter(Boolean).join(' · ')} />

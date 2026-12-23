@@ -1,7 +1,8 @@
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { PageRedirect } from '@/components/PageRedirect';
 import { FormJumpLink } from '@/components/ui/FormJumpLink';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
-import { redirect } from 'next/navigation';
-import { allows, guardAnyPage } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
 import { OrgTrail } from '@/components/OrgTrail';
 import { listCustomers } from '@/lib/actions/workshop';
 import { createCustomerFormAction } from '@/lib/actions/workshop-form-handlers';
@@ -27,18 +28,20 @@ export default async function WorkshopCustomersPage({
 }: {
   searchParams: Promise<{ q?: string; status?: string; error?: string; customer?: string }>;
 }) {
-  await guardAnyPage(['workshop.view'], '/workshop');
+  const refused = await layoutGuardRoute('/workshop/customers');
+  if (refused) return refused;
   const { q, status, error, customer: createdId } = await searchParams;
   const justCreated = Boolean(createdId) && (status === 'customer_created_emailed' || status === 'customer_created_no_email');
+  const canManageCustomers = (await allows('workshop.customer.manage')) || (await allows('crm.manage'));
   // The Customers (CRM) hub is the home of customers now — this address leads there.
   if (await allows('crm.view')) {
     // Just registered: their customer page, which offers the welcome on WhatsApp too.
-    if (justCreated) redirect(`/crm/customers/${encodeURIComponent(createdId!)}?status=${status === 'customer_created_emailed' ? 'registered' : 'registered_no_email'}`);
+    if (justCreated) return <PageRedirect to={`/crm/customers/${encodeURIComponent(createdId!)}?status=${status === 'customer_created_emailed' ? 'registered' : 'registered_no_email'}`} />;
     const qs = new URLSearchParams();
     if (q) qs.set('q', q);
     if (status) qs.set('status', status);
     if (error) qs.set('error', error);
-    redirect(`/crm${qs.size ? `?${qs.toString()}` : ''}`);
+    return <PageRedirect to={`/crm${qs.size ? `?${qs.toString()}` : ''}`} />;
   }
   const customers = await listCustomers(q);
   const statusInfo = status ? STATUS_MESSAGES[status] : undefined;
@@ -79,8 +82,8 @@ export default async function WorkshopCustomersPage({
         </button>
       </form>
 
-      <FormJumpLink target="add-customer" startOpen={Boolean(error)}>Add a new customer</FormJumpLink>
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+      {canManageCustomers ? <FormJumpLink target="add-customer" startOpen={Boolean(error)}>Add a new customer</FormJumpLink> : null}
+      <div className={canManageCustomers ? 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]' : 'grid gap-6'}>
         <ResponsiveTable className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]">
           {customers.length === 0 ? (
             <div className="p-8 text-center text-sm text-[var(--ejo-text-muted)]">
@@ -118,6 +121,7 @@ export default async function WorkshopCustomersPage({
           )}
         </ResponsiveTable>
 
+        {canManageCustomers ? (
         <div id="add-customer" data-panel=""{...(error ? { "data-open": "" } : {})} className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
           <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Add customer</h2>
           <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">
@@ -189,6 +193,7 @@ export default async function WorkshopCustomersPage({
             />
           </form>
         </div>
+        ) : null}
       </div>
     </div>
   );

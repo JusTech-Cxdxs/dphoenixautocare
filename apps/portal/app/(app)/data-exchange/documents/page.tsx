@@ -1,4 +1,4 @@
-import { guardPage } from '@/lib/authz/server';
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import { getDocumentBranches } from '@/lib/actions/documents';
 import { EmptyState, PageHeader, SectionCard } from '@/components/ui';
 import { DocumentsForm } from '@/components/data-exchange/DocumentsForm';
@@ -7,7 +7,8 @@ export const dynamic = 'force-dynamic';
 
 /** A4c2 — customer documents in bulk: estimates sent and inspection reports, as zips of PDFs, for a workshop and a period. */
 export default async function DocumentsPage() {
-  await guardPage('dataexchange.export.sensitive', '/data-exchange/documents');
+  const refused = await layoutGuard('dataexchange.export.sensitive', '/data-exchange/documents');
+  if (refused) return refused;
   const { branches, today } = await getDocumentBranches();
   return (
     <div className="w-full space-y-6 p-4 sm:p-8">

@@ -61,7 +61,7 @@ test('Headquarters: kept behind the multiBranch setting (one workshop: in nobody
   assert.ok(!navigationFor(who(['technician'])).some((i) => i.key === 'headquarters'));
   assert.equal(decide(who(['technician']), 'analytics.business.view').allowed, false);
   const page = read('app/(app)/headquarters/page.tsx');
-  assert.match(page, /guardOrganisationWide\('analytics\.business\.view'/);
+  assert.match(page, /layoutGuardOrganisationWide\('analytics\.business\.view'/);
   const action = read('lib/actions/headquarters.ts');
   assert.match(action, /await authorize\('analytics\.business\.view'/);
   assert.match(action, /businessUnit: \{ organisationId: org \}/, 'branches from the viewer\'s own organisation only');
@@ -83,7 +83,7 @@ test('executives and IT administrators send notices; Users and Roles are read fi
   assert.equal(decide(who(['it-administrator']), 'notifications.broadcast.send').allowed, true);
   assert.equal(decide(who(['technician']), 'notifications.broadcast.send').allowed, false);
   const users = read('app/(app)/users/page.tsx');
-  assert.match(users, /redirect\('\/users\/new'\)/);
+  assert.match(users, /<PageRedirect to="\/users\/new" \/>/);
   assert.doesNotMatch(users, /<AddStaffForm/);
   assert.match(read('app/(app)/users/new/page.tsx'), /<AddStaffForm/);
   assert.match(read('app/(app)/roles/[id]/page.tsx'), /<EditableSection/);

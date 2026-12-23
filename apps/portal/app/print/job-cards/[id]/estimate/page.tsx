@@ -1,3 +1,5 @@
+import { allows } from '@/lib/authz/server';
+import { printGuard } from '@/lib/authz/print-guard';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { jobCardVisible } from '@/lib/authz/server';
@@ -32,6 +34,9 @@ export default async function PrintJobCardEstimatePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ variant?: string }>;
 }) {
+  const refused = await printGuard({ all: ['workshop.job_card.money'] }, '/print/job-cards/estimate');
+  if (refused) return refused;
+  const mayContact = await allows('workshop.customer.contact');
   const { id } = await params;
   const { variant } = await searchParams;
   // An id the viewer can't see is a 404.
@@ -63,7 +68,7 @@ export default async function PrintJobCardEstimatePage({
       logoUrl={`${portalUrl}/images/logo/logo.png`}
       kindLabel="Job Card"
       referenceNumber={jobCard.jobNumber}
-      customer={{ name: jobCard.customer.fullName, address: jobCard.customer.address, phone: jobCard.customer.phone, email: jobCard.customer.email }}
+      customer={{ name: jobCard.customer.fullName, address: mayContact ? jobCard.customer.address : null, phone: mayContact ? jobCard.customer.phone : null, email: mayContact ? jobCard.customer.email : null }}
       vehicle={{
         summary: [jobCard.vehicle.year, jobCard.vehicle.make, jobCard.vehicle.model, jobCard.vehicle.engineType].filter(Boolean).join(' ') || 'No vehicle details on file',
         plateNumber: jobCard.vehicle.plateNumber,

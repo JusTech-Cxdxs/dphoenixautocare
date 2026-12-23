@@ -1,5 +1,5 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
-import { guardAnyPage } from '@/lib/authz/server';
 import { listCutoverBranches } from '@/lib/actions/data-exchange-cutover';
 import { formatDateTimeCompact } from '@/lib/utils/format-date';
 import { featureOn, moduleIsOn } from '@/lib/modules';
@@ -9,7 +9,8 @@ export const dynamic = 'force-dynamic';
 
 /** The cut-over, branch by branch: how far each has come, and which are signed off as cut over. */
 export default async function CutoverPage() {
-  await guardAnyPage(['dataexchange.import.run', 'dataexchange.import.approve'], '/data-exchange/cutover');
+  const refused = await layoutGuardAny(['dataexchange.import.run', 'dataexchange.import.approve'], '/data-exchange/cutover');
+  if (refused) return refused;
   const branches = await listCutoverBranches();
   return (
     <div className="w-full space-y-6 p-4 sm:p-8">

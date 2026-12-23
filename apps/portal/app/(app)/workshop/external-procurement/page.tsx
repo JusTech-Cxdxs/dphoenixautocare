@@ -1,5 +1,5 @@
+import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
-import { guardAnyPage } from '@/lib/authz/server';
 import { listExternalProcurementRequests } from '@/lib/actions/sourcing';
 import { getStoreBranchId } from '@/lib/actions/store';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -28,7 +28,8 @@ export default async function ExternalProcurementPage({
 }: {
   searchParams: Promise<{ q?: string }>;
 }) {
-  await guardAnyPage(['workshop.view'], '/workshop');
+  const refused = await layoutGuardRoute('/workshop/external-procurement');
+  if (refused) return refused;
   const { q } = await searchParams;
   const branchId = await getStoreBranchId();
   const requests = await listExternalProcurementRequests(branchId, q);

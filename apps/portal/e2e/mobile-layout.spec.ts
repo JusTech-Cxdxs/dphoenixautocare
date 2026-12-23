@@ -112,6 +112,8 @@ test('header: the full wordmark (logo, both name lines) fits beside search, bell
 });
 
 test('estimate on a phone: lines are added on the phone and each line reads without overlap', async ({ page }) => {
+  // Four people sign in and five estimate lines are added one by one: more than the 150 s every test gets.
+  test.setTimeout(360_000);
   S.plate = (await freshVehicle('MOB')).plate;
   await as(page, 'receptionist');
   S.url = await openJobCard(page, { plate: S.plate, supervisor: SUPERMANAGER, complaint: 'AC not cooling and an oil leak under the engine' });
@@ -215,7 +217,9 @@ test('busy pages do not scroll sideways on a phone', async ({ page }) => {
   const visits: { who: string; urls: string[] }[] = [
     { who: 'receptionist', urls: ['/reminders', '/mail', '/workshop/job-cards', '/workshop/vehicle-service', '/workshop/customers', '/workshop/vehicles', '/crm', `/crm/customers/${customer.id}`, `/crm/customers/${customer.id}?tab=jobs`, '/notifications'] },
     // The Store, outside purchases and Warranty only where the edition has them (edition.ts).
-    { who: 'workshop-manager', urls: ['/workshop/refunds', ...(EXTERNAL_PROCUREMENT_ENABLED ? ['/workshop/external-procurement'] : []), ...(INVENTORY_ENABLED ? ['/workshop/parts-requests'] : []), '/analytics'] },
+    // The refunds register is for those who record refunds (the MD, the Administrator and Accounts), not the Manager.
+    { who: 'finance-officer', urls: ['/workshop/refunds'] },
+    { who: 'workshop-manager', urls: [...(EXTERNAL_PROCUREMENT_ENABLED ? ['/workshop/external-procurement'] : []), ...(INVENTORY_ENABLED ? ['/workshop/parts-requests'] : []), '/analytics'] },
     ...(INVENTORY_ENABLED ? [{ who: 'store-manager', urls: ['/inventory/parts', '/inventory/goods-receipts'] }] : []),
     ...(WARRANTY_ENABLED ? [{ who: 'warranty-hod', urls: ['/warranty', '/warranty/claims'] }] : []),
     { who: 'administrator', urls: ['/settings', '/settings/enyo', '/enyo/learning', '/enyo/models', '/users', '/roles', '/structure', '/audit-logs'] },

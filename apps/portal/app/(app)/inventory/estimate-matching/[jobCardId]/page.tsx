@@ -1,5 +1,6 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { notFound } from 'next/navigation';
-import { jobCardVisible, guardAnyPage, allows } from '@/lib/authz/server';
+import { jobCardVisible, allows } from '@/lib/authz/server';
 import { listUnmatchedStorePartLinesForJobCard, getFittingPartsForVehicle, getStoreBranchId } from '@/lib/actions/store';
 import { getJobCard } from '@/lib/actions/workshop';
 import { matchEstimateStorePartLineFormAction } from '@/lib/actions/store-form-handlers';
@@ -33,7 +34,8 @@ export default async function JobCardMatchingPage({
   params: Promise<{ jobCardId: string }>;
   searchParams: Promise<{ error?: string; status?: string }>;
 }) {
-  await guardAnyPage(['store.view'], '/inventory');
+  const refused = await layoutGuardAny(['store.view'], '/inventory');
+  if (refused) return refused;
   const { jobCardId } = await params;
   // An id the viewer can't see is a 404.
   if (!(await jobCardVisible(jobCardId, 'page'))) notFound();

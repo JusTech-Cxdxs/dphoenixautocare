@@ -51,11 +51,11 @@ export const HIGHLIGHTS: Highlight[] = [
   { id: 'help', tag: 'Everyday', title: 'Get help, complaints and HR', text: 'Ask your administrators, Customer care, HR or the platform team, and follow every answer. Enyo answers first when it can.', where: 'Help → Get help', href: '/support/help', needs: [] },
   { id: 'speak-up', feature: 'speakUp', tag: 'Everyday', title: 'Speak up', text: 'Report something that looks wrong — money, parts, access — anonymously if you prefer. Reviewers never see alerts about themselves.', where: 'Help → Speak up', href: '/support/speak-up', needs: [] },
   { id: 'job-card', tag: 'Workshop', title: 'Open a Job Card in a minute', text: 'Search the customer, pick the vehicle, list the complaints; the supervisor is told at once. Enyo can pre-fill it from a sentence for you to check.', where: 'Workshop → Job Cards', href: '/workshop/job-cards', needs: ['workshop.job_card.create'], try: 'Prepare a Job Card for the Hilux of Ada Obi: brakes squeal and the AC is weak' },
-  { id: 'likely-ready', tag: 'Workshop', title: 'When the vehicle is likely ready', text: 'On each Job Card and service, a range learned from your own past jobs — so the front desk can answer “when?” honestly.', where: 'On the Job Card or Vehicle Service page', href: '/workshop/custody', needs: ['workshop.view'] },
-  { id: 'likely-lines', tag: 'Workshop', title: 'Likely estimate lines', text: 'While writing an estimate, the parts and labour similar jobs needed — one click to add each, nothing added by itself.', where: 'The estimate on a Job Card or service', href: '/workshop/custody', needs: ['workshop.estimate.edit', 'workshop.estimate.approve'] },
+  { id: 'likely-ready', tag: 'Workshop', title: 'When the vehicle is likely ready', text: 'On each Job Card and service, a range learned from your own past jobs — so the front desk can answer “when?” honestly.', where: 'On the Job Card or Vehicle Service page', href: '/workshop/job-cards', needs: ['workshop.view'] },
+  { id: 'likely-lines', tag: 'Workshop', title: 'Likely estimate lines', text: 'While writing an estimate, the parts and labour similar jobs needed — one click to add each, nothing added by itself.', where: 'The estimate on a Job Card or service', href: '/workshop/job-cards', needs: ['workshop.estimate.edit', 'workshop.estimate.approve'] },
   { id: 'service-tracker', tag: 'Workshop', title: 'Service tracking after the vehicle leaves', text: 'Next service due for every vehicle by date or mileage, and the reminders sent to customers.', where: 'Workshop → Service Tracker', href: '/workshop/service-tracker', needs: ['workshop.view'] },
   { id: 'custody', tag: 'Workshop', title: 'Vehicles in custody, live', text: 'Every vehicle on site with its stage, waiting time and who has it — Job Cards and services.', where: 'Workshop → Vehicles in custody', href: '/workshop/custody', needs: ['workshop.view'] },
-  { id: 'customer-360', tag: 'Workshop', title: 'Customer 360', text: `A customer’s ${list(['vehicles', 'jobs', 'spend', WARRANTY_ON && 'warranties', 'support requests', 'notes'])} on one page.`, where: 'Customers', href: '/crm/customers', needs: ['crm.view'] },
+  { id: 'customer-360', tag: 'Workshop', title: 'Customer 360', text: `A customer’s ${list(['vehicles', 'jobs', 'spend', WARRANTY_ON && 'warranties', 'support requests', 'notes'])} on one page.`, where: 'Customers', href: '/crm', needs: ['crm.view'] },
   { id: 'analytics', tag: 'Leadership', title: 'Business analytics', text: 'Sales, cost, profit and cash by branch and period, with what changed and why.', where: 'Analytics', href: '/analytics', needs: ['analytics.business.view'], try: 'How is the business doing this month compared with last month?' },
   { id: 'workflows', tag: 'Leadership', title: 'How work flows', text: 'Where approvals wait longest, what gets sent back and why — and a model that learns which requests are likely to be sent back.', where: 'Analytics → How work flows', href: '/analytics/workflows', needs: ['analytics.business.view'] },
   { id: 'integrity', tag: 'Leadership', title: 'Integrity watch', text: 'Unusual or risky activity found every night (same person asking and approving, split purchases, refunds above what was paid) for a reviewer to look at. A flag is a reason to look, never proof.', where: 'Integrity watch', href: '/integrity', needs: ['integrity.review'] },
@@ -70,9 +70,13 @@ export const HIGHLIGHTS: Highlight[] = [
 
 const opens = (needs: PermissionKey[], p: Principal) => !needs.length || needs.some((k) => decide(p, k).allowed);
 
-/** The highlights this person has in this edition, in the order above. */
+/**
+ * The highlights this person has in this edition, in the order above: only what they can open (the permission it names and the
+ * page it leads to, by the same rule as the menu), so no role is told about a feature whose page refuses them.
+ */
 export function highlightsFor(p: Principal): Highlight[] {
-  return HIGHLIGHTS.filter((h) => (!h.feature || featureOn(h.feature)) && opens(h.needs, p));
+  const allowed = (k: PermissionKey) => decide(p, k).allowed;
+  return HIGHLIGHTS.filter((h) => (!h.feature || featureOn(h.feature)) && opens(h.needs, p) && pageOpens(h.href, allowed, p));
 }
 
 /** The guide's areas, from the page each entry lives on. */
@@ -106,7 +110,9 @@ export type GuideCard = { id: string; title: string; href: string; area: string;
 /** Every guide entry of this edition whose page the person can open, with whether they do it themselves, grouped by area. */
 export function guideFor(p: Principal): { area: string; entries: GuideCard[] }[] {
   const canDo = (e: GuideEntry) => !e.does?.length || e.does.some((k) => decide(p, k).allowed);
-  const cards = GUIDE.filter((e) => guideInEdition(e) && canOpenGuide(e, p)).map((e) => ({ id: e.id, title: e.title, href: e.page, area: areaOf(e.page), steps: e.steps, youCanDoThis: canDo(e), who: e.who, keywords: e.keywords, opens: pageOpens(e.page, (k) => decide(p, k).allowed, p) }));
+  // Only what the person can open: an entry whose page refuses them is not listed at all (the same rule as the menu and the hub).
+  const allowed = (k: PermissionKey) => decide(p, k).allowed;
+  const cards = GUIDE.filter((e) => guideInEdition(e) && canOpenGuide(e, p) && pageOpens(e.page, allowed, p)).map((e) => ({ id: e.id, title: e.title, href: e.page, area: areaOf(e.page), steps: e.steps, youCanDoThis: canDo(e), who: e.who, keywords: e.keywords, opens: pageOpens(e.page, (k) => decide(p, k).allowed, p) }));
   const byArea = new Map<string, GuideCard[]>();
   for (const c of cards) byArea.set(c.area, [...(byArea.get(c.area) ?? []), c]);
   return [...byArea.entries()].map(([area, entries]) => ({ area, entries: entries.sort((a, b) => Number(b.youCanDoThis) - Number(a.youCanDoThis)) }));

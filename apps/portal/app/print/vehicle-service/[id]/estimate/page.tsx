@@ -1,3 +1,5 @@
+import { allows } from '@/lib/authz/server';
+import { printGuard } from '@/lib/authz/print-guard';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { notFound } from 'next/navigation';
 import { serviceVisible } from '@/lib/authz/server';
@@ -29,6 +31,9 @@ export default async function PrintVehicleServiceEstimatePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ variant?: string }>;
 }) {
+  const refused = await printGuard({ all: ['workshop.job_card.money'] }, '/print/vehicle-service/estimate');
+  if (refused) return refused;
+  const mayContact = await allows('workshop.customer.contact');
   const { id } = await params;
   const { variant } = await searchParams;
   // An id the viewer can't see is a 404.
@@ -54,7 +59,7 @@ export default async function PrintVehicleServiceEstimatePage({
       logoUrl={`${portalUrl}/images/logo/logo.png`}
       kindLabel="Vehicle Service"
       referenceNumber={service.serviceNumber}
-      customer={{ name: service.customer.fullName, address: service.customer.address, phone: service.customer.phone, email: service.customer.email }}
+      customer={{ name: service.customer.fullName, address: mayContact ? service.customer.address : null, phone: mayContact ? service.customer.phone : null, email: mayContact ? service.customer.email : null }}
       vehicle={{
         summary: [service.vehicle.year, service.vehicle.make, service.vehicle.model, service.vehicle.engineType].filter(Boolean).join(' ') || 'No vehicle details on file',
         plateNumber: service.vehicle.plateNumber,

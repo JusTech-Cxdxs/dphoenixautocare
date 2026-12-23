@@ -1,9 +1,10 @@
+import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { FormJumpLink } from '@/components/ui/FormJumpLink';
 import { SOURCE_PARAMS } from '@/lib/source-filter';
 import { SourceFilterBar } from '@/components/SourceFilterBar';
 import { BinnedNotice } from '@/components/RecycleBinPanel';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
-import { allows, guardAnyPage } from '@/lib/authz/server';
+import { allows } from '@/lib/authz/server';
 import { OrgTrail } from '@/components/OrgTrail';
 import { listPartsPage, getStoreBranchId, listAllPartTypesForSelect, searchPartTypesForSelect } from '@/lib/actions/store';
 import { durationLabel, durationShort } from '@/lib/warranty-state';
@@ -39,7 +40,8 @@ export default async function InventoryPartsPage({
 }: {
   searchParams: Promise<{ error?: string; status?: string; q?: string; binned?: string; page?: string } & Partial<Record<(typeof SOURCE_PARAMS)[number], string>>>;
 }) {
-  await guardAnyPage(['store.view'], '/inventory');
+  const refused = await layoutGuardAny(['store.view'], '/inventory');
+  if (refused) return refused;
   const sp = await searchParams;
   const { error, status, q, binned, page } = sp;
   const origin = Object.fromEntries(SOURCE_PARAMS.map((k) => [k, sp[k]]).filter((e) => e[1])) as Record<string, string>;

@@ -1,5 +1,5 @@
+import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
-import { guardPage } from '@/lib/authz/server';
 import { listDataRequests } from '@/lib/actions/data-requests';
 import { dueOf, dueWords, KIND_LABEL, RESPONSE_TARGET_DAYS, STATUS_LABEL, VIA_LABEL, type Via } from '@/lib/privacy/requests';
 import { formatDateTimeCompact } from '@/lib/utils/format-date';
@@ -11,7 +11,8 @@ const FILTERS = { open: 'Open', closed: 'Closed', all: 'All' } as const;
 
 /** A4c1 — customers' data requests (NDPA 2023): open ones oldest first, with how long each has waited. */
 export default async function DataRequestsPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
-  await guardPage('privacy.requests.manage', '/data-requests');
+  const refused = await layoutGuard('privacy.requests.manage', '/data-requests');
+  if (refused) return refused;
   const { show } = await searchParams;
   const filter = (show && show in FILTERS ? show : 'open') as keyof typeof FILTERS;
   const rows = await listDataRequests(filter);
