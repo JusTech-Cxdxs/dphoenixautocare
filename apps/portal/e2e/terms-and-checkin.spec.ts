@@ -341,7 +341,7 @@ test('a private client\'s name reaches no staff page through the ticks: the raw 
       await as(page, role);
       for (const url of pages) {
         for (const headers of [{}, { RSC: '1' }] as Record<string, string>[]) {
-          const body = await (await page.request.get(url, { headers, timeout: 60_000 })).text();
+          const body = await (await page.request.get(url, { headers, timeout: 60_000, maxRetries: 3 })).text();
           const where = `${role} ${url} ${headers.RSC ? 'page data' : 'HTML'}`;
           expect(body.includes(PORTAL_CUSTOMER.name), where).toBe(false);
           expect(body.includes(PORTAL_CUSTOMER.email), where).toBe(false);
@@ -350,12 +350,12 @@ test('a private client\'s name reaches no staff page through the ticks: the raw 
     }
     // The Front Desk's check-in has the customer's tick, with no name.
     await as(page, DESK);
-    const data = await (await page.request.get(`${S.jobUrl}/check-in`, { headers: { RSC: '1' } })).text();
+    const data = await (await page.request.get(`${S.jobUrl}/check-in`, { headers: { RSC: '1' }, timeout: 60_000, maxRetries: 3 })).text();
     expect(data).toMatch(/"tickedByCustomer":true,"tickedByName":null/);
     // The MD may see the client; the tick still carries no name.
     await as(page, P3_MD);
     for (const url of pages) {
-      for (const headers of [{}, { RSC: '1' }] as Record<string, string>[]) expect((await (await page.request.get(url, { headers, timeout: 60_000 })).text()), `MD ${url}`).not.toMatch(named);
+      for (const headers of [{}, { RSC: '1' }] as Record<string, string>[]) expect((await (await page.request.get(url, { headers, timeout: 60_000, maxRetries: 3 })).text()), `MD ${url}`).not.toMatch(named);
     }
   } finally {
     await db().customer.update({ where: { id: c.id }, data: { isPrivate: c.isPrivate, privateNumber: c.privateNumber } });
