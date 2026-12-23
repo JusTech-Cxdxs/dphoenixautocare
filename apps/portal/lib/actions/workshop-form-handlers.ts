@@ -586,6 +586,9 @@ export async function estimateLineSuggestionsAction(jobCardId: string): Promise<
 /** The one-person workshop: approve the estimate in one step (or send it to the MD, when the setting asks). */
 export async function approveEstimateAloneFormAction(formData: FormData) {
   const jobCardId = str(formData, 'jobCardId');
+  // "Approve and send to the customer": the two steps in one tap (Phase 4). The send is the same one as the
+  // Send estimate button (its own checks, exactly once); a send that fails leaves the estimate approved.
+  const andSend = str(formData, 'andSend') === '1';
   let waiting = false;
   try {
     waiting = (await approveEstimateAlone(jobCardId)).waitingForMd;
@@ -594,7 +597,17 @@ export async function approveEstimateAloneFormAction(formData: FormData) {
     redirect(`/workshop/job-cards/${jobCardId}?error=${encodeURIComponent(message)}`);
   }
   revalidatePath(`/workshop/job-cards/${jobCardId}`);
-  redirect(`/workshop/job-cards/${jobCardId}?status=${waiting ? 'estimate-with-md' : 'estimate-approved-alone'}`);
+  if (waiting || !andSend) redirect(`/workshop/job-cards/${jobCardId}?status=${waiting ? 'estimate-with-md' : 'estimate-approved-alone'}`);
+  let sentStatus = 'estimate-approved-sent';
+  try {
+    const sent = throwIfRefused(await notifyCustomerOfApprovedEstimate(jobCardId));
+    if (!sent.emailed) sentStatus = 'estimate-approved-sent-not-emailed';
+  } catch (err) {
+    const message = `The estimate is approved, but it could not be sent: ${friendlyError(err, 'Could not send the estimate.', 'workshop-form-handlers')}`;
+    redirect(`/workshop/job-cards/${jobCardId}?status=estimate-approved-alone&error=${encodeURIComponent(message)}`);
+  }
+  revalidatePath(`/workshop/job-cards/${jobCardId}`);
+  redirect(`/workshop/job-cards/${jobCardId}?status=${sentStatus}`);
 }
 
 /** The one-person workshop: close a finished job in one step. */

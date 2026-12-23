@@ -421,8 +421,9 @@ body {
   :is(input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="range"], [type="color"], [type="file"]), select) {
     min-height: 2.75rem;
   }
-  /* Form buttons (Submit, Approve, Record payment…) get the same thumb-sized height. */
-  .ejo-page form :is(button[type="submit"], button:not([type])) { min-height: 2.75rem; }
+  /* Every button on the page (Submit, Approve, Record payment, Edit, Remove, the menus' toggles…) and every
+     fold-out heading gets the same thumb-sized height (Phase 4: 44 px tap targets on a phone). */
+  .ejo-page :is(button, summary, [role="button"]) { min-height: 2.75rem; }
 }
 
 /* Keyboard focus: a clear green ring everywhere (in the base layer, so a

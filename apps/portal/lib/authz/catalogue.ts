@@ -442,7 +442,13 @@ export function withheldFor(roleSlugs: readonly string[], settings: { frontDeskS
   const out: PermissionKey[] = ADMIN_HELD_BACK.filter((k) => !granted.has(k) && !MD_ONLY_KEYS.includes(k));
   out.push(...MD_ONLY_KEYS);
   if (settings?.frontDeskSeesMoney === false) out.push(...MONEY_TOTAL_KEYS);
-  return out.length ? out : undefined;
+  // Phase 4: a person with several roles gets what those roles allow together. What is held back here is the
+  // Administrator role's own share; a key another of the person's roles grants on its own stays theirs
+  // (an Administrator who is also Accounts keeps what Accounts may do). Release and the MD's other areas are
+  // granted by no other role, so they stay the MD's.
+  const others = roleSlugs.filter((s) => s !== 'front-desk-admin');
+  const kept = out.filter((k) => !others.some((s) => ROLE_GRANTS[s]?.[k]));
+  return kept.length ? kept : undefined;
 }
 
 /** The extra permissions a person's grants give them (organisation-wide). */

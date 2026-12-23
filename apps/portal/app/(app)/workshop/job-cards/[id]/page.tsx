@@ -746,8 +746,11 @@ export default async function JobCardDetailPage({
           <FormFeedbackBanner kind="success" message="Who pays for that line is updated. The customer's total, deposit and balance have been recalculated." />
         </div>
       ) : null}
-      {status === 'estimate-approved-alone' ? (
+      {status === 'estimate-approved-alone' && !error ? (
         <div className="mb-6"><FormFeedbackBanner kind="success" message="Estimate approved. Send it to the customer when you are ready." /></div>
+      ) : null}
+      {status === 'estimate-approved-sent' || status === 'estimate-approved-sent-not-emailed' ? (
+        <div className="mb-6" data-testid="estimate-approved-sent"><FormFeedbackBanner kind="success" message={status === 'estimate-approved-sent' ? 'Estimate approved and emailed to the customer with the PDF attached. You can send it on WhatsApp too, below.' : 'Estimate approved and sent. It was not emailed (no email address on file, or the email could not go just now): send it on WhatsApp below.'} /></div>
       ) : null}
       {status === 'estimate-with-md' ? (
         <div className="mb-6"><FormFeedbackBanner kind="success" message="The estimate is with the MD for approval. They have been told." /></div>
@@ -1436,11 +1439,26 @@ export default async function JobCardDetailPage({
                       ? 'Save the estimate first. Every line needs a price. The MD approves it before it goes to the customer.'
                       : 'Save the estimate first. Every line needs a price. Approving fixes the figures; then send it to the customer.'}
                   </p>
-                  <SubmitButton
-                    label={billingSettings?.estimateNeedsMdApproval && !viewerIsOwner ? 'Send to the MD for approval' : 'Approve estimate'}
-                    pendingLabel="Saving…"
-                    className="min-h-11 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-5 text-sm font-semibold text-white hover:opacity-90"
-                  />
+                  <div className="flex flex-wrap gap-2">
+                    {/* One tap for both steps where no MD approval is needed and this person sends estimates. */}
+                    {!(billingSettings?.estimateNeedsMdApproval && !viewerIsOwner) && isCreator && estimate.status !== 'APPROVED' ? (
+                      <SubmitButton
+                        label="Approve and send to the customer"
+                        pendingLabel="Approving and sending…"
+                        name="andSend"
+                        value="1"
+                        testId="approve-and-send"
+                        className="min-h-11 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-5 text-sm font-semibold text-white hover:opacity-90"
+                      />
+                    ) : null}
+                    <SubmitButton
+                      label={billingSettings?.estimateNeedsMdApproval && !viewerIsOwner ? 'Send to the MD for approval' : 'Approve estimate'}
+                      pendingLabel="Saving…"
+                      className={!(billingSettings?.estimateNeedsMdApproval && !viewerIsOwner) && isCreator && estimate.status !== 'APPROVED'
+                        ? 'min-h-11 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-success)] px-5 text-sm font-semibold text-[var(--ejo-success)] hover:bg-[var(--ejo-success)]/10'
+                        : 'min-h-11 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-5 text-sm font-semibold text-white hover:opacity-90'}
+                    />
+                  </div>
                 </form>
               )
             ) : null}

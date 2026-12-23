@@ -212,6 +212,27 @@ permanently deletes a staff member (typing their email or full name to
 confirm). Removing anything else from the Recycle bin for good (once its restore
 period is over, or before) is also the MD's.
 
+**Several roles on one person (Phase 4).** A staff record can hold more than
+one role: the main role, and any others ticked under **Also does** (Staff
+records, and Users for the MD). The person gets what those roles allow
+together, the union: every permission any of their roles grants, and every
+page any of them opens. The Administrator's held-back areas (the MD's own:
+people and roles, the Recycle bin, Terms and Conditions, release, revisions and
+credit notes) stay held back only where no other role of theirs grants them;
+no role but the MD's grants release, so release stays the MD's alone. The
+Front Desk still cannot give a login wider than Technician: on Staff records
+each role chosen, the main one and every **Also does** one, is checked on the
+server, and a staff record holding a role the Front Desk may not give is not
+theirs to change. `tests/page-access-table.test.ts` checks the union for every
+pair of roles in the table. One known edge: a role that sees only its own jobs
+(Supervisor, Technician) paired with Accounts (which sees every job card but no
+vehicle page) gets no vehicle page, rather than every vehicle's.
+
+**Job title and staff ID.** The staff pickers (supervisor, technician, QC,
+service consultant) read "Name (Job title, Department) · Staff ID"; the staff
+card shows the job title beside the name and the staff ID under it; the Staff
+records search finds a person by staff ID, name, phone or job title.
+
 **The job flow.** Check in → Inspection (optional; skip with a reason) →
 Estimate → Send to customer → Work in progress → Ready for collection →
 Collected and closed. Supervisor and technician approval steps are off by
@@ -611,8 +632,8 @@ records and the reset refusing a hosted database.
 | **Organisation Administrator** | Sets up the organisation for every branch; sees every module read-only, the audit trail and all analytics. | Every module, Administration, Audit Logs. Activity: everything in the organisation. | Nothing (does not approve money or open jobs). | Other organisations. |
 | **Master Administrator** (platform team) | The platform owner and support staff. | Everything, in every organisation, plus Approvals (they may decide any step). | Any step. | — |
 
-A person may hold several roles; they get what those roles allow together
-(`supermanager@e2e.test` holds Workshop Supervisor and Workshop Manager and
+A person may hold several roles; they get what those roles allow together, the
+union (see "Several roles on one person" above; `supermanager@e2e.test` holds Workshop Supervisor and Workshop Manager and
 still may not give final approval to an estimate they approved as supervisor).
 
 ## Security for people who are not on the desk
