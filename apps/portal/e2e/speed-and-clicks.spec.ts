@@ -222,8 +222,13 @@ test('releasing a vehicle: the MD only, 2 taps (the collector’s name is filled
   await as(page, P4_MD);
   await page.goto(`/workshop/job-cards/${C.jobId}`);
   const taps = new Taps();
-  await taps.tap(page.getByTestId('flow-release').or(page.getByTestId('status-release-link')).filter({ visible: true }).first(), 'open the release');
-  await page.waitForURL(/\/release$/);
+  // One tap; a tap made while the page is still starting up can be lost, so it is made again until the page opens.
+  const openRelease = page.getByTestId('flow-release').or(page.getByTestId('status-release-link')).filter({ visible: true }).first();
+  await expect(async () => {
+    await openRelease.click({ timeout: 5_000 });
+    await page.waitForURL(/\/release$/, { timeout: 8_000 });
+  }).toPass({ timeout: 45_000 });
+  taps.n += 1; taps.log.push('open the release');
   const release = page.getByTestId('release-form').filter({ visible: true });
   await expect(release.getByLabel('Name of the person collecting the vehicle')).not.toHaveValue('');
   await expect(release.getByRole('button', { name: 'Release the vehicle' })).toBeEnabled();

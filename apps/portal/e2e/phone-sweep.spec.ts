@@ -43,11 +43,17 @@ async function widerThanScreen(page: Page): Promise<string[]> {
       for (let a = el; a && a !== main; a = a.parentElement) { const o = getComputedStyle(a).overflowX; if (o === 'auto' || o === 'scroll') return true; }
       return false;
     };
+    const clipped = (el: Element | null): boolean => {
+      for (let a = el; a && a !== main; a = a.parentElement) { const s = getComputedStyle(a); if ((s.clip && s.clip !== 'auto') || (s.position === 'absolute' && s.overflow === 'hidden' && a.getBoundingClientRect().width <= 1)) return true; }
+      return false;
+    };
     const out = (el: Element) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 && (r.right > w + 1 || r.left < -1); };
     const found: string[] = [];
     for (const el of main.querySelectorAll<HTMLElement>('*')) {
       if (found.length >= 6) break;
       if (!out(el) || el.checkVisibility?.() === false || el.closest('[aria-hidden="true"], [data-enyo-launcher]')) continue;
+      // Text for screen readers only (a 1 px box with its contents clipped): nothing on screen, nothing to scroll.
+      if (clipped(el)) continue;
       if (getComputedStyle(el).position === 'fixed' || scrolls(el.parentElement)) continue;
       if (el.parentElement && el.parentElement !== main && out(el.parentElement) && !scrolls(el.parentElement.parentElement)) continue;
       const r = el.getBoundingClientRect();
