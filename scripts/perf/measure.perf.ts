@@ -180,12 +180,16 @@ async function timeAction(who: string, what: string, page: Page, button: Locator
     const t = r.timing();
     seen.push(`${Math.round(t.startTime - performance.timeOrigin - t0)}ms +${Math.round(t.responseEnd)}ms ${r.method()} ${r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 90)}`);
   };
-  if (process.env.PERF_NET) page.on('requestfinished', onDone);
+  // Every request that STARTS in the window too (a server action names itself in its Next-Action header).
+  const onStart = (r: import('@playwright/test').Request) => { if (!/\/_next\/static|favicon/.test(r.url())) seen.push(`start ${Math.round(performance.now() - t0)}ms ${r.method()} ${r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 70)}${r.headers()['next-action'] ? ` action=${r.headers()['next-action']!.slice(0, 12)}` : ''}${r.headers()['next-router-state-tree'] ? ' (router)' : ''}`); };
+  if (process.env.PERF_NET) { page.on('requestfinished', onDone); page.on('request', onStart); }
   // In the page: when the page last changed and when the address changed. The time is the moment the answer
   // showed on screen, not when the test runner's next check noticed it (those checks are 100 ms to 1 s apart).
   await page.evaluate(() => {
-    const w = window as unknown as { __perf: { t0: number; urls: string[]; last: number } };
-    w.__perf = { t0: performance.now(), urls: [], last: 0 };
+    const w = window as unknown as { __perf: { t0: number; urls: string[]; last: number; busy: string[] } };
+    w.__perf = { t0: performance.now(), urls: [], last: 0, busy: [] };
+    // Long tasks (the page busy for 50 ms or more): a slow answer from heavy work in the browser shows here.
+    try { new PerformanceObserver((l) => { for (const e of l.getEntries()) w.__perf.busy.push(`${Math.round(e.startTime - w.__perf.t0)}ms+${Math.round(e.duration)}`); }).observe({ type: 'longtask' }); } catch { /* not offered */ }
     for (const k of ['pushState', 'replaceState'] as const) {
       const orig = history[k].bind(history);
       history[k] = (...a: Parameters<typeof history.pushState>) => { w.__perf.urls.push(`${Math.round(performance.now() - w.__perf.t0)}ms ${k} ${String(a[2] ?? '').slice(-60)}`); return orig(...a); };
@@ -196,11 +200,11 @@ async function timeAction(who: string, what: string, page: Page, button: Locator
   await done();
   const polled = performance.now() - t0;
   // A full page load (the walk-in opens a new page) loses the marker: the runner's own time is kept then.
-  const inPage = await page.evaluate(() => (window as unknown as { __perf?: { urls: string[]; last: number } }).__perf ?? null).catch(() => null);
+  const inPage = await page.evaluate(() => (window as unknown as { __perf?: { urls: string[]; last: number; busy: string[] } }).__perf ?? null).catch(() => null);
   const ms = inPage && inPage.last > 0 ? Math.min(polled, inPage.last) : polled;
   if (process.env.PERF_NET) {
-    page.off('requestfinished', onDone);
-    console.log(`\n${what} (${Math.round(ms)} ms; the runner saw it at ${Math.round(polled)} ms):\n  ${seen.join('\n  ')}\n  in page: last change ${inPage?.last ?? '?'}ms; ${inPage?.urls.join(', ') ?? ''}`);
+    page.off('requestfinished', onDone); page.off('request', onStart);
+    console.log(`\n${what} (${Math.round(ms)} ms; the runner saw it at ${Math.round(polled)} ms):\n  ${seen.join('\n  ')}\n  in page: last change ${inPage?.last ?? '?'}ms; ${inPage?.urls.join(', ') ?? ''}; busy: ${inPage?.busy.join(' ') ?? ''}`);
   }
   const q = await queriesSince(m);
   if (process.env.PERF_TRACE_ACTIONS) printQueries(what, m);
@@ -240,7 +244,13 @@ async function actionRound(page: Page) {
     await page.goto(`/workshop/job-cards/${id}/check-in`);
     const jobOrder = page.getByTestId('check-in-form').filter({ visible: true });
     await expect(jobOrder).toHaveCount(1);
-    for (const s of ['A', 'B', 'C', 'D']) await page.getByTestId(`inventory-${s}`).filter({ visible: true }).getByRole('button', { name: 'Mark all present' }).click();
+    // Everything present: one tap where the page offers it, else each section (an older build); again until the page has taken it.
+    await expect(async () => {
+      const all = page.getByTestId('inventory-all-present').filter({ visible: true });
+      if (await all.count()) await all.click();
+      else for (const s of ['A', 'B', 'C', 'D']) await page.getByTestId(`inventory-${s}`).filter({ visible: true }).getByRole('button', { name: 'Mark all present' }).click();
+      await expect(page.getByTestId('inventory-left').filter({ visible: true })).toHaveText('All answered.', { timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
     await jobOrder.getByLabel('Odometer (km)').fill('84210');
     for (const box of await page.locator('[data-testid="check-in-ticks"] input[type="checkbox"]').all()) await box.check().catch(() => undefined);
     await timeAction('Front Desk', 'Save the check-in (Job Order)', page, jobOrder.getByRole('button', { name: 'Save the Job Order' }), () => expect(jobOrder.getByText('Job Order saved.')).toBeVisible({ timeout: 60_000 }));
