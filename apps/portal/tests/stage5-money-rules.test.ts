@@ -13,6 +13,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
+import { jobFlowSteps } from '../lib/job-flow';
 import { SNAPSHOT_ORDER, customerEligibility } from '../lib/recycle-bin/rules';
 import { join } from 'node:path';
 import {
@@ -592,4 +593,43 @@ test('no terms, or days with no limit (rows from before), means no credit: pay i
   assert.equal(withinCreditLimit(1, null), false, 'no limit never fits');
   const notOnCredit = releasePayment({ ...company, total: 100_000, paid: 99_000, onCredit: false, withinLimit: true });
   assert.equal(notOnCredit.met, false);
+});
+
+// ── A free rework started without the customer's approval stays free ──
+
+test('a free rework started without approval is never charged: decideRework refuses Charged under the job card and estimate locks', () => {
+  const rw = read('lib/actions/rework.ts');
+  const decide = body(rw, 'decideRework');
+  const tx = decide.slice(decide.indexOf('await prisma.$transaction('));
+  assert.match(tx, /await lockExisting\(tx, 'jobCard', \[j\.id\][^)]*\);\s*const \[est\] = await tx\.\$queryRaw<[^>]+>`SELECT "customerApprovedVia" FROM "estimates" WHERE "jobCardId" = \$\{j\.id\} FOR UPDATE`;/);
+  assert.match(tx, /if \(charge === 'CHARGED' && est\?\.customerApprovedVia === FREE_REWORK_VIA\) throw new ReworkError\(STARTED_FREE_STAYS_FREE\);/);
+  assert.ok(tx.indexOf('STARTED_FREE_STAYS_FREE') < tx.indexOf('tx.jobCard.updateMany('), 'refused before anything is written');
+  // startFreeRework takes the job card lock first too, so the two queue.
+  assert.match(body(rw, 'startFreeRework'), /await prisma\.\$transaction\(async \(tx\) => \{\s*await lockExisting\(tx, 'jobCard', \[j\.id\]/);
+  assert.match(rw, /mayCharge: j\.estimate\?\.customerApprovedVia !== FREE_REWORK_VIA/);
+  const panel = read('components/workshop/ReworkPanel.tsx');
+  assert.match(panel, /\{v\.mayDecide && v\.mayCharge \? \(/, 'no Charged choice once the free work started');
+  assert.match(panel, /so this rework stays free and cannot be charged\. Open a new job card for work the customer should pay for\./);
+});
+
+test('where money leaves: no invoice charges anything while the only approval is a free rework’s start', () => {
+  const inv = body(read('lib/invoices.ts'), 'ensureInvoice');
+  assert.match(inv, /customerApprovedVia: true/);
+  assert.match(inv, /if \(jc\.estimate\.customerApprovedVia === FREE_REWORK_VIA && toKobo\(t\.total\) > 0\) throw new Error\(NO_CHARGE_WITHOUT_APPROVAL\);/);
+  assert.ok(inv.indexOf('NO_CHARGE_WITHOUT_APPROVAL') < inv.indexOf('tx.invoice.create('), 'checked before the invoice is made');
+  // The related ways in: a line set back to the customer, and extra work by revision.
+  const bill = body(read('lib/actions/estimate-billing.ts'), 'setEstimateLineBillTo');
+  assert.match(bill, /if \(billTo === 'CUSTOMER'\) \{[\s\S]{0,300}customerApprovedVia === FREE_REWORK_VIA\) throw new BillingError/);
+  assert.match(body(read('lib/actions/estimate-revisions.ts'), 'startEstimateRevision'), /if \(j\.estimate\.customerApprovedVia === FREE_REWORK_VIA\) throw new RevisionError/);
+  // Never "the customer approved".
+  const flow = jobFlowSteps({
+    status: 'IN_PROGRESS', createdAt: new Date(), inspectedAt: null, inspectionSkippedReason: null, inspectedByName: null, needsSignOff: false, supervisorSignedAt: null, supervisorName: null,
+    technicianSignedAt: null, technicianName: null, workStartedAt: new Date(), readyForCollectionAt: null, checkedOutAt: null, closedAt: null, collectedByName: null,
+    estimate: { status: 'MANAGER_APPROVED', managerApprovedAt: new Date(), customerNotifiedAt: null, customerApprovedAt: new Date(), customerApprovedVia: 'FREE_REWORK' },
+  } as unknown as Parameters<typeof jobFlowSteps>[0]);
+  const approved = flow.find((x) => x.key === 'approved')!;
+  assert.equal(approved.detail, 'Not needed: a free rework (nothing is charged)');
+  assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /estimate\.customerApprovedAt && estimate\.customerApprovedVia === 'FREE_REWORK' \? \(/);
+  // Money taken before the change to free stays visible as money to refund or credit.
+  assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /OVERPAID: 'Paid more than owed — refund or credit due'/);
 });

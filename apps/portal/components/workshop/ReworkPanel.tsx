@@ -45,8 +45,9 @@ export function ReworkPanel({ jobCardId, v }: { jobCardId: string; v: ReworkView
               <SubmitButton label="Start the work (no customer approval needed)" pendingLabel="Starting…" testId="rework-start-free-button" className="mt-2 inline-flex min-h-11 items-center rounded-full bg-[var(--ejo-success)] px-4 text-sm font-semibold text-white" />
             </SaveForm>
           ) : null}
-          {v.startedFree ? <p className="mt-2 text-xs text-[var(--ejo-text-muted)]" data-testid="rework-started-free">The work started without the customer&apos;s approval: a free rework charges nothing.</p> : null}
-          {v.mayDecide ? (
+          {v.startedFree ? <p className="mt-2 text-xs text-[var(--ejo-text-muted)]" data-testid="rework-started-free">The work started without the customer&apos;s approval, so this rework stays free and cannot be charged. Open a new job card for work the customer should pay for.</p> : null}
+          {/* Once the free work has started there is nothing left to decide: Charged is never offered (the server refuses it too). */}
+          {v.mayDecide && v.mayCharge ? (
             <SaveForm action={decideReworkFormAction} className="relative mt-3 space-y-2" data-testid="rework-decide">
               <FormPendingOverlay />
               <input type="hidden" name="jobCardId" value={jobCardId} />

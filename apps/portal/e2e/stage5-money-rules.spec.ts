@@ -452,7 +452,16 @@ test('rework: opened from the finished job, linked both ways, the unpaid origina
   const decide = page.getByTestId('rework-decide');
   await decide.getByTestId('rework-free').check();
   await decide.getByTestId('rework-note').fill('Same fault, our fitting');
+  // The decision is captured, to be replayed later as Charged (the server must refuse it once the free work started).
+  const decidePress = page.waitForRequest((q) => q.method() === 'POST' && Boolean(q.headers()['next-action']), { timeout: 60_000 });
   await decide.getByRole('button', { name: 'Save decision' }).click();
+  const decided = await decidePress;
+  const asCharged = Buffer.from(decided.postDataBuffer()!.toString('latin1').replace(/(name="charge"\r\n\r\n)FREE/, '$1CHARGED'), 'latin1');
+  expect(asCharged.toString('latin1')).toContain('CHARGED');
+  const replayCharged = () => page.request.post(R.url, {
+    headers: { 'next-action': decided.headers()['next-action']!, 'content-type': decided.headers()['content-type']!, accept: 'text/x-component' },
+    data: asCharged, maxRedirects: 0, timeout: 60_000,
+  });
   await waitOutcome(page, /status=rework_decided/);
   await expect(page.getByTestId('rework-decision')).toContainText('Free (our workmanship)');
   await expect(page.getByTestId('rework-decision')).toContainText(SOLO_OWNER.name);
@@ -475,9 +484,46 @@ test('rework: opened from the finished job, linked both ways, the unpaid origina
   expect(await db().auditLog.count({ where: { entityId: R.id, action: 'estimate.customer_approval_not_needed' } })).toBe(1);
   expect(await db().auditLog.count({ where: { entityId: R.id, action: { contains: 'notified' } } })).toBe(mailsBefore);
   await phone(page, R.url, 'stage5-rework-started');
+  // Never "the customer approved": nobody asked them.
+  await expect(page.locator('main')).not.toContainText('The customer approved');
+
+  // Started free, it stays free. Nothing must charge the customer: no invoice, no email, every line covered by us.
+  const stillFree = async (label: string) => {
+    expect((await db().jobCard.findUniqueOrThrow({ where: { id: R.id }, select: { reworkCharge: true } })).reworkCharge, label).toBe('FREE');
+    expect(await db().invoice.count({ where: { jobCardId: R.id } }), `${label}: no invoice`).toBe(0);
+    expect(await db().auditLog.count({ where: { entityId: R.id, action: { contains: 'invoice' } } }), `${label}: no invoice issued or emailed`).toBe(0);
+    const ls = await db().estimateLineItem.findMany({ where: { estimate: { jobCardId: R.id } }, select: { billTo: true } });
+    expect(ls.every((l) => l.billTo === 'INTERNAL'), `${label}: every line covered by us`).toBe(true);
+  };
+  await as(page, SOLO_OWNER);
+  for (const stage of ['In progress', 'Ready for collection']) {
+    if (stage === 'Ready for collection') await readyForCollection(R.id);
+    // On screen: the MD gets no Charged choice, and is told why.
+    await open(page, R.url);
+    await expect(page.getByTestId('rework-decide'), stage).toHaveCount(0);
+    await expect(page.getByTestId('rework-charged'), stage).toHaveCount(0);
+    await expect(page.getByTestId('rework-started-free'), stage).toContainText('so this rework stays free and cannot be charged. Open a new job card for work the customer should pay for.');
+    // Replayed as Charged: refused on the server, with the same words.
+    const res = await replayCharged();
+    expect(res.status(), stage).toBeLessThan(500);
+    const back = decodeURIComponent(res.headers()['x-action-redirect'] ?? res.headers()['location'] ?? '');
+    expect(back, `${stage}: refused in plain words`).toContain('stays free and cannot be charged');
+    await stillFree(`${stage}, replayed`);
+  }
+  expect(await db().auditLog.count({ where: { entityId: R.id, action: 'job_card.rework_decided' } }), 'no second decision recorded').toBe(1);
+
+  // The guard where money leaves: even if a line were billed to the customer behind the panel's back (here straight in
+  // the database), the invoice of work started without approval charges nothing: it is refused.
+  await db().jobCard.update({ where: { id: R.id }, data: { reworkCharge: 'CHARGED' } });
+  await db().estimateLineItem.updateMany({ where: { estimate: { jobCardId: R.id } }, data: { billTo: 'CUSTOMER' } });
+  await open(page, R.url);
+  await page.getByRole('button', { name: 'Issue invoice' }).click();
+  await page.waitForURL(/error=/);
+  expect(urlError(page)).toContain('started as a free rework, without the customer’s approval, so its invoice cannot charge anything');
+  expect(await db().invoice.count({ where: { jobCardId: R.id } })).toBe(0);
+  await db().jobCard.update({ where: { id: R.id }, data: { reworkCharge: 'FREE' } });
 
   // The work and its invoice: every line covered by us, no charge.
-  await readyForCollection(R.id);
   const x = { url: R.url, id: R.id, invoiceId: '', total: -1 };
   await issueInvoice(page, x);
   expect(x.total).toBe(0);
@@ -569,9 +615,12 @@ test('the MD’s credit-terms save, replayed by every other role, is refused on 
 });
 
 test('an edit never takes a company’s credit terms away: clearing its company name or making it an individual is refused, on screen and replayed; once the MD removes the terms, the edit works', async ({ page }) => {
-  test.setTimeout(420_000);
+  test.setTimeout(600_000);
   test.skip(!F.customerId, 'needs the fleet above');
   const MESSAGE = 'This company has credit terms, so it stays a company';
+  // Everyone who may edit a customer: the Administrator, the Manager, the receptionist, the Organisation and Branch
+  // Administrators and the customer care lead.
+  const EDITORS = ['front-desk-admin', 'workshop-manager', 'receptionist', 'administrator', 'branch-administrator', 'customer-care-lead'];
   const EDIT: { action: string; contentType: string; body: Buffer } = { action: '', contentType: '', body: Buffer.alloc(0) };
   const history = () => db().creditTermsChange.count({ where: { customerId: F.customerId } });
   const h0 = await history();
@@ -592,7 +641,7 @@ test('an edit never takes a company’s credit terms away: clearing its company 
     await editForm().getByRole('button', { name: 'Save changes' }).click();
     return press;
   };
-  for (const role of ['front-desk-admin', 'workshop-manager', 'receptionist']) {
+  for (const role of EDITORS) {
     await as(page, role === 'front-desk-admin' ? SOLO_DESK : role);
     // Clearing "Company name (if different)".
     await open(page, `/crm/customers/${F.customerId}?edit=1`);
@@ -610,7 +659,7 @@ test('an edit never takes a company’s credit terms away: clearing its company 
     await unchanged(`${role}, made an individual`);
   }
   // The same request, replayed by each of them: refused the same way.
-  for (const role of ['front-desk-admin', 'workshop-manager', 'receptionist']) {
+  for (const role of EDITORS) {
     await as(page, role === 'front-desk-admin' ? SOLO_DESK : role);
     const res = await page.request.post(`/crm/customers/${F.customerId}`, {
       headers: { 'next-action': EDIT.action, 'content-type': EDIT.contentType, accept: 'text/x-component' },
