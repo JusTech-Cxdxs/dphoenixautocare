@@ -247,7 +247,8 @@ test('the quick check-in is refused to a technician and is not offered to them',
   await page.goto('/dashboard');
   await expect(page.locator('a[href="/workshop/walk-in"]')).toHaveCount(0);
   await page.goto('/workshop/walk-in');
-  await expect(page.getByText(/You don.t have access to this page/)).toBeVisible();
+  // (a page still streaming in can briefly hold a hidden second copy)
+  await expect(page.getByText(/You don.t have access to this page/).filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByTestId('walk-in-form')).toHaveCount(0);
 });
 
