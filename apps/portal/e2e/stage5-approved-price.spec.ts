@@ -150,17 +150,47 @@ async function forceCharged(page: Page) {
   return urlError(page) ?? '';
 }
 
+/** A who-pays save, captured once so it can be replayed on a job whose screen does not offer the change. */
+const WHO_PAYS = { action: '', contentType: '', body: '' };
+
 /** Who pays for one line, changed on the job page (the MD's Who pays panel). */
-async function whoPays(page: Page, job: Job, description: string, billTo: 'Customer' | 'Goodwill' | 'Internal', note = '') {
+async function whoPays(page: Page, job: Job, description: string, billTo: 'Customer' | 'Goodwill' | 'Internal', note = '', capture = false) {
   await open(page, job.url);
   const details = page.locator('details#who-pays');
   if (await details.count()) await details.locator('summary').click();
   const row = page.locator('li').filter({ hasText: description }).filter({ has: page.getByLabel('Who pays') });
   await row.getByLabel('Who pays').selectOption({ label: billTo });
   await row.getByLabel('Reason').fill(note);
+  const press = capture ? page.waitForRequest((q) => q.method() === 'POST' && Boolean(q.headers()['next-action']), { timeout: 60_000 }) : null;
   await row.getByRole('button', { name: 'Save' }).click();
+  if (press) {
+    const q = await press;
+    Object.assign(WHO_PAYS, { action: q.headers()['next-action']!, contentType: q.headers()['content-type']!, body: q.postDataBuffer()!.toString('latin1') });
+  }
   await page.waitForURL(/(status=bill_to_set|error=)/, { timeout: 45_000 });
   return urlError(page);
+}
+
+/**
+ * The same save sent for a line of another job, moving it to the customer. On a ₦0 estimate every line is covered
+ * by us, so the panel reads as settled and offers no change: this is what a forged request would send.
+ */
+async function replayToCustomer(page: Page, job: Job, description: string): Promise<string> {
+  expect(WHO_PAYS.action, 'a who-pays save was captured earlier in this file').not.toBe('');
+  const line = await db().estimateLineItem.findFirstOrThrow({ where: { estimate: { jobCardId: job.id }, description }, select: { id: true } });
+  const field = (name: string, value: string, body: string) => body.replace(new RegExp(`(name="(?:_?\\d+_)?${name}"\r?\n\r?\n)[^\r\n]*`), `$1${value}`);
+  let body = WHO_PAYS.body;
+  body = field('jobCardId', job.id, body);
+  body = field('lineId', line.id, body);
+  body = field('billTo', 'CUSTOMER', body);
+  body = field('note', '', body);
+  expect(body).toContain(line.id);
+  const res = await page.request.post(job.url, {
+    headers: { 'next-action': WHO_PAYS.action, 'content-type': WHO_PAYS.contentType, accept: 'text/x-component' },
+    data: Buffer.from(body, 'latin1'), maxRedirects: 0, timeout: 60_000,
+  });
+  expect(res.status()).toBeLessThan(500);
+  return decodeURIComponent(res.headers()['x-action-redirect'] ?? res.headers()['location'] ?? '');
 }
 
 async function readyForCollection(jobCardId: string) {
@@ -176,68 +206,6 @@ const freeLines = (orig: string): Line[] => [
   { description: 'Refit engine mount', amount: 15000, billTo: 'INTERNAL', note: freeNote(orig) },
   { description: 'Mount bolts', amount: 2500, billTo: 'INTERNAL', note: freeNote(orig) },
 ];
-
-test('a free rework approved at ₦0 by the emailed link: once started, neither Charged nor a line moved to the customer gets through', async ({ page, request }) => {
-  test.skip(!(await websiteUp(request)), 'the client portal (apps/website) is not running');
-  const job = await jobAwaitingAnswer('LNK', { customerEmail: CUSTOMER.email, rework: { charge: 'FREE' }, lines: freeLines });
-  const replayCharged = await captureDecision(page, job);
-  const link = await approvalLink(job.id);
-
-  // The customer approves the ₦0 estimate by the link: the price agreed is kept, ₦0.
-  await page.goto(`${WEB}/estimate/approve/${link.token}`);
-  await page.getByRole('button', { name: 'Approve the estimate' }).click();
-  await expect(page.getByTestId('estimate-answer-done')).toBeVisible({ timeout: 30_000 });
-  const est = await estimateOf(job.id);
-  expect(est.customerApprovedVia).toBe('LINK');
-  expect(await approvedNaira(job.id), 'the price agreed is kept with the approval').toBe(0);
-  expect((await db().jobCard.findUniqueOrThrow({ where: { id: job.id }, select: { status: true } })).status).toBe('IN_PROGRESS');
-
-  // On screen: no Charged choice, and why.
-  await as(page, SOLO_OWNER);
-  await open(page, job.url);
-  await expect(page.getByTestId('rework-decide')).toHaveCount(0);
-  await expect(page.getByTestId('rework-charged')).toHaveCount(0);
-  await expect(page.getByTestId('rework-charge-refused')).toContainText('The work on this rework has started and the customer approved');
-  // The decision replayed as Charged: refused on the server.
-  const back = await replayCharged();
-  expect(back, 'refused in plain words').toContain('The work on this rework has started');
-  expect((await db().jobCard.findUniqueOrThrow({ where: { id: job.id }, select: { reworkCharge: true } })).reworkCharge).toBe('FREE');
-  // A line moved to the customer: refused too.
-  const err = await whoPays(page, job, 'Refit engine mount', 'Customer');
-  expect(err, 'a line moved to the customer is refused').toContain('The work on this rework has started');
-  expect((await estimateOf(job.id)).lineItems.every((l) => l.billTo === 'INTERNAL'), 'every line still covered by us').toBe(true);
-});
-
-test('a free rework approved at ₦0 in the client portal: once started, Charged is refused, and its invoice charges nothing', async ({ page, request }) => {
-  test.skip(!(await websiteUp(request)), 'the client portal (apps/website) is not running');
-  const job = await jobAwaitingAnswer('PRT', { customerEmail: PORTAL_CUSTOMER.email, rework: { charge: 'FREE' }, lines: freeLines });
-  const replayCharged = await captureDecision(page, job);
-
-  await customerSignedIn(page, PORTAL_CUSTOMER);
-  await page.goto(`${WEB}/customer-portal/dashboard/services/jc/${job.id}`);
-  await page.getByTestId('estimate-answer').getByRole('button', { name: 'Approve the estimate' }).click();
-  await expect(page.getByTestId('estimate-answer-done')).toBeVisible({ timeout: 30_000 });
-  expect((await estimateOf(job.id)).customerApprovedVia).toBe('PORTAL');
-  expect(await approvedNaira(job.id)).toBe(0);
-
-  await as(page, SOLO_OWNER);
-  await open(page, job.url);
-  await expect(page.getByTestId('rework-charged')).toHaveCount(0);
-  expect(await replayCharged()).toContain('The work on this rework has started');
-  const err = await whoPays(page, job, 'Mount bolts', 'Customer');
-  expect(err).toContain('The work on this rework has started');
-
-  // Where money leaves: even with every line put on the customer behind the screens' back (here straight in the
-  // database), the rework's invoice is refused: nothing above the ₦0 the customer agreed to.
-  await db().jobCard.update({ where: { id: job.id }, data: { reworkCharge: 'CHARGED' } });
-  await db().estimateLineItem.updateMany({ where: { estimate: { jobCardId: job.id } }, data: { billTo: 'CUSTOMER', billToNote: null } });
-  await readyForCollection(job.id);
-  await open(page, job.url);
-  await page.getByRole('button', { name: 'Issue invoice' }).click();
-  await page.waitForURL(/error=/);
-  expect(urlError(page)).toContain('Nothing is invoiced above what the customer agreed to');
-  expect(await db().invoice.count({ where: { jobCardId: job.id } })).toBe(0);
-});
 
 test('an undecided rework whose approval step was skipped: the work started with no price agreed, so Charged is refused; Free goes through', async ({ page }) => {
   const job = await jobAwaitingAnswer('SKP', { customerEmail: CUSTOMER.email, rework: { charge: null }, lines: () => [{ description: 'Refit engine mount', amount: 17500 }] });
@@ -259,12 +227,76 @@ test('an undecided rework whose approval step was skipped: the work started with
   const err = await forceCharged(page);
   expect(err).toContain('the customer never approved a price');
   expect((await db().jobCard.findUniqueOrThrow({ where: { id: job.id }, select: { reworkCharge: true } })).reworkCharge, 'still undecided').toBeNull();
+  // Route two, a line moved to the customer: lowering it is fine, moving it back is refused (no price agreed).
+  expect(await whoPays(page, job, 'Refit engine mount', 'Internal', 'Our fitting', true)).toBeNull();
+  expect(await whoPays(page, job, 'Refit engine mount', 'Customer'), 'a line moved to the customer is refused').toContain('the customer never approved a price');
   // Free is still the MD's to choose.
   await open(page, job.url);
   await page.getByTestId('rework-decide').getByTestId('rework-free').check();
   await page.getByTestId('rework-decide').getByRole('button', { name: 'Save decision' }).click();
   await waitOutcome(page, /status=rework_decided/);
   expect((await estimateOf(job.id)).lineItems.every((l) => l.billTo === 'INTERNAL')).toBe(true);
+});
+
+test('a free rework approved at ₦0 by the emailed link: once started, neither Charged nor a line moved to the customer gets through', async ({ page, request }) => {
+  test.skip(!(await websiteUp(request)), 'the client portal (apps/website) is not running');
+  const job = await jobAwaitingAnswer('LNK', { customerEmail: CUSTOMER.email, rework: { charge: 'FREE' }, lines: freeLines });
+  const replayCharged = await captureDecision(page, job);
+  const link = await approvalLink(job.id);
+
+  // The customer approves the ₦0 estimate by the link: the price agreed is kept, ₦0.
+  await page.goto(`${WEB}/estimate/approve/${link.token}`);
+  await page.getByRole('button', { name: 'Approve the estimate' }).click();
+  await expect(page.getByTestId('estimate-answer-done')).toBeVisible({ timeout: 30_000 });
+  const est = await estimateOf(job.id);
+  expect(est.customerApprovedVia).toBe('LINK');
+  expect(await approvedNaira(job.id), 'the price agreed is kept with the approval').toBe(0);
+  expect((await db().jobCard.findUniqueOrThrow({ where: { id: job.id }, select: { status: true } })).status).toBe('IN_PROGRESS');
+
+  // On screen: no Charged choice, and why.
+  await as(page, SOLO_OWNER);
+  await open(page, job.url);
+  await expect(page.getByTestId('rework-decide')).toHaveCount(0);
+  await expect(page.getByTestId('rework-charged')).toHaveCount(0);
+  await expect(page.getByTestId('rework-charge-refused')).toContainText('The work on this rework has started and the customer approved ₦0.00');
+  // The decision replayed as Charged: refused on the server.
+  const back = await replayCharged();
+  expect(back, 'refused in plain words').toContain('The work on this rework has started');
+  expect((await db().jobCard.findUniqueOrThrow({ where: { id: job.id }, select: { reworkCharge: true } })).reworkCharge).toBe('FREE');
+  // A line moved to the customer: the screen offers no change (nothing is owed), and a forged one is refused.
+  await expect(page.locator('#who-pays').getByLabel('Who pays')).toHaveCount(0);
+  expect(await replayToCustomer(page, job, 'Refit engine mount'), 'a line moved to the customer is refused').toContain('The work on this rework has started and the customer approved ₦0.00');
+  expect((await estimateOf(job.id)).lineItems.every((l) => l.billTo === 'INTERNAL'), 'every line still covered by us').toBe(true);
+});
+
+test('a free rework approved at ₦0 in the client portal: once started, Charged is refused, and its invoice charges nothing', async ({ page, request }) => {
+  test.skip(!(await websiteUp(request)), 'the client portal (apps/website) is not running');
+  const job = await jobAwaitingAnswer('PRT', { customerEmail: PORTAL_CUSTOMER.email, rework: { charge: 'FREE' }, lines: freeLines });
+  const replayCharged = await captureDecision(page, job);
+
+  await customerSignedIn(page, PORTAL_CUSTOMER);
+  await page.goto(`${WEB}/customer-portal/dashboard/services/jc/${job.id}`);
+  await page.getByTestId('estimate-answer').getByRole('button', { name: 'Approve the estimate' }).click();
+  await expect(page.getByTestId('estimate-answer-done')).toBeVisible({ timeout: 30_000 });
+  expect((await estimateOf(job.id)).customerApprovedVia).toBe('PORTAL');
+  expect(await approvedNaira(job.id)).toBe(0);
+
+  await as(page, SOLO_OWNER);
+  await open(page, job.url);
+  await expect(page.getByTestId('rework-charged')).toHaveCount(0);
+  expect(await replayCharged()).toContain('The work on this rework has started');
+  expect(await replayToCustomer(page, job, 'Mount bolts')).toContain('The work on this rework has started and the customer approved ₦0.00');
+
+  // Where money leaves: even with every line put on the customer behind the screens' back (here straight in the
+  // database), the rework's invoice is refused: nothing above the ₦0 the customer agreed to.
+  await db().jobCard.update({ where: { id: job.id }, data: { reworkCharge: 'CHARGED' } });
+  await db().estimateLineItem.updateMany({ where: { estimate: { jobCardId: job.id } }, data: { billTo: 'CUSTOMER', billToNote: null } });
+  await readyForCollection(job.id);
+  await open(page, job.url);
+  await page.getByRole('button', { name: 'Issue invoice' }).click();
+  await page.waitForURL(/error=/);
+  expect(urlError(page)).toContain('Nothing is invoiced above what the customer agreed to');
+  expect(await db().invoice.count({ where: { jobCardId: job.id } })).toBe(0);
 });
 
 test('before the work starts, Charged above a ₦0 approval sets that approval aside: links withdrawn, the customer asked again, the history says why', async ({ page }) => {
