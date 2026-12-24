@@ -828,3 +828,25 @@ test('LOW: the share paid before release is the MD’s alone; invisible reasons 
   assert.match(read('app/(app)/crm/customers/[id]/page.tsx'), /Service and payment reminders: \{c\.privateReminders \? 'on' : 'off'\}/);
   assert.match(read('../../.gitignore'), /^\/test-results\/$/m);
 });
+
+// ── A refund is owed again on a Vehicle Service too: paid less refunds everywhere ──
+
+test('the Vehicle Service page, payment check (also under its lock), check-out, close, cancellation and prints use paid less refunds', () => {
+  const page = read('app/(app)/workshop/vehicle-service/[id]/page.tsx');
+  assert.match(page, /const paidTotal = paidNet\(payments, refunds\);/);
+  assert.match(page, /const isPaidInFull = paidInFull\(paidTotal, estimateTotal\);/);
+  assert.doesNotMatch(page, /estimateTotal - paymentsTotal/, 'no balance from gross payments');
+  assert.match(page, /key: 'REMAINING', label: `Remaining balance \(\$\{formatNaira\(balanceLeft\)\}\)`/);
+  const vs = read('lib/actions/vehicle-service.ts');
+  assert.match(vs, /function servicePaymentPosition[\s\S]{0,700}const paid = paidNet\(service\.payments, service\.refunds\);/);
+  const pay = read('lib/actions/vehicle-service-payment.ts');
+  assert.match(pay, /const alreadyPaid = paidNet\(service\.payments, service\.refunds\);/);
+  assert.match(pay, /const paidNow = paidNet\(now\.payments, now\.refunds\);/, 'decided again under the lock with refunds');
+  assert.match(read('lib/actions/sourcing.ts'), /const paid = paidNet\(service\.payments, service\.refunds\);/);
+  assert.match(read('components/print/EstimatePrintDocument.tsx'), /const totalPaid = paidNet\(payments, refunded > 0 \? \[\{ amount: refunded \}\] : \[\]\);/);
+  for (const f of ['app/print/job-cards/[id]/estimate/page.tsx', 'app/print/vehicle-service/[id]/estimate/page.tsx']) assert.match(read(f), /refunded=\{refunded\}/, f);
+  assert.match(read('app/print/vehicle-service/[id]/page.tsx'), /const netPaid = paidNet\(payments, refunds\);/);
+  // The cancellation texts and the refund it authorises: what is still held.
+  assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /The customer has paid \{formatNaira\(paidTotal\)\}/);
+  assert.match(page, /The customer has paid \{formatNaira\(paidTotal\)\}/);
+});

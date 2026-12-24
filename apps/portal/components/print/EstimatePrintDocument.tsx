@@ -1,3 +1,4 @@
+import { paidNet } from '@ejo/utils/billing';
 import type { ReactNode } from 'react';
 import { DocumentHeader, SignatureBlock, DocumentFooter } from '@/components/print/DocumentHeader';
 import { DocumentTermsBlock } from '@/components/print/DocumentTerms';
@@ -208,6 +209,7 @@ export function EstimatePrintDocument({
   minimumDepositFraction,
   paymentReference,
   billing,
+  refunded = 0,
   proforma = false,
   terms = null,
 }: {
@@ -240,6 +242,8 @@ export function EstimatePrintDocument({
   minimumDepositFraction: number;
   paymentReference: string;
   billing?: EstimatePrintBilling;
+  /** What has been refunded on the job: the paid figure is payments less refunds (a refund is owed again). */
+  refunded?: number;
   /** Stage 4: the fleet customer's proforma invoice, from the approved estimate (customer copy only). */
   proforma?: boolean;
   /** Phase 3: the Terms of the version the estimate was issued with (none: nothing prints). */
@@ -249,7 +253,8 @@ export function EstimatePrintDocument({
   const total = billing ? billing.total : lines.reduce((sum, l) => sum + (l.amount ?? 0), 0);
   const discounts = billing ? Math.round((billing.lineDiscounts + billing.discountAmount) * 100) / 100 : 0;
   const minimumDeposit = Math.round(total * minimumDepositFraction * 100) / 100;
-  const totalPaid = payments.reduce((sum, p) => sum + p.amount, 0);
+  // Paid: payments less refunds (the one rule, @ejo/utils/billing paidNet), so the balance asks for a refunded amount again.
+  const totalPaid = paidNet(payments, refunded > 0 ? [{ amount: refunded }] : []);
   const balance = Math.max(0, Math.round((total - totalPaid) * 100) / 100);
 
   // Customer subtotals as in the email and PDF: Labour, Sundry, and
@@ -416,8 +421,14 @@ export function EstimatePrintDocument({
           </tr>
           {isOrgCopy ? (
             <>
+              {refunded > 0 ? (
+                <tr>
+                  <td style={{ padding: '3px 0', color: '#475569' }}>Refunded</td>
+                  <td style={{ padding: '3px 0', textAlign: 'right' }}>{formatNaira(refunded)}</td>
+                </tr>
+              ) : null}
               <tr>
-                <td style={{ padding: '3px 0', color: '#475569' }}>Total Paid</td>
+                <td style={{ padding: '3px 0', color: '#475569' }}>{refunded > 0 ? 'Total Paid (less refunds)' : 'Total Paid'}</td>
                 <td style={{ padding: '3px 0', textAlign: 'right', fontWeight: 700 }}>{formatNaira(totalPaid)}</td>
               </tr>
               <tr>

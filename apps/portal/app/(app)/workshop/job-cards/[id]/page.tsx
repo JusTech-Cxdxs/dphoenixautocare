@@ -2213,9 +2213,9 @@ export default async function JobCardDetailPage({
               <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">
                 {pendingCancellationRequest.requestedBy.fullName}: {pendingCancellationRequest.reason}
               </p>
-              {paymentsTotal > 0 ? (
+              {paidTotal > 0 ? (
                 <p className="mt-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/40 bg-[var(--ejo-warning)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]">
-                  The customer has paid {formatNaira(paymentsTotal)}. Approving this cancellation also authorises a full refund of that amount — Finance then pays it and records it under Refunds.
+                  The customer has paid {formatNaira(paidTotal)}{refundedTotal > 0 ? ` (after ${formatNaira(refundedTotal)} already refunded)` : ''}. Approving this cancellation also authorises a full refund of that amount — Finance then pays it and records it under Refunds.
                 </p>
               ) : null}
               <div className="mt-3 space-y-2">

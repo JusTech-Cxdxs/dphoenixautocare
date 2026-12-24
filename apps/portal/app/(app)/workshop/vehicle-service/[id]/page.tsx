@@ -1,6 +1,7 @@
 import { VehicleRecordLink } from '@/components/VehicleRecordLink';
 import { PaymentMethodChoice } from '@/components/PaymentMethodChoice';
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { balanceDue, paidInFull, paidNet } from '@ejo/utils/billing';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
@@ -402,6 +403,9 @@ export default async function VehicleServiceDetailPage({
   const estimateTotal = (serviceEstimate?.lineItems ?? []).reduce((sum: number, li: { amount: unknown }) => sum + Number(li.amount ?? 0), 0);
   const paymentsTotal = payments.reduce((sum: number, p: (typeof payments)[number]) => sum + Number(p.amount ?? 0), 0);
   const refundedTotal = refunds.reduce((sum: number, r: (typeof refunds)[number]) => sum + Number(r.amount), 0);
+  // What has been paid: payments less refunds (the one rule, @ejo/utils/billing paidNet), so a refund is owed again.
+  const paidTotal = paidNet(payments, refunds);
+  const balanceLeft = balanceDue(estimateTotal, paidTotal);
   const pendingCancellation = cancellationRequests.find((r: (typeof cancellationRequests)[number]) => r.status === 'PENDING') ?? null;
   const approvedCancellation = cancellationRequests.find((r: (typeof cancellationRequests)[number]) => r.status === 'APPROVED') ?? null;
   // Same rule as the server: creator, supervisor or Master Admin, while
@@ -411,7 +415,7 @@ export default async function VehicleServiceDetailPage({
     !service.escalatedToJobCard &&
     (isMasterAdmin || service.createdBy.id === viewerId || service.supervisor?.id === viewerId);
   // Same rule the server enforces for close and check-out.
-  const isPaidInFull = paymentsTotal >= estimateTotal;
+  const isPaidInFull = paidInFull(paidTotal, estimateTotal);
   const pendingCloseRequest = closeRequests.find((r: (typeof closeRequests)[number]) => r.status === 'PENDING') ?? null;
   // Who may take each step — mirrors requireVehicleServiceStepRole.
   // Checking a vehicle in is a front-desk step (the server checks the same).
@@ -434,11 +438,11 @@ export default async function VehicleServiceDetailPage({
       ? refunds.reduce((sum: number, r: (typeof refunds)[number]) => sum + Number(r.amount), 0) >= paymentsTotal - 0.004
         ? 'REFUNDED'
         : 'REFUND_DUE'
-      : paymentsTotal <= 0
+      : paidTotal <= 0
       ? 'AWAITING_PAYMENT'
-      : estimateTotal > 0 && paymentsTotal >= estimateTotal
+      : estimateTotal > 0 && isPaidInFull
         ? 'PAID_IN_FULL'
-        : estimateTotal > 0 && minimumDeposit > 0 && paymentsTotal >= minimumDeposit
+        : estimateTotal > 0 && minimumDeposit > 0 && paidTotal >= minimumDeposit
           ? 'DEPOSIT_MET'
           : 'PARTIAL';
   // Payments show once the customer has been notified or any payment exists.
@@ -1268,16 +1272,22 @@ export default async function VehicleServiceDetailPage({
                     <span>Total recorded</span>
                     <span>{formatNaira(paymentsTotal)}</span>
                   </div>
-                  {estimateTotal > 0 && paymentsTotal < estimateTotal ? (
-                    <div className="flex justify-between text-sm text-[var(--ejo-warning)]">
+                  {refundedTotal > 0 && service.status !== 'CANCELLED' ? (
+                    <div className="flex justify-between text-sm text-[var(--ejo-text)]" data-testid="paid-less-refunds">
+                      <span>Paid, less {formatNaira(refundedTotal)} refunded</span>
+                      <span>{formatNaira(paidTotal)}</span>
+                    </div>
+                  ) : null}
+                  {estimateTotal > 0 && !isPaidInFull ? (
+                    <div className="flex justify-between text-sm text-[var(--ejo-warning)]" data-testid="vs-balance-remaining">
                       <span>Balance remaining</span>
-                      <span>{formatNaira(estimateTotal - paymentsTotal)}</span>
+                      <span>{formatNaira(balanceLeft)}</span>
                     </div>
                   ) : null}
                 </div>
               )}
 
-              {estimateTotal > 0 && paymentsTotal >= estimateTotal ? (
+              {estimateTotal > 0 && isPaidInFull ? (
                 <p className="mt-4 border-t border-[var(--ejo-border)] pt-4 text-xs font-medium text-[var(--ejo-success)]">
                   Paid in full — nothing further to record.
                 </p>
@@ -1293,8 +1303,8 @@ export default async function VehicleServiceDetailPage({
                     <FormPendingOverlay />
                     <PaymentAmountField
                       options={
-                        paymentsTotal > 0
-                          ? [{ key: 'REMAINING', label: `Remaining balance (${formatNaira(estimateTotal - paymentsTotal)})`, value: (Math.round((estimateTotal - paymentsTotal) * 100) / 100).toFixed(2) }]
+                        paidTotal > 0
+                          ? [{ key: 'REMAINING', label: `Remaining balance (${formatNaira(balanceLeft)})`, value: balanceLeft.toFixed(2) }]
                           : [
                               ...(minimumDeposit > 0 ? [{ key: 'DEPOSIT', label: `${Math.round(depositFraction * 100)}% deposit (${formatNaira(minimumDeposit)})`, value: minimumDeposit.toFixed(2) }] : []),
                               { key: 'FULL', label: `Full payment (${formatNaira(estimateTotal)})`, value: estimateTotal.toFixed(2) },
@@ -1450,7 +1460,7 @@ export default async function VehicleServiceDetailPage({
               <h2 className="text-sm font-semibold text-[var(--ejo-text)]">{nextAction.label}</h2>
               {nextAction.status === 'COLLECTED' && !isPaidInFull ? (
                 <p className="mt-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/40 bg-[var(--ejo-warning)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]">
-                  Payment must be completed in full before this vehicle can be checked out — {formatNaira(estimateTotal - paymentsTotal)} still outstanding.
+                  Payment must be completed in full before this vehicle can be checked out — {formatNaira(balanceLeft)} still outstanding.
                 </p>
               ) : (
               <form action={updateVehicleServiceStatusFormAction} className="mt-3 space-y-3">
@@ -1570,7 +1580,7 @@ export default async function VehicleServiceDetailPage({
                 </>
               ) : !isPaidInFull ? (
                 <p className="mt-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/40 bg-[var(--ejo-warning)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]">
-                  The balance must be paid in full before a close can be requested. Outstanding: {formatNaira(estimateTotal - paymentsTotal)}.
+                  The balance must be paid in full before a close can be requested. Outstanding: {formatNaira(balanceLeft)}.
                 </p>
               ) : isEstimateCreator || isApprover ? (
                 <form action={requestVehicleServiceCloseFormAction} className="mt-3">
@@ -1685,9 +1695,9 @@ export default async function VehicleServiceDetailPage({
               <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">
                 {pendingCancellation.requestedBy.fullName}: {pendingCancellation.reason}
               </p>
-              {paymentsTotal > 0 ? (
+              {paidTotal > 0 ? (
                 <p className="mt-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/40 bg-[var(--ejo-warning)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]">
-                  The customer has paid {formatNaira(paymentsTotal)}. Approving this cancellation also authorises a full refund of that amount — Finance then pays it and records it under Refunds.
+                  The customer has paid {formatNaira(paidTotal)}{refundedTotal > 0 ? ` (after ${formatNaira(refundedTotal)} already refunded)` : ''}. Approving this cancellation also authorises a full refund of that amount — Finance then pays it and records it under Refunds.
                 </p>
               ) : null}
               {isEligibleManager ? (
@@ -1719,7 +1729,7 @@ export default async function VehicleServiceDetailPage({
                 <textarea id="vs-cancel-reason" name="reason" required rows={2} placeholder="Why should this Vehicle Service be cancelled?" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]" />
                 <RefineTextButton targetId="vs-cancel-reason" />
                 <p className="text-[11px] text-[var(--ejo-text-muted)]">
-                  A Manager approves or declines it.{paymentsTotal > 0 ? ` ${formatNaira(paymentsTotal)} has been paid; approval authorises a full refund.` : ''} Cancelling also stops this vehicle&apos;s service reminders until its next completed service.
+                  A Manager approves or declines it.{paidTotal > 0 ? ` ${formatNaira(paidTotal)} has been paid${refundedTotal > 0 ? ' (after refunds)' : ''}; approval authorises a full refund.` : ''} Cancelling also stops this vehicle&apos;s service reminders until its next completed service.
                 </p>
                 <SubmitButton label="Request cancellation" pendingLabel="Requesting…" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-error)] px-4 py-2 text-sm font-medium text-[var(--ejo-error)] hover:bg-[var(--ejo-error)]/10" />
               </form>

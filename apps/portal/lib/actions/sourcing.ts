@@ -28,6 +28,7 @@ import { retryOnNumberClash } from '@/lib/integrity-core';
 import { issuePartWarrantiesForSlip } from './warranty';
 import { pluralize } from '@/lib/utils/pluralize';
 import { depositFractionFor, depositOf, paidInFull } from '@/lib/estimate-billing';
+import { paidNet } from '@ejo/utils/billing';
 import { depositSettingsOfBranch } from '@/lib/customer-approval';
 import { replayQuantityFifo, planQuantityRelease } from '@/lib/inventory/quantity-fifo';
 import { loadQuantityTraces, sourcesForReleases } from '@/lib/inventory/quantity-trace';
@@ -779,13 +780,15 @@ async function isVehicleServiceEligibleToSource(vehicleServiceId: string): Promi
       customer: { select: { customerType: true } },
       serviceEstimate: { select: { status: true, customerNotifiedAt: true, lineItems: { select: { amount: true } } } },
       payments: { select: { amount: true } },
+      refunds: { select: { amount: true } },
     },
   });
   if (!service || service.status !== 'IN_SERVICE') return false;
   const estimate = service.serviceEstimate;
   if (!estimate || estimate.status !== 'MANAGER_APPROVED' || !estimate.customerNotifiedAt) return false;
   const total = estimate.lineItems.reduce((sum: number, li: { amount: unknown }) => sum + Number(li.amount ?? 0), 0);
-  const paid = service.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount ?? 0), 0);
+  // The deposit held: payments less refunds (@ejo/utils/billing paidNet).
+  const paid = paidNet(service.payments, service.refunds);
   const minimumDeposit = depositOf(total, depositFractionFor(await depositSettingsOfBranch(service.branchId), String(service.customer.customerType)));
   return total > 0 && paid > 0 && paidInFull(paid, minimumDeposit);
 }
