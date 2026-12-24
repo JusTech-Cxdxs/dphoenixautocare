@@ -14,13 +14,15 @@
 import { toKobo } from '@ejo/utils/billing';
 
 export type CreditTerms = { creditLimit?: unknown; paymentTermsDays?: number | null; creditApprovedAt?: Date | null } | null | undefined;
+/** The terms as read to decide credit: every field selected (a query that leaves out creditLimit would read as "no limit", so no credit). */
+export type CreditTermsRead = { creditLimit: unknown; paymentTermsDays: number | null; creditApprovedAt: Date | null } | null | undefined;
 
-export function isOnCredit(customerType: string | null | undefined, terms: CreditTerms): boolean {
+export function isOnCredit(customerType: string | null | undefined, terms: CreditTermsRead): boolean {
   return customerType === 'ORGANIZATION' && Boolean(terms?.creditApprovedAt) && (terms?.paymentTermsDays ?? 0) > 0 && creditLimitOf(terms) !== null;
 }
 
 /** Days set but no limit (a row from before the MD-only rule): no credit until the MD enters a limit. */
-export function awaitingCreditLimit(customerType: string | null | undefined, terms: CreditTerms): boolean {
+export function awaitingCreditLimit(customerType: string | null | undefined, terms: CreditTermsRead): boolean {
   return customerType === 'ORGANIZATION' && (terms?.paymentTermsDays ?? 0) > 0 && creditLimitOf(terms) === null;
 }
 

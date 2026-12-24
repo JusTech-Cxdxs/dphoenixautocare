@@ -227,7 +227,7 @@ test('WhatsApp: a wa.me link the colleague opens, from the stored phone in 234â€
 test('credit: organisations only, approved, with terms and a limit; the limit in whole kobo; due date and overdue', () => {
   const approved = new Date('2026-11-01T09:00:00Z');
   assert.equal(isOnCredit('ORGANIZATION', { paymentTermsDays: 30, creditLimit: 500000, creditApprovedAt: approved }), true);
-  assert.equal(isOnCredit('ORGANIZATION', { paymentTermsDays: 30, creditApprovedAt: approved }), false, 'days with no limit: no credit (Stage 5)');
+  assert.equal(isOnCredit('ORGANIZATION', { paymentTermsDays: 30, creditLimit: null, creditApprovedAt: approved }), false, 'days with no limit: no credit (Stage 5)');
   assert.equal(isOnCredit('INDIVIDUAL', { paymentTermsDays: 30, creditLimit: 500000, creditApprovedAt: approved }), false);
   assert.equal(isOnCredit('ORGANIZATION', { paymentTermsDays: 0, creditLimit: 500000, creditApprovedAt: approved }), false);
   assert.equal(isOnCredit('ORGANIZATION', { paymentTermsDays: 30, creditLimit: 500000, creditApprovedAt: null }), false, 'approved by the MD');
