@@ -7,6 +7,7 @@ import { isFiltered, parseSourceFilter, type SOURCE_PARAMS } from '@/lib/source-
 import { importIdsFor } from '@/lib/source-filter-server';
 import { requireUser } from './workshop';
 import { allows, authorize, getPrincipal, orgWhere, reachWhere, myOrganisationId, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
+import { moneyOnlyActionsWhere, withoutMoneyKeys } from '@/lib/authz/redact';
 import { owedOnInvoices } from '@/lib/credit';
 import { awaitingCreditLimit, creditLimitOf, isOnCredit } from '@/lib/credit-core';
 import { writeAuditLog } from '@/lib/workshop-core';
@@ -492,9 +493,12 @@ export async function getCustomerActivity(customerId: string, take = 150): Promi
     prisma.jobCard.findMany({ where: { customerId: customer.id, ...reach }, select: { id: true }, take: 300 }),
     prisma.vehicleService.findMany({ where: { customerId: customer.id, ...reach }, select: { id: true }, take: 300 }),
   ]);
-  const rows = await prisma.auditLog.findMany({
+  // Without the money right: no money-only entry and no figure (the shared rule of lib/authz/redact).
+  const seesMoney = await allows('workshop.job_card.money');
+  const found = await prisma.auditLog.findMany({
     where: {
       action: { not: 'access.denied' },
+      ...(seesMoney ? {} : { NOT: moneyOnlyActionsWhere() }),
       OR: [
         { entityType: 'Customer', entityId: customer.id },
         ...(jcIds.length ? [{ entityType: 'JobCard', entityId: { in: jcIds.map((j: { id: string }) => j.id) } }] : []),
@@ -504,6 +508,7 @@ export async function getCustomerActivity(customerId: string, take = 150): Promi
     orderBy: { createdAt: 'desc' },
     take: Math.min(Math.max(take, 10), 400),
   });
+  const rows = seesMoney ? found : found.map((r: (typeof found)[number]) => ({ ...r, metadata: withoutMoneyKeys(r.metadata) as typeof r.metadata }));
   const userIds = [...new Set(rows.map((r: (typeof rows)[number]) => r.userId).filter((x: string | null): x is string => Boolean(x)))];
   const users = userIds.length ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } }) : [];
   const name = new Map(users.map((u: (typeof users)[number]) => [u.id, u.fullName]));

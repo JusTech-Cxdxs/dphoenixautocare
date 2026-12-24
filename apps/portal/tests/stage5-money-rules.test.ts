@@ -752,7 +752,8 @@ test('M1: the MD’s release with less paid, and over the limit, are in the job�
     { action: 'job_card.released', metadata: { collectedBy: 'Ada', paymentRule: 'MD_OVERRIDE', paid: 1, owed: 2, percentPaid: 50 } },
   ]);
   assert.deepEqual(out.map((e) => e.action), ['job_card.released']);
-  assert.deepEqual(out[0]!.metadata, { collectedBy: 'Ada', paymentRule: 'MD_OVERRIDE' });
+  // How it was paid leaves too: "Released by the MD with less paid" is the money rule, not the release.
+  assert.deepEqual(out[0]!.metadata, { collectedBy: 'Ada' });
 });
 
 test('M2: every "paid" is payments less refunds, from one function; a refund matched by a credit note is no debt', async () => {
@@ -892,4 +893,42 @@ test('Owed, the fleet page, the dashboard and Analytics, the CRM customer, the e
   assert.match(exp, /const f = invoiceFigures\(\{ total: r\.total, creditNotes: r\.creditNotes, payments: r\.jobCard\.payments, refunds: r\.jobCard\.refunds \}\);/);
   assert.match(exp, /creditNotes: \{ where: \{ status: 'APPROVED' \}, select: \{ amount: true \} \},/);
   assert.match(exp, /\{ header: 'Due date', type: 'date', width: 12, get: \(r\) => r\.dueDate \}/, 'the Lagos day');
+});
+
+// ── The MD's release with less paid, or over a credit limit, reaches no one without the money right ──
+
+test('one shared rule hides money-only history from anyone without workshop.job_card.money, on every surface that reads it', async () => {
+  const { isMoneyOnlyAction, moneyOnlyActionsWhere, historyWithoutMoney, withoutMoneyKeys, MONEY_ACTION_PREFIXES } = await import('../lib/authz/redact');
+  for (const a of ['job_card.release_payment_override', 'job_card.release_over_credit_limit', 'payment.recorded', 'refund.recorded', 'credit.closed_over_limit', 'credit_note.approved', 'invoice.issued']) assert.ok(isMoneyOnlyAction(a), a);
+  for (const a of ['job_card.released', 'job_card.status_changed', 'job_card.rework_requested', 'estimate.submitted']) assert.equal(isMoneyOnlyAction(a), false, a);
+  // The database filter is the same list.
+  assert.deepEqual(moneyOnlyActionsWhere().OR.map((o) => ('action' in o ? o.action.startsWith : null)), [...MONEY_ACTION_PREFIXES]);
+  assert.ok(moneyOnlyActionsWhere({ journal: true }).OR.some((o) => 'entityType' in o && o.entityType.in.includes('db:Payment') && o.entityType.in.includes('db:Refund') && o.entityType.in.includes('db:Invoice') && o.entityType.in.includes('db:CreditNote')));
+  // The release stays in the job's history, without how it was paid: "Released by the MD with less paid" is never shown.
+  const history = historyWithoutMoney([
+    { action: 'job_card.released', metadata: { collectedBy: 'Driver', paymentRule: 'MD_OVERRIDE', paid: 10000, owed: 40000 } },
+    { action: 'job_card.release_payment_override', metadata: { reason: 'Known customer', paid: 10000, owed: 40000, percentPaid: 20, minPercent: 70 } },
+    { action: 'job_card.release_over_credit_limit', metadata: { company: 'Co', owedIncludingThis: 900000, limit: 500000 } },
+  ]);
+  assert.deepEqual(history, [{ action: 'job_card.released', metadata: { collectedBy: 'Driver' } }]);
+  assert.deepEqual(withoutMoneyKeys({ after: { paymentRule: 'CREDIT_OVER_LIMIT', overrideReason: 'x', paidAtRelease: '1', owedAtRelease: '2', collectedByName: 'D' } }), { after: { collectedByName: 'D' } });
+  // Every surface reads it: the job and service history, the activity feed (bell, Latest ticker, morning brief, notifications
+  // page), the audit trail and its export, a customer's activity; and the release record is the MD's alone.
+  const feed = read('lib/actions/notifications.ts');
+  assert.match(feed, /const seesMoney = m\.isMaster \|\| \(await allows\('workshop\.job_card\.money'\)/);
+  assert.match(feed, /\.\.\.\(seesMoney \? \[\] : \[moneyOnlyActionsWhere\(\)\]\)\]/);
+  assert.match(feed, /seesMoney \? r\.metadata : withoutMoneyKeys\(r\.metadata\)/);
+  const audit = read('lib/actions/audit-logs.ts');
+  assert.match(audit, /\.\.\.\(seesMoney \? \[\] : \[\{ NOT: moneyOnlyActionsWhere\(\{ journal: true \}\) \}\]\)/);
+  assert.match(audit, /metadata: withoutMoneyKeys\(r\.metadata\)/);
+  assert.match(read('lib/exports/kinds.ts'), /getAuditLogPage/, 'the audit export reads the audit page');
+  const crm = read('lib/actions/crm.ts');
+  assert.match(crm, /\.\.\.\(seesMoney \? \{\} : \{ NOT: moneyOnlyActionsWhere\(\) \}\)/);
+  assert.match(read('lib/actions/workshop.ts'), /return \(await allows\('workshop\.job_card\.money'\)\) \? trail : historyWithoutMoney\(trail\);/);
+  assert.match(read('lib/actions/vehicle-service.ts'), /return \(await allows\('workshop\.job_card\.money'\)\) \? trail : historyWithoutMoney\(trail\);/);
+  assert.match(read('lib/actions/release.ts'), /if \(!\(await allows\('workshop\.vehicle\.release', rec\)\)\) return null;/);
+  // Search reads no history; the bell, the ticker and the brief all read the activity feed.
+  assert.doesNotMatch(read('lib/actions/search.ts'), /auditLog\.findMany/);
+  assert.match(read('lib/brief/collect.ts'), /getActivityFeed\(/);
+  assert.match(feed, /getActivityFeed\(\{ unreadOnly: true, take: 100 \}\)/, 'the summary behind the bell and the ticker');
 });

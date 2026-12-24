@@ -94,6 +94,9 @@ export async function getReleaseView(jobCardId: string): Promise<ReleaseView | n
   });
   if (!j) return null;
   const rec = { branchId: j.branchId, assigneeIds: [j.supervisorId, j.assignedTechnicianId], ownerIds: [j.createdById] };
+  // The release and its record (how it was paid, the MD's override and its reason) are the MD's alone: the pages that
+  // show it check the same right, and a replayed call by anyone else is given nothing.
+  if (!(await allows('workshop.vehicle.release', rec))) return null;
   const q = j.qualityCheck;
   const answers = readQcAnswers(q?.answers);
   const notOk = Object.values(answers).filter((a) => a.answer === 'NOT_OK').length;

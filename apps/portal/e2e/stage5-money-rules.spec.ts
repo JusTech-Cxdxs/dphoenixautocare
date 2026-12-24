@@ -248,7 +248,24 @@ test('an individual with 50% paid: blocked; the MD releases with a reason, writt
   await expect(page.locator('li', { hasText: 'Released with less paid than the rule asks' })).toHaveCount(0);
   await expect(page.locator('main')).not.toContainText(`₦${owedText}`);
   await expect(page.locator('main')).not.toContainText('balance promised by Friday');
+  // The release itself stays in the history, without how it was paid.
+  await expect(page.locator('li', { hasText: 'Collected by Ada Customer' }).first()).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('Released by the MD with less paid');
+  // Nor anywhere else: the Latest ticker, the bell's list, the notifications page and the release record.
+  const OVERRIDE = /less paid|payment override|over (the )?(company’s )?credit limit|balance promised by Friday/i;
+  await open(page, '/notifications');
+  await expect(page.locator('main')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(OVERRIDE);
+  await expect(page.locator('section[aria-label="Latest updates"]')).not.toContainText(OVERRIDE);
+  await page.goto(`${J.url}/release`);
+  await expect(page.locator('body')).not.toContainText(OVERRIDE);
   await db().jobCard.update({ where: { id: J.id }, data: { assignedTechnicianId: before.assignedTechnicianId } });
+  // The IT Administrator reads the audit trail but not money: the override, its figures and the payments are not in it.
+  await as(page, 'it-administrator');
+  await open(page, `/audit-logs?q=${encodeURIComponent(J.number)}`);
+  await expect(page.locator('main')).toContainText(/Job card released/i);
+  await expect(page.locator('main')).not.toContainText(OVERRIDE);
+  await expect(page.locator('main')).not.toContainText(`₦${owedText}`);
   await as(page, SOLO_OWNER);
   const rel = await db().jobCardRelease.findUniqueOrThrow({ where: { jobCardId: J.id } });
   expect(rel.paymentRule).toBe('MD_OVERRIDE');
