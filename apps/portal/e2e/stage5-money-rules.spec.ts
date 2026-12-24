@@ -180,24 +180,21 @@ test('the share paid before release is the MD’s alone: the Organisation Admini
   await open(page, '/organisation?editBilling=true');
   await expect(page.getByTestId('release-share-text')).toHaveText(/80% \(set by the MD\)/);
   await expect(page.locator('input[name="releaseMinPaidPercent"]')).toHaveCount(0);
-  // Saving the rest of billing works and leaves the share alone; the same post with the share added is refused.
-  const saved = page.waitForRequest((r) => r.method() === 'POST' && Boolean(r.headers()['next-action']));
+  // Saving the rest of billing works and leaves the share alone.
   await page.getByRole('button', { name: 'Save Billing & Tax' }).click();
-  const req = await saved;
   await page.waitForURL(/status=billing-updated/);
-  const body = req.postDataBuffer()!.toString('latin1');
-  const boundary = /boundary=(.+)$/.exec(req.headers()['content-type'] ?? '')?.[1];
-  const prefix = /name="((?:_?\d+_)?)organisationId"/.exec(body)?.[1];
-  expect(boundary, 'a multipart post').toBeTruthy();
-  expect(prefix, `the organisation field in: ${body.slice(0, 600)}`).not.toBeUndefined();
-  const withShare = body.replace(`--${boundary}--`, `--${boundary}\r\nContent-Disposition: form-data; name="${prefix}releaseMinPaidPercent"\r\n\r\n50\r\n--${boundary}--`);
-  const res = await page.request.post('/organisation?editBilling=true', {
-    headers: { 'next-action': req.headers()['next-action']!, 'content-type': req.headers()['content-type']!, accept: 'text/x-component' },
-    data: Buffer.from(withShare, 'latin1'),
-    maxRedirects: 0,
+  // The same save with the share field put back into the form (as a forged post would) is refused on the server.
+  await open(page, '/organisation?editBilling=true');
+  await page.getByRole('button', { name: 'Save Billing & Tax' }).evaluate((button) => {
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = 'releaseMinPaidPercent';
+    input.value = '50';
+    button.closest('form')!.appendChild(input);
   });
-  const back = decodeURIComponent(res.headers()['x-action-redirect'] ?? res.headers()['location'] ?? '');
-  expect(back, 'refused in plain words').toContain('Only the MD changes the share');
+  await page.getByRole('button', { name: 'Save Billing & Tax' }).click();
+  await page.waitForURL(/error=/);
+  expect(urlError(page), 'refused in plain words').toContain('Only the MD changes the share');
   expect((await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { releaseMinPaidPercent: true } })).releaseMinPaidPercent).toBe(80);
 });
 
