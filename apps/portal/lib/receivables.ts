@@ -138,6 +138,9 @@ export function byCustomer(rows: Receivable[]): CompanyOwed[] {
   return [...m.values()].sort((a, b) => b.overdue - a.overdue || (b.oldestDays ?? -1e6) - (a.oldestDays ?? -1e6) || b.owed - a.owed);
 }
 
+/** A reminder emailed by staff within this long of another on the same invoice is the same press, sent again. */
+const SAME_REMINDER_MS = 60_000;
+
 export type ReminderSent = { ok: true; to: string } | { ok: false; reason: string };
 
 /**
@@ -157,10 +160,17 @@ export async function emailPaymentReminder(invoiceId: string, opts: { stage: str
   if (!org) return { ok: false, reason: 'Invoice not found.' };
   let logId: string | null = null;
   try {
-    const log = await prisma.invoiceReminder.create({
-      data: { organisationId: org.organisationId, invoiceId, stage: opts.stage, channel: 'EMAIL', sentById: opts.sentById, sentTo: r.email, balance: r.balance, dueDate: r.dueDate, sentAt: now, autoKey: opts.auto ? `${invoiceId}:${opts.stage}` : null },
-      select: { id: true },
+    // The log row first, with the invoice locked: two presses (or two posts) at the same moment send one email.
+    // An automatic one is once per stage (its unique autoKey); one sent by staff is once a minute.
+    const log = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "invoices" WHERE "id" = ${invoiceId} FOR UPDATE`;
+      if (!opts.auto && (await tx.invoiceReminder.findFirst({ where: { invoiceId, channel: 'EMAIL', sentAt: { gte: new Date(Date.now() - SAME_REMINDER_MS) } }, select: { id: true } }))) return null;
+      return tx.invoiceReminder.create({
+        data: { organisationId: org.organisationId, invoiceId, stage: opts.stage, channel: 'EMAIL', sentById: opts.sentById, sentTo: r.email, balance: r.balance, dueDate: r.dueDate!, sentAt: now, autoKey: opts.auto ? `${invoiceId}:${opts.stage}` : null },
+        select: { id: true },
+      });
     });
+    if (!log) return { ok: false, reason: 'A reminder was emailed for this invoice a moment ago. Check its reminder history before sending another.' };
     logId = log.id;
   } catch (err) {
     if (opts.auto && (err as { code?: string }).code === 'P2002') return { ok: false, reason: 'Already sent at this stage.' };

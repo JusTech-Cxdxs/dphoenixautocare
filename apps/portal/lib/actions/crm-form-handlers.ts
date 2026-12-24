@@ -138,16 +138,20 @@ export async function customerNoteFormAction(f: FormData) {
  */
 export async function customerCreditTermsFormAction(f: FormData): Promise<void> {
   const id = str(f, 'customerId');
+  const remove = str(f, 'remove') === 'true';
   const days = str(f, 'paymentTermsDays');
   const limit = str(f, 'creditLimit').replace(/[,\s₦]/g, '');
+  // Digits only: "1e2" or "0x1F" is not a number of days (Number() would read 100 and 31).
+  const daysNumber = /^\d{1,3}$/.test(days) ? Number(days) : days === '' ? null : Number.NaN;
+  const limitNumber = /^\d{1,12}(\.\d{1,2})?$/.test(limit) ? Number(limit) : limit === '' ? null : Number.NaN;
   // Saved from the customer page or the fleet page: back to whichever it was.
   const to = str(f, 'returnTo') === 'fleet' ? `/fleet/${encodeURIComponent(id)}` : page(id);
   try {
-    await setCustomerCreditTerms(id, { paymentTermsDays: days === '' ? null : Number(days), creditLimit: limit === '' ? null : Number(limit) });
+    await setCustomerCreditTerms(id, { paymentTermsDays: daysNumber, creditLimit: limitNumber, remove });
   } catch (err) {
     back(to, err, 'Could not save the credit terms.');
   }
-  done(to, Number(days) > 0 ? 'credit_saved' : 'credit_removed');
+  done(to, remove ? 'credit_removed' : 'credit_saved');
 }
 
 export async function setCustomerPrivateFormAction(f: FormData) {

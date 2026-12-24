@@ -66,8 +66,8 @@ const STATUS: Record<string, Notice> = {
   registered_private: { kind: 'success', title: 'Private customer registered', text: 'Their details show only to the MD and the Administrator; everyone else sees “Private client” and a number. Their Client Portal works as for anyone with an email; they are left out of broadcasts.' },
   made_private: { kind: 'success', title: 'This customer is now private', text: 'Only the MD and the Administrator see their details. They keep their Client Portal access and see their own name there, and they are left out of broadcasts.' },
   made_ordinary: { kind: 'success', title: 'This customer is no longer private', text: 'Everyone who can open customers sees their details again. Their Client Portal access is unchanged.' },
-  reminders_on: { kind: 'success', title: 'Service reminders switched on', text: 'This private customer now gets service reminders.' },
-  reminders_off: { kind: 'success', title: 'Service reminders switched off' },
+  reminders_on: { kind: 'success', title: 'Service and payment reminders switched on', text: 'This private customer now gets service reminders and payment reminders.' },
+  reminders_off: { kind: 'success', title: 'Service and payment reminders switched off' },
   existing: { kind: 'success', title: 'This customer was already registered', text: 'That customer already existed — no duplicate was created.' },
   saved: { kind: 'success', title: 'Changes saved', text: 'Every change is in the Activity tab, with who made it and when.' },
   unchanged: { kind: 'success', title: 'Nothing to save', text: 'No details were changed.' },
@@ -182,7 +182,7 @@ export default async function Customer360Page({ params, searchParams }: { params
             <form action={setPrivateRemindersFormAction} className="mt-2 flex flex-wrap items-center gap-3 border-t border-[var(--ejo-border)] pt-2">
               <input type="hidden" name="customerId" value={c.id} />
               <input type="hidden" name="on" value={c.privateReminders ? 'false' : 'true'} />
-              <p className="text-xs text-[var(--ejo-text-muted)]">Service reminders: {c.privateReminders ? 'on' : 'off'} (a private customer gets none unless you switch them on).</p>
+              <p className="text-xs text-[var(--ejo-text-muted)]" data-testid="private-reminders">Service and payment reminders: {c.privateReminders ? 'on' : 'off'} (a private customer gets neither unless you switch them on).</p>
               <SubmitButton label={c.privateReminders ? 'Switch reminders off' : 'Switch reminders on'} pendingLabel="Saving…" className={ghost} />
             </form>
           ) : null}
@@ -493,11 +493,11 @@ function AccountCard({ data }: { data: Data }) {
         </ul>
       ) : <p className="mt-3 text-xs text-[var(--ejo-text-muted)]">No unpaid invoices.</p>}
       {overdue.length ? <p className="mt-2 text-xs text-[var(--ejo-error)]">{pluralize(overdue.length, 'invoice')} past the due date.</p> : null}
-      {can.owed && a.invoices.length ? <p className="mt-2 text-xs"><Link href={`/workshop/owed?customer=${c.id}`} prefetch={false} className="font-medium text-[var(--ejo-primary)] hover:underline">Owed and overdue, with the reminders sent</Link></p> : null}
+      {can.owed && a.invoices.length ? <p className="mt-2 text-xs"><Link href={`/workshop/owed?customer=${c.id}`} prefetch={false} className="inline-flex min-h-11 items-center font-medium text-[var(--ejo-primary)] hover:underline">Owed and overdue, with the reminders sent</Link></p> : null}
       {can.credit ? (
         <>
           <details className="mt-3 border-t border-[var(--ejo-border)] pt-3">
-            <summary className="cursor-pointer text-xs font-medium text-[var(--ejo-text)]">{a.onCredit || a.awaitingLimit ? 'Change credit terms' : 'Put on credit'}</summary>
+            <summary className="flex min-h-11 cursor-pointer items-center text-xs font-medium text-[var(--ejo-text)]">{a.onCredit || a.awaitingLimit ? 'Change credit terms' : 'Put on credit'}</summary>
             {a.hasCompany ? (
               <CreditTermsForm customerId={c.id} days={a.paymentTermsDays} limit={a.creditLimit} />
             ) : <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Add the company name first (Edit details), then set its credit terms.</p>}

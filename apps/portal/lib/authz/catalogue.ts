@@ -83,6 +83,7 @@ export const PERMISSIONS = {
   'finance.receivables.view': { module: 'Finance', label: 'See what customers owe and what is overdue, and send payment reminders (the MD; another role only if switched on here)' },
   'workshop.rework.decide': { module: 'Workshop', label: 'Decide whether a rework (comeback) is free or charged (the MD; another role only if switched on here)' },
   // Stage 5 (the owner's decision): a company's credit terms are the MD's alone (OWNER_ONLY_KEYS: no other role, no grant).
+  'finance.release_rule.set': { module: 'Finance', label: 'Change the share an individual customer pays before the vehicle is released (the MD alone; never given to another role)' },
   'finance.credit_terms.set': { module: 'Finance', label: 'Set, change or remove a company’s payment days and credit limit, and let a release go over the credit limit (the MD alone; never given to another role)' },
   // Customers (CRM)
   'crm.view': { module: 'Customers', label: 'See customers, their 360 pages, spend and history' },
@@ -132,9 +133,10 @@ export type PermissionKey = keyof typeof PERMISSIONS;
 export const PLATFORM_ONLY_KEYS: readonly PermissionKey[] = ['platform.owner.appoint'];
 /**
  * The MD's alone (role `owner`): never held through any other role, an added role permission or an access grant,
- * and never grantable on the Roles page. Stage 5: a company's credit terms decide who drives away owing money.
+ * and never grantable on the Roles page. Stage 5: a company's credit terms, and the share an individual pays before
+ * release, decide who drives away owing money.
  */
-export const OWNER_ONLY_KEYS: readonly PermissionKey[] = ['finance.credit_terms.set'];
+export const OWNER_ONLY_KEYS: readonly PermissionKey[] = ['finance.credit_terms.set', 'finance.release_rule.set'];
 export function isOwnerOnlyKey(key: string): boolean {
   return (OWNER_ONLY_KEYS as readonly string[]).includes(key);
 }
@@ -434,8 +436,9 @@ export const MD_ONLY_KEYS: readonly PermissionKey[] = [
   'workshop.estimate.revision_approve', 'finance.credit_note.approve',
   // Stage 5: the Owed and overdue list and the rework decision are the MD's.
   'finance.receivables.view', 'workshop.rework.decide',
-  // The owner's decision: credit terms (and going over the limit at release) are the MD's alone.
-  'finance.credit_terms.set',
+  // The owner's decision: credit terms (and going over the limit at release) are the MD's alone, and so is the
+  // share an individual pays before release (the same money risk).
+  'finance.credit_terms.set', 'finance.release_rule.set',
   'dataexchange.import.run', 'dataexchange.import.approve', 'dataexchange.export.run', 'dataexchange.export.sensitive',
 ];
 

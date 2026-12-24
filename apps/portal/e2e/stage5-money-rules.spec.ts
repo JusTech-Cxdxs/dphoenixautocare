@@ -103,9 +103,13 @@ async function openJob(page: Page, customer: string, plate: string, complaint: s
     }).toPass({ timeout: 30_000 });
   }
   await form.getByPlaceholder('Search by name, email, or phone…').fill(customer);
-  await page.getByRole('option', { name: new RegExp(customer) }).first().click();
   const vehicle = form.locator('select[name="vehicleId"]');
-  await expect(vehicle.locator('option', { hasText: plate })).toHaveCount(1);
+  // A tap on the suggestion that lands while the list is redrawn chooses nobody (seen once): tap again until the
+  // customer's vehicles are listed.
+  await expect(async () => {
+    if (!(await vehicle.isVisible())) await page.getByRole('option', { name: new RegExp(customer) }).first().click({ timeout: 5000 });
+    await expect(vehicle.locator('option', { hasText: plate })).toHaveCount(1, { timeout: 5000 });
+  }).toPass({ timeout: 45_000 });
   await vehicle.selectOption((await vehicle.locator('option', { hasText: plate }).first().getAttribute('value'))!);
   await form.locator('select[name="technicianId"]').selectOption(techId);
   await form.locator('input[name="mileageAtCheckIn"]').fill('72000');
@@ -189,10 +193,36 @@ test('an individual with 50% paid: blocked; the MD releases with a reason, writt
   await expect(override).toContainText('50% paid');
   const form = page.getByTestId('release-form');
   await form.getByLabel('Name of the person collecting the vehicle').fill('Ada Customer');
-  await page.locator('#release-override-reason').fill('Long-standing customer; balance promised by Friday');
+  // A reason made only of invisible characters is no reason: refused, and the message has one full stop.
+  await page.locator('#release-override-reason').fill('\u200B\u200C\u200D\u2060\uFEFF\u00AD\u200B');
   await form.getByRole('button', { name: 'Release the vehicle' }).click();
+  await page.waitForURL(/error=/);
+  expect(urlError(page)).toContain('Record the payment first');
+  expect(urlError(page)).not.toContain('..');
+  expect(await db().jobCardRelease.count({ where: { jobCardId: J.id } })).toBe(0);
+  await page.getByTestId('release-form').getByLabel('Name of the person collecting the vehicle').fill('Ada Customer');
+  await page.locator('#release-override-reason').fill('Long-standing customer; balance promised by Friday');
+  await page.getByTestId('release-form').getByRole('button', { name: 'Release the vehicle' }).click();
   await waitOutcome(page, /status=released/);
   await expectStatus(page, 'Checked Out');
+  // Who, when, the amount paid, the amount owed and the reason: in the job's history and on the release record.
+  const owedText = (J.total - share(J.total, 50)).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const paidText = share(J.total, 50).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const entry = page.locator('li', { hasText: 'Released with less paid than the rule asks (the MD)' }).first();
+  await expect(entry).toContainText(`Paid ₦${paidText}`);
+  await expect(entry).toContainText(`owed ₦${owedText}`);
+  await expect(entry).toContainText('Reason: Long-standing customer; balance promised by Friday');
+  await expect(entry).toContainText(SOLO_OWNER.name);
+  await open(page, `${J.url}/release`);
+  await expect(page.getByTestId('release-record-money')).toContainText(`paid ₦${paidText}, owed ₦${owedText}. Reason: Long-standing customer; balance promised by Friday`);
+  // Someone who may not see money never sees the entry or its figures.
+  await db().organisation.update({ where: { slug: ORGANISATION_SLUG }, data: { frontDeskSeesMoney: false } });
+  await as(page, SOLO_DESK);
+  await open(page, J.url);
+  await expect(page.locator('li', { hasText: 'Released with less paid than the rule asks' })).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText(`₦${owedText}`);
+  await db().organisation.update({ where: { slug: ORGANISATION_SLUG }, data: { frontDeskSeesMoney: true } });
+  await as(page, SOLO_OWNER);
   const rel = await db().jobCardRelease.findUniqueOrThrow({ where: { jobCardId: J.id } });
   expect(rel.paymentRule).toBe('MD_OVERRIDE');
   expect(rel.overrideReason).toBe('Long-standing customer; balance promised by Friday');
@@ -227,6 +257,43 @@ test('an individual with exactly 80% paid is released without an override; the r
   const rel = await db().jobCardRelease.findUniqueOrThrow({ where: { jobCardId: K.id } });
   expect(rel.paymentRule).toBe('MIN_PAID');
   expect(rel.overrideReason).toBeNull();
+});
+
+test('a refund is owed again: paid in full, ₦20,000 refunded; the job card asks for it, and the release leaves an invoice with a due date', async ({ page }) => {
+  test.setTimeout(240_000);
+  const plate = (await freshVehicle('S5Q')).plate;
+  await as(page, SOLO_DESK);
+  const url = await openJob(page, CUSTOMER.name, plate, 'Brake judder');
+  const id = url.split('/').pop()!;
+  await writeAndSend(page, 'Brake discs and pads', 100000);
+  await readyForCollection(id);
+  await recordPayment(page, 'FULL', 'BANK_TRANSFER', 'In full');
+  const paid = (await db().payment.findMany({ where: { jobCardId: id }, select: { amount: true } })).reduce((t, p) => t + Number(p.amount), 0);
+  const refund = Math.round(paid * 20) / 100; // 20% back to the customer
+  const md = await db().user.findUniqueOrThrow({ where: { email: SOLO_OWNER.email }, select: { id: true } });
+  await db().refund.create({ data: { referenceNumber: `RF-S5Q-${Date.now()}`, jobCardId: id, amount: refund, method: 'BANK_TRANSFER', paidToName: CUSTOMER.name, reason: 'Overcharged for pads', recordedById: md.id } });
+  expect(await db().invoice.count({ where: { jobCardId: id } }), 'no invoice yet').toBe(0);
+  // The job card: not "paid in full"; it shows what came back and asks for the balance.
+  await open(page, url);
+  await expect(page.getByText('Paid in full — nothing further to record.')).toHaveCount(0);
+  await expect(page.getByTestId('paid-less-refunds')).toBeVisible();
+  await expect(jcForm(page, 'Record payment')).toBeVisible();
+  // Released at 80% paid (the rule met): the balance leaves on an invoice with a due date, so it reaches Owed and the reminders.
+  await as(page, SOLO_OWNER);
+  await open(page, `${url}/release`);
+  const form = page.getByTestId('release-form');
+  await form.getByLabel('Name of the person collecting the vehicle').fill('Ada Customer');
+  await form.getByRole('button', { name: 'Release the vehicle' }).click();
+  await waitOutcome(page, /status=released/);
+  const rel = await db().jobCardRelease.findUniqueOrThrow({ where: { jobCardId: id } });
+  expect(rel.paymentRule).toBe('MIN_PAID');
+  expect(Number(rel.owedAtRelease)).toBeCloseTo(refund, 2);
+  const inv = await db().invoice.findUniqueOrThrow({ where: { jobCardId: id }, select: { invoiceNumber: true, dueDate: true } });
+  expect(inv.dueDate, 'the invoice has a due date').toBeTruthy();
+  await open(page, `/workshop/owed?view=invoice&q=${encodeURIComponent(inv.invoiceNumber)}`);
+  const row = page.locator(`[data-testid="owed-invoice"][data-invoice="${inv.invoiceNumber}"]`);
+  await expect(row.getByTestId('owed-balance')).toHaveText(`₦${refund.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  await expect(row.getByTestId('owed-late')).not.toHaveText('Pay before collection');
 });
 
 test('fleet credit (the MD only): payment days by one tap or any number, and a credit limit, on the fleet page; every change in the history', async ({ page }) => {
@@ -369,8 +436,17 @@ test('Owed and overdue: the MD only; by company and by invoice; a reminder by em
   await expect(card.getByTestId('owed-late')).toHaveText('4 days overdue');
   await expect(card.getByTestId('owed-no-reminders')).toBeVisible();
 
+  const emailPress = page.waitForRequest((q) => q.method() === 'POST' && Boolean(q.headers()['next-action']), { timeout: 60_000 });
   await card.getByRole('button', { name: 'Email reminder' }).click();
+  // The same post twice more at the same moment (a double tap, a resend): still one email.
+  const pressed = await emailPress;
+  const again = () => page.request.post(page.url(), {
+    headers: { 'next-action': pressed.headers()['next-action']!, 'content-type': pressed.headers()['content-type'] ?? 'text/plain;charset=UTF-8', accept: 'text/x-component' },
+    data: pressed.postDataBuffer() ?? undefined, maxRedirects: 0, timeout: 60_000,
+  });
+  await Promise.all([again(), again()]);
   await expect(card.getByTestId('reminder-email-result')).toContainText(`Reminder emailed to ${FLEET.email}`);
+  expect(await db().invoiceReminder.count({ where: { invoiceId: F.invoiceId, channel: 'EMAIL' } }), 'one email for three identical posts').toBe(1);
   const mail = await latestMail(request, FLEET.email, /Payment reminder: invoice .*4 days overdue/, { since });
   expect(mail.html).toContain('0123456789');
   await card.getByRole('button', { name: 'Remind on WhatsApp' }).click();
@@ -612,6 +688,34 @@ test('the MD’s credit-terms save, replayed by every other role, is refused on 
   await replay();
   expect((await db().customerCompany.findUniqueOrThrow({ where: { customerId: F.customerId } })).paymentTermsDays).toBe(31);
   expect(await history()).toBe(before.history + 1);
+
+  // Even the MD's save takes whole days from 1 to 31, in digits, and a limit above ₦0; anything else is refused
+  // in plain words and changes nothing (the form's own checks are passed by in a replay).
+  const field = (name: string, to: string) => {
+    const text = SAVE.body.toString('latin1');
+    const re = new RegExp(`(name="(?:\\d+_)?${name}"\\r?\\n\\r?\\n)[^\\r\\n]*`);
+    expect(re.test(text), `${name} in the captured save`).toBe(true);
+    return Buffer.from(text.replace(re, `$1${to}`), 'latin1');
+  };
+  const saved = { history: await history(), terms: await db().customerCompany.findUniqueOrThrow({ where: { customerId: F.customerId }, select: { paymentTermsDays: true, creditLimit: true } }) };
+  for (const [name, to, words] of [
+    ['paymentTermsDays', '1e2', 'whole number from 1 to 31'], ['paymentTermsDays', '32', 'whole number from 1 to 31'], ['paymentTermsDays', '0', 'whole number from 1 to 31'],
+    ['paymentTermsDays', '0x1F', 'whole number from 1 to 31'], ['creditLimit', '0', 'A credit limit of ₦0 gives no credit'], ['creditLimit', '5e5', 'in naira, in digits'],
+  ] as const) {
+    const res = await page.request.post(`/fleet/${F.customerId}`, {
+      headers: { 'next-action': SAVE.action, 'content-type': SAVE.contentType, accept: 'text/x-component' },
+      data: field(name, to), maxRedirects: 0, timeout: 60_000,
+    });
+    const back = decodeURIComponent(res.headers()['x-action-redirect'] ?? res.headers()['location'] ?? '');
+    expect(back, `${name}=${to}: refused in plain words`).toContain(words);
+    expect(await db().customerCompany.findUniqueOrThrow({ where: { customerId: F.customerId }, select: { paymentTermsDays: true, creditLimit: true } }), `${name}=${to}: unchanged`).toEqual(saved.terms);
+    expect(await history(), `${name}=${to}: no history row`).toBe(saved.history);
+  }
+  // A row set before the 31-day rule stays as it is, and shows as it is.
+  await db().customerCompany.update({ where: { customerId: F.customerId }, data: { paymentTermsDays: 45 } });
+  await open(page, `/fleet/${F.customerId}`);
+  await expect(page.getByTestId('fleet-terms-days')).toHaveText('45 days');
+  await db().customerCompany.update({ where: { customerId: F.customerId }, data: { paymentTermsDays: 31 } });
 });
 
 test('an edit never takes a company’s credit terms away: clearing its company name or making it an individual is refused, on screen and replayed; once the MD removes the terms, the edit works', async ({ page }) => {
@@ -673,9 +777,8 @@ test('an edit never takes a company’s credit terms away: clearing its company 
   await as(page, SOLO_OWNER);
   await open(page, `/fleet/${F.customerId}`);
   await page.getByText('Change payment days or credit limit').click();
-  await page.getByTestId('terms-days').fill('0');
-  await page.getByTestId('terms-limit').fill('');
-  await page.getByTestId('credit-terms-form').getByRole('button', { name: 'Save credit terms' }).click();
+  // Removing credit is its own button, not a 0 typed in the days.
+  await page.getByTestId('credit-terms-remove').getByRole('button', { name: 'Remove credit' }).click();
   await waitOutcome(page, /status=credit_removed/);
   await expect(page.getByTestId('fleet-terms-days')).toHaveText('Not on credit');
   expect(await history()).toBe(h0 + 1);

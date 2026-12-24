@@ -293,13 +293,23 @@ client company with its vehicles in one view.
 
 - **Release.** An individual customer's vehicle is released once at least
   80% of the invoice (after approved credit notes) is paid; the percentage is
-  a setting on *Organisation* (`releaseMinPaidPercent`, 80 by default). With
-  less, only the MD can release, giving a reason: the release records
-  `MD_OVERRIDE` and the reason, and `job_card.release_payment_override` goes
-  into the history. The balance stays owed on the invoice, due at once.
+  a setting on *Organisation* (`releaseMinPaidPercent`, 80 by default). Only
+  the MD changes it (`finance.release_rule.set`, owner-only like the credit
+  terms): everyone else, the Organisation Administrator included, sees it as
+  text, and the server refuses a change from them. With less paid, only the
+  MD can release, giving a reason (invisible characters alone count as no
+  reason): the release records `MD_OVERRIDE` and the reason, and
+  `job_card.release_payment_override` goes into the history. Who, when, the
+  amount paid, the amount owed and the reason show in the job card's history
+  and on the release record, to those who may see money (the entry is hidden
+  from anyone who may not). The over-limit release shows the same way. The
+  balance stays owed on an invoice with a due date, due at once. "Paid" is
+  always payments less refunds (`paidNet`), so a refund is owed again.
 - **Fleet credit (the MD only).** A client company's payment days (one tap
-  for 1, 2, 3, 7, 12, 14, 30 or 31 days, or any number typed) and credit
-  limit are set, changed or removed by the MD alone, on its fleet page or its
+  for 1, 2, 3, 7, 12, 14, 30 or 31 days, or any whole number from 1 to 31
+  typed in digits; rows set earlier with more days stay and show as they are),
+  a credit limit above ₦0, and "Remove credit" as its own button. These
+  are set, changed or removed by the MD alone, on its fleet page or its
   customer page (`finance.credit_terms.set`). It is an owner-only permission:
   no other role holds it, it cannot be added to a role on the Roles page, and
   the server refuses everyone else, Accounts, the Administrator and the

@@ -131,6 +131,18 @@ export function depositOf(total: number, fraction: number): number {
 }
 
 /** Has `paid` covered `total`? Compared in whole kobo. */
+/**
+ * What has been paid on a Job Card (or a Vehicle Service): its payments less
+ * its refunds, never below ₦0, to the kobo. The one rule behind every "paid"
+ * figure (the Job Card, the payment check, the close, the release, the
+ * invoice, the receipts and the client portal), so a refund always shows as
+ * money that is owed again.
+ */
+export function paidNet(payments: readonly { amount: unknown }[], refunds: readonly { amount: unknown }[] = []): number {
+  const sum = (rows: readonly { amount: unknown }[]) => rows.reduce((s, r) => s + Math.max(0, toKobo(r.amount)), 0);
+  return naira(Math.max(0, sum(payments) - sum(refunds)));
+}
+
 export function paidInFull(paid: number, total: number): boolean {
   return toKobo(paid) >= toKobo(total);
 }

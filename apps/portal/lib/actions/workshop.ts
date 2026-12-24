@@ -53,7 +53,7 @@ import { findReworkOriginal, mdPeopleOf, type ReworkOriginal } from '@/lib/works
 import { creditStanding } from '@/lib/credit';
 import { CLEARED_CUSTOMER_ANSWER, issueApprovalLink, revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
 import { approvalLinkUrl } from '@ejo/utils/approval-link';
-import { lineQuantity, wholeQuantity } from '@ejo/utils/billing';
+import { lineQuantity, paidNet, wholeQuantity } from '@ejo/utils/billing';
 import { moduleIsOn } from '@/lib/modules';
 import { cleanEntry, diffLines, entryTotals, lineTotal, placementChanges, EstimateEntryError, ENTRY_TYPE_LABEL, type EntryType, type SavedLine } from '@/lib/estimate-entry';
 import { estimateLineOrder, pastLineSuggestions, MAX_SUGGESTIONS, type LineSuggestion } from '@/lib/estimate-sections';
@@ -1406,7 +1406,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
   ) {
     // Stage 4: approved credit notes lower what is owed.
     const totalEstimate = Math.max(0, Math.round((jobCardTotals(jobCard.estimate, billingOf(jobCard)).total - (await creditedOnJobCard(id))) * 100) / 100);
-    const totalPaid = jobCard.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
+    const totalPaid = paidNet(jobCard.payments, jobCard.refunds);
     if (!paidInFull(totalPaid, totalEstimate)) {
       await leaveOnCredit(id, balanceDue(totalEstimate, totalPaid), user.id, {
         // Always checked (Stage 5): over the limit only after the MD's own tick at release (CREDIT_OVER_LIMIT), never because a Manager closed it.
@@ -3822,6 +3822,7 @@ async function recordPaymentNow(
       estimate: { select: ESTIMATE_TOTALS_SELECT },
       ...JOB_CARD_BILLING_SELECT,
       payments: { select: { amount: true } },
+      refunds: { select: { amount: true } },
       invoice: { select: { id: true } },
     },
   });
@@ -3869,7 +3870,8 @@ async function recordPaymentNow(
   // Stage 4: approved credit notes lower what is owed on the invoice.
   const credited = await creditedOnJobCard(jobCardId);
   const total = Math.max(0, Math.round((jobCardTotals(jobCard.estimate, billingOf(jobCard)).total - credited) * 100) / 100);
-  const alreadyPaid = jobCard.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount ?? 0), 0);
+  // Payments less refunds (paidNet): a refund is money the customer owes again.
+  const alreadyPaid = paidNet(jobCard.payments, jobCard.refunds);
   const formatNaira = (value: number) => `₦${value.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   if (total > 0 && paidInFull(alreadyPaid, total)) {
@@ -3898,13 +3900,13 @@ async function recordPaymentNow(
     if (idempotencyKey && (await tx.payment.findUnique({ where: { idempotencyKey }, select: { id: true } }))) return null;
     const now = await tx.jobCard.findUnique({
       where: { id: jobCardId },
-      select: { status: true, workStartedAt: true, customer: { select: { customerType: true } }, estimate: { select: { ...ESTIMATE_TOTALS_SELECT, id: true, customerApprovedAt: true } }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true } }, invoice: { select: { id: true } } },
+      select: { status: true, workStartedAt: true, customer: { select: { customerType: true } }, estimate: { select: { ...ESTIMATE_TOTALS_SELECT, id: true, customerApprovedAt: true } }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true } }, refunds: { select: { amount: true } }, invoice: { select: { id: true } } },
     });
     if (!now || !payable(now.status, Boolean(now.invoice))) {
       throw new WorkshopActionError('This Job Card changed while you were recording the payment — refresh the page.');
     }
     const totalNow = Math.max(0, Math.round((jobCardTotals(now.estimate, billingOf(now)).total - credited) * 100) / 100);
-    const paidNow = now.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount ?? 0), 0);
+    const paidNow = paidNet(now.payments, now.refunds);
     if (exceedsBalance(paidNow, roundedAmount, totalNow)) {
       const remaining = balanceDue(totalNow, paidNow);
       throw new WorkshopActionError(
@@ -4548,6 +4550,7 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
       estimate: { select: ESTIMATE_TOTALS_SELECT },
       ...JOB_CARD_BILLING_SELECT,
       payments: { select: { amount: true } },
+      refunds: { select: { amount: true } },
     },
   });
   if (!jobCard) {
@@ -4569,7 +4572,7 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
   // the credit limit (over it, only the MD decides, at the release).
   // Stage 4: approved credit notes lower what is owed.
   const totalEstimate = Math.max(0, Math.round((jobCardTotals(jobCard.estimate, billingOf(jobCard)).total - (await creditedOnJobCard(jobCardId))) * 100) / 100);
-  const totalPaid = jobCard.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
+  const totalPaid = paidNet(jobCard.payments, jobCard.refunds);
   if (!paidInFull(totalPaid, totalEstimate)) {
     await leaveOnCredit(jobCardId, balanceDue(totalEstimate, totalPaid), user.id, {
       checkLimit: false,
@@ -4685,10 +4688,10 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
   if (overCreditLimit && !(await allows('finance.credit_terms.set'))) {
     throw new WorkshopActionError('Only the MD can let a job go over the credit limit.');
   }
-  const money = await prisma.jobCard.findUnique({ where: { id: request.jobCardId }, select: { estimate: { select: ESTIMATE_TOTALS_SELECT }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true } } } });
+  const money = await prisma.jobCard.findUnique({ where: { id: request.jobCardId }, select: { estimate: { select: ESTIMATE_TOTALS_SELECT }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } });
   // Stage 4: approved credit notes lower what is owed.
   const owedTotal = money ? Math.max(0, Math.round((jobCardTotals(money.estimate, billingOf(money)).total - (await creditedOnJobCard(request.jobCardId))) * 100) / 100) : 0;
-  const owedPaid = (money?.payments ?? []).reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
+  const owedPaid = paidNet(money?.payments ?? [], money?.refunds ?? []);
   const credit = paidInFull(owedPaid, owedTotal)
     ? null
     : await leaveOnCredit(request.jobCardId, balanceDue(owedTotal, owedPaid), user.id, {
