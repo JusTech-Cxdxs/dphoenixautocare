@@ -1,4 +1,4 @@
-import { paidNet } from '@ejo/utils/billing';
+import { invoiceFigures, paidNet } from '@ejo/utils/billing';
 import type { ReactNode } from 'react';
 import { DocumentHeader, SignatureBlock, DocumentFooter } from '@/components/print/DocumentHeader';
 import { DocumentTermsBlock } from '@/components/print/DocumentTerms';
@@ -210,6 +210,7 @@ export function EstimatePrintDocument({
   paymentReference,
   billing,
   refunded = 0,
+  credited = 0,
   proforma = false,
   terms = null,
 }: {
@@ -244,6 +245,8 @@ export function EstimatePrintDocument({
   billing?: EstimatePrintBilling;
   /** What has been refunded on the job: the paid figure is payments less refunds (a refund is owed again). */
   refunded?: number;
+  /** The job's approved credit notes: they lower what is owed, as on the invoice (never below nothing). */
+  credited?: number;
   /** Stage 4: the fleet customer's proforma invoice, from the approved estimate (customer copy only). */
   proforma?: boolean;
   /** Phase 3: the Terms of the version the estimate was issued with (none: nothing prints). */
@@ -255,7 +258,8 @@ export function EstimatePrintDocument({
   const minimumDeposit = Math.round(total * minimumDepositFraction * 100) / 100;
   // Paid: payments less refunds (the one rule, @ejo/utils/billing paidNet), so the balance asks for a refunded amount again.
   const totalPaid = paidNet(payments, refunded > 0 ? [{ amount: refunded }] : []);
-  const balance = Math.max(0, Math.round((total - totalPaid) * 100) / 100);
+  // The one balance rule (as Owed and the invoice): the total, less approved credit notes, less paid net of refunds.
+  const balance = invoiceFigures({ total, creditNotes: credited > 0 ? [{ amount: credited }] : [], payments: [{ amount: totalPaid }] }).balance;
 
   // Customer subtotals as in the email and PDF: Labour, Sundry, and
   // "Parts & Services" for everything else.
@@ -421,6 +425,12 @@ export function EstimatePrintDocument({
           </tr>
           {isOrgCopy ? (
             <>
+              {credited > 0 ? (
+                <tr>
+                  <td style={{ padding: '3px 0', color: '#475569' }}>Credit notes</td>
+                  <td style={{ padding: '3px 0', textAlign: 'right' }} data-testid="estimate-print-credited">{formatNaira(Math.min(credited, total))}</td>
+                </tr>
+              ) : null}
               {refunded > 0 ? (
                 <tr>
                   <td style={{ padding: '3px 0', color: '#475569' }}>Refunded</td>

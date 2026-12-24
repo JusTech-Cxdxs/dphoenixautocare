@@ -9,8 +9,8 @@ import { db, freshVehicle } from './db';
  * less its approved credit notes never above it, less payments less
  * refunds), side by side for one company with a credit note, a refund, a
  * part payment and an overpaid job: Owed, the fleet page, the dashboard and
- * Analytics, the Invoices export (its state too), the Job Card and the
- * printed invoice all read the same ₦30,000.
+ * Analytics, the Invoices export (its state too), the Job Card, the
+ * printed invoice and the printed estimate all read the same ₦30,000.
  *
  *   A  ₦40,000, a ₦15,000 credit note, ₦5,000 paid        → ₦20,000 owed
  *   B  ₦30,000, paid in full, ₦10,000 refunded             → ₦10,000 owed
@@ -117,8 +117,10 @@ test('Owed, the fleet page, the dashboard, Analytics, the export, the Job Card a
   await page.getByRole('button', { name: /^Export invoices/ }).click();
   const download = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: /^CSV(?!,)/ }).click();
-  const csv = readFileSync((await (await download).path())!, 'utf8').replace(/^\uFEFF/, '').split('\r\n').filter(Boolean);
+  // The file opens with "# …" lines about the export, then the header row; every cell is quoted.
+  const csv = readFileSync((await (await download).path())!, 'utf8').replace(/^\uFEFF/, '').split('\r\n').filter(Boolean).filter((l) => !l.startsWith('"#'));
   const header = csv[0]!.split('","').map((h) => h.replace(/"/g, ''));
+  expect(header, 'the Invoices export header').toContain('Balance');
   const col = (name: string) => header.indexOf(name);
   for (const [i, c] of CASES.entries()) {
     const line = csv.find((l) => l.includes(S.jobs[i]!.invoiceNumber));
@@ -128,8 +130,12 @@ test('Owed, the fleet page, the dashboard, Analytics, the export, the Job Card a
     expect(cells[col('Status')], `export state: ${c.tag}`).toBe(c.owed > 0 ? 'Owing' : 'Paid'); // due today: owing, not yet overdue
   }
 
-  // The Job Card and its printed invoice.
+  // The Job Card, its printed invoice and its printed estimate.
+  const row = (label: string) => page.locator('tr').filter({ has: page.locator('td', { hasText: new RegExp(`^${label}$`) }) }).locator('td').last();
   for (const [i, c] of CASES.entries()) {
+    await open(page, `/print/job-cards/${S.jobs[i]!.id}/estimate`);
+    await expect(row('Balance Remaining'), `estimate print: ${c.tag}`).toHaveText(naira(c.owed));
+    if (c.credit) await expect(page.getByTestId('estimate-print-credited'), `estimate print credit note: ${c.tag}`).toHaveText(naira(c.credit));
     await open(page, `/print/invoices/${S.jobs[i]!.invoiceId}`);
     await expect(page.locator('body'), `print: ${c.tag}`).toContainText(c.owed > 0 ? `Balance due ${naira(c.owed)}` : 'PAID');
     await open(page, `/workshop/job-cards/${S.jobs[i]!.id}`);

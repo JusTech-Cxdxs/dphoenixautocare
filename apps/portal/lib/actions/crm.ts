@@ -629,7 +629,7 @@ export async function creditTermsHistory(customerId: string, take = 20): Promise
 function keepsCreditTerms(t: { paymentTermsDays: number | null; creditLimit: unknown }): boolean {
   return t.paymentTermsDays !== null || (t.creditLimit !== null && t.creditLimit !== undefined);
 }
-const KEEPS_CREDIT_TERMS = 'This company is on credit, so it stays a company with its company name. The MD removes its credit first (on its fleet or customer page); then it can be changed.';
+const KEEPS_CREDIT_TERMS = 'This company has credit terms, so it stays a company with its company name. The MD removes the credit terms first (on its fleet or customer page); then it can be changed.';
 
 /** Edit a customer's details. Email stays unique across the platform; the
  * sign-in account is keyed by the customer id, so changing the email needs

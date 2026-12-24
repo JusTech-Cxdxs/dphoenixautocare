@@ -158,7 +158,8 @@ async function whoPays(page: Page, job: Job, description: string, billTo: 'Custo
   await open(page, job.url);
   const details = page.locator('details#who-pays');
   if (await details.count()) await details.locator('summary').click();
-  const row = page.locator('li').filter({ hasText: description }).filter({ has: page.getByLabel('Who pays') });
+  // The line's own row (not a list around it): an li with this line's Who pays and no row inside it.
+  const row = page.locator('li').filter({ hasText: description }).filter({ has: page.getByLabel('Who pays') }).filter({ hasNot: page.locator('li') });
   await row.getByLabel('Who pays').selectOption({ label: billTo });
   await row.getByLabel('Reason').fill(note);
   const press = capture ? page.waitForRequest((q) => q.method() === 'POST' && Boolean(q.headers()['next-action']), { timeout: 60_000 }) : null;

@@ -11,6 +11,7 @@ import { getJobCard, getJobCardEstimate, getJobCardPayments, getJobCardAuditTrai
 import { getOrganisation } from '@/lib/actions/organisation';
 import { termsOfEstimate } from '@/lib/document-terms';
 import { getJobCardInvoice } from '@/lib/actions/invoices';
+import { creditedOnJobCard } from '@/lib/invoices';
 import { EstimatePrintDocument, isEstimateAuditAction } from '@/components/print/EstimatePrintDocument';
 import { bankDetailsFor } from '@/lib/workshop-core';
 import { billingOf, depositFractionFor, jobCardTotals } from '@/lib/estimate-billing';
@@ -119,6 +120,7 @@ export default async function PrintJobCardEstimatePage({
       typeOrder={TYPE_ORDER}
       typeLabels={TYPE_LABEL}
       refunded={refunded}
+      credited={await creditedOnJobCard(id)}
       payments={payments.map((p: (typeof payments)[number]) => ({
         id: p.id,
         recordedAt: new Date(p.recordedAt),

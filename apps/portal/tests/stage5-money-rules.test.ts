@@ -892,6 +892,9 @@ test('Owed, the fleet page, the dashboard and Analytics, the CRM customer, the e
   assert.match(exp, /const f = invoiceFigures\(\{ total: r\.total, creditNotes: r\.creditNotes, payments: r\.jobCard\.payments, refunds: r\.jobCard\.refunds \}\);/);
   assert.match(exp, /creditNotes: \{ where: \{ status: 'APPROVED' \}, select: \{ amount: true \} \},/);
   assert.match(exp, /\{ header: 'Due date', type: 'date', width: 12, get: \(r\) => r\.dueDate \}/, 'the Lagos day');
+  // The printed estimate (the organisation's copy) too: credit notes, then paid less refunds.
+  assert.match(read('components/print/EstimatePrintDocument.tsx'), /const balance = invoiceFigures\(\{ total, creditNotes: credited > 0 \? \[\{ amount: credited \}\] : \[\], payments: \[\{ amount: totalPaid \}\] \}\)\.balance;/);
+  assert.match(read('app/print/job-cards/[id]/estimate/page.tsx'), /credited=\{await creditedOnJobCard\(id\)\}/);
 });
 
 // ── The MD's release with less paid, or over a credit limit, reaches no one without the money right ──
