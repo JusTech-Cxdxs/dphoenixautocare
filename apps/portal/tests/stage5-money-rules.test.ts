@@ -13,6 +13,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
+import { jobFlowSteps } from '../lib/job-flow';
 import { SNAPSHOT_ORDER, customerEligibility } from '../lib/recycle-bin/rules';
 import { join } from 'node:path';
 import {
@@ -195,7 +196,7 @@ test('the reminder email and its WhatsApp text: when, how much, how to pay', () 
 test('every reminder is logged on the invoice; the daily run sends each stage once', () => {
   const lib = read('lib/receivables.ts');
   const email = body(lib, 'emailPaymentReminder');
-  assert.match(email, /prisma\.invoiceReminder\.create\(/, 'logged before sending');
+  assert.match(email, /tx\.invoiceReminder\.create\(/, 'logged before sending');
   assert.match(email, /autoKey: opts\.auto \? `\$\{invoiceId\}:\$\{opts\.stage\}` : null/, 'one automatic email per stage');
   assert.match(email, /code === 'P2002'/);
   assert.match(email, /invoiceReminder\.delete\(\{ where: \{ id: logId \} \}\)/, 'a failed send is tried again next day');
@@ -233,10 +234,10 @@ test('Owed and overdue is the MD’s alone, on the page, in the actions and in t
   for (const bit of ['By company', 'By invoice', 'Overdue only', 'Reminders sent', '<ReminderButtons']) assert.ok(page.includes(bit), bit);
 });
 
-test('fleet credit: any number of days, a limit, easy to set on the fleet page; credit notes counted in what is owed', () => {
+test('fleet credit: any number of days up to 31, a limit, easy to set on the fleet page; credit notes counted in what is owed', () => {
   const form = read('components/crm/CreditTermsForm.tsx');
   assert.ok(form.includes('QUICK_TERMS_DAYS = [1, 2, 3, 7, 12, 14, 30, 31]'));
-  assert.ok(form.includes('max="365"'));
+  assert.ok(form.includes('maxLength={2}'));
   assert.ok(read('app/(app)/fleet/[id]/page.tsx').includes('returnTo="fleet"'));
   assert.match(read('lib/actions/crm-form-handlers.ts'), /str\(f, 'returnTo'\) === 'fleet' \? `\/fleet\/\$\{encodeURIComponent\(id\)\}` : page\(id\)/, 'back to a fixed page only');
   // The one invoice reading (lib/receipt-money) takes approved credit notes off.
@@ -386,7 +387,7 @@ test('the daily reminder run works with nobody signed in, and a reminder that fa
   // The run: today's stage, an address, not yet emailed at that stage; the rest are counted, not sent.
   const run = body(lib, 'sendDuePaymentReminders');
   assert.match(run, /rows\.filter\(\(r\) => r\.stage && r\.remindersOn && reminderEmailable\(r\.email\) && !r\.reminders\.some/);
-  assert.match(run, /for \(const r of due\.slice\(0, 200\)\)/);
+  assert.match(run, /const batch = due\.slice\(done, done \+ REMINDER_BATCH\);/);
   assert.match(run, /sentById: null, auto: true/);
   // The cron route does no sign-in.
   const cron = read('app/api/cron/pricing-alerts/route.ts');
@@ -592,4 +593,180 @@ test('no terms, or days with no limit (rows from before), means no credit: pay i
   assert.equal(withinCreditLimit(1, null), false, 'no limit never fits');
   const notOnCredit = releasePayment({ ...company, total: 100_000, paid: 99_000, onCredit: false, withinLimit: true });
   assert.equal(notOnCredit.met, false);
+});
+
+// ── A free rework started without the customer's approval stays free ──
+
+test('a free rework started without approval is never charged: decideRework refuses Charged under the job card and estimate locks', () => {
+  const rw = read('lib/actions/rework.ts');
+  const decide = body(rw, 'decideRework');
+  const tx = decide.slice(decide.indexOf('await prisma.$transaction('));
+  assert.match(tx, /await lockExisting\(tx, 'jobCard', \[j\.id\][^)]*\);\s*const \[est\] = await tx\.\$queryRaw<[^>]+>`SELECT "customerApprovedVia" FROM "estimates" WHERE "jobCardId" = \$\{j\.id\} FOR UPDATE`;/);
+  assert.match(tx, /if \(charge === 'CHARGED' && est\?\.customerApprovedVia === FREE_REWORK_VIA\) throw new ReworkError\(STARTED_FREE_STAYS_FREE\);/);
+  assert.ok(tx.indexOf('STARTED_FREE_STAYS_FREE') < tx.indexOf('tx.jobCard.updateMany('), 'refused before anything is written');
+  // startFreeRework takes the job card lock first too, so the two queue.
+  assert.match(body(rw, 'startFreeRework'), /await prisma\.\$transaction\(async \(tx\) => \{\s*await lockExisting\(tx, 'jobCard', \[j\.id\]/);
+  assert.match(rw, /mayCharge: j\.estimate\?\.customerApprovedVia !== FREE_REWORK_VIA/);
+  const panel = read('components/workshop/ReworkPanel.tsx');
+  assert.match(panel, /\{v\.mayDecide && v\.mayCharge \? \(/, 'no Charged choice once the free work started');
+  assert.match(panel, /so this rework stays free and cannot be charged\. Open a new job card for work the customer should pay for\./);
+});
+
+test('where money leaves: no invoice charges anything while the only approval is a free rework’s start', () => {
+  const inv = body(read('lib/invoices.ts'), 'ensureInvoice');
+  assert.match(inv, /customerApprovedVia: true/);
+  assert.match(inv, /if \(jc\.estimate\.customerApprovedVia === FREE_REWORK_VIA && toKobo\(t\.total\) > 0\) throw new Error\(NO_CHARGE_WITHOUT_APPROVAL\);/);
+  assert.ok(inv.indexOf('NO_CHARGE_WITHOUT_APPROVAL') < inv.indexOf('tx.invoice.create('), 'checked before the invoice is made');
+  // The related ways in: a line set back to the customer, and extra work by revision.
+  const bill = body(read('lib/actions/estimate-billing.ts'), 'setEstimateLineBillTo');
+  assert.match(bill, /if \(billTo === 'CUSTOMER'\) \{[\s\S]{0,300}customerApprovedVia === FREE_REWORK_VIA\) throw new BillingError/);
+  assert.match(body(read('lib/actions/estimate-revisions.ts'), 'startEstimateRevision'), /if \(j\.estimate\.customerApprovedVia === FREE_REWORK_VIA\) throw new RevisionError/);
+  // Never "the customer approved".
+  const flow = jobFlowSteps({
+    status: 'IN_PROGRESS', createdAt: new Date(), inspectedAt: null, inspectionSkippedReason: null, inspectedByName: null, needsSignOff: false, supervisorSignedAt: null, supervisorName: null,
+    technicianSignedAt: null, technicianName: null, workStartedAt: new Date(), readyForCollectionAt: null, checkedOutAt: null, closedAt: null, collectedByName: null,
+    estimate: { status: 'MANAGER_APPROVED', managerApprovedAt: new Date(), customerNotifiedAt: null, customerApprovedAt: new Date(), customerApprovedVia: 'FREE_REWORK' },
+  } as unknown as Parameters<typeof jobFlowSteps>[0]);
+  const approved = flow.find((x) => x.key === 'approved')!;
+  assert.equal(approved.detail, 'Not needed: a free rework (nothing is charged)');
+  assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /estimate\.customerApprovedAt && estimate\.customerApprovedVia === 'FREE_REWORK' \? \(/);
+  // Money taken before the change to free stays visible as money to refund or credit.
+  assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /OVERPAID: 'Paid more than owed — refund or credit due'/);
+});
+
+// ── What is owed covers every unpaid invoice: no cap before the paid ones are dropped ──
+
+test('the database picks the unpaid invoices before any limit, with the same sum as invoiceMoney, in whole kobo', () => {
+  const sql = read('lib/unpaid-invoices.ts');
+  // Each amount in whole kobo, never below 0 (toKobo then Math.max(0, …)).
+  assert.match(sql, /const kobo = \(col: Prisma\.Sql\) => Prisma\.sql`GREATEST\(ROUND\(\$\{col\} \* 100\), 0\)`;/);
+  // total − min(total, approved credit notes) − max(0, payments − refunds), as owedFigures.
+  assert.match(sql, /- LEAST\(\$\{kobo\(Prisma\.sql`i\."total"`\)\}, COALESCE\(\(SELECT SUM\(\$\{kobo\(Prisma\.sql`c\."amount"`\)\}\) FROM "credit_notes" c WHERE c\."invoiceId" = i\."id" AND c\."status" = 'APPROVED'\), 0\)\)/);
+  assert.match(sql, /- GREATEST\(\s*COALESCE\(\(SELECT SUM\([^`]*`p\."amount"`\)\}\) FROM "payments" p WHERE p\."jobCardId" = i\."jobCardId"\), 0\)\s*- COALESCE\(\(SELECT SUM\([^`]*`r\."amount"`\)\}\) FROM "refunds" r WHERE r\."jobCardId" = i\."jobCardId"\), 0\),\s*0\)/);
+  assert.match(sql, /WHERE \$\{scopeSql\(scope\)\} AND \$\{BALANCE_KOBO_SQL\} > 0`/);
+  assert.match(sql, /j\."status" <> 'CANCELLED'/);
+  assert.doesNotMatch(sql, /LIMIT|take:/, 'no cap on the unpaid invoices');
+  // No stored "paid" column that could drift from the payments.
+  assert.doesNotMatch(read('../../packages/database/prisma/schema.prisma').match(/model Invoice \{[\s\S]*?\n\}/)![0], /paidTotal|isPaid|paidAt\b|balance\s+Decimal/);
+});
+
+test('Owed, the credit limit and the reminder run read every unpaid invoice; the run works through all in batches', () => {
+  const rec = read('lib/receivables.ts');
+  const list = body(rec, 'receivables');
+  assert.match(list, /const unpaid = await unpaidInvoiceBalances\(unpaidScope\(where, dueBy\)\);/);
+  assert.match(list, /\{ id: \{ in: \[\.\.\.unpaid\.keys\(\)\] \} \}/);
+  assert.doesNotMatch(list, /take:/, 'no cap on the rows');
+  // Each row read with invoiceMoney, the same rule the database picked it by.
+  assert.match(rec, /const \{ credited, paidToDate: paid, balance \} = invoiceMoney\(r\);/);
+  const owed = body(read('lib/credit.ts'), 'owedOnInvoices');
+  assert.match(owed, /await unpaidInvoiceBalances\(\{ customerId \}\)/);
+  assert.doesNotMatch(owed, /take:/, 'no cap on a customer’s invoices');
+  const run = body(rec, 'sendDuePaymentReminders');
+  assert.doesNotMatch(run, /slice\(0, 200\)/, 'no 200 cap');
+  assert.match(run, /while \(done < due\.length\) \{\s*if \(Date\.now\(\) - started > budgetMs\) break;/);
+  assert.match(run, /if \(left > 0\) logFailure\('Payment reminders stopped for time; the rest go on the next run'/);
+  assert.match(run, /return \{ checked: rows\.length, sent, skipped, failed, left \};/);
+  // Once per stage, still: the unique autoKey on each automatic email.
+  assert.match(rec, /autoKey: opts\.auto \? `\$\{invoiceId\}:\$\{opts\.stage\}` : null/);
+  // The stage reached stays reached until the next one: a missed day is sent on the next run.
+  assert.equal(reminderStage(new Date('2026-03-10T09:00:00Z'), new Date('2026-03-11T09:00:00Z')), 'DUE');
+  assert.equal(reminderStage(new Date('2026-03-10T09:00:00Z'), new Date('2026-03-15T09:00:00Z')), 'AFTER_3');
+  // The Owed page shows the exact figures it counted (the browser test reads them).
+  assert.match(read('app/(app)/workshop/owed/page.tsx'), /data-owed=\{t\.owed\} data-overdue=\{t\.overdue\} data-invoices=\{t\.invoices\}/);
+});
+
+// ── The tester's findings on 87bf66c ──
+
+test('M1: the MD’s release with less paid, and over the limit, are in the job’s history and on the release record; money-only', async () => {
+  const page = read('app/(app)/workshop/job-cards/[id]/page.tsx');
+  const labels = read('lib/activity-labels.ts'); // Stage 6 shares the trail's words with the news bar
+  assert.match(labels, /'job_card\.release_payment_override': 'Released with less paid than the rule asks \(the MD\)'/);
+  assert.match(labels, /'job_card\.release_over_credit_limit': 'Released over the company’s credit limit \(the MD\)'/);
+  assert.match(page, /case 'job_card\.release_payment_override':[\s\S]{0,400}`Paid \$\{formatNaira\(meta\.paid\)\}`[\s\S]{0,200}`owed \$\{formatNaira\(meta\.owed\)\}`[\s\S]{0,300}Reason: \$\{meta\.reason\}/);
+  const rel = read('app/(app)/workshop/job-cards/[id]/release/page.tsx');
+  assert.match(rel, /data-testid="release-record-money"/);
+  assert.match(read('lib/actions/release.ts'), /paidAtRelease: rel\.paidAtRelease == null \? null : Number\(rel\.paidAtRelease\), owedAtRelease: rel\.owedAtRelease == null \? null : Number\(rel\.owedAtRelease\), overrideReason: rel\.overrideReason/);
+  // Someone who may not see money never gets the entries; the figures leave every other entry.
+  const { historyWithoutMoney } = await import('../lib/authz/redact');
+  const out = historyWithoutMoney([
+    { action: 'job_card.release_payment_override', metadata: { reason: 'r', paid: 1, owed: 2 } },
+    { action: 'job_card.release_over_credit_limit', metadata: { owed: 2, owedIncludingThis: 3, limit: 1 } },
+    { action: 'job_card.released', metadata: { collectedBy: 'Ada', paymentRule: 'MD_OVERRIDE', paid: 1, owed: 2, percentPaid: 50 } },
+  ]);
+  assert.deepEqual(out.map((e) => e.action), ['job_card.released']);
+  assert.deepEqual(out[0]!.metadata, { collectedBy: 'Ada', paymentRule: 'MD_OVERRIDE' });
+});
+
+test('M2: every "paid" is payments less refunds, from one function; a refund matched by a credit note is no debt', async () => {
+  const { paidNet, invoiceFigures } = await import('@ejo/utils/billing');
+  assert.equal(paidNet([{ amount: '100000' }], [{ amount: '20000' }]), 80000);
+  assert.equal(paidNet([{ amount: 1000 }], [{ amount: 4000 }]), 0, 'never below ₦0');
+  assert.equal(paidNet([{ amount: 0.1 }, { amount: 0.2 }]), 0.3, 'to the kobo');
+  // ₦100,000 invoiced and paid, ₦20,000 refunded: ₦20,000 owed again. With a matching ₦20,000 credit note: nothing.
+  assert.equal(invoiceFigures({ total: 100000, payments: [{ amount: 100000 }], refunds: [{ amount: 20000 }] }).balance, 20000);
+  assert.equal(invoiceFigures({ total: 100000, creditNotes: [{ amount: 20000 }], payments: [{ amount: 100000 }], refunds: [{ amount: 20000 }] }).balance, 0);
+  const ws = read('lib/actions/workshop.ts');
+  for (const line of [
+    /const totalPaid = paidNet\(jobCard\.payments, jobCard\.refunds\);\s*if \(!paidInFull\(totalPaid, totalEstimate\)\) \{\s*await leaveOnCredit\(id,/, // checkout
+    /const alreadyPaid = paidNet\(jobCard\.payments, jobCard\.refunds\);/, // a payment
+    /const paidNow = paidNet\(now\.payments, now\.refunds\);/, // a payment, under the lock
+    /const totalPaid = paidNet\(jobCard\.payments, jobCard\.refunds\);\s*if \(!paidInFull\(totalPaid, totalEstimate\)\) \{\s*await leaveOnCredit\(jobCardId,/, // the close
+    /const owedPaid = paidNet\(money\?\.payments \?\? \[\], money\?\.refunds \?\? \[\]\);/, // approving a close
+  ]) assert.match(ws, line);
+  assert.doesNotMatch(ws, /const (totalPaid|alreadyPaid|paidNow|owedPaid) = [^;]*payments\.reduce/, 'no gross sum left behind');
+  assert.match(read('lib/actions/release.ts'), /const paid = paidNet\(j\.payments, j\.refunds\);/);
+  assert.match(read('lib/customer-approval.ts'), /const paid = paidNet\(jc\.payments, jc\.refunds\);/);
+  // A balance left at release always gets an invoice with a due date (leaveOnCredit: issue it, then the due date).
+  const leave = body(ws, 'leaveOnCredit');
+  assert.match(leave, /const issued = await ensureInvoice\(jobCardId, userId\);[\s\S]*if \(standing\.onCredit\) await setInvoiceDueDate\(issued\.invoice\.id, standing\.paymentTermsDays \?\? 0\);\s*else await setInvoiceDueNow\(issued\.invoice\.id\);/);
+  // Owed never says "pay before collection" for a vehicle that has gone.
+  assert.match(read('app/(app)/workshop/owed/page.tsx'), /released \? 'Due now \(the vehicle has left\)' : 'Pay before collection'/);
+});
+
+test('M3: overdue from the day after the due date on the Lagos calendar, everywhere', async () => {
+  const { isOverdue, daysOverdue: lagos } = await import('../lib/credit-core');
+  assert.equal(daysOverdue, lagos, 'one rule: money-rules re-exports credit-core’s');
+  const due = new Date('2026-03-10T08:00:00Z'); // 09:00 in Lagos
+  assert.equal(isOverdue({ dueDate: due, balance: 1 }, new Date('2026-03-10T22:30:00Z')), false, 'the evening of the due date (23:30 Lagos)');
+  assert.equal(isOverdue({ dueDate: due, balance: 1 }, new Date('2026-03-10T23:30:00Z')), true, '00:30 the next day in Lagos');
+  assert.equal(isOverdue({ dueDate: due, balance: 0 }, new Date('2026-03-20T08:00:00Z')), false, 'nothing owed');
+  assert.match(read('lib/exports/kinds.ts'), /daysOverdue\(r\.dueDate, new Date\(now\)\) > 0/);
+  assert.match(read('lib/master-analytics.ts'), /daysOverdue\(x\.j\.dueDate, now\) > 0/);
+});
+
+test('LOW: one email for identical reminder posts; credit terms 1–31 days in digits, a limit above ₦0, removal its own choice', () => {
+  const rec = body(read('lib/receivables.ts'), 'emailPaymentReminder');
+  assert.match(rec, /await tx\.\$queryRaw`SELECT "id" FROM "invoices" WHERE "id" = \$\{invoiceId\} FOR UPDATE`;\s*if \(!opts\.auto && \(await tx\.invoiceReminder\.findFirst\(\{ where: \{ invoiceId, channel: 'EMAIL', sentAt: \{ gte: new Date\(Date\.now\(\) - SAME_REMINDER_MS\) \} \}/);
+  const crm = body(read('lib/actions/crm.ts'), 'setCustomerCreditTerms');
+  assert.match(crm, /const on = !input\.remove;/);
+  assert.match(crm, /days < 1 \|\| days > MAX_TERMS_DAYS/);
+  assert.match(crm, /if \(on && limit === 0\) throw new CrmError\('A credit limit of ₦0 gives no credit/);
+  const h = body(read('lib/actions/crm-form-handlers.ts'), 'customerCreditTermsFormAction');
+  assert.match(h, /const daysNumber = \/\^\\d\{1,3\}\$\/\.test\(days\) \? Number\(days\)/, 'digits only: "1e2" is not 100');
+  assert.match(h, /done\(to, remove \? 'credit_removed' : 'credit_saved'\);/);
+  const form = read('components/crm/CreditTermsForm.tsx');
+  assert.match(form, /pattern="\(\[1-9\]\|\[12\]\[0-9\]\|3\[01\]\)"/);
+  assert.match(form, /data-testid="credit-terms-remove"[\s\S]{0,300}name="remove" value="true"/);
+  assert.doesNotMatch(form, /0 days switches credit off/);
+});
+
+test('LOW: the share paid before release is the MD’s alone; invisible reasons are blank; one full stop; the private reminders label', () => {
+  assert.ok(OWNER_ONLY_KEYS.includes('finance.release_rule.set' as never));
+  assert.ok(MD_ONLY_KEYS.includes('finance.release_rule.set' as never));
+  const md: Principal = { userId: 'u', roleSlugs: ['owner'], isSuperAdmin: false } as Principal;
+  assert.equal(decide(md, 'finance.release_rule.set' as never).allowed, true);
+  for (const role of ['administrator', 'front-desk-admin', 'branch-administrator', 'workshop-manager', 'finance-officer']) {
+    const p = { userId: 'u', roleSlugs: [role], isSuperAdmin: false, extraGrants: { 'finance.release_rule.set': 'ALL' } } as unknown as Principal;
+    assert.equal(decide(p, 'finance.release_rule.set' as never).allowed, false, role);
+  }
+  const org = read('lib/actions/organisation.ts');
+  assert.match(org, /if \(releaseMinPaidPercent !== before\.releaseMinPaidPercent && !\(await allows\('finance\.release_rule\.set'\)\)\) \{\s*throw new OrganisationActionError\('Only the MD changes the share/);
+  assert.match(read('app/(app)/organisation/page.tsx'), /\{maySetReleaseShare \? \([\s\S]{0,1500}data-testid="release-share-text"/);
+  const rel = read('lib/actions/release.ts');
+  assert.match(rel, /replace\(\/\[\\p\{Cf\}\\p\{Cc\}\]\/gu, ' '\)/);
+  const clean = (x: string) => x.replace(/[\p{Cf}\p{Cc}]/gu, ' ').replace(/\s+/g, ' ').trim();
+  assert.equal(clean('\u200B\u200C\u200D\u2060\uFEFF\u00AD'), '');
+  assert.match(rel, /`Payment: \$\{moneyText\.replace\(\/\\\.\+\$\/, ''\)\}\. Record the payment first\.`/);
+  assert.match(read('app/(app)/crm/customers/[id]/page.tsx'), /Service and payment reminders: \{c\.privateReminders \? 'on' : 'off'\}/);
+  assert.match(read('../../.gitignore'), /^\/test-results\/$/m);
 });

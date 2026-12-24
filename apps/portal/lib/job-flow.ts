@@ -38,7 +38,7 @@ export type FlowJob = {
   collectedByName: string | null;
   /** When the quality check passed (Stage 3's checklist); without it, a job past QC counts it done. */
   qcPassedAt?: Date | null;
-  estimate: { status: string; managerApprovedAt: Date | null; customerNotifiedAt: Date | null; customerApprovedAt: Date | null } | null;
+  estimate: { status: string; managerApprovedAt: Date | null; customerNotifiedAt: Date | null; customerApprovedAt: Date | null; customerApprovedVia?: string | null } | null;
 };
 
 export const FLOW_LABEL: Record<FlowStepKey, string> = {
@@ -81,7 +81,8 @@ export function jobFlowSteps(j: FlowJob): FlowStep[] {
   push('estimate', sent, e?.customerNotifiedAt ?? null,
     !e ? null : sent ? 'Sent to the customer' : internallyApproved ? 'Ready to send to the customer' : e.status === 'DRAFT' ? 'Being written' : 'Waiting for approval');
   if (j.needsSignOff) push('supervisor', Boolean(j.supervisorSignedAt), j.supervisorSignedAt, j.supervisorName ? `Supervisor: ${j.supervisorName}` : 'Choose the supervisor');
-  push('approved', approved, e?.customerApprovedAt ?? null, approved ? 'The customer approved' : sent ? "Waiting for the customer's answer" : null);
+  // A free rework started without the customer's approval: never "the customer approved".
+  push('approved', approved, e?.customerApprovedAt ?? null, approved ? (e?.customerApprovedVia === 'FREE_REWORK' ? 'Not needed: a free rework (nothing is charged)' : 'The customer approved') : sent ? "Waiting for the customer's answer" : null);
   push('work', working, j.workStartedAt, j.technicianName ? `Technician: ${j.technicianName}` : null);
   if (j.needsSignOff) push('technician', Boolean(j.technicianSignedAt), j.technicianSignedAt, j.technicianName ? `Technician: ${j.technicianName}` : 'Choose the technician');
   push('qc', qc, j.qcPassedAt ?? j.completedAt ?? null, null);

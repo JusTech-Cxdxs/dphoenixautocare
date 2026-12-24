@@ -9,7 +9,7 @@ import { actorLabel } from '@/lib/assist/rules';
 import { readPaymentError } from '@/lib/payment-flash';
 import { getReworkView } from '@/lib/actions/rework';
 import { ReworkPanel } from '@/components/workshop/ReworkPanel';
-import { lineQuantity } from '@ejo/utils/billing';
+import { balanceDue, lineQuantity, paidNet } from '@ejo/utils/billing';
 import { canRequestRoadTestOn } from '@/lib/actions/security';
 import { jobCardVisible, can, allows, getPrincipal } from '@/lib/authz/server';
 import { organisationOfBranch, priceWarnings, shownDuration } from '@/lib/enyo/ml/models';
@@ -142,6 +142,11 @@ const PART_REQUEST_STATUS_BADGE_CLASS: Record<string, string> = {
   REJECTED: 'bg-[var(--ejo-error)]/15 text-[var(--ejo-error)]',
 };
 
+/** How the payment rule was met at release, in words. */
+const RELEASE_RULE_LABEL: Record<string, string> = {
+  FULL: 'Paid in full', CREDIT: 'On the company’s credit', MIN_PAID: 'The set share paid', MD_OVERRIDE: 'Released by the MD with less paid', CREDIT_OVER_LIMIT: 'Released by the MD over the credit limit',
+};
+
 /** Builds a one-line detail ("priced at X", "Reason: …") from the metadata
  * writeAuditLog() stored. Returns null when there is nothing to add. */
 function formatAuditDetail(entry: { action: string; metadata: unknown }): string | null {
@@ -226,6 +231,24 @@ function formatAuditDetail(entry: { action: string; metadata: unknown }): string
     }
     case 'job_card.rework_requested':
       return typeof meta.reason === 'string' ? `Reason: ${meta.reason}` : null;
+    // Stage 5: the MD's release with less paid, and over a credit limit. Money-only entries: someone who may not
+    // see money never gets them (lib/authz/redact historyWithoutMoney), so the figures are shown as they are.
+    case 'job_card.release_payment_override':
+      return [
+        typeof meta.paid === 'number' ? `Paid ${formatNaira(meta.paid)}` : null,
+        typeof meta.owed === 'number' ? `owed ${formatNaira(meta.owed)}` : null,
+        typeof meta.percentPaid === 'number' && typeof meta.minPercent === 'number' ? `${meta.percentPaid}% paid, the rule asks ${meta.minPercent}%` : null,
+      ].filter(Boolean).join(' · ') + (typeof meta.reason === 'string' ? ` — Reason: ${meta.reason}` : '');
+    case 'job_card.release_over_credit_limit':
+    case 'credit.closed_over_limit':
+      return [
+        typeof meta.owed === 'number' ? `Owed on this job ${formatNaira(meta.owed)}` : null,
+        typeof meta.owedIncludingThis === 'number' ? `${typeof meta.company === 'string' ? meta.company : 'the company'} owes ${formatNaira(meta.owedIncludingThis)} in all` : null,
+        typeof meta.limit === 'number' ? `credit limit ${formatNaira(meta.limit)}` : null,
+      ].filter(Boolean).join(' · ') || null;
+    case 'job_card.released':
+      return [typeof meta.collectedBy === 'string' ? `Collected by ${meta.collectedBy}` : null, typeof meta.paymentRule === 'string' ? RELEASE_RULE_LABEL[meta.paymentRule] ?? null : null,
+        typeof meta.owed === 'number' && meta.owed > 0 ? `${formatNaira(meta.owed)} owed` : null].filter(Boolean).join(' · ') || null;
     // "Accepted by Mary for Musa", "Declined by Musa: On leave" (lib/workshop/on-behalf.ts).
     case 'assignment.accepted':
     case 'assignment.rejected':
@@ -324,6 +347,7 @@ const PAYMENT_STATUS_LABEL: Record<string, string> = {
   PAID_IN_FULL: 'Payment Completed',
   REFUND_DUE: 'Cancelled — Refund Due',
   REFUNDED: 'Cancelled — Refunded',
+  OVERPAID: 'Paid more than owed — refund or credit due',
 };
 
 const PAYMENT_STATUS_COLOR: Record<string, string> = {
@@ -333,6 +357,7 @@ const PAYMENT_STATUS_COLOR: Record<string, string> = {
   PAID_IN_FULL: 'bg-[var(--ejo-success)]/15 text-[var(--ejo-success)]',
   REFUND_DUE: 'bg-[var(--ejo-warning)]/15 text-[var(--ejo-warning)]',
   REFUNDED: 'bg-[var(--ejo-text-muted)]/10 text-[var(--ejo-text-muted)]',
+  OVERPAID: 'bg-[var(--ejo-warning)]/15 text-[var(--ejo-warning)]',
 };
 
 const ESTIMATE_STATUS_LABEL: Record<string, string> = {
@@ -518,6 +543,8 @@ export default async function JobCardDetailPage({
   const refundedTotal = refunds.reduce((sum: number, r: (typeof refunds)[number]) => sum + Number(r.amount), 0);
   const pendingCloseRequest = closeRequests.find((r: (typeof closeRequests)[number]) => r.status === 'PENDING');
   const paymentsTotal = payments.reduce((sum: number, p: (typeof payments)[number]) => sum + Number(p.amount ?? 0), 0);
+  // What has been paid: payments less refunds (the one rule, @ejo/utils/billing paidNet), so a refund is owed again.
+  const paidTotal = paidNet(payments, refunds);
   const estimateLineItems = estimate?.lineItems ?? [];
   // A matched Store Part line follows the part's current selling price
   // while the estimate is Draft. Used for every line, subtotal and total
@@ -555,16 +582,19 @@ export default async function JobCardDetailPage({
   const useEstimateEditor = !moduleIsOn('inventory') && jobCard.approvalStatus === 'APPROVED' && isEstimateContributor && (!estimate || estimate.status === 'DRAFT' || estimate.status === 'SUBMITTED');
   const invoiceable = ['COMPLETED', 'READY_FOR_COLLECTION', 'CHECKED_OUT', 'CLOSED'].includes(jobCard.status) && estimate?.status === 'MANAGER_APPROVED';
   // A cancelled job that took money shows refund progress, not payment progress.
-  const paymentStatus: 'AWAITING_PAYMENT' | 'PARTIAL' | 'DEPOSIT_MET' | 'PAID_IN_FULL' | 'REFUND_DUE' | 'REFUNDED' =
+  const paymentStatus: 'AWAITING_PAYMENT' | 'PARTIAL' | 'DEPOSIT_MET' | 'PAID_IN_FULL' | 'REFUND_DUE' | 'REFUNDED' | 'OVERPAID' =
     jobCard.status === 'CANCELLED' && paymentsTotal > 0
       ? refundedTotal >= paymentsTotal - 0.004
         ? 'REFUNDED'
         : 'REFUND_DUE'
-      : paymentsTotal <= 0
+      : paidTotal <= 0
       ? 'AWAITING_PAYMENT'
-      : estimateTotal > 0 && paidInFull(paymentsTotal, owedTotal)
+      // Paid more than is owed (a deposit taken before a rework was made free, say): money to refund or credit.
+      : paidTotal > owedTotal + 0.004
+      ? 'OVERPAID'
+      : estimateTotal > 0 && paidInFull(paidTotal, owedTotal)
         ? 'PAID_IN_FULL'
-        : estimateTotal > 0 && minimumDeposit > 0 && paidInFull(paymentsTotal, minimumDeposit)
+        : estimateTotal > 0 && minimumDeposit > 0 && paidInFull(paidTotal, minimumDeposit)
           ? 'DEPOSIT_MET'
           : 'PARTIAL';
   // Cancelled is terminal; the only step left is handing the vehicle back.
@@ -575,8 +605,8 @@ export default async function JobCardDetailPage({
   // Check-out is only offered once payments cover the total (the same rule
   // the server enforces). A Job Card with nothing owed counts as paid.
   // CLOSED is never offered here; it goes through the close request flow.
-  const isPaidInFull = paidInFull(paymentsTotal, owedTotal);
-  const outstanding = Math.max(0, Math.round((owedTotal - paymentsTotal) * 100) / 100);
+  const isPaidInFull = paidInFull(paidTotal, owedTotal);
+  const outstanding = balanceDue(owedTotal, paidTotal);
   // An organisation on credit leaves with a balance once invoiced, within its
   // credit limit; a Job Card a Manager has closed has had that decision.
   const credit = mayMoney && !isPaidInFull && !isCancelled && jobCard.customer.customerType === 'ORGANIZATION' ? await creditStanding(id, outstanding) : null;
@@ -782,7 +812,7 @@ export default async function JobCardDetailPage({
         <JobFlowPanel
           jobCardId={jobCard.id}
           status={jobCard.status}
-          steps={jobFlowSteps({ ...jobCard, qcPassedAt: qcPassedNow ? qcView?.passedAt ?? null : null, estimate: estimate ? { status: estimate.status, managerApprovedAt: estimate.managerApprovedAt, customerNotifiedAt: estimate.customerNotifiedAt, customerApprovedAt: estimate.customerApprovedAt } : null })}
+          steps={jobFlowSteps({ ...jobCard, qcPassedAt: qcPassedNow ? qcView?.passedAt ?? null : null, estimate: estimate ? { status: estimate.status, managerApprovedAt: estimate.managerApprovedAt, customerNotifiedAt: estimate.customerNotifiedAt, customerApprovedVia: estimate.customerApprovedVia, customerApprovedAt: estimate.customerApprovedAt } : null })}
           runsAlone={runsAlone}
           staff={flowStaff}
           needsSignOff={jobCard.needsSignOff}
@@ -1465,7 +1495,11 @@ export default async function JobCardDetailPage({
             ) : null}
             {estimate?.status === 'MANAGER_APPROVED' && estimate.customerNotifiedAt ? (
               <div className="mt-3 space-y-3" data-testid="customer-approval">
-                {estimate.customerApprovedAt ? (
+                {estimate.customerApprovedAt && estimate.customerApprovedVia === 'FREE_REWORK' ? (
+                  <p className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-info)]/40 bg-[var(--ejo-info)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]" data-testid="approval-not-needed">
+                    <span className="font-medium">No customer approval</span>: a free rework, started on {formatDateTime(estimate.customerApprovedAt)}{estimate.customerApprovedByStaff ? ` by ${estimate.customerApprovedByStaff.fullName}` : ''}. The customer did not approve anything and is charged nothing.
+                  </p>
+                ) : estimate.customerApprovedAt ? (
                   <p className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-success)]/40 bg-[var(--ejo-success)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]">
                     <span className="font-medium">Approved by the customer</span> — {APPROVED_VIA_LABEL[estimate.customerApprovedVia ?? ''] ?? 'recorded'}
                     {(estimate.customerApprovedVia === 'PHONE' || estimate.customerApprovedVia === 'WHATSAPP') && estimate.customerApprovedByStaff ? ` (taken by ${estimate.customerApprovedByStaff.fullName})` : ''} on {formatDateTime(estimate.customerApprovedAt)}.
@@ -1612,6 +1646,12 @@ export default async function JobCardDetailPage({
                     <span>Total recorded</span>
                     <span>{formatNaira(paymentsTotal)}</span>
                   </div>
+                  {refundedTotal > 0 && !isCancelled ? (
+                    <div className="flex justify-between text-sm text-[var(--ejo-text)]" data-testid="paid-less-refunds">
+                      <span>Paid, less {formatNaira(refundedTotal)} refunded</span>
+                      <span>{formatNaira(paidTotal)}</span>
+                    </div>
+                  ) : null}
                   {estimateTotal > 0 && !isPaidInFull ? (
                     <div className="flex justify-between text-sm text-[var(--ejo-warning)]">
                       <span>Balance remaining</span>
@@ -1642,7 +1682,7 @@ export default async function JobCardDetailPage({
                     <FormPendingOverlay />
                     <PaymentAmountField
                       options={
-                        paymentsTotal > 0
+                        paidTotal > 0
                           ? [{ key: 'REMAINING', label: `Remaining balance (${formatNaira(outstanding)})`, value: outstanding.toFixed(2) }]
                           : [
                               ...(minimumDeposit > 0 ? [{ key: 'DEPOSIT', label: `${depositPct}% deposit (${formatNaira(minimumDeposit)})`, value: minimumDeposit.toFixed(2) }] : []),

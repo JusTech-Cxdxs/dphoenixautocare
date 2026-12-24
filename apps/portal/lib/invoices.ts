@@ -20,6 +20,8 @@ import { logFailure } from '@/lib/log';
 import { whatsAppInvoice } from '@/lib/whatsapp/documents';
 import { invoiceMoney } from '@/lib/receipt-money';
 import { currentTermsVersion, termsForVersion } from '@/lib/document-terms';
+import { FREE_REWORK_VIA } from '@/lib/money-rules';
+import { toKobo } from '@ejo/utils/billing';
 
 /**
  * Invoices (server only, not a server action: the guarded actions are in
@@ -30,6 +32,9 @@ import { currentTermsVersion, termsForVersion } from '@/lib/document-terms';
 
 /** A Job Card whose work is finished can carry an invoice. */
 export const INVOICEABLE_STATUSES = ['COMPLETED', 'READY_FOR_COLLECTION', 'CHECKED_OUT', 'CLOSED'] as const;
+
+/** ensureInvoice refuses an invoice that charges anything when the only "approval" is a free rework's start (FREE_REWORK). */
+export const NO_CHARGE_WITHOUT_APPROVAL = 'This job’s work started as a free rework, without the customer’s approval, so its invoice cannot charge anything. Ask the MD to check the lines: every line stays covered by us.';
 
 /** INV-2026-000001 */
 async function nextInvoiceNumber(db: Pick<typeof prisma, 'invoice'>): Promise<string> {
@@ -75,7 +80,7 @@ export async function ensureInvoice(jobCardId: string, issuedById: string): Prom
           refunds: { select: { amount: true } },
           estimate: {
             select: {
-              status: true, discountAmount: true, discountReason: true, vatRate: true,
+              status: true, discountAmount: true, discountReason: true, vatRate: true, customerApprovedVia: true,
               lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true } },
             },
           },
@@ -84,6 +89,8 @@ export async function ensureInvoice(jobCardId: string, issuedById: string): Prom
       if (!jc || !(INVOICEABLE_STATUSES as readonly string[]).includes(jc.status) || jc.estimate?.status !== 'MANAGER_APPROVED') return null;
       const settings = jc.branch.businessUnit.organisation;
       const t = jobCardTotals(jc.estimate, settings);
+      // Where money leaves: nobody approved paying for work started as a free rework, so its invoice never charges anything.
+      if (jc.estimate.customerApprovedVia === FREE_REWORK_VIA && toKobo(t.total) > 0) throw new Error(NO_CHARGE_WITHOUT_APPROVAL);
       // An organisation on credit pays by the due date (its payment terms); otherwise before collection.
       const issuedAt = new Date();
       const company = jc.customer.customerCompany;

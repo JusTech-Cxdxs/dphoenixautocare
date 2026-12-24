@@ -20,6 +20,7 @@ import { inventoryItem } from '@/lib/check-in/job-order';
 import { websiteBaseUrl } from '@/lib/portal-url';
 import { feedbackUrl } from '@/lib/workshop/feedback-link';
 import { customerWhatsAppUrl, feedbackRequestMessage } from '@/lib/whatsapp-messages';
+import { paidNet } from '@ejo/utils/billing';
 
 /**
  * Releasing the vehicle (Stage 3): the MD's alone (Front Desk never sees
@@ -62,7 +63,7 @@ export type ReleaseView = {
   blockers: string[];
   mayRelease: boolean;
   suggestedNextService: { date: Date | null; km: number | null };
-  released: null | { by: string; at: Date; collectedByName: string; customerSignature: string | null; customerSignedName: string | null; customerSignedAt: Date | null; nextServiceDate: Date | null; nextServiceKm: number | null; feedbackRating: number | null; feedbackComment: string | null };
+  released: null | { by: string; at: Date; collectedByName: string; paymentRule: string | null; paidAtRelease: number | null; owedAtRelease: number | null; overrideReason: string | null; customerSignature: string | null; customerSignedName: string | null; customerSignedAt: Date | null; nextServiceDate: Date | null; nextServiceKm: number | null; feedbackRating: number | null; feedbackComment: string | null };
 };
 
 const pngUrl = (b: Uint8Array | null | undefined): string | null => (b && b.length ? `data:image/png;base64,${Buffer.from(b).toString('base64')}` : null);
@@ -102,7 +103,7 @@ export async function getReleaseView(jobCardId: string): Promise<ReleaseView | n
   // Stage 4: approved credit notes lower what is owed (releasePayment takes them off).
   const total = jobCardTotals(j.estimate, billingOf(j)).total;
   const credited = await creditedOnJobCard(j.id);
-  const paid = Math.max(0, j.payments.reduce((s, p) => s + Number(p.amount), 0) - j.refunds.reduce((s, r) => s + Number(r.amount), 0));
+  const paid = paidNet(j.payments, j.refunds);
   const owedNow = Math.max(0, Math.round((total - credited - paid) * 100) / 100);
   const credit = owedNow > 0 ? await creditStanding(j.id, owedNow) : null;
   // Stage 5: in full; an organisation on credit within its limit; an individual with at least the set share paid. Over the
@@ -114,7 +115,7 @@ export async function getReleaseView(jobCardId: string): Promise<ReleaseView | n
   });
   const ruleMet = rule.met;
   const moneyText = releasePaymentText(rule, naira, credit?.companyName) + (rule.kind === 'BLOCKED' && credit?.onCredit && !credit.withinLimit ? ' (over its credit limit)' : '');
-  const blockers = releaseBlockers({ status: j.status, qcPassed, qcNotOk: notOk, paymentRuleMet: ruleMet, paymentDetail: ruleMet ? null : `Payment: ${moneyText}. Record the payment first.`, alreadyReleased: Boolean(j.release) });
+  const blockers = releaseBlockers({ status: j.status, qcPassed, qcNotOk: notOk, paymentRuleMet: ruleMet, paymentDetail: ruleMet ? null : `Payment: ${moneyText.replace(/\.+$/, '')}. Record the payment first.`, alreadyReleased: Boolean(j.release) });
   const mileageOut = q?.mileageOut ?? null;
   const cycle = computeServiceCycle(mileageOut ?? j.mileageAtCheckIn, new Date(), j);
   const rel = j.release;
@@ -140,7 +141,8 @@ export async function getReleaseView(jobCardId: string): Promise<ReleaseView | n
     mayOverridePayment: !ruleMet && blockers.length === 1 && blockers[0]!.startsWith('Payment') && (await allows('workshop.vehicle.release', rec)),
     suggestedNextService: { date: cycle.nextServiceDueDate ?? null, km: cycle.nextServiceDueOdometer ?? null },
     released: rel ? {
-      by: rel.releasedByName, at: rel.releasedAt, collectedByName: rel.collectedByName, customerSignature: pngUrl(rel.customerSignature), customerSignedName: rel.customerSignedName,
+      by: rel.releasedByName, at: rel.releasedAt, collectedByName: rel.collectedByName,
+      paymentRule: rel.paymentRule, paidAtRelease: rel.paidAtRelease == null ? null : Number(rel.paidAtRelease), owedAtRelease: rel.owedAtRelease == null ? null : Number(rel.owedAtRelease), overrideReason: rel.overrideReason, customerSignature: pngUrl(rel.customerSignature), customerSignedName: rel.customerSignedName,
       customerSignedAt: rel.customerSignedAt, nextServiceDate: rel.nextServiceDate, nextServiceKm: rel.nextServiceKm, feedbackRating: rel.feedbackRating, feedbackComment: rel.feedbackComment,
     } : null,
   };
@@ -182,7 +184,8 @@ export async function releaseVehicle(jobCardId: string, input: ReleaseInput): Pr
   if (!view) throw new ReleaseError(NOT_AVAILABLE);
   // The payment rule: "over the credit limit" is the MD's tick for an organisation on credit; anything
   // else short of the rule needs the MD's reason. The close and the checkout check the money again.
-  const overrideReason = String(input.paymentOverrideReason ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  // Invisible characters (zero-width spaces, joiners, soft hyphens, control characters) count as nothing: a reason made only of them is blank.
+  const overrideReason = String(input.paymentOverrideReason ?? '').replace(/[\p{Cf}\p{Cc}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
   // Over the credit limit: only for an organisation on credit that is over it, and only the MD's own decision.
   const overLimitTick = Boolean(input.overCreditLimit && view.money.onCredit && !view.money.withinLimit && !view.money.ruleMet);
   if (overLimitTick && !(await allows('finance.credit_terms.set'))) throw new ReleaseError('Only the MD can let a release go over the credit limit.');

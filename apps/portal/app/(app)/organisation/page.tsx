@@ -1,7 +1,7 @@
 import { cleanVehiclePrefix } from '@ejo/utils/vehicle-ref';
 import { organisationCode } from '@/lib/employee-id';
 import { layoutGuard } from '@/lib/authz/layout-guard';
-import { getPrincipal } from '@/lib/authz/server';
+import { allows, getPrincipal } from '@/lib/authz/server';
 import { DEFAULT_WARRANTY_TEXT } from '@/lib/invoices';
 import { prisma } from '@ejo/database';
 import { getOrganisation } from '@/lib/actions/organisation';
@@ -32,6 +32,8 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
   const isEditingBilling = editBilling === 'true';
   const principal = await getPrincipal();
   const mayChangeRules = principal.isSuperAdmin || principal.roleSlugs.includes('owner');
+  // The share an individual pays before release: the MD's alone (owner-only); everyone else reads it as text.
+  const maySetReleaseShare = await allows('finance.release_rule.set');
   // The platform account's own card: appointing the first Owner / MD (PLATFORM_ONLY_KEYS).
   const isPlatform = principal.isSuperAdmin;
 
@@ -227,7 +229,7 @@ export default async function OrganisationPage({ searchParams }: { searchParams:
         </div>
       )}
 
-      {organisation ? <BillingAndTax organisation={organisation} isEditing={isEditingBilling} /> : null}
+      {organisation ? <BillingAndTax organisation={organisation} isEditing={isEditingBilling} maySetReleaseShare={maySetReleaseShare} /> : null}
       {organisation ? <HowTheWorkshopRuns organisation={organisation} mayChange={mayChangeRules} /> : null}
       {organisation ? <VehicleNumbers organisation={organisation} mayChange={mayChangeRules} /> : null}
       {organisation ? <WhereCustomersPay organisationId={organisation.id} /> : null}
@@ -242,7 +244,7 @@ const inputClass = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--e
  * printed on invoices, and when a discount on an estimate needs the Manager.
  * Saved on its own, so changing a rate never touches the printed identity.
  */
-function BillingAndTax({ organisation, isEditing }: { organisation: { id: string; vatEnabled: boolean; vatRate: unknown; vatNumber: string | null; discountApprovalPercent: number | null; depositRequired: boolean; depositPercent: number; invoiceWarrantyOn: boolean; invoiceWarrantyText: string | null; releaseMinPaidPercent: number }; isEditing: boolean }) {
+function BillingAndTax({ organisation, isEditing, maySetReleaseShare }: { organisation: { id: string; vatEnabled: boolean; vatRate: unknown; vatNumber: string | null; discountApprovalPercent: number | null; depositRequired: boolean; depositPercent: number; invoiceWarrantyOn: boolean; invoiceWarrantyText: string | null; releaseMinPaidPercent: number }; isEditing: boolean; maySetReleaseShare: boolean }) {
   const rate = Number(organisation.vatRate);
   return (
     <section className="mt-8 max-w-3xl" aria-labelledby="billing-and-tax">
@@ -286,8 +288,17 @@ function BillingAndTax({ organisation, isEditing }: { organisation: { id: string
           </div>
           <div className="space-y-2 border-t border-[var(--ejo-border)] pt-4">
             <div className="max-w-[16rem]">
-              <label htmlFor="releaseMinPaidPercent" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Paid before release, individual customers (%)</label>
-              <input id="releaseMinPaidPercent" name="releaseMinPaidPercent" type="number" min="1" max="100" step="1" defaultValue={organisation.releaseMinPaidPercent} className={inputClass} />
+              {maySetReleaseShare ? (
+                <>
+                  <label htmlFor="releaseMinPaidPercent" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Paid before release, individual customers (%)</label>
+                  <input id="releaseMinPaidPercent" name="releaseMinPaidPercent" type="number" min="1" max="100" step="1" defaultValue={organisation.releaseMinPaidPercent} className={inputClass} />
+                </>
+              ) : (
+                <>
+                  <p className="mb-1 text-xs font-medium text-[var(--ejo-text-muted)]">Paid before release, individual customers</p>
+                  <p className="text-sm font-semibold text-[var(--ejo-text)]" data-testid="release-share-text">{organisation.releaseMinPaidPercent}% (set by the MD)</p>
+                </>
+              )}
             </div>
             <p className="text-xs text-[var(--ejo-text-muted)]">An individual customer pays at least this share of the invoice before the vehicle leaves; the rest stays owed on the invoice. 100 means in full. The MD can release with less, giving a reason. Fleet customers on credit follow their payment days and credit limit.</p>
           </div>

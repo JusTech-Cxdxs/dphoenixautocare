@@ -22,8 +22,9 @@ const th = 'px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wid
 const td = 'px-3 py-2.5 align-top text-sm text-[var(--ejo-text)]';
 const RELEASED: Record<string, string> = { CREDIT: 'Left on credit', CREDIT_OVER_LIMIT: 'Left over its credit limit (the MD)', MIN_PAID: 'Left part-paid', MD_OVERRIDE: 'Left on the MD’s say-so', FULL: 'Collected' };
 
-function lateText(d: number | null): string {
-  if (d === null) return 'Pay before collection';
+function lateText(d: number | null, released = false): string {
+  // No due date but the vehicle has gone: owed now (the release always gives the invoice a due date; this covers older rows).
+  if (d === null) return released ? 'Due now (the vehicle has left)' : 'Pay before collection';
   if (d < 0) return `Due in ${-d} ${d === -1 ? 'day' : 'days'}`;
   if (d === 0) return 'Due today';
   return `${d} ${d === 1 ? 'day' : 'days'} overdue`;
@@ -69,7 +70,7 @@ export default async function OwedAndOverduePage({ searchParams }: { searchParam
         description="What customers still owe on their invoices, how late it is, and every reminder sent. Reminders go by email automatically 3 days before the due date, on the day, 3 days after and then every week; send one now by email or WhatsApp from any invoice."
       />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="owed-figures">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="owed-figures" data-owed={t.owed} data-overdue={t.overdue} data-invoices={t.invoices}>
         <Kpi icon="wallet" label="Owed now" value={t.owed} format="naira" hint={pluralize(t.invoices, 'invoice')} />
         <Kpi icon="alert" label="Overdue" value={t.overdue} format="naira" tone={t.overdue > 0 ? 'error' : undefined} hint={pluralize(t.overdueInvoices, 'invoice')} href="/workshop/owed?view=invoice&show=overdue" />
         <Kpi icon="clock" label="Due in the next 7 days" value={t.dueSoon} format="naira" tone={t.dueSoon > 0 ? 'warning' : undefined} />
@@ -136,7 +137,7 @@ export default async function OwedAndOverduePage({ searchParams }: { searchParam
                       </div>
                       <div className="text-right">
                         <p className="text-lg font-bold tabular-nums text-[var(--ejo-text)]" data-testid="owed-balance">{naira(r.balance)}</p>
-                        <Chip tone={lateTone(r.daysOverdue)}><span data-testid="owed-late">{lateText(r.daysOverdue)}</span></Chip>
+                        <Chip tone={lateTone(r.daysOverdue)}><span data-testid="owed-late">{lateText(r.daysOverdue, Boolean(r.releasedAs))}</span></Chip>
                         <p className="mt-1 text-[11px] text-[var(--ejo-text-muted)]">of {naira(r.total - r.credited)}{r.credited > 0 ? ' after credit notes' : ''}</p>
                       </div>
                     </div>

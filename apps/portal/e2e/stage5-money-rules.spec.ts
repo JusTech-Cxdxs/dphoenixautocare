@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { CUSTOMER, SOLO_DESK, SOLO_OWNER, ORGANISATION_SLUG } from './people';
+import { CUSTOMER, SOLO_DESK, SOLO_OWNER, ORGANISATION_SLUG, who } from './people';
 const REFUSED = "You don't have access to this page";
 import { as, open, waitOutcome, latestMail, urlError } from './helpers';
 import { db, freshVehicle } from './db';
@@ -103,9 +103,13 @@ async function openJob(page: Page, customer: string, plate: string, complaint: s
     }).toPass({ timeout: 30_000 });
   }
   await form.getByPlaceholder('Search by name, email, or phone…').fill(customer);
-  await page.getByRole('option', { name: new RegExp(customer) }).first().click();
   const vehicle = form.locator('select[name="vehicleId"]');
-  await expect(vehicle.locator('option', { hasText: plate })).toHaveCount(1);
+  // A tap on the suggestion that lands while the list is redrawn chooses nobody (seen once): tap again until the
+  // customer's vehicles are listed.
+  await expect(async () => {
+    if (!(await vehicle.isVisible())) await page.getByRole('option', { name: new RegExp(customer) }).first().click({ timeout: 5000 });
+    await expect(vehicle.locator('option', { hasText: plate })).toHaveCount(1, { timeout: 5000 });
+  }).toPass({ timeout: 45_000 });
   await vehicle.selectOption((await vehicle.locator('option', { hasText: plate }).first().getAttribute('value'))!);
   await form.locator('select[name="technicianId"]').selectOption(techId);
   await form.locator('input[name="mileageAtCheckIn"]').fill('72000');
@@ -171,6 +175,29 @@ test('the release rule is a setting: at least 80% of the invoice, for individual
   expect((await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { depositRequired: true } })).depositRequired).toBe(false);
 });
 
+test('the share paid before release is the MD’s alone: the Organisation Administrator sees it as text, and a change from them is refused', async ({ page }) => {
+  await as(page, 'administrator');
+  await open(page, '/organisation?editBilling=true');
+  await expect(page.getByTestId('release-share-text')).toHaveText(/80% \(set by the MD\)/);
+  await expect(page.locator('input[name="releaseMinPaidPercent"]')).toHaveCount(0);
+  // Saving the rest of billing works and leaves the share alone.
+  await page.getByRole('button', { name: 'Save Billing & Tax' }).click();
+  await page.waitForURL(/status=billing-updated/);
+  // The same save with the share field put back into the form (as a forged post would) is refused on the server.
+  await open(page, '/organisation?editBilling=true');
+  await page.getByRole('button', { name: 'Save Billing & Tax' }).evaluate((button) => {
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = 'releaseMinPaidPercent';
+    input.value = '50';
+    button.closest('form')!.appendChild(input);
+  });
+  await page.getByRole('button', { name: 'Save Billing & Tax' }).click();
+  await page.waitForURL(/error=/);
+  expect(urlError(page), 'refused in plain words').toContain('Only the MD changes the share');
+  expect((await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { releaseMinPaidPercent: true } })).releaseMinPaidPercent).toBe(80);
+});
+
 test('an individual with 50% paid: blocked; the MD releases with a reason, written to the history', async ({ page }) => {
   await as(page, SOLO_DESK);
   J.url = await openJob(page, CUSTOMER.name, J.plate, 'Engine knocking');
@@ -189,10 +216,40 @@ test('an individual with 50% paid: blocked; the MD releases with a reason, writt
   await expect(override).toContainText('50% paid');
   const form = page.getByTestId('release-form');
   await form.getByLabel('Name of the person collecting the vehicle').fill('Ada Customer');
-  await page.locator('#release-override-reason').fill('Long-standing customer; balance promised by Friday');
+  // A reason made only of invisible characters is no reason: refused, and the message has one full stop.
+  await page.locator('#release-override-reason').fill('\u200B\u200C\u200D\u2060\uFEFF\u00AD\u200B');
   await form.getByRole('button', { name: 'Release the vehicle' }).click();
+  await page.waitForURL(/error=/);
+  expect(urlError(page)).toContain('Record the payment first');
+  expect(urlError(page)).not.toContain('..');
+  expect(await db().jobCardRelease.count({ where: { jobCardId: J.id } })).toBe(0);
+  await page.getByTestId('release-form').getByLabel('Name of the person collecting the vehicle').fill('Ada Customer');
+  await page.locator('#release-override-reason').fill('Long-standing customer; balance promised by Friday');
+  await page.getByTestId('release-form').getByRole('button', { name: 'Release the vehicle' }).click();
   await waitOutcome(page, /status=released/);
   await expectStatus(page, 'Checked Out');
+  // Who, when, the amount paid, the amount owed and the reason: in the job's history and on the release record.
+  const owedText = (J.total - share(J.total, 50)).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const paidText = share(J.total, 50).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const entry = page.locator('li', { hasText: 'Released with less paid than the rule asks (the MD)' }).first();
+  await expect(entry).toContainText(`Paid ₦${paidText}`);
+  await expect(entry).toContainText(`owed ₦${owedText}`);
+  await expect(entry).toContainText('Reason: Long-standing customer; balance promised by Friday');
+  await expect(entry).toContainText(SOLO_OWNER.name);
+  await open(page, `${J.url}/release`);
+  await expect(page.getByTestId('release-record-money')).toContainText(`paid ₦${paidText}, owed ₦${owedText}. Reason: Long-standing customer; balance promised by Friday`);
+  // Someone who may not see money (a technician, here put on the job) never sees the entry or its figures.
+  const tech = await db().user.findUniqueOrThrow({ where: { email: who('technician').email }, select: { id: true } });
+  const before = await db().jobCard.findUniqueOrThrow({ where: { id: J.id }, select: { assignedTechnicianId: true } });
+  await db().jobCard.update({ where: { id: J.id }, data: { assignedTechnicianId: tech.id } });
+  await as(page, 'technician');
+  await open(page, J.url);
+  await expect(page.getByText('Engine knocking').first()).toBeVisible();
+  await expect(page.locator('li', { hasText: 'Released with less paid than the rule asks' })).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText(`₦${owedText}`);
+  await expect(page.locator('main')).not.toContainText('balance promised by Friday');
+  await db().jobCard.update({ where: { id: J.id }, data: { assignedTechnicianId: before.assignedTechnicianId } });
+  await as(page, SOLO_OWNER);
   const rel = await db().jobCardRelease.findUniqueOrThrow({ where: { jobCardId: J.id } });
   expect(rel.paymentRule).toBe('MD_OVERRIDE');
   expect(rel.overrideReason).toBe('Long-standing customer; balance promised by Friday');
@@ -227,6 +284,43 @@ test('an individual with exactly 80% paid is released without an override; the r
   const rel = await db().jobCardRelease.findUniqueOrThrow({ where: { jobCardId: K.id } });
   expect(rel.paymentRule).toBe('MIN_PAID');
   expect(rel.overrideReason).toBeNull();
+});
+
+test('a refund is owed again: paid in full, ₦20,000 refunded; the job card asks for it, and the release leaves an invoice with a due date', async ({ page }) => {
+  test.setTimeout(240_000);
+  const plate = (await freshVehicle('S5Q')).plate;
+  await as(page, SOLO_DESK);
+  const url = await openJob(page, CUSTOMER.name, plate, 'Brake judder');
+  const id = url.split('/').pop()!;
+  await writeAndSend(page, 'Brake discs and pads', 100000);
+  await readyForCollection(id);
+  await recordPayment(page, 'FULL', 'BANK_TRANSFER', 'In full');
+  const paid = (await db().payment.findMany({ where: { jobCardId: id }, select: { amount: true } })).reduce((t, p) => t + Number(p.amount), 0);
+  const refund = Math.round(paid * 20) / 100; // 20% back to the customer
+  const md = await db().user.findUniqueOrThrow({ where: { email: SOLO_OWNER.email }, select: { id: true } });
+  await db().refund.create({ data: { referenceNumber: `RF-S5Q-${Date.now()}`, jobCardId: id, amount: refund, method: 'BANK_TRANSFER', paidToName: CUSTOMER.name, reason: 'Overcharged for pads', recordedById: md.id } });
+  expect(await db().invoice.count({ where: { jobCardId: id } }), 'no invoice yet').toBe(0);
+  // The job card: not "paid in full"; it shows what came back and asks for the balance.
+  await open(page, url);
+  await expect(page.getByText('Paid in full — nothing further to record.')).toHaveCount(0);
+  await expect(page.getByTestId('paid-less-refunds')).toBeVisible();
+  await expect(jcForm(page, 'Record payment')).toBeVisible();
+  // Released at 80% paid (the rule met): the balance leaves on an invoice with a due date, so it reaches Owed and the reminders.
+  await as(page, SOLO_OWNER);
+  await open(page, `${url}/release`);
+  const form = page.getByTestId('release-form');
+  await form.getByLabel('Name of the person collecting the vehicle').fill('Ada Customer');
+  await form.getByRole('button', { name: 'Release the vehicle' }).click();
+  await waitOutcome(page, /status=released/);
+  const rel = await db().jobCardRelease.findUniqueOrThrow({ where: { jobCardId: id } });
+  expect(rel.paymentRule).toBe('MIN_PAID');
+  expect(Number(rel.owedAtRelease)).toBeCloseTo(refund, 2);
+  const inv = await db().invoice.findUniqueOrThrow({ where: { jobCardId: id }, select: { invoiceNumber: true, dueDate: true } });
+  expect(inv.dueDate, 'the invoice has a due date').toBeTruthy();
+  await open(page, `/workshop/owed?view=invoice&q=${encodeURIComponent(inv.invoiceNumber)}`);
+  const row = page.locator(`[data-testid="owed-invoice"][data-invoice="${inv.invoiceNumber}"]`);
+  await expect(row.getByTestId('owed-balance')).toHaveText(`₦${refund.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  await expect(row.getByTestId('owed-late')).not.toHaveText('Pay before collection');
 });
 
 test('fleet credit (the MD only): payment days by one tap or any number, and a credit limit, on the fleet page; every change in the history', async ({ page }) => {
@@ -369,8 +463,17 @@ test('Owed and overdue: the MD only; by company and by invoice; a reminder by em
   await expect(card.getByTestId('owed-late')).toHaveText('4 days overdue');
   await expect(card.getByTestId('owed-no-reminders')).toBeVisible();
 
+  const emailPress = page.waitForRequest((q) => q.method() === 'POST' && Boolean(q.headers()['next-action']), { timeout: 60_000 });
   await card.getByRole('button', { name: 'Email reminder' }).click();
+  // The same post twice more at the same moment (a double tap, a resend): still one email.
+  const pressed = await emailPress;
+  const again = () => page.request.post(page.url(), {
+    headers: { 'next-action': pressed.headers()['next-action']!, 'content-type': pressed.headers()['content-type'] ?? 'text/plain;charset=UTF-8', accept: 'text/x-component' },
+    data: pressed.postDataBuffer() ?? undefined, maxRedirects: 0, timeout: 60_000,
+  });
+  await Promise.all([again(), again()]);
   await expect(card.getByTestId('reminder-email-result')).toContainText(`Reminder emailed to ${FLEET.email}`);
+  expect(await db().invoiceReminder.count({ where: { invoiceId: F.invoiceId, channel: 'EMAIL' } }), 'one email for three identical posts').toBe(1);
   const mail = await latestMail(request, FLEET.email, /Payment reminder: invoice .*4 days overdue/, { since });
   expect(mail.html).toContain('0123456789');
   await card.getByRole('button', { name: 'Remind on WhatsApp' }).click();
@@ -452,7 +555,16 @@ test('rework: opened from the finished job, linked both ways, the unpaid origina
   const decide = page.getByTestId('rework-decide');
   await decide.getByTestId('rework-free').check();
   await decide.getByTestId('rework-note').fill('Same fault, our fitting');
+  // The decision is captured, to be replayed later as Charged (the server must refuse it once the free work started).
+  const decidePress = page.waitForRequest((q) => q.method() === 'POST' && Boolean(q.headers()['next-action']), { timeout: 60_000 });
   await decide.getByRole('button', { name: 'Save decision' }).click();
+  const decided = await decidePress;
+  const asCharged = Buffer.from(decided.postDataBuffer()!.toString('latin1').replace(/(name="(?:_?\d+_)?charge"\r?\n\r?\n)FREE/, '$1CHARGED'), 'latin1');
+  expect(asCharged.toString('latin1'), `the decision body: ${decided.postDataBuffer()!.toString('latin1').slice(0, 1500)}`).toContain('CHARGED');
+  const replayCharged = () => page.request.post(R.url, {
+    headers: { 'next-action': decided.headers()['next-action']!, 'content-type': decided.headers()['content-type']!, accept: 'text/x-component' },
+    data: asCharged, maxRedirects: 0, timeout: 60_000,
+  });
   await waitOutcome(page, /status=rework_decided/);
   await expect(page.getByTestId('rework-decision')).toContainText('Free (our workmanship)');
   await expect(page.getByTestId('rework-decision')).toContainText(SOLO_OWNER.name);
@@ -475,9 +587,46 @@ test('rework: opened from the finished job, linked both ways, the unpaid origina
   expect(await db().auditLog.count({ where: { entityId: R.id, action: 'estimate.customer_approval_not_needed' } })).toBe(1);
   expect(await db().auditLog.count({ where: { entityId: R.id, action: { contains: 'notified' } } })).toBe(mailsBefore);
   await phone(page, R.url, 'stage5-rework-started');
+  // Never "the customer approved": nobody asked them.
+  await expect(page.locator('main')).not.toContainText('The customer approved');
+
+  // Started free, it stays free. Nothing must charge the customer: no invoice, no email, every line covered by us.
+  const stillFree = async (label: string) => {
+    expect((await db().jobCard.findUniqueOrThrow({ where: { id: R.id }, select: { reworkCharge: true } })).reworkCharge, label).toBe('FREE');
+    expect(await db().invoice.count({ where: { jobCardId: R.id } }), `${label}: no invoice`).toBe(0);
+    expect(await db().auditLog.count({ where: { entityId: R.id, action: { contains: 'invoice' } } }), `${label}: no invoice issued or emailed`).toBe(0);
+    const ls = await db().estimateLineItem.findMany({ where: { estimate: { jobCardId: R.id } }, select: { billTo: true } });
+    expect(ls.every((l) => l.billTo === 'INTERNAL'), `${label}: every line covered by us`).toBe(true);
+  };
+  await as(page, SOLO_OWNER);
+  for (const stage of ['In progress', 'Ready for collection']) {
+    if (stage === 'Ready for collection') await readyForCollection(R.id);
+    // On screen: the MD gets no Charged choice, and is told why.
+    await open(page, R.url);
+    await expect(page.getByTestId('rework-decide'), stage).toHaveCount(0);
+    await expect(page.getByTestId('rework-charged'), stage).toHaveCount(0);
+    await expect(page.getByTestId('rework-started-free'), stage).toContainText('so this rework stays free and cannot be charged. Open a new job card for work the customer should pay for.');
+    // Replayed as Charged: refused on the server, with the same words.
+    const res = await replayCharged();
+    expect(res.status(), stage).toBeLessThan(500);
+    const back = decodeURIComponent(res.headers()['x-action-redirect'] ?? res.headers()['location'] ?? '');
+    expect(back, `${stage}: refused in plain words`).toContain('stays free and cannot be charged');
+    await stillFree(`${stage}, replayed`);
+  }
+  expect(await db().auditLog.count({ where: { entityId: R.id, action: 'job_card.rework_decided' } }), 'no second decision recorded').toBe(1);
+
+  // The guard where money leaves: even if a line were billed to the customer behind the panel's back (here straight in
+  // the database), the invoice of work started without approval charges nothing: it is refused.
+  await db().jobCard.update({ where: { id: R.id }, data: { reworkCharge: 'CHARGED' } });
+  await db().estimateLineItem.updateMany({ where: { estimate: { jobCardId: R.id } }, data: { billTo: 'CUSTOMER' } });
+  await open(page, R.url);
+  await page.getByRole('button', { name: 'Issue invoice' }).click();
+  await page.waitForURL(/error=/);
+  expect(urlError(page)).toContain('started as a free rework, without the customer’s approval, so its invoice cannot charge anything');
+  expect(await db().invoice.count({ where: { jobCardId: R.id } })).toBe(0);
+  await db().jobCard.update({ where: { id: R.id }, data: { reworkCharge: 'FREE' } });
 
   // The work and its invoice: every line covered by us, no charge.
-  await readyForCollection(R.id);
   const x = { url: R.url, id: R.id, invoiceId: '', total: -1 };
   await issueInvoice(page, x);
   expect(x.total).toBe(0);
@@ -566,12 +715,43 @@ test('the MD’s credit-terms save, replayed by every other role, is refused on 
   await replay();
   expect((await db().customerCompany.findUniqueOrThrow({ where: { customerId: F.customerId } })).paymentTermsDays).toBe(31);
   expect(await history()).toBe(before.history + 1);
+
+  // Even the MD's save takes whole days from 1 to 31, in digits, and a limit above ₦0; anything else is refused
+  // in plain words and changes nothing (the form's own checks are passed by in a replay).
+  const field = (name: string, to: string) => {
+    const text = SAVE.body.toString('latin1');
+    const re = new RegExp(`(name="(?:_?\\d+_)?${name}"\\r?\\n\\r?\\n)[^\\r\\n]*`);
+    expect(re.test(text), `${name} in the captured save`).toBe(true);
+    return Buffer.from(text.replace(re, `$1${to}`), 'latin1');
+  };
+  const saved = { history: await history(), terms: await db().customerCompany.findUniqueOrThrow({ where: { customerId: F.customerId }, select: { paymentTermsDays: true, creditLimit: true } }) };
+  for (const [name, to, words] of [
+    ['paymentTermsDays', '1e2', 'whole number from 1 to 31'], ['paymentTermsDays', '32', 'whole number from 1 to 31'], ['paymentTermsDays', '0', 'whole number from 1 to 31'],
+    ['paymentTermsDays', '0x1F', 'whole number from 1 to 31'], ['creditLimit', '0', 'A credit limit of ₦0 gives no credit'], ['creditLimit', '5e5', 'in naira, in digits'],
+  ] as const) {
+    const res = await page.request.post(`/fleet/${F.customerId}`, {
+      headers: { 'next-action': SAVE.action, 'content-type': SAVE.contentType, accept: 'text/x-component' },
+      data: field(name, to), maxRedirects: 0, timeout: 60_000,
+    });
+    const back = decodeURIComponent(res.headers()['x-action-redirect'] ?? res.headers()['location'] ?? '');
+    expect(back, `${name}=${to}: refused in plain words`).toContain(words);
+    expect(await db().customerCompany.findUniqueOrThrow({ where: { customerId: F.customerId }, select: { paymentTermsDays: true, creditLimit: true } }), `${name}=${to}: unchanged`).toEqual(saved.terms);
+    expect(await history(), `${name}=${to}: no history row`).toBe(saved.history);
+  }
+  // A row set before the 31-day rule stays as it is, and shows as it is.
+  await db().customerCompany.update({ where: { customerId: F.customerId }, data: { paymentTermsDays: 45 } });
+  await open(page, `/fleet/${F.customerId}`);
+  await expect(page.getByTestId('fleet-terms-days')).toHaveText('45 days');
+  await db().customerCompany.update({ where: { customerId: F.customerId }, data: { paymentTermsDays: 31 } });
 });
 
 test('an edit never takes a company’s credit terms away: clearing its company name or making it an individual is refused, on screen and replayed; once the MD removes the terms, the edit works', async ({ page }) => {
-  test.setTimeout(420_000);
+  test.setTimeout(600_000);
   test.skip(!F.customerId, 'needs the fleet above');
   const MESSAGE = 'This company has credit terms, so it stays a company';
+  // Everyone who may edit a customer: the Administrator, the Manager, the receptionist, the Organisation and Branch
+  // Administrators and the customer care lead.
+  const EDITORS = ['front-desk-admin', 'workshop-manager', 'receptionist', 'administrator', 'branch-administrator', 'customer-care-lead'];
   const EDIT: { action: string; contentType: string; body: Buffer } = { action: '', contentType: '', body: Buffer.alloc(0) };
   const history = () => db().creditTermsChange.count({ where: { customerId: F.customerId } });
   const h0 = await history();
@@ -592,7 +772,7 @@ test('an edit never takes a company’s credit terms away: clearing its company 
     await editForm().getByRole('button', { name: 'Save changes' }).click();
     return press;
   };
-  for (const role of ['front-desk-admin', 'workshop-manager', 'receptionist']) {
+  for (const role of EDITORS) {
     await as(page, role === 'front-desk-admin' ? SOLO_DESK : role);
     // Clearing "Company name (if different)".
     await open(page, `/crm/customers/${F.customerId}?edit=1`);
@@ -610,7 +790,7 @@ test('an edit never takes a company’s credit terms away: clearing its company 
     await unchanged(`${role}, made an individual`);
   }
   // The same request, replayed by each of them: refused the same way.
-  for (const role of ['front-desk-admin', 'workshop-manager', 'receptionist']) {
+  for (const role of EDITORS) {
     await as(page, role === 'front-desk-admin' ? SOLO_DESK : role);
     const res = await page.request.post(`/crm/customers/${F.customerId}`, {
       headers: { 'next-action': EDIT.action, 'content-type': EDIT.contentType, accept: 'text/x-component' },
@@ -624,9 +804,8 @@ test('an edit never takes a company’s credit terms away: clearing its company 
   await as(page, SOLO_OWNER);
   await open(page, `/fleet/${F.customerId}`);
   await page.getByText('Change payment days or credit limit').click();
-  await page.getByTestId('terms-days').fill('0');
-  await page.getByTestId('terms-limit').fill('');
-  await page.getByTestId('credit-terms-form').getByRole('button', { name: 'Save credit terms' }).click();
+  // Removing credit is its own button, not a 0 typed in the days.
+  await page.getByTestId('credit-terms-remove').getByRole('button', { name: 'Remove credit' }).click();
   await waitOutcome(page, /status=credit_removed/);
   await expect(page.getByTestId('fleet-terms-days')).toHaveText('Not on credit');
   expect(await history()).toBe(h0 + 1);
