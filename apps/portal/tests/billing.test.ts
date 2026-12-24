@@ -173,6 +173,7 @@ test('the estimate page, prints, PDF, emails and payment checks all go through i
   const ws = read('lib/actions/workshop.ts');
   assert.doesNotMatch(ws, /customerTotal\(/, 'no Job Card total is worked out by hand any more');
   for (const fn of ['recordPayment', 'updateJobCardStatus', 'requestJobCardClose', 'sendApprovalReminder']) assert.match(body(ws, fn), /jobCardTotals\(/, fn);
+  // Stage 4: approved credit notes lower what must be paid before checkout (taken off totalEstimate itself).
   assert.match(body(ws, 'updateJobCardStatus'), /paidInFull\(totalPaid, totalEstimate\)/, 'checkout: paid in full in kobo');
   assert.match(body(ws, 'requestJobCardClose'), /paidInFull\(totalPaid, totalEstimate\)/, 'close: paid in full in kobo');
   // The email's figures and its PDF: the same billing rules (vatSettingFor, depositFractionFor); the PDF is drawn once, in lib/document-pdfs.

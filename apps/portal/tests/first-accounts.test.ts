@@ -164,7 +164,7 @@ test('the server checks the role whatever the page sent, on Users and on Staff r
   assert.match(create, /const refusal = roleRefusal\(/);
   assert.match(create, /by: mode === 'records' \? 'front-desk' : 'md'/);
   assert.match(create, /Choose their role from the list\./, 'Staff records: a role is required when there is one to choose');
-  assert.match(fn('lib/actions/users-admin.ts', 'setRecordRole'), /roleRefusal\(/);
+  assert.match(fn('lib/actions/users-admin.ts', 'setRecordRoles'), /roleRefusal\(/);
   assert.match(fn('lib/actions/users-admin.ts', 'assignRole'), /is switched off/);
   // The same role when they get a login later: only a record with no role gets the Technician role.
   assert.match(fn('lib/actions/users-admin.ts', 'giveLogin'), /if \(role && !\(await tx\.userRole\.count\(\{ where: \{ userId: user\.id \} \}\)\)\)/);
@@ -247,7 +247,7 @@ test('a login and a role change on the same person queue on the person row and c
   assert.match(give, /await lockRows\(tx, 'user', \[user\.id\]\);[\s\S]*?if \(!now \|\| now\.hasLogin\)[\s\S]*?await loginRoleCheck\(tx\);[\s\S]*?hasLogin: true/);
   // The audit trail names the role(s) the person really has, not the Technician default.
   assert.match(give, /role: given\.join\(', '\)/);
-  const setRole = fn('lib/actions/users-admin.ts', 'setRecordRole');
+  const setRole = fn('lib/actions/users-admin.ts', 'setRecordRoles');
   assert.match(setRole, /await lockRows\(tx, 'user', \[user\.id\]\);[\s\S]*?if \(!now \|\| now\.hasLogin\) throw[\s\S]*?tx\.userRole\.create/);
 });
 

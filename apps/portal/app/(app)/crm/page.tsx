@@ -185,10 +185,10 @@ export default async function CrmHubPage({ searchParams }: { searchParams: Promi
           )}
 
           {hub.pages > 1 ? (
-            <nav aria-label="Pages" className="flex flex-wrap items-center justify-center gap-2">
-              {hub.page > 1 ? <Link href={qs({ page: String(hub.page - 1) })} className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-sm text-[var(--ejo-text)] hover:bg-[var(--ejo-surface)]">← Previous</Link> : null}
+            <nav aria-label="Pages" className="flex flex-wrap items-center justify-center gap-2" data-testid="crm-pager">
+              {hub.page > 1 ? <Link href={qs({ page: String(hub.page - 1) })} className="inline-flex min-h-11 items-center rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-sm text-[var(--ejo-text)] hover:bg-[var(--ejo-surface)]">← Previous</Link> : null}
               <span className="px-2 text-sm text-[var(--ejo-text-muted)]">Page {hub.page} of {hub.pages}</span>
-              {hub.page < hub.pages ? <Link href={qs({ page: String(hub.page + 1) })} className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-sm text-[var(--ejo-text)] hover:bg-[var(--ejo-surface)]">Next →</Link> : null}
+              {hub.page < hub.pages ? <Link href={qs({ page: String(hub.page + 1) })} className="inline-flex min-h-11 items-center rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-sm text-[var(--ejo-text)] hover:bg-[var(--ejo-surface)]">Next →</Link> : null}
             </nav>
           ) : null}
         </div>

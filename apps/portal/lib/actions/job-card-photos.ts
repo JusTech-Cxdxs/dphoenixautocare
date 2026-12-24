@@ -1,5 +1,6 @@
 'use server';
 
+import { organisationOfBranchId } from '@/lib/branch-org';
 import { randomBytes } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@ejo/database';
@@ -31,9 +32,10 @@ const PHOTOS_OFF = 'Photo storage is not set up yet. Photos can be added once it
 async function photoRecord(jobCardId: string) {
   const j = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
-    select: { branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true, branch: { select: { businessUnit: { select: { organisationId: true } } } } },
+    select: { branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true },
   });
-  return j ? { rec: { branchId: j.branchId, assigneeIds: [j.supervisorId, j.assignedTechnicianId], ownerIds: [j.createdById] }, organisationId: j.branch.businessUnit.organisationId } : null;
+  const organisationId = j ? await organisationOfBranchId(j.branchId) : null;
+  return j && organisationId ? { rec: { branchId: j.branchId, assigneeIds: [j.supervisorId, j.assignedTechnicianId], ownerIds: [j.createdById] }, organisationId } : null;
 }
 
 async function mayAdd(jobCardId: string): Promise<boolean> {
@@ -48,7 +50,8 @@ export async function listJobCardPhotos(jobCardId: string): Promise<{ photos: Jo
   await seeJobCard(jobCardId, 'listJobCardPhotos');
   const [rows, canAdd] = await Promise.all([
     prisma.jobCardPhoto.findMany({
-      where: { jobCardId, removedAt: null },
+      // Purchase receipts (Stage 6) are kept on their Purchase Request, not with the job's photos.
+      where: { jobCardId, removedAt: null, stage: { not: 'PURCHASE' } },
       orderBy: { takenAt: 'asc' },
       select: { id: true, stage: true, slot: true, caption: true, takenAt: true, takenById: true, width: true, height: true, takenBy: { select: { fullName: true } } },
     }),

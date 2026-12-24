@@ -41,7 +41,7 @@ test('add a staff member, welcome email, set password, first sign-in', async ({ 
   await page.waitForURL(/\/login\?reset=done/);
   await signIn(page, email, pw);
   await page.goto('/profile');
-  await expect(page.getByText(employeeId!)).toBeVisible();
+  await expect(page.getByText(employeeId!).filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'What I can do' })).toBeVisible();
 });
 

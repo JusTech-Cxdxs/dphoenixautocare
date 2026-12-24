@@ -1,10 +1,11 @@
 import { cache } from 'react';
+import { perRequest } from '@/lib/request-memo';
 import { unstable_cache } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { prisma } from '@ejo/database';
 import { requireUser } from '@/lib/actions/workshop';
 import { writeAuditLog } from '@/lib/workshop-core';
-import { decide as catalogueDecide, grantScopes, roleInUse, hasBranchLens, scopeFor, withheldFor, type Decision, type PermissionKey, type Principal, type RecordContext, PERMISSIONS } from './catalogue';
+import { decide as catalogueDecide, worksOwnJobs, grantScopes, roleInUse, hasBranchLens, scopeFor, withheldFor, type Decision, type PermissionKey, type Principal, type RecordContext, PERMISSIONS } from './catalogue';
 import { isOffPermission } from '@/lib/edition';
 import { featureOn } from '@/lib/modules';
 import { signedInContext, type ActiveAssist } from '@/lib/assist/server';
@@ -48,7 +49,7 @@ const soleOrganisationId = unstable_cache(
 );
 
 /** A person's principal, loaded once per request. */
-const principalFor = cache(async (userId: string): Promise<Principal> => {
+const principalFor = perRequest('principalFor', async (userId: string): Promise<Principal> => {
   const u = await prisma.user.findUnique({
     where: { id: userId },
     select: { id: true, branchId: true, departmentId: true, organisationId: true, accessGrants: true, organisation: { select: { frontDeskSeesMoney: true, extraRoles: true } }, roles: { select: { role: { select: { slug: true, isSuperAdmin: true, permissions: { select: { permission: { select: { key: true } } } } } } } } },
@@ -96,7 +97,7 @@ export async function colleaguePrincipal(userId: string): Promise<Principal> {
  * assisted session this is the colleague being helped (see requireUser), so
  * every check below applies the colleague's own permissions, never more.
  */
-export const getPrincipal = cache(async (): Promise<Principal> => {
+export const getPrincipal = perRequest('getPrincipal', async (): Promise<Principal> => {
   const user = await requireUser();
   const p = await principalFor(user.id);
   // The branch lens (headquarters roles): one branch of their own organisation, for now.
@@ -126,7 +127,7 @@ export async function lensPeopleWhere(): Promise<{ userId?: { in: string[] } }> 
  * through the branch bar — for the menu (lib/authz/navigation: a plant has no
  * Inventory, a workshop has no line). Read once per request.
  */
-export const getBranchView = cache(async (): Promise<{ ownBranchType: string | null; lensBranchType: string | null }> => {
+export const getBranchView = perRequest('getBranchView', async (): Promise<{ ownBranchType: string | null; lensBranchType: string | null }> => {
   const p = await getPrincipal();
   const ids = [p.branchId, p.lensBranchId].filter((x): x is string => Boolean(x));
   if (!ids.length) return { ownBranchType: null, lensBranchType: null };
@@ -170,7 +171,7 @@ async function readBranchLens(): Promise<string | null> {
  * The person who actually signed in — the assistant during an assisted
  * session. Only for starting, ending and listing assisted sessions.
  */
-export const getSignedInPrincipal = cache(async (): Promise<Principal> => {
+export const getSignedInPrincipal = perRequest('getSignedInPrincipal', async (): Promise<Principal> => {
   const ctx = await signedInContext();
   if (!ctx) throw new Error('Not authenticated.');
   return principalFor(ctx.userId);
@@ -552,6 +553,18 @@ export async function jobReach(opts: { lens?: boolean } = {}): Promise<JobReach>
   return { ...reach, AND: [{ OR: [{ assignedTechnicianId: p.userId }, { supervisorId: p.userId }, { createdById: p.userId }, { approvalStatus: 'REJECTED', approvedById: p.userId }] }] };
 }
 
+/**
+ * The vehicles on this person's OWN jobs (assigned to them, supervised or opened by them), for the vehicle page
+ * of someone whose roles reach vehicles only that way (vehicleAccess 'own-jobs'). Unlike onMyJobsOnly, it holds
+ * for a technician who also has a wider role (Accounts): the jobs are their own, whatever else they may see.
+ */
+export async function onMyOwnJobs(): Promise<{ AND: [{ OR: [{ jobCards: { some: JobReach } }, { vehicleServices: { some: JobReach } }] }] }> {
+  const p = await getPrincipal();
+  const reach = await reachWhere('workshop.job_card.view', { lens: false });
+  const own: JobReach = { ...reach, AND: [{ OR: [{ assignedTechnicianId: p.userId }, { supervisorId: p.userId }, { createdById: p.userId }] }] };
+  return { AND: [{ OR: [{ jobCards: { some: own } }, { vehicleServices: { some: own } }] }] };
+}
+
 /** Records that belong to a branch directly (parts, goods receipts, slips …). */
 export async function seeBranch(key: PermissionKey, branchId: string | null | undefined, where: string): Promise<void> {
   if (!(await canSeeRecord(key, { branchId: branchId ?? null }, where))) throw new Error(NOT_AVAILABLE);
@@ -583,16 +596,24 @@ export async function seeVehicle(vehicleId: string, where: string): Promise<void
 }
 
 /** How the signed-in person reaches vehicles (lib/authz/vehicle-link): their workshop record, a vehicle's page by VIN, only vehicles on their own jobs, or none. */
-export const vehicleAccess = cache(async (): Promise<VehicleAccess> => {
+export const vehicleAccess = perRequest('vehicleAccess', async (): Promise<VehicleAccess> => {
   const p = await getPrincipal();
   const allowed = (k: PermissionKey) => decide(p, k).allowed;
-  return vehicleAccessFor(allowed, decide(p, 'workshop.job_card.view').scope === 'ASSIGNED');
+  return vehicleAccessFor(allowed, worksOwnJobs(p));
 });
 
 /** The address of a vehicle for the signed-in person, or null when they may not open it (so no link is drawn). */
 export async function vehicleHref(v: VehicleLinkRef): Promise<string | null> {
-  return vehicleHrefFor(await vehicleAccess(), v);
+  const access = await vehicleAccess();
+  // Someone who opens vehicles only through their own jobs but sees more jobs than their own (a technician who is
+  // also in Accounts): a link only for a vehicle on one of THEIR jobs, so no link leads to a refusal.
+  if (access === 'own-jobs' && !(await jobsAssignedOnly()) && !(await myOwnJobVehicleIds()).has(v.id)) return null;
+  return vehicleHrefFor(access, v);
 }
+const myOwnJobVehicleIds = perRequest('myOwnJobVehicleIds', async (): Promise<Set<string>> => {
+  const rows = await prisma.customerVehicle.findMany({ where: await onMyOwnJobs(), select: { id: true }, take: 2000 });
+  return new Set(rows.map((r: { id: string }) => r.id));
+});
 
 /** A Store part: its branch must be within reach for viewing the Store. */
 export async function seePart(partId: string, where: string): Promise<void> {

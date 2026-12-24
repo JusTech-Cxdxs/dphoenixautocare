@@ -239,6 +239,30 @@ export function revisionMessage(o: {
   ].join('\n');
 }
 
+/**
+ * Stage 5: the one-tap payment reminder (before, on or after the due date),
+ * the same words as the reminder email. Logged on the invoice when tapped.
+ */
+export function paymentReminderMessage(o: {
+  customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; invoiceNumber: string; jobNumber: string; balance: number; dueOn: Date; daysOverdue: number;
+  bank: { bankName: string; accountName: string; accountNumber: string } | null; portalUrl: string | null; workshop: WorkshopContact;
+}): string {
+  const n = Math.abs(o.daysOverdue);
+  const days = `${n} ${n === 1 ? 'day' : 'days'}`;
+  const when = o.daysOverdue < 0 ? `It is due on ${dayText(o.dueOn)}, in ${days}.`
+    : o.daysOverdue === 0 ? `It is due today, ${dayText(o.dueOn)}.`
+      : `It was due on ${dayText(o.dueOn)} and is now ${days} overdue.`;
+  return [
+    greeting(o.customerName, Boolean(o.customerOrganisation ?? o.organisation), o.customerTitle),
+    `This is a reminder about invoice ${o.invoiceNumber} (job card ${o.jobNumber}). ${when}`,
+    `Balance to pay: ${nairaText(o.balance)}.`,
+    o.bank && o.bank.accountNumber ? `Pay by bank transfer to ${o.bank.bankName}, ${o.bank.accountName}, account ${o.bank.accountNumber}, quoting ${o.invoiceNumber}.` : null,
+    'If you have already paid, thank you. Please send us the transfer details so we can record it.',
+    o.portalUrl ? `See the invoice in your client portal: ${o.portalUrl}` : null,
+    signOff(o.workshop),
+  ].filter(Boolean).join('\n');
+}
+
 /** The signed check-in Job Order, as its email: what was recorded, and where the customer's copy is. */
 export function checkInRecordMessage(o: {
   customerName: string; customerTitle?: string | null; customerOrganisation?: boolean; organisation?: boolean; vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null; workshopNumber?: string | null };

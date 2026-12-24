@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { SUPERMANAGER, who } from './people';
-import { as, open, expectNoUrlError, latestMail, waitOutcome } from './helpers';
+import { as, open, expectNoUrlError, latestMail, waitOutcome, selectPerson } from './helpers';
 import { freshVehicle } from './db';
 import { addLine, assignTechnician, card, expectEstimateTotal, jcForm, jobNumber, openJobCard, submitEstimate, supervisorApprovesEstimate } from './workflows';
 
@@ -28,7 +28,7 @@ test('a supervisor rejects the Job Card; the front desk routes it to another sup
     await page.getByRole('option', { name: /Ada Customer/ }).first().click();
     const vehicle = form.locator('select[name="vehicleId"]');
     await vehicle.selectOption((await vehicle.locator('option', { hasText: S.plate }).first().getAttribute('value'))!);
-    await form.locator('select[name="supervisorId"]').selectOption({ label: who('workshop-supervisor').name });
+    await selectPerson(form.locator('select[name="supervisorId"]'), who('workshop-supervisor').name);
     await form.locator('input[name="complaints"]').first().fill('Duplicate attempt');
     await form.getByRole('button', { name: 'Open Job Card' }).click();
     await page.waitForURL(/\/workshop\/job-cards\?error=/);
@@ -47,7 +47,7 @@ test('a supervisor rejects the Job Card; the front desk routes it to another sup
   await open(page, S.url);
   const reassign = jcForm(page, 'Reassign');
   await expect(page.getByRole('heading', { name: 'Reassign supervisor' })).toBeVisible();
-  await reassign.locator('select[name="supervisorId"]').selectOption({ label: SUPERMANAGER.name });
+  await selectPerson(reassign.locator('select[name="supervisorId"]'), SUPERMANAGER.name);
   await reassign.getByRole('button', { name: 'Reassign' }).click();
   await expect(page.getByText('Awaiting Supervisor Approval').first()).toBeVisible();
   expectNoUrlError(page);

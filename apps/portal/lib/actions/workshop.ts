@@ -1,6 +1,8 @@
 'use server';
 
+import { organisationOfBranchId } from '@/lib/branch-org';
 import { vehicleWithPlate, customerIdsByPhone, vehicleIdsByPlate } from '@/lib/match-keys-server';
+import { perRequest } from '@/lib/request-memo';
 import { looksLikePhone, plateKey } from '@ejo/utils/match-keys';
 import { addressee } from '@/lib/addressee';
 import { customerName } from '@ejo/utils/customer-name';
@@ -20,7 +22,7 @@ import { historyWithoutMoney, withoutContact, withoutEstimatePrices } from '@/li
 import { allows, authorize, authorizeOnJobCard, getPrincipal, authorizeOnService, canSeeRecord, inMyOrganisation, jobReach, mayOpenJobCard, onMyJobsOnly, myOrganisationId, orgWhere, reachWhere, refuse, seeJobCard, seeVehicle, seePart, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
 import { givesFinalEstimateWord } from '@/lib/authz/catalogue';
 import { registerCustomerCore, registerVehicleCore, checkVehicleFields, normalizePlate } from '@/lib/register-customer';
-import { assertMayContactCustomer, assertMayContactJobCard, canFindPrivate, canRevealPrivate, nextWorkshopNumber, presentPrivate, withoutPrivateCustomers, withoutPrivateVehicles } from '@/lib/private-customers';
+import { canFindPrivate, canRevealPrivate, isContactRefused, nextWorkshopNumber, presentPrivate, withoutPrivateCustomers, privateContactRefusal, privateContactRefusalJobCard, privateNumberMatch, privateSearchFence, type ContactRefused, type PrivateSearchFence } from '@/lib/private-customers';
 import { sendCustomerAccessEmail } from '@/lib/customer-access';
 import { withdrawOpenSourcing } from '@/lib/sourcing-lifecycle';
 import { ESCALATION_CLAIM_MS } from '@/lib/vehicle-service-cycle';
@@ -45,16 +47,19 @@ import { unstable_cache } from 'next/cache';
 import { notifyGateOfRelease } from '@/lib/security-notify';
 import { readQcAnswers } from '@/lib/workshop/qc-checklist';
 import { isCustomerLine, coveredLabel, vatSettingFor, BILLING_SETTINGS_SELECT, jobCardTotals, billingOf, paidInFull, balanceDue, depositDueOn, depositFractionFor, paymentApproves, discountNeedsManager, discountPercent, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT, type BillingTotals } from '@/lib/estimate-billing';
-import { creditedOnJobCard, ensureInvoice, sendInvoiceEmail, setInvoiceDueDate } from '@/lib/invoices';
+import { creditedOnJobCard, ensureInvoice, sendInvoiceEmail, setInvoiceDueDate, setInvoiceDueNow } from '@/lib/invoices';
 import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT, receiptMoney } from '@/lib/receipt-money';
+import { findReworkOriginal, mdPeopleOf, type ReworkOriginal } from '@/lib/workshop/rework';
 import { creditStanding } from '@/lib/credit';
+import { syncJobPartsStatusQuietly } from '@/lib/job-parts-status';
 import { CLEARED_CUSTOMER_ANSWER, issueApprovalLink, revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
 import { approvalLinkUrl } from '@ejo/utils/approval-link';
-import { lineQuantity, wholeQuantity } from '@ejo/utils/billing';
+import { lineQuantity, paidNet, wholeQuantity } from '@ejo/utils/billing';
 import { moduleIsOn } from '@/lib/modules';
 import { cleanEntry, diffLines, entryTotals, lineTotal, placementChanges, EstimateEntryError, ENTRY_TYPE_LABEL, type EntryType, type SavedLine } from '@/lib/estimate-entry';
 import { estimateLineOrder, pastLineSuggestions, MAX_SUGGESTIONS, type LineSuggestion } from '@/lib/estimate-sections';
 import { prisma, JobCardStatus, setAuditActor, setAuditActorResolver, type Prisma } from '@ejo/database';
+import { clampPaging, type Paging } from '@/lib/list-paging';
 import { claimed, lockExisting } from '@/lib/integrity';
 import { exceedsBalance, NUMBER_CLASH_TRIES, numberClashPause, retryOnNumberClash } from '@/lib/integrity-core';
 import { APPROVAL_DEADLINE_WORKING_DAYS, APPROVAL_REMINDER_WORKING_DAYS, CANCELLED_COLLECTION_GRACE_WORKING_DAYS, READY_FOR_COLLECTION_GRACE_WORKING_DAYS } from '@/lib/workshop-constants';
@@ -111,11 +116,13 @@ import { customerLinks } from '@/lib/customer-links-core';
 import { isVerifiedStaff } from '@/lib/staff-status';
 import { technicianPickerWhere } from '@/lib/staff-roles';
 import { answerLine, REASON_MAX, type AssignmentAnswer } from '@/lib/workshop/on-behalf';
+import { lockedLineIds } from '@/lib/purchase-requests/server';
+import { PRICE_LOCKED, priceLockRefusal } from '@/lib/purchase-requests/rules';
 
 class WorkshopActionError extends Error {}
 
 /** The signed-in session — looked up once per request, then reused. */
-const sessionForRequest = cache(async () => {
+const sessionForRequest = perRequest('sessionForRequest', async () => {
   const session = await signedInSession();
   if (!session?.user?.id) return null;
   // A deactivated person is signed out immediately; an open session (or the
@@ -144,7 +151,7 @@ setAuditActorResolver(async () => {
  * helped, so "only the assigned technician" checks see the technician; the
  * assistant is carried alongside and named in every audit entry.
  */
-const actingForRequest = cache(async (): Promise<{ id: string; organisationId: string | null; assist: ActiveAssist | null } | null> => {
+const actingForRequest = perRequest('actingForRequest', async (): Promise<{ id: string; organisationId: string | null; assist: ActiveAssist | null } | null> => {
   const session = await sessionForRequest();
   if (!session?.user?.id) return null;
   const organisationId = (session.user as { organisationId?: string | null }).organisationId ?? null;
@@ -198,7 +205,7 @@ async function actsForAnyRoleUncached(branchId: string | null): Promise<boolean>
   const org = await prisma.branch.findUnique({ where: { id: branchId }, select: { businessUnit: { select: { organisation: { select: { frontDeskActsAsSupervisor: true } } } } } });
   return org?.businessUnit.organisation.frontDeskActsAsSupervisor !== false;
 }
-const actsForAnyRoleCached = cache(actsForAnyRoleUncached);
+const actsForAnyRoleCached = perRequest('actsForAnyRole', actsForAnyRoleUncached);
 export async function actsForAnyRole(branchId?: string | null): Promise<boolean> {
   return actsForAnyRoleCached(branchId ?? null);
 }
@@ -293,7 +300,7 @@ async function notifyJobCardCreatorOfDecision(params: {
 
 
 
-export type EligibleSupervisor = { id: string; fullName: string; email: string };
+export type EligibleSupervisor = { id: string; fullName: string; email: string; employeeId?: string | null; jobTitle?: string | null };
 export type EligibleSupervisorResult = {
   supervisors: EligibleSupervisor[];
   // True when nobody holds the Workshop Supervisor role in this department yet
@@ -309,6 +316,12 @@ export type EligibleSupervisorResult = {
 /** The eligibility query shared by the creation picker (by vehicle type) and
  * the reassignment picker (by Job Card), so the rule and its fallback live
  * in one place. */
+/** What a supervisor picker shows of each person: name, job title and staff ID (lib/staff-label.ts). */
+const SUPERVISOR_PICK_SELECT = { id: true, fullName: true, email: true, employeeId: true, employeeProfile: { select: { jobTitle: true } } } as const;
+function pickRow(u: { id: string; fullName: string; email: string; employeeId: string | null; employeeProfile: { jobTitle: string | null } | null }): EligibleSupervisor {
+  return { id: u.id, fullName: u.fullName, email: u.email, employeeId: u.employeeId, jobTitle: u.employeeProfile?.jobTitle ?? null };
+}
+
 async function listEligibleSupervisorsForDepartmentId(departmentId: string): Promise<EligibleSupervisorResult> {
   const departmentSupervisors = await prisma.user.findMany({
     where: {
@@ -317,25 +330,25 @@ async function listEligibleSupervisorsForDepartmentId(departmentId: string): Pro
       roles: { some: { role: { slug: 'workshop-supervisor' } } },
     },
     orderBy: { fullName: 'asc' },
-    select: { id: true, fullName: true, email: true },
+    select: SUPERVISOR_PICK_SELECT,
   });
   if (departmentSupervisors.length > 0) {
-    return { supervisors: departmentSupervisors, usingFallback: false };
+    return { supervisors: departmentSupervisors.map(pickRow), usingFallback: false };
   }
   // No Workshop Supervisor: the MD always can, so the MD is offered. The
   // platform's stand-in only when the organisation has no MD either.
   const mdWhere = await mdSupervisorWhere(departmentId);
-  const mds = mdWhere ? await prisma.user.findMany({ where: mdWhere, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true, email: true } }) : [];
-  if (mds.length > 0) return { supervisors: mds, usingFallback: false };
+  const mds = mdWhere ? await prisma.user.findMany({ where: mdWhere, orderBy: { fullName: 'asc' }, select: SUPERVISOR_PICK_SELECT }) : [];
+  if (mds.length > 0) return { supervisors: mds.map(pickRow), usingFallback: false };
   const masterAdmins = await prisma.user.findMany({
     where: {
       isActive: true,
       roles: { some: { role: { isSuperAdmin: true } } },
     },
     orderBy: { fullName: 'asc' },
-    select: { id: true, fullName: true, email: true },
+    select: SUPERVISOR_PICK_SELECT,
   });
-  return { supervisors: masterAdmins, usingFallback: true };
+  return { supervisors: masterAdmins.map(pickRow), usingFallback: true };
 }
 
 export async function listEligibleSupervisorsForVehicleType(
@@ -371,28 +384,35 @@ async function authorizeCustomerLookup(where: string): Promise<void> {
   await authorize('crm.view', undefined, where, 'Customer records are not part of your role.');
 }
 
-export async function listCustomers(search?: string) {
+export async function listCustomers(search?: string, pageAsked?: Paging) {
   await requireUser();
   await authorizeCustomerLookup('listCustomers');
   // A technician lists only customers and related counts for their assigned work.
   const mine = await onMyJobsOnly();
   const assignedJobs = mine ? await jobReach({ lens: false }) : null;
-  const rows = await prisma.customer.findMany({
-    where: search
-      ? {
-          ...(await orgWhere()),
-          ...(mine ?? {}),
-          // A private customer is found by name or phone only by someone who may find them.
-          ...(await withoutPrivateCustomers()),
-          OR: [
+  const where: Prisma.CustomerWhereInput = search
+    ? {
+        ...(await orgWhere()),
+        ...(mine ?? {}),
+        // A private customer is found by name, email or phone only by someone who may find them; anyone else finds them by their P-number.
+        OR: [
+          { AND: [await withoutPrivateCustomers(), { OR: [
             { fullName: { contains: search, mode: 'insensitive' } },
             { email: { contains: search, mode: 'insensitive' } },
             { phone: { contains: search, mode: 'insensitive' } },
-          ],
-        }
-      : { ...(await orgWhere()), ...(mine ?? {}) },
-    orderBy: { createdAt: 'desc' },
-    take: 100,
+          ] }] },
+          ...privateNumberMatch(search),
+        ],
+      }
+    : { ...(await orgWhere()), ...(mine ?? {}) };
+  // One page from the database, with the real total (Phase 4, round 2).
+  const total = await prisma.customer.count({ where });
+  const paging = clampPaging(pageAsked ?? { page: 1, size: 100, skip: 0, take: 100 }, total);
+  const rows = await prisma.customer.findMany({
+    where,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    skip: paging.skip,
+    take: paging.take,
     include: {
       _count: {
         select: {
@@ -403,7 +423,7 @@ export async function listCustomers(search?: string) {
       createdBy: { select: { fullName: true } },
     },
   });
-  return presentPrivate(rows);
+  return { rows: await presentPrivate(rows), total, paging };
 }
 
 export type CustomerSearchResult = {
@@ -507,7 +527,8 @@ export async function findOrCreateCustomer(input: CreateCustomerInput) {
   if (!(await allows('workshop.customer.manage'))) await authorize('crm.manage', undefined, 'findOrCreateCustomer', 'Only front desk, managers and administrators can register customers.');
   const currentUser = await requireUser();
   if (input.isPrivate && !(await canRevealPrivate())) throw new WorkshopActionError('Only the MD and the Administrator can mark a customer as private.');
-  const organisationId = (await myOrganisationId()) ?? (await prisma.branch.findUniqueOrThrow({ where: { id: await getWorkshopBranchId() }, select: { businessUnit: { select: { organisationId: true } } } })).businessUnit.organisationId;
+  const organisationId = (await myOrganisationId()) ?? (await organisationOfBranchId(await getWorkshopBranchId()));
+  if (!organisationId) throw new WorkshopActionError('The workshop could not be found.');
   const { customer, wasExisting, portal } = await registerCustomerCore(currentUser.id, { ...input, organisationId });
   if (wasExisting && !(await inMyOrganisation(customer.organisationId))) throw new WorkshopActionError('That email address is already registered on the platform — use a different email for this customer.');
   // The welcome email only when there is an address of the customer's own and the customer is not private.
@@ -550,11 +571,8 @@ export async function listVehiclesForCustomer(customerId: string): Promise<Vehic
   return presentPrivate(rows);
 }
 
-export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', origin: Partial<Record<(typeof SOURCE_PARAMS)[number], string>> = {}) {
-  await requireUser();
-  await authorizeCustomerLookup('listAllVehicles');
+async function vehicleListWhere(fence: Awaited<ReturnType<typeof orgWhere>>, search: string | undefined, vehicleType: 'PASSENGER' | 'COMMERCIAL' | undefined, origin: Partial<Record<(typeof SOURCE_PARAMS)[number], string>>): Promise<Prisma.CustomerVehicleWhereInput> {
   const q = search?.trim();
-  const fence = await orgWhere();
   // Where each vehicle came from (created here or imported, which import) and when it entered EJO.
   const sf = parseSourceFilter(origin);
   const byOrigin = sourceWhere(sf, await importIdsFor(fence.organisationId ?? (await myOrganisationId()), sf)) as Prisma.CustomerVehicleWhereInput;
@@ -562,37 +580,61 @@ export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER'
   const plateIds = q && /^[A-Za-z0-9 -]+$/.test(q) && plateKey(q).length >= 3 ? await vehicleIdsByPlate(q, fence.organisationId ?? null, await canFindPrivate()) : [];
   // A technician lists only the vehicles on the jobs assigned to them.
   const mine = (await onMyJobsOnly()) ?? {};
-  const rows = await prisma.customerVehicle.findMany({
-    where: {
-      customer: fence,
-      ...mine,
-      ...byOrigin,
-      ...(vehicleType ? { vehicleType } : {}),
-      ...(q
-        ? {
-            // Searching never finds a private customer's vehicle unless the person may find them.
-            ...(await withoutPrivateVehicles()),
-            OR: [
+  const vehicleFence = (await privateSearchFence()).vehicle;
+  return {
+    customer: fence,
+    ...mine,
+    ...byOrigin,
+    ...(vehicleType ? { vehicleType } : {}),
+    ...(q
+      ? {
+          // A private customer's vehicle is found by its plate, VIN or make only by someone who may find them;
+          // anyone else finds it by its workshop number alone (privateSearchFence).
+          OR: [
+            { AND: [vehicleFence, { OR: [
               { plateNumber: { contains: q, mode: 'insensitive' } },
               ...(plateIds.length ? [{ id: { in: plateIds } }] : []),
-              { workshopNumber: { contains: q, mode: 'insensitive' } },
               { chassisNumber: { contains: q, mode: 'insensitive' } },
               { make: { contains: q, mode: 'insensitive' } },
               { model: { contains: q, mode: 'insensitive' } },
               // The SAP equipment number (EQUNR), with or without its leading zeros.
               { externalId: { in: [q, q.replace(/^0+(?=\w)/, '')] } },
-            ],
-          }
-        : {}),
-    },
+            ] }] },
+            { workshopNumber: { contains: q, mode: 'insensitive' } },
+          ],
+        }
+      : {}),
+  };
+}
+
+const VEHICLE_LIST_INCLUDE = {
+  customer: { select: { customerType: true, title: true, fullName: true, email: true, isPrivate: true, privateNumber: true } },
+  createdBy: { select: { fullName: true } },
+} as const;
+
+export async function listAllVehicles(search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', origin: Partial<Record<(typeof SOURCE_PARAMS)[number], string>> = {}) {
+  await requireUser();
+  await authorizeCustomerLookup('listAllVehicles');
+  const rows = await prisma.customerVehicle.findMany({
+    // The organisation fence (orgWhere) and a technician's own jobs (inside vehicleListWhere).
+    where: await vehicleListWhere(await orgWhere(), search, vehicleType, origin),
     orderBy: { createdAt: 'desc' },
     take: 100,
-    include: {
-      customer: { select: { customerType: true, title: true, fullName: true, email: true, isPrivate: true, privateNumber: true } },
-      createdBy: { select: { fullName: true } },
-    },
+    include: VEHICLE_LIST_INCLUDE,
   });
   return presentPrivate(rows);
+}
+
+/** One page of the Vehicles list (25 or 50 rows), newest first, with how many vehicles match. */
+export async function listVehiclePage(search: string | undefined, vehicleType: 'PASSENGER' | 'COMMERCIAL' | undefined, origin: Partial<Record<(typeof SOURCE_PARAMS)[number], string>>, paging: { page: number; size: number }) {
+  await requireUser();
+  await authorizeCustomerLookup('listAllVehicles');
+  const where = await vehicleListWhere(await orgWhere(), search, vehicleType, origin);
+  const size = paging.size === 50 ? 50 : 25;
+  const total = await prisma.customerVehicle.count({ where });
+  const page = Math.min(Math.max(1, Math.floor(paging.page) || 1), Math.max(1, Math.ceil(total / size)));
+  const rows = await prisma.customerVehicle.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * size, take: size, include: VEHICLE_LIST_INCLUDE });
+  return { rows: await presentPrivate(rows), total, page, size };
 }
 
 export async function getVehicle(id: string) {
@@ -814,40 +856,83 @@ async function generateJobNumber(): Promise<string> {
   return `${prefix}${String(nextSequence).padStart(6, '0')}`;
 }
 
+/**
+ * The search of a job list (Job Cards, Custody): its number, the customer's name, the plate or VIN, the
+ * workshop number, the private-client number, the technician. A private customer's name, plate and VIN are
+ * matched only for someone who may find private customers (privateSearchFence).
+ */
+function jobSearchOr(q: string, f: PrivateSearchFence, numberField: 'jobNumber' | 'serviceNumber' = 'jobNumber', withTechnician = true): Record<string, unknown>[] {
+  return [
+    { [numberField]: { contains: q, mode: 'insensitive' } },
+    { customer: { fullName: { contains: q, mode: 'insensitive' }, ...f.customer } },
+    ...privateNumberMatch(q).map((c) => ({ customer: c })),
+    { vehicle: { plateNumber: { contains: q, mode: 'insensitive' }, ...f.vehicle } },
+    { vehicle: { chassisNumber: { contains: q, mode: 'insensitive' }, ...f.vehicle } },
+    { vehicle: { workshopNumber: { contains: q, mode: 'insensitive' } } },
+    ...(withTechnician ? [{ assignedTechnician: { fullName: { contains: q, mode: 'insensitive' } } }] : []),
+  ];
+}
+
+function jobCardListWhere(reach: Prisma.JobCardWhereInput, f: PrivateSearchFence, status?: JobCardStatus, search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', statuses?: readonly JobCardStatus[]): Prisma.JobCardWhereInput {
+  const q = search?.trim();
+  return {
+    ...reach,
+    ...(status ? { status } : statuses ? { status: { in: [...statuses] } } : {}),
+    ...(vehicleType ? { vehicle: { vehicleType } } : {}),
+    ...(q ? { OR: jobSearchOr(q, f) as Prisma.JobCardWhereInput[] } : {}),
+  };
+}
+
+const JOB_CARD_LIST_INCLUDE = {
+  customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, phone: true } },
+  vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, vehicleType: true, chassisNumber: true } },
+  assignedTechnician: { select: { fullName: true } },
+  escalatedFromVehicleService: { select: { id: true, serviceNumber: true } },
+} as const;
+
 export async function listJobCards(status?: JobCardStatus, search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', statuses?: readonly JobCardStatus[]) {
   await requireUser();
-  const q = search?.trim();
-  const reach = await jobReach();
-  const mayContact = await allows('workshop.customer.contact');
+  const [reach, mayContact, fence] = await Promise.all([jobReach(), allows('workshop.customer.contact'), privateSearchFence()]);
 
   const rows = await prisma.jobCard.findMany({
-    where: {
-      ...reach,
-      ...(status ? { status } : statuses ? { status: { in: [...statuses] } } : {}),
-      ...(vehicleType ? { vehicle: { vehicleType } } : {}),
-      ...(q
-        ? {
-            OR: [
-              { jobNumber: { contains: q, mode: 'insensitive' } },
-              { customer: { fullName: { contains: q, mode: 'insensitive' } } },
-              { vehicle: { plateNumber: { contains: q, mode: 'insensitive' } } },
-              { vehicle: { chassisNumber: { contains: q, mode: 'insensitive' } } },
-              { assignedTechnician: { fullName: { contains: q, mode: 'insensitive' } } },
-            ],
-          }
-        : {}),
-    },
+    where: jobCardListWhere(reach, fence, status, search, vehicleType, statuses),
     orderBy: { createdAt: 'desc' },
     // A list behind a figure (statuses) shows every job it counts.
     take: statuses ? 2000 : 100,
-    include: {
-      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, phone: true } },
-      vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, vehicleType: true, chassisNumber: true } },
-      assignedTechnician: { select: { fullName: true } },
-      escalatedFromVehicleService: { select: { id: true, serviceNumber: true } },
-    },
+    include: JOB_CARD_LIST_INCLUDE,
   });
   return mayContact ? rows : rows.map((r) => ({ ...r, customer: { ...r.customer, phone: null } }));
+}
+
+/**
+ * One page of the Job Cards list (25 or 50 rows), newest first, with the
+ * number of Job Cards the search and filters match. With an outcome filter
+ * ("Cancelled — refunded"…) only finished Job Cards can match: their ids are
+ * worked out first (at most 2,000), then the page is read.
+ */
+export async function listJobCardPage(o: { search?: string; vehicleType?: 'PASSENGER' | 'COMMERCIAL'; statuses?: readonly JobCardStatus[]; onlyIds?: string[]; page: number; size: number }) {
+  await requireUser();
+  const [reach, mayContact, fence] = await Promise.all([jobReach(), allows('workshop.customer.contact'), privateSearchFence()]);
+  const size = o.size === 50 ? 50 : 25;
+  const where: Prisma.JobCardWhereInput = { ...jobCardListWhere(reach, fence, undefined, o.search, o.vehicleType, o.statuses), ...(o.onlyIds ? { id: { in: o.onlyIds.slice(0, 2000) } } : {}) };
+  const total = await prisma.jobCard.count({ where });
+  const pages = Math.max(1, Math.ceil(total / size));
+  const page = Math.min(Math.max(1, Math.floor(o.page) || 1), pages);
+  const rows = await prisma.jobCard.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * size, take: size, include: JOB_CARD_LIST_INCLUDE });
+  return { rows: mayContact ? rows : rows.map((r) => ({ ...r, customer: { ...r.customer, phone: null } })), total, page, size };
+}
+
+/** The finished Job Cards (checked out, cancelled, or with an approved cancellation) the list's search and filters match: ids only, newest first, at most 2,000. */
+export async function listFinishedJobCardIds(o: { search?: string; vehicleType?: 'PASSENGER' | 'COMMERCIAL'; statuses?: readonly JobCardStatus[] }): Promise<string[]> {
+  await requireUser();
+  const [reach, fence] = await Promise.all([jobReach(), privateSearchFence()]);
+  const rows = await prisma.jobCard.findMany({
+    where: { AND: [jobCardListWhere(reach, fence, undefined, o.search, o.vehicleType, o.statuses), { OR: [{ status: { in: [JobCardStatus.CHECKED_OUT, JobCardStatus.CANCELLED] } }, { cancellationRequests: { some: { status: 'APPROVED' } } }] }] },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: 2000,
+    select: { id: true },
+  });
+  return rows.map((r: { id: string }) => r.id);
 }
 
 async function getJobCardUnscoped(id: string) {
@@ -946,6 +1031,8 @@ export type CreateJobCardInput = {
    * customer's "next service"). Never set on an escalated Job Card — its
    * Vehicle Service carries the count. */
   isService?: boolean;
+  /** Stage 5: a rework (comeback) of this earlier, finished Job Card on the same vehicle. */
+  reworkOfJobNumber?: string;
 };
 
 
@@ -1005,6 +1092,15 @@ export async function createJobCard(input: CreateJobCardInput) {
   const department = await getWorkshopDepartmentForVehicleType(vehicle.vehicleType);
   const branchId = await getWorkshopBranchId();
 
+  // Stage 5: a rework is linked to its original job (same vehicle, finished and collected).
+  let reworkOf: ReworkOriginal | null = null;
+  if (input.reworkOfJobNumber && input.reworkOfJobNumber.trim()) {
+    if (escalatedServiceId) throw new WorkshopActionError('An escalated service cannot also be a rework.');
+    const found = await findReworkOriginal(input.reworkOfJobNumber, input.vehicleId);
+    if (!found.ok) throw new WorkshopActionError(found.error);
+    reworkOf = found.original;
+  }
+
   // The one-person workshop: whoever opens the Job Card runs it. They are
   // its supervisor and its technician from the start, so nothing waits for
   // an approval or an acceptance nobody else is there to give. The job's
@@ -1061,6 +1157,7 @@ export async function createJobCard(input: CreateJobCardInput) {
         ...(tech ? { assignedTechnicianId: tech.id, technicianStaffId: tech.id, technicianName: tech.fullName, technicianAcceptanceStatus: 'PENDING' as const } : {}),
         // Escalation: linked to its Vehicle Service in the same write.
         ...(escalatedServiceId ? { escalatedFromVehicleService: { connect: { id: escalatedServiceId } } } : {}),
+        ...(reworkOf ? { reworkOfId: reworkOf.id } : {}),
         complaints: {
           create: complaints.map((description, i) => ({
             sequenceNumber: i + 1,
@@ -1171,8 +1268,30 @@ export async function createJobCard(input: CreateJobCardInput) {
     action: 'job_card.created',
     entityType: 'JobCard',
     entityId: created.id,
-    metadata: { jobNumber: created.jobNumber, departmentId: department.id, supervisorId, isService, ...(tech ? { technician: tech.fullName, technicianId: tech.id } : {}) },
+    metadata: { jobNumber: created.jobNumber, departmentId: department.id, supervisorId, isService, ...(tech ? { technician: tech.fullName, technicianId: tech.id } : {}), ...(reworkOf ? { reworkOf: reworkOf.jobNumber } : {}) },
   });
+  if (reworkOf) {
+    // On both jobs' history; the MD is told, and told plainly when the original is not fully paid.
+    const meta = { jobNumber: created.jobNumber, reworkOf: reworkOf.jobNumber, originalOwed: reworkOf.owed };
+    await writeAuditLog({ userId: user.id, action: 'job_card.rework_opened', entityType: 'JobCard', entityId: created.id, metadata: meta });
+    await writeAuditLog({ userId: user.id, action: 'job_card.rework_opened', entityType: 'JobCard', entityId: reworkOf.id, metadata: meta });
+    const org = await prisma.branch.findUnique({ where: { id: branchId }, select: { businessUnit: { select: { organisationId: true } } } });
+    if (org) {
+      emailColleaguesLater({
+        branchId, userIds: await mdPeopleOf(org.businessUnit.organisationId), exceptUserId: user.id,
+        path: `/workshop/job-cards/${created.id}`, where: 'job_card.rework_opened',
+        notice: {
+          subject: reworkOf.owed > 0 ? `Rework opened, original not fully paid: job card ${created.jobNumber}` : `Rework opened: job card ${created.jobNumber}`,
+          heading: reworkOf.owed > 0 ? 'A rework was opened on a job that is not fully paid' : 'A rework (comeback) was opened',
+          intro: `Job card ${created.jobNumber} is a rework of job card ${reworkOf.jobNumber} (${vehicle.plateNumber ?? 'no plate'}). Decide whether it is free or charged.`,
+          facts: [['Rework', created.jobNumber], ['Original job', reworkOf.jobNumber], ...(reworkOf.owed > 0 ? [['Still owed on the original', nairaText(reworkOf.owed)] as [string, string]] : [])],
+          next: 'Open the job card and choose Free (our workmanship) or Charged.',
+          status: { label: reworkOf.owed > 0 ? 'Original unpaid' : 'Decision needed', tone: 'warning' },
+          ctaLabel: 'Open the job card',
+        },
+      });
+    }
+  }
   if (alone) {
     await writeAuditLog({
       userId: user.id,
@@ -1283,17 +1402,18 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
   // No checkout while money is owed. Cancelled Job Cards are exempt: nothing
   // is being paid for, the vehicle is only waiting to be collected. An
   // organisation on credit may leave with a balance once invoiced, within
-  // its credit limit (a Job Card a Manager has closed has had that decision).
+  // its credit limit, or over it only when the MD ticked it at release.
   if (
     status === JobCardStatus.CHECKED_OUT
     && jobCard.status !== JobCardStatus.CANCELLED
   ) {
     // Stage 4: approved credit notes lower what is owed.
     const totalEstimate = Math.max(0, Math.round((jobCardTotals(jobCard.estimate, billingOf(jobCard)).total - (await creditedOnJobCard(id))) * 100) / 100);
-    const totalPaid = jobCard.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
+    const totalPaid = paidNet(jobCard.payments, jobCard.refunds);
     if (!paidInFull(totalPaid, totalEstimate)) {
       await leaveOnCredit(id, balanceDue(totalEstimate, totalPaid), user.id, {
-        checkLimit: jobCard.status !== JobCardStatus.CLOSED,
+        // Always checked (Stage 5): over the limit only after the MD's own tick at release (CREDIT_OVER_LIMIT), never because a Manager closed it.
+        checkLimit: true,
         refusal: 'The balance must be paid in full before the vehicle is released. Record the payment under Payments first.',
       });
     }
@@ -1314,7 +1434,10 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
     if (!(await allows('workshop.vehicle.release', { branchId: jobCard.branchId, assigneeIds: [jobCard.supervisorId, jobCard.assignedTechnicianId], ownerIds: [jobCard.createdById] }))) {
       return refuse('workshop.vehicle.release', 'workshop.updateJobCardStatus', 'Releasing the vehicle is the MD’s.');
     }
-    if (!releasing) throw new WorkshopActionError('Release the vehicle from its Release page: it checks QC and payment and keeps the Authority to Release.');
+    const released = releasing ? await prisma.jobCardRelease.findUnique({ where: { jobCardId: id }, select: { id: true } }) : null;
+    // Stage 5: the release record must exist (releaseVehicle writes it after its payment rule), so a direct
+    // status change, even one claiming to be the release, never skips the 80% rule.
+    if (!released) throw new WorkshopActionError('Release the vehicle from its Release page: it checks QC and payment and keeps the Authority to Release.');
     if (!(await qcPassedNow(id))) throw new WorkshopActionError('QC has not passed yet: fix and recheck every Not OK first.');
   }
   // The collector's name is required on checkout, as on a parts release.
@@ -1861,10 +1984,10 @@ async function mayRunAssignment(job: { supervisorId: string | null; branchId: st
 
 /** Any active staff record of the job's organisation: a login is not needed. */
 async function assignableStaff(branchId: string, staffId: string) {
-  const org = await prisma.branch.findUnique({ where: { id: branchId }, select: { businessUnit: { select: { organisationId: true } } } });
+  const organisationId = await organisationOfBranchId(branchId);
   return prisma.user.findFirst({
     // The staff record's role decides: a Technician or Workshop Supervisor (or an older record whose role is not set yet).
-    where: { id: staffId, organisationId: org?.businessUnit.organisationId ?? '__none__', accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, ...technicianPickerWhere() },
+    where: { id: staffId, organisationId: organisationId ?? '__none__', accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, ...technicianPickerWhere() },
     select: { id: true, fullName: true, email: true, hasLogin: true, emailVerified: true },
   });
 }
@@ -2101,8 +2224,8 @@ export async function rejectTechnicianAssignment(jobCardId: string, reason?: str
 }
 
 /** The staff records a technician can be picked from: active, with the Technician or Workshop Supervisor role (or no role set yet); a login is not needed. */
-export async function listAssignableStaff(jobCardId: string): Promise<{ id: string; fullName: string; department: string | null; jobTitle: string | null; verified: boolean }[]> {
-  const job = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true, branch: { select: { businessUnit: { select: { organisationId: true } } } } } });
+export async function listAssignableStaff(jobCardId: string): Promise<{ id: string; fullName: string; department: string | null; jobTitle: string | null; verified: boolean; employeeId: string | null }[]> {
+  const job = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true } });
   if (!job) return [];
   const user = await requireUser();
   // Fenced to the job's own branch (and so its organisation); a supervisor's reach is the jobs they supervise.
@@ -2110,16 +2233,16 @@ export async function listAssignableStaff(jobCardId: string): Promise<{ id: stri
   if (!(await mayRunAssignment(job, user.id))) return [];
   const rows = await prisma.user.findMany({
     // The platform team is invisible to organisations; the role decides who is offered (lib/staff-roles.ts).
-    where: { organisationId: job.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } }, ...technicianPickerWhere() },
+    where: { organisationId: (await organisationOfBranchId(job.branchId)) ?? '__none__', accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } }, ...technicianPickerWhere() },
     orderBy: { fullName: 'asc' },
-    select: { id: true, fullName: true, email: true, hasLogin: true, emailVerified: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
+    select: { id: true, fullName: true, email: true, employeeId: true, hasLogin: true, emailVerified: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
     take: 500,
   });
-  return rows.map((r) => ({ id: r.id, fullName: r.fullName, department: r.department?.name ?? null, jobTitle: r.employeeProfile?.jobTitle ?? null, verified: isVerifiedStaff(r) }));
+  return rows.map((r) => ({ id: r.id, fullName: r.fullName, department: r.department?.name ?? null, jobTitle: r.employeeProfile?.jobTitle ?? null, verified: isVerifiedStaff(r), employeeId: r.employeeId }));
 }
 
 /** The staff list for choosing the technician when a Job Card is opened (empty for someone who may not assign). */
-export async function listStaffForNewJobCard(): Promise<{ id: string; fullName: string; department: string | null; jobTitle: string | null; verified: boolean }[]> {
+export async function listStaffForNewJobCard(): Promise<{ id: string; fullName: string; department: string | null; jobTitle: string | null; verified: boolean; employeeId: string | null }[]> {
   await requireUser();
   const branchId = await getWorkshopBranchId().catch(() => null);
   // A supervisor opening a job supervises it, so their own reach counts here too.
@@ -2130,10 +2253,10 @@ export async function listStaffForNewJobCard(): Promise<{ id: string; fullName: 
     // The platform team is invisible to organisations; the role decides who is offered (lib/staff-roles.ts).
     where: { organisationId: org, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null, NOT: { roles: { some: { role: { isSuperAdmin: true } } } }, ...technicianPickerWhere() },
     orderBy: { fullName: 'asc' },
-    select: { id: true, fullName: true, email: true, hasLogin: true, emailVerified: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
+    select: { id: true, fullName: true, email: true, employeeId: true, hasLogin: true, emailVerified: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
     take: 500,
   });
-  return rows.map((r) => ({ id: r.id, fullName: r.fullName, department: r.department?.name ?? null, jobTitle: r.employeeProfile?.jobTitle ?? null, verified: isVerifiedStaff(r) }));
+  return rows.map((r) => ({ id: r.id, fullName: r.fullName, department: r.department?.name ?? null, jobTitle: r.employeeProfile?.jobTitle ?? null, verified: isVerifiedStaff(r), employeeId: r.employeeId }));
 }
 
 /** People who can be assigned to a Job Card, with their role names shown. */
@@ -2434,6 +2557,9 @@ export async function updateEstimateLineItem(lineItemId: string, input: Estimate
       estimateId: true,
       matchedPartId: true,
       discountAmount: true,
+      quantity: true,
+      exactQuantity: true,
+      unitPrice: true,
       matchedPart: { select: { sellingPrice: true, name: true } },
       estimate: {
         select: {
@@ -2453,6 +2579,10 @@ export async function updateEstimateLineItem(lineItemId: string, input: Estimate
     throw new WorkshopActionError(lineItem.estimate.status === 'APPROVED'
       ? 'This estimate has been approved by the supervisor and is waiting for the Manager — it can no longer be edited. Ask the Manager to send it back if it needs changing.'
       : 'This estimate has already been approved by the manager and can no longer be edited.');
+  }
+  // Stage 6: a line with a Purchase Request keeps its selling price.
+  if ((input.quantity !== lineQuantity(lineItem) || (input.unitPrice !== undefined && input.unitPrice !== (lineItem.unitPrice === null ? null : Number(lineItem.unitPrice)))) && (await lockedLineIds([lineItemId])).size) {
+    throw new WorkshopActionError(PRICE_LOCKED);
   }
   const editor = await requireEstimateContributor(lineItem.estimate.jobCard);
   if (input.unitPrice !== undefined) {
@@ -2529,6 +2659,7 @@ export async function deleteEstimateLineItem(lineItemId: string): Promise<void> 
       ? 'This estimate has been approved by the supervisor and is waiting for the Manager — it can no longer be edited. Ask the Manager to send it back if it needs changing.'
       : 'This estimate has already been approved by the manager and can no longer be edited.');
   }
+  if ((await lockedLineIds([lineItemId])).size) throw new WorkshopActionError(PRICE_LOCKED);
   const user = await requireUser();
   const isOwnEntry = lineItem.enteredById === user.id;
   const isSupervisor = lineItem.estimate.jobCard.supervisorId === user.id;
@@ -2575,6 +2706,7 @@ export async function setEstimateLineDiscount(lineItemId: string, amount: number
   });
   if (!line) throw new WorkshopActionError('Estimate line item not found.');
   if (!(DISCOUNT_EDITABLE as readonly string[]).includes(line.estimate.status)) throw new WorkshopActionError(discountLockedMessage(line.estimate.status));
+  if ((await lockedLineIds([lineItemId])).size) throw new WorkshopActionError(PRICE_LOCKED);
   const editor = await requireEstimateContributor(line.estimate.jobCard);
   await requirePricingAuthority(line.type, line.estimate.jobCard, editor.id);
   if (!isCustomerLine(line)) throw new WorkshopActionError('This line is not charged to the customer, so there is nothing to discount.');
@@ -2643,12 +2775,12 @@ export async function setEstimateDiscount(jobCardId: string, amount: number, rea
 export async function estimateLineSuggestions(jobCardId: string): Promise<LineSuggestion[]> {
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
-    select: { branchId: true, supervisorId: true, assignedTechnicianId: true, branch: { select: { businessUnit: { select: { organisationId: true } } } } },
+    select: { branchId: true, supervisorId: true, assignedTechnicianId: true },
   });
   if (!jobCard) throw new WorkshopActionError('Job Card not found.');
   await requireEstimateContributor(jobCard);
-  const organisationId = jobCard.branch.businessUnit.organisationId;
-  if (!(await inMyOrganisation(organisationId))) return [];
+  const organisationId = await organisationOfBranchId(jobCard.branchId);
+  if (!organisationId || !(await inMyOrganisation(organisationId))) return [];
   const rows = await prisma.estimateLineItem.findMany({
     where: { type: { not: 'STORE_PART' }, estimate: { jobCard: { branch: { businessUnit: { organisationId } } } } },
     orderBy: { createdAt: 'desc' },
@@ -2721,6 +2853,9 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
   const savedSection = new Map(existing.map((l) => [l.id, l.section ?? null]));
   const regrouped = placement.filter((p) => savedSection.get(p.id) !== p.section).length;
   if (diff.unknownIds.length > 0) throw new WorkshopActionError('This estimate was changed by someone else — refresh the page and enter your changes again.');
+  // Stage 6: a line with a Purchase Request keeps its selling price (no new quantity, price or kind; not removed).
+  const lockBreak = priceLockRefusal(diff.changed, diff.removed, await lockedLineIds([...diff.changed.map((c) => c.before.id), ...diff.removed.map((l) => l.id)]));
+  if (lockBreak) throw new WorkshopActionError(lockBreak);
   if (diff.added.length > 0 && status !== 'DRAFT') {
     throw new WorkshopActionError('This estimate has already been submitted and can no longer have lines added — edit an existing line instead.');
   }
@@ -3423,7 +3558,7 @@ export type EstimateSent = { emailed: boolean; whatsAppUrl: string | null };
 /** Sends the Manager-approved estimate to the customer. Only the Job Card's
  * creator or a Master Admin, and only after Manager approval. Not automatic:
  * approval means the numbers are right, not that the customer should be told yet. */
-export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promise<EstimateSent> {
+export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promise<EstimateSent | ContactRefused> {
   const estimate = await prisma.estimate.findUnique({
     where: { jobCardId },
     select: {
@@ -3457,7 +3592,8 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
   if (user.id !== estimate.jobCard.createdById && !isMasterAdmin) {
     return refuse('workshop.customer.notify', 'notifyCustomerOfApprovedEstimate', 'Only whoever created this Job Card can notify the customer.');
   }
-  await assertMayContactCustomer(estimate.jobCard.customer);
+  const refused = await privateContactRefusal(estimate.jobCard.customer);
+  if (refused) return refused;
   if (estimate.customerNotifiedAt) {
     throw new WorkshopActionError('The customer has already been notified about this estimate.');
   }
@@ -3661,6 +3797,24 @@ export async function recordPayment(
   method: PaymentMethod,
   notes?: string,
   idempotencyKey?: string,
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  // A refusal (an overpayment, a replayed form, the wrong moment) is a plain message for whoever called, never an
+  // error page: the form shows it beside the payment form, and a direct caller reads it.
+  try {
+    await recordPaymentNow(jobCardId, amount, method, notes, idempotencyKey);
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof WorkshopActionError) return { ok: false, message: err.message };
+    throw err;
+  }
+}
+
+async function recordPaymentNow(
+  jobCardId: string,
+  amount: number,
+  method: PaymentMethod,
+  notes?: string,
+  idempotencyKey?: string,
 ): Promise<void> {
   // Catalogue check first (who may attempt this); branch eligibility and
   // workflow state are checked below.
@@ -3683,6 +3837,7 @@ export async function recordPayment(
       estimate: { select: ESTIMATE_TOTALS_SELECT },
       ...JOB_CARD_BILLING_SELECT,
       payments: { select: { amount: true } },
+      refunds: { select: { amount: true } },
       invoice: { select: { id: true } },
     },
   });
@@ -3730,7 +3885,8 @@ export async function recordPayment(
   // Stage 4: approved credit notes lower what is owed on the invoice.
   const credited = await creditedOnJobCard(jobCardId);
   const total = Math.max(0, Math.round((jobCardTotals(jobCard.estimate, billingOf(jobCard)).total - credited) * 100) / 100);
-  const alreadyPaid = jobCard.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount ?? 0), 0);
+  // Payments less refunds (paidNet): a refund is money the customer owes again.
+  const alreadyPaid = paidNet(jobCard.payments, jobCard.refunds);
   const formatNaira = (value: number) => `₦${value.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   if (total > 0 && paidInFull(alreadyPaid, total)) {
@@ -3759,13 +3915,13 @@ export async function recordPayment(
     if (idempotencyKey && (await tx.payment.findUnique({ where: { idempotencyKey }, select: { id: true } }))) return null;
     const now = await tx.jobCard.findUnique({
       where: { id: jobCardId },
-      select: { status: true, workStartedAt: true, customer: { select: { customerType: true } }, estimate: { select: { ...ESTIMATE_TOTALS_SELECT, id: true, customerApprovedAt: true } }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true } }, invoice: { select: { id: true } } },
+      select: { status: true, workStartedAt: true, customer: { select: { customerType: true } }, estimate: { select: { ...ESTIMATE_TOTALS_SELECT, id: true, customerApprovedAt: true } }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true } }, refunds: { select: { amount: true } }, invoice: { select: { id: true } } },
     });
     if (!now || !payable(now.status, Boolean(now.invoice))) {
       throw new WorkshopActionError('This Job Card changed while you were recording the payment — refresh the page.');
     }
     const totalNow = Math.max(0, Math.round((jobCardTotals(now.estimate, billingOf(now)).total - credited) * 100) / 100);
-    const paidNow = now.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount ?? 0), 0);
+    const paidNow = paidNet(now.payments, now.refunds);
     if (exceedsBalance(paidNow, roundedAmount, totalNow)) {
       const remaining = balanceDue(totalNow, paidNow);
       throw new WorkshopActionError(
@@ -3852,6 +4008,8 @@ export async function recordPayment(
   }
   // The deposit started the work: the customer hears it, as when a colleague starts it.
   if (settled.firstStart) tellCustomerWorkStartedLater(jobCardId);
+  // Work started: a part already being bought (raised before the approval) means it waits for that part.
+  if (shouldAutoApprove) await syncJobPartsStatusQuietly(jobCardId, 'payment.recorded.parts_status');
 
   // "Payment recorded" goes to Finance and the Manager only. Other parties
   // only hear about the milestones below.
@@ -4042,14 +4200,20 @@ async function requireJobCardCreatorOrSupervisor(jobCard: {
  */
 async function leaveOnCredit(jobCardId: string, balance: number, userId: string, o: { checkLimit: boolean; refusal: string }): Promise<{ balance: number; owedIncludingThis: number; limit: number | null; withinLimit: boolean }> {
   const standing = await creditStanding(jobCardId, balance);
-  if (!standing.onCredit) throw new WorkshopActionError(o.refusal);
-  if (o.checkLimit && !standing.withinLimit) {
+  // Stage 5: the MD has already released the vehicle with this balance (an
+  // individual with the set share paid, or the MD's override with a reason).
+  const release = await prisma.jobCardRelease.findUnique({ where: { jobCardId }, select: { paymentRule: true } });
+  // CREDIT_OVER_LIMIT: the MD ticked it over the credit limit at release.
+  const releasedOwing = release?.paymentRule === 'MIN_PAID' || release?.paymentRule === 'MD_OVERRIDE' || release?.paymentRule === 'CREDIT_OVER_LIMIT';
+  if (!standing.onCredit && !releasedOwing) throw new WorkshopActionError(o.refusal);
+  if (o.checkLimit && !standing.withinLimit && !releasedOwing) {
     const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    throw new WorkshopActionError(`This would take ${standing.companyName ?? 'the organisation'} to ${naira(standing.owedIncludingThis)} unpaid, over its credit limit of ${naira(standing.limit ?? 0)}. Record a payment first, or a Manager can close it over the limit.`);
+    throw new WorkshopActionError(`This would take ${standing.companyName ?? 'the organisation'} to ${naira(standing.owedIncludingThis)} unpaid, over its credit limit of ${naira(standing.limit ?? 0)}. Record a payment first; only the MD can let it go over the limit, at the release.`);
   }
   const issued = await ensureInvoice(jobCardId, userId);
   if (!issued) throw new WorkshopActionError('The invoice could not be issued for this Job Card, so it cannot leave on credit — check that its estimate is approved and the work is finished.');
-  await setInvoiceDueDate(issued.invoice.id, standing.paymentTermsDays ?? 0);
+  if (standing.onCredit) await setInvoiceDueDate(issued.invoice.id, standing.paymentTermsDays ?? 0);
+  else await setInvoiceDueNow(issued.invoice.id);
   if (issued.created) await sendInvoiceEmail(issued.invoice.id);
   return { balance, owedIncludingThis: standing.owedIncludingThis, limit: standing.limit, withinLimit: standing.withinLimit };
 }
@@ -4403,6 +4567,7 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
       estimate: { select: ESTIMATE_TOTALS_SELECT },
       ...JOB_CARD_BILLING_SELECT,
       payments: { select: { amount: true } },
+      refunds: { select: { amount: true } },
     },
   });
   if (!jobCard) {
@@ -4421,10 +4586,10 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
   // Same full-payment rule as checkout, checked now so a request that could
   // never be approved isn't sent to a Manager. An organisation on credit:
   // its invoice is issued now, and the Manager deciding sees whether it fits
-  // the credit limit (only a Manager can close over it).
+  // the credit limit (over it, only the MD decides, at the release).
   // Stage 4: approved credit notes lower what is owed.
   const totalEstimate = Math.max(0, Math.round((jobCardTotals(jobCard.estimate, billingOf(jobCard)).total - (await creditedOnJobCard(jobCardId))) * 100) / 100);
-  const totalPaid = jobCard.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
+  const totalPaid = paidNet(jobCard.payments, jobCard.refunds);
   if (!paidInFull(totalPaid, totalEstimate)) {
     await leaveOnCredit(jobCardId, balanceDue(totalEstimate, totalPaid), user.id, {
       checkLimit: false,
@@ -4535,12 +4700,15 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
     throw new WorkshopActionError('You asked for this — another Manager decides it.');
   }
   // Money is checked again at the decision: paid in full, or an organisation
-  // on credit (invoiced). Over its credit limit only the Manager's explicit
-  // tick closes it, and that is recorded.
-  const money = await prisma.jobCard.findUnique({ where: { id: request.jobCardId }, select: { estimate: { select: ESTIMATE_TOTALS_SELECT }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true } } } });
+  // on credit (invoiced) within its limit. Over the limit only the MD's own
+  // tick (finance.credit_terms.set, at the release), and that is recorded.
+  if (overCreditLimit && !(await allows('finance.credit_terms.set'))) {
+    throw new WorkshopActionError('Only the MD can let a job go over the credit limit.');
+  }
+  const money = await prisma.jobCard.findUnique({ where: { id: request.jobCardId }, select: { estimate: { select: ESTIMATE_TOTALS_SELECT }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } });
   // Stage 4: approved credit notes lower what is owed.
   const owedTotal = money ? Math.max(0, Math.round((jobCardTotals(money.estimate, billingOf(money)).total - (await creditedOnJobCard(request.jobCardId))) * 100) / 100) : 0;
-  const owedPaid = (money?.payments ?? []).reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
+  const owedPaid = paidNet(money?.payments ?? [], money?.refunds ?? []);
   const credit = paidInFull(owedPaid, owedTotal)
     ? null
     : await leaveOnCredit(request.jobCardId, balanceDue(owedTotal, owedPaid), user.id, {
@@ -4795,12 +4963,7 @@ export async function getWorkshopCustodySummary(search?: string): Promise<{
       ...(await jobReach()),
       ...(trimmedSearch
         ? {
-            OR: [
-              { jobNumber: { contains: trimmedSearch, mode: 'insensitive' } },
-              { customer: { fullName: { contains: trimmedSearch, mode: 'insensitive' } } },
-              { vehicle: { plateNumber: { contains: trimmedSearch, mode: 'insensitive' } } },
-              { vehicle: { chassisNumber: { contains: trimmedSearch, mode: 'insensitive' } } },
-            ],
+            OR: jobSearchOr(trimmedSearch, await privateSearchFence(), 'jobNumber', false) as Prisma.JobCardWhereInput[],
           }
         : {}),
     },
@@ -4968,10 +5131,11 @@ export async function getWorkshopCustodySummary(search?: string): Promise<{
  * send is audited (`approval.reminder_sent`), which is where the dashboard
  * count comes from. `reminderSentAt` holds the latest send. Used by the
  * front desk (workshop.customer.notify) and by runApprovalDeadlineChecks(). */
-export async function sendApprovalReminder(jobCardId: string): Promise<void> {
+export async function sendApprovalReminder(jobCardId: string): Promise<void | ContactRefused> {
   await authorizeOnJobCard('workshop.customer.notify', jobCardId, 'sendApprovalReminder');
   const user = await requireUser();
-  await assertMayContactJobCard(jobCardId);
+  const refused = await privateContactRefusalJobCard(jobCardId);
+  if (refused) return refused;
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
     select: {
@@ -5086,8 +5250,8 @@ export async function runApprovalDeadlineChecks(): Promise<{ remindersSent: numb
       overdueCount += 1;
     } else if (daysElapsed >= APPROVAL_REMINDER_WORKING_DAYS && !jc.estimate.reminderSentAt) {
       try {
-        await sendApprovalReminder(jc.id);
-        remindersSent += 1;
+        // A private client's reminder is sent by the MD or the Administrator, not by the scheduled run.
+        if (!isContactRefused(await sendApprovalReminder(jc.id))) remindersSent += 1;
       } catch (err) {
         logFailure('Failed to send approval reminder', jc.id, err);
       }
@@ -5099,7 +5263,7 @@ export async function runApprovalDeadlineChecks(): Promise<{ remindersSent: numb
 
 /** Manually notifies the customer of a cancelled Job Card's uncollected
  * vehicle. Only an eligible Manager (or Master Admin). Never automatic. */
-export async function notifyOverdueCancelledVehicle(jobCardId: string, notes?: string): Promise<void> {
+export async function notifyOverdueCancelledVehicle(jobCardId: string, notes?: string): Promise<void | ContactRefused> {
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
     select: {
@@ -5125,7 +5289,8 @@ export async function notifyOverdueCancelledVehicle(jobCardId: string, notes?: s
     throw new WorkshopActionError('No cancellation record found for this Job Card.');
   }
   const user = await requireEligibleManager(jobCard.branchId, 'workshop.close.approve');
-  await assertMayContactCustomer(jobCard.customer);
+  const refused = await privateContactRefusal(jobCard.customer);
+  if (refused) return refused;
   // Staged reminders (lib/custody-reminders): refused until due.
   const priorSends = await prisma.auditLog.findMany({ where: { entityId: jobCardId, action: 'collection.overdue_notice_sent' }, select: { createdAt: true } });
   const reminderState = custodyReminderState('CANCELLED_COLLECTION', anchor, priorSends.map((r: { createdAt: Date }) => r.createdAt));
@@ -5173,11 +5338,12 @@ export async function notifyOverdueCancelledVehicle(jobCardId: string, notes?: s
 /** Reminds a customer whose vehicle is ready for collection. Repeatable and
  * audited (`collection.ready_reminder_sent`); front desk
  * (workshop.customer.notify). Reuses the original "ready for collection" email. */
-export async function sendReadyForCollectionReminder(jobCardId: string): Promise<void> {
+export async function sendReadyForCollectionReminder(jobCardId: string): Promise<void | ContactRefused> {
   const user = await requireUser();
   // Telling the customer is front-desk work, on a Job Card within reach.
   await authorizeOnJobCard('workshop.customer.notify', jobCardId, 'sendReadyForCollectionReminder');
-  await assertMayContactJobCard(jobCardId);
+  const refused = await privateContactRefusalJobCard(jobCardId);
+  if (refused) return refused;
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
     select: {
@@ -5239,7 +5405,7 @@ export async function sendReadyForCollectionReminder(jobCardId: string): Promise
 
 
 // Cached per request.
-const currentUserIsMasterAdminCached = cache(currentUserIsMasterAdminUncached);
+const currentUserIsMasterAdminCached = perRequest('currentUserIsMasterAdmin', currentUserIsMasterAdminUncached);
 export async function currentUserIsMasterAdmin(): Promise<boolean> {
   return currentUserIsMasterAdminCached();
 }

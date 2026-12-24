@@ -1,6 +1,6 @@
 'use server';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
-import { canRevealPrivate, presentPrivate } from '@/lib/private-customers';
+import { canRevealPrivate, presentPrivate, privateSearchFence } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { masterAdminsFor, orMasterAdmins } from '@/lib/master-fallback';
 import { cleanForLog } from '@/lib/errors';
@@ -724,8 +724,8 @@ export async function listVehiclesClearedToLeave() {
     }),
   ]);
   return [
-    ...jcs.map((j: (typeof jcs)[number]) => ({ kind: 'JOB_CARD' as const, id: j.id, number: j.jobNumber, releasedAt: j.checkedOutAt, collectedBy: j.collectedByName, vehicle: j.vehicle, customer: customerName(j.customer, reveal), cancelled: false })),
-    ...vss.map((v: (typeof vss)[number]) => ({ kind: 'VEHICLE_SERVICE' as const, id: v.id, number: v.serviceNumber, releasedAt: v.collectedAt, collectedBy: v.collectedByName, vehicle: v.vehicle, customer: customerName(v.customer, reveal), cancelled: v.status === 'CANCELLED' })),
+    ...jcs.map((j: (typeof jcs)[number]) => ({ kind: 'JOB_CARD' as const, id: j.id, number: j.jobNumber, releasedAt: j.checkedOutAt, collectedBy: j.collectedByName, vehicle: j.vehicle, customer: customerName(j.customer, reveal), isPrivate: Boolean(j.customer.isPrivate || j.vehicle.isPrivate), privateNumber: j.customer.privateNumber ?? null, cancelled: false })),
+    ...vss.map((v: (typeof vss)[number]) => ({ kind: 'VEHICLE_SERVICE' as const, id: v.id, number: v.serviceNumber, releasedAt: v.collectedAt, collectedBy: v.collectedByName, vehicle: v.vehicle, customer: customerName(v.customer, reveal), isPrivate: Boolean(v.customer.isPrivate || v.vehicle.isPrivate), privateNumber: v.customer.privateNumber ?? null, cancelled: v.status === 'CANCELLED' })),
   ].sort((a, b) => (b.releasedAt?.getTime() ?? 0) - (a.releasedAt?.getTime() ?? 0));
 }
 
@@ -1202,7 +1202,7 @@ export async function listVehicleExits(q?: string) {
   const reach = await reachWhere('security.view');
   const t = q?.trim();
   return prisma.vehicleGateExit.findMany({
-    where: { ...reach, ...(t ? { OR: [{ exitNumber: { contains: t, mode: 'insensitive' } }, { driverName: { contains: t, mode: 'insensitive' } }, { vehicle: { plateNumber: { contains: t, mode: 'insensitive' } } }, { jobCard: { jobNumber: { contains: t, mode: 'insensitive' } } }, { vehicleService: { serviceNumber: { contains: t, mode: 'insensitive' } } }] } : {}) },
+    where: { ...reach, ...(t ? { OR: [{ exitNumber: { contains: t, mode: 'insensitive' } }, { driverName: { contains: t, mode: 'insensitive' } }, { vehicle: { plateNumber: { contains: t, mode: 'insensitive' }, ...(await privateSearchFence()).vehicle } }, { jobCard: { jobNumber: { contains: t, mode: 'insensitive' } } }, { vehicleService: { serviceNumber: { contains: t, mode: 'insensitive' } } }] } : {}) },
     orderBy: { exitedAt: 'desc' },
     take: 300,
     select: {
@@ -1472,7 +1472,7 @@ export async function listRoadTests(scope: 'to_decide' | 'approved' | 'out' | 'a
   const rows = await prisma.roadTestPermit.findMany({
     where: { ...reach,
       ...(status ? { status } : {}),
-      ...(t ? { OR: [{ permitNumber: { contains: t, mode: 'insensitive' } }, { purpose: { contains: t, mode: 'insensitive' } }, { vehicle: { plateNumber: { contains: t, mode: 'insensitive' } } }, { jobCard: { jobNumber: { contains: t, mode: 'insensitive' } } }, { vehicleService: { serviceNumber: { contains: t, mode: 'insensitive' } } }, { driver: { fullName: { contains: t, mode: 'insensitive' } } }] } : {}),
+      ...(t ? { OR: [{ permitNumber: { contains: t, mode: 'insensitive' } }, { purpose: { contains: t, mode: 'insensitive' } }, { vehicle: { plateNumber: { contains: t, mode: 'insensitive' }, ...(await privateSearchFence()).vehicle } }, { jobCard: { jobNumber: { contains: t, mode: 'insensitive' } } }, { vehicleService: { serviceNumber: { contains: t, mode: 'insensitive' } } }, { driver: { fullName: { contains: t, mode: 'insensitive' } } }] } : {}),
     },
     orderBy: { createdAt: 'desc' },
     take: 300,

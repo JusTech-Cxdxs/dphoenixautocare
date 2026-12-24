@@ -1,6 +1,6 @@
 'use server';
 
-import { assertMayContactCustomer } from '@/lib/private-customers';
+import { privateContactRefusal, type ContactRefused } from '@/lib/private-customers';
 import { addressee } from '@/lib/addressee';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { revalidatePath } from 'next/cache';
@@ -20,6 +20,7 @@ import { jobRecord, vehicleText } from '@/lib/whatsapp/words';
 import { isOpenRevision, revisionChange, revisionName, revisionRefusal, revisionRemovals, revisionStatusLabel, type RevisionRemoval } from '@/lib/workshop/revisions';
 import { customerGroupLabel } from '@/lib/estimate-line-types';
 import { requireUser, actsForAnyRole } from './workshop';
+import { FREE_REWORK_VIA } from '@/lib/money-rules';
 
 /**
  * Estimate revisions (Stage 4): extra work found after the customer approved
@@ -50,7 +51,7 @@ async function jobFor(jobCardId: string) {
       customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
       vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       branch: { select: { name: true, businessUnit: { select: { organisationId: true } } } },
-      estimate: { select: { id: true, status: true, customerApprovedAt: true, version: true, revisions: { select: { id: true, status: true, number: true } } } },
+      estimate: { select: { id: true, status: true, customerApprovedAt: true, customerApprovedVia: true, version: true, revisions: { select: { id: true, status: true, number: true } } } },
     },
   });
 }
@@ -169,6 +170,8 @@ export async function startEstimateRevision(jobCardId: string, reasonRaw: string
   const user = await revisionWriter(j, 'startEstimateRevision');
   const reason = clean(reasonRaw, 300);
   if (reason.length < 3) throw new RevisionError('Say what was found (for example: "Front brake discs worn out").');
+  // Extra work on a free rework started without the customer's approval: it would be priced to a customer who never agreed.
+  if (j.estimate.customerApprovedVia === FREE_REWORK_VIA) throw new RevisionError('This free rework started without the customer’s approval, so no extra work is added to it. Open a new job card for work the customer should pay for.');
   const refusal = revisionRefusal({ estimateStatus: j.estimate.status, customerApproved: Boolean(j.estimate.customerApprovedAt), jobStatus: String(j.status), invoiced: Boolean(j.invoice), openRevision: j.estimate.revisions.some((r) => isOpenRevision(r.status)) });
   if (refusal) throw new RevisionError(refusal);
   // The first revision is number 2: the estimate the customer approved is version 1.
@@ -373,11 +376,12 @@ export type RevisionSent = { emailed: boolean; whatsAppUrl: string | null; expir
  * message for Front Desk to send from their own phone. The link is never
  * stored or written to the history.
  */
-export async function sendEstimateRevisionToCustomer(revisionId: string): Promise<RevisionSent> {
+export async function sendEstimateRevisionToCustomer(revisionId: string): Promise<RevisionSent | ContactRefused> {
   await refuseDuringAssist('sendEstimateRevisionToCustomer');
   const { rev, job } = await revisionWithJob(revisionId);
   const user = await revisionDesk(job, 'sendEstimateRevisionToCustomer');
-  await assertMayContactCustomer(job.customerId);
+  const refused = await privateContactRefusal(job.customerId);
+  if (refused) return refused;
   if (rev.status !== 'MD_APPROVED') throw new RevisionError(rev.status === 'SUBMITTED' ? 'The MD approves the extra work before the customer sees it.' : 'This revision is not waiting for the customer.');
   const { token, tokenHash } = newApprovalToken();
   const now = new Date();

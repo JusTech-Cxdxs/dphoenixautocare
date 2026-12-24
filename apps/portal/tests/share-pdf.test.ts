@@ -62,7 +62,7 @@ test('the message inside a wa.me address, and the PDF address', () => {
 test('"Send estimate": the email with the PDF and the WhatsApp message in one step, with one approval link', () => {
   const ws = src('lib/actions/workshop.ts');
   const fn = body(ws, 'notifyCustomerOfApprovedEstimate');
-  assert.match(fn, /Promise<EstimateSent>/);
+  assert.match(fn, /Promise<EstimateSent( \| ContactRefused)?>/);
   // One approval link is made, and both the email and the WhatsApp message carry it.
   assert.equal(fn.split('issueApprovalLink(').length - 1, 1);
   assert.match(fn, /sent\.whatsAppUrl = await estimateShareUrl\([\s\S]*\{ url: approvalUrl, expiresAt: approval\?\.expiresAt \?\? null/);
@@ -75,7 +75,8 @@ test('"Send estimate": the email with the PDF and the WhatsApp message in one st
   assert.match(panel, /label="Send estimate"/);
   assert.match(panel, /<SharePdfActions key=\{sent\.at\} doc=\{\{ kind: 'ESTIMATE', id: jobCardId \}\} whatsAppUrl=\{sent\.whatsAppUrl\}/);
   const page = src('app/(app)/workshop/job-cards/[id]/page.tsx');
-  assert.match(page, /\{estimate\?\.status === 'MANAGER_APPROVED' \? \(\s*<SendEstimatePanel/);
+  // Stage 5: a free rework not yet sent is started without the customer's approval instead (ReworkPanel).
+  assert.match(page, /\{estimate\?\.status === 'MANAGER_APPROVED' && !\(reworkView\?\.charge === 'FREE' && !estimate\.customerNotifiedAt\) \? \(\s*<SendEstimatePanel/);
   assert.ok(!page.includes('Notify customer'), 'the old button is gone');
 });
 

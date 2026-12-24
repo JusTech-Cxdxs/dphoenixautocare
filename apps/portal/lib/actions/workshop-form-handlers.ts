@@ -1,9 +1,11 @@
 'use server';
 
 import { flashPaymentError } from '@/lib/payment-flash';
+import { throwIfRefused } from '@/lib/private-customers';
 import { jobsAssignedOnly } from '@/lib/authz/server';
 import { customerFormValues, customerInputFrom } from './customer-form-input';
 import { friendlyError } from '@/lib/errors';
+import { syncJobPartsStatusQuietly } from '@/lib/job-parts-status';
 
 /**
  * <form action={...}> wrappers around lib/actions/workshop.ts: FormData in,
@@ -156,6 +158,8 @@ export async function createJobCardFormAction(formData: FormData) {
       technicianId: str(formData, 'technicianId') || undefined,
       // "What is this visit for?" — a routine service starts the next-service count at checkout.
       isService: str(formData, 'visitType') === 'SERVICE',
+      // Stage 5: "This is a rework (comeback) of job card …".
+      reworkOfJobNumber: str(formData, 'reworkOfJobNumber') || undefined,
     });
     jobCardId = jobCard.id;
   } catch (err) {
@@ -171,6 +175,8 @@ export async function updateJobCardStatusFormAction(formData: FormData) {
   try {
     const status = str(formData, 'status') as JobCardStatus;
     await updateJobCardStatus(id, status, str(formData, 'collectedByName'), str(formData, 'reworkReason'), str(formData, 'skipReason'));
+    // Back to In progress while a request on the job is still open: it waits for that part.
+    if (status === 'IN_PROGRESS') await syncJobPartsStatusQuietly(id, 'job_card.status.parts_status');
   } catch (err) {
     const message = friendlyError(err, 'Could not update status.', 'workshop-form-handlers');
     redirect(`/workshop/job-cards/${id}?error=${encodeURIComponent(message)}`);
@@ -361,7 +367,7 @@ export async function returnEstimateForChangesFormAction(formData: FormData) {
 export async function notifyCustomerOfApprovedEstimateFormAction(formData: FormData) {
   const jobCardId = str(formData, 'jobCardId');
   try {
-    await notifyCustomerOfApprovedEstimate(jobCardId);
+    throwIfRefused(await notifyCustomerOfApprovedEstimate(jobCardId));
   } catch (err) {
     const message = friendlyError(err, 'Could not send the estimate.', 'workshop-form-handlers');
     redirect(`/workshop/job-cards/${jobCardId}?error=${encodeURIComponent(message)}`);
@@ -380,7 +386,7 @@ export type SendEstimateState = { ok: true; at: number; emailed: boolean; whatsA
 export async function sendEstimateAction(_prev: SendEstimateState, formData: FormData): Promise<SendEstimateState> {
   const jobCardId = str(formData, 'jobCardId');
   try {
-    const sent = await notifyCustomerOfApprovedEstimate(jobCardId);
+    const sent = throwIfRefused(await notifyCustomerOfApprovedEstimate(jobCardId));
     revalidatePath(`/workshop/job-cards/${jobCardId}`);
     return { ok: true, at: Date.now(), emailed: sent.emailed, whatsAppUrl: sent.whatsAppUrl };
   } catch (err) {
@@ -390,17 +396,21 @@ export async function sendEstimateAction(_prev: SendEstimateState, formData: For
 
 export async function recordPaymentFormAction(formData: FormData) {
   const jobCardId = str(formData, 'jobCardId');
+  let refused: string | null = null;
   try {
-    await recordPayment(
+    const r = await recordPayment(
       jobCardId,
       num(formData, 'amount') ?? NaN,
       str(formData, 'method') === 'CASH' ? 'CASH' : 'BANK_TRANSFER',
       str(formData, 'notes') || undefined,
       str(formData, 'idempotencyKey') || undefined,
     );
+    if (!r.ok) refused = r.message;
   } catch (err) {
-    const message = friendlyError(err, 'Could not record payment.', 'workshop-form-handlers');
-    await flashPaymentError(jobCardId, message);
+    refused = friendlyError(err, 'Could not record payment.', 'workshop-form-handlers');
+  }
+  if (refused) {
+    await flashPaymentError(jobCardId, refused);
     redirect(`/workshop/job-cards/${encodeURIComponent(jobCardId)}?paymentError=1#payment-error`);
   }
   revalidatePath(`/workshop/job-cards/${jobCardId}`);
@@ -496,7 +506,7 @@ export async function declineCloseRequestFormAction(formData: FormData) {
 export async function sendApprovalReminderFormAction(formData: FormData) {
   const jobCardId = str(formData, 'jobCardId');
   try {
-    await sendApprovalReminder(jobCardId);
+    throwIfRefused(await sendApprovalReminder(jobCardId));
   } catch (err) {
     const message = friendlyError(err, 'Could not send reminder.', 'workshop-form-handlers');
     redirect(`/workshop/custody?error=${encodeURIComponent(message)}`);
@@ -523,7 +533,7 @@ export async function runApprovalDeadlineChecksFormAction() {
 export async function notifyOverdueCancelledVehicleFormAction(formData: FormData) {
   const jobCardId = str(formData, 'jobCardId');
   try {
-    await notifyOverdueCancelledVehicle(jobCardId, str(formData, 'notes') || undefined);
+    throwIfRefused(await notifyOverdueCancelledVehicle(jobCardId, str(formData, 'notes') || undefined));
   } catch (err) {
     const message = friendlyError(err, 'Could not send collection notice.', 'workshop-form-handlers');
     redirect(`/workshop/custody?error=${encodeURIComponent(message)}`);
@@ -534,7 +544,7 @@ export async function notifyOverdueCancelledVehicleFormAction(formData: FormData
 export async function sendReadyForCollectionReminderFormAction(formData: FormData) {
   const jobCardId = str(formData, 'jobCardId');
   try {
-    await sendReadyForCollectionReminder(jobCardId);
+    throwIfRefused(await sendReadyForCollectionReminder(jobCardId));
   } catch (err) {
     const message = friendlyError(err, 'Could not send reminder.', 'workshop-form-handlers');
     redirect(`/workshop/custody?error=${encodeURIComponent(message)}`);
@@ -585,6 +595,9 @@ export async function estimateLineSuggestionsAction(jobCardId: string): Promise<
 /** The one-person workshop: approve the estimate in one step (or send it to the MD, when the setting asks). */
 export async function approveEstimateAloneFormAction(formData: FormData) {
   const jobCardId = str(formData, 'jobCardId');
+  // "Approve and send to the customer": the two steps in one tap (Phase 4). The send is the same one as the
+  // Send estimate button (its own checks, exactly once); a send that fails leaves the estimate approved.
+  const andSend = str(formData, 'andSend') === '1';
   let waiting = false;
   try {
     waiting = (await approveEstimateAlone(jobCardId)).waitingForMd;
@@ -593,7 +606,17 @@ export async function approveEstimateAloneFormAction(formData: FormData) {
     redirect(`/workshop/job-cards/${jobCardId}?error=${encodeURIComponent(message)}`);
   }
   revalidatePath(`/workshop/job-cards/${jobCardId}`);
-  redirect(`/workshop/job-cards/${jobCardId}?status=${waiting ? 'estimate-with-md' : 'estimate-approved-alone'}`);
+  if (waiting || !andSend) redirect(`/workshop/job-cards/${jobCardId}?status=${waiting ? 'estimate-with-md' : 'estimate-approved-alone'}`);
+  let sentStatus = 'estimate-approved-sent';
+  try {
+    const sent = throwIfRefused(await notifyCustomerOfApprovedEstimate(jobCardId));
+    if (!sent.emailed) sentStatus = 'estimate-approved-sent-not-emailed';
+  } catch (err) {
+    const message = `The estimate is approved, but it could not be sent: ${friendlyError(err, 'Could not send the estimate.', 'workshop-form-handlers')}`;
+    redirect(`/workshop/job-cards/${jobCardId}?status=estimate-approved-alone&error=${encodeURIComponent(message)}`);
+  }
+  revalidatePath(`/workshop/job-cards/${jobCardId}`);
+  redirect(`/workshop/job-cards/${jobCardId}?status=${sentStatus}`);
 }
 
 /** The one-person workshop: close a finished job in one step. */

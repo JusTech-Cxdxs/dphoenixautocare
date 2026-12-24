@@ -4,6 +4,8 @@ import { allows, getPrincipal } from '@/lib/authz/server';
 import { prisma } from '@ejo/database';
 import { ServiceIntervalForm } from '@/components/ServiceIntervalForm';
 import { getServiceTracker } from '@/lib/actions/vehicle-service';
+import { ListPager } from '@/components/ListPager';
+import { pageOf, readPaging } from '@/lib/list-paging';
 import { currentUserIsMasterAdmin } from '@/lib/actions/workshop';
 import { bookServiceHref, separateVehicleServiceOn, OPEN_SERVICE_JOB_CARD } from '@/lib/service-entry';
 import { serviceAnchorHref } from '@/lib/vehicle-service-cycle';
@@ -21,6 +23,8 @@ import { LiveSearchInput } from '@/components/LiveSearchInput';
 import { StopTrackingDialog } from '@/components/StopTrackingDialog';
 import { BackLink, PageTitle } from '@/components/ui';
 import { CustomerLink } from '@/components/CustomerLink';
+import { canFindPrivate } from '@/lib/private-customers';
+import { searchRowMatches } from '@/lib/private-mask';
 
 const STAGE_LABEL: Record<number, string> = { 1: '1st — Friendly', 2: '2nd — Follow-up', 3: '3rd — Due', 4: 'Overdue' };
 
@@ -34,11 +38,12 @@ type Filter = 'all' | 'overdue' | 'due_soon' | 'on_track' | 'in_workshop' | 'att
 export default async function ServiceTrackerPage({
   searchParams,
 }: {
-  searchParams: Promise<{ filter?: string; q?: string; type?: string; status?: string; error?: string; sent?: string; evaluated?: string; failed?: string; editInterval?: string }>;
+  searchParams: Promise<{ filter?: string; q?: string; type?: string; status?: string; error?: string; sent?: string; evaluated?: string; failed?: string; editInterval?: string; page?: string; size?: string }>;
 }) {
   const refused = await layoutGuardRoute('/workshop/service-tracker');
   if (refused) return refused;
-  const { filter: rawFilter, q, type: rawType, status, error, sent, evaluated, failed, editInterval } = await searchParams;
+  const sp = await searchParams;
+  const { filter: rawFilter, q, type: rawType, status, error, sent, evaluated, failed, editInterval } = sp;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
   const mayNotify = await allows('workshop.customer.notify');
@@ -67,7 +72,8 @@ export default async function ServiceTrackerPage({
   };
   const dueNow = vehicles.filter((v) => v.reminderDue).length;
   const query = q?.trim().toLowerCase();
-  const shown = vehicles
+  const findPrivate = await canFindPrivate();
+  const matchingVehicles = vehicles
     .filter((v) =>
       filter === 'all' ? true
         : filter === 'lapsed' ? v.lapsed && !v.attendedAt
@@ -77,7 +83,17 @@ export default async function ServiceTrackerPage({
               : filter === 'in_workshop' ? Boolean(v.inWorkshop)
                 : Boolean(v.attendedAt),
     )
-    .filter((v) => !query || [v.vehicleDescription, v.plateNumber ?? '', v.customerName, v.lastService.serviceNumber].join(' ').toLowerCase().includes(query));
+    // A private client is found by the service or Job Card number, the workshop number or the P-number only,
+    // unless the person may find private clients (lib/private-mask.ts searchRowMatches).
+    .filter((v) => searchRowMatches(query, {
+      isPrivate: v.privacy.isPrivate,
+      privateNumber: v.privacy.privateNumber,
+      open: [v.vehicleDescription, v.plateNumber, v.customerName, v.customerPhone, v.customerAltPhone, v.customerEmail, v.privacy.chassisNumber],
+      own: [v.lastService.serviceNumber, v.privacy.workshopNumber],
+    }, findPrivate));
+  // One page at a time (25 or 50): every prediction is worked out in code, so the whole list is in memory and
+  // the total is real; the page, the filter and the search stay in the address.
+  const { items: shown, paging, total } = pageOf(matchingVehicles, readPaging(sp));
 
   // Full, literal class names only — Tailwind generates just the classes
   // it can find as complete strings in the source.
@@ -360,6 +376,7 @@ export default async function ServiceTrackerPage({
           </table>
         </ResponsiveTable>
       )}
+      <ListPager basePath="/workshop/service-tracker" params={{ filter: filter === 'all' ? undefined : filter, q, type: vehicleType ?? undefined }} paging={paging} total={total} noun="vehicles" testId="service-tracker-pager" />
     </div>
   );
 }

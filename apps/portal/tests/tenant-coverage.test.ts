@@ -94,6 +94,9 @@ const READ_FENCES = [
   // Stage 4 revisions: the job card loaded (by id, or the revision through its estimate), then
   // authorizeOnJobCard(…, job id) or seeJobCard(job id) + allows() at its branch.
   'revisionWriter(', 'revisionDraft(', 'revisionDesk(',
+  // Stage 6 Purchase Requests (lib/actions/purchase-requests.ts): the request loaded with its job card,
+  // seeJobCard(job id), then authorize(…, { branchId } of that job) before any change.
+  'requestWithJob(',
 ];
 
 /** Reads that need no record fence, with the reason. */
@@ -126,6 +129,8 @@ const RECORD_CHECKS = [
   // Scheduled exports: the person's own export, and their own schedule, inside their organisation.
   'myExportOf(',
   'myScheduleOf(',
+  // Stage 5 payment reminders: the invoice in the person's own organisation and within their reach (seeOrNull).
+  'invoiceInReach(',
   // Staff records (Front Desk): a record without a login in the person's own organisation, never the platform account.
   'recordOnly(',
 ];
@@ -188,7 +193,7 @@ test('nobody can create an account from the internet (staff or customer)', () =>
 test('a deactivated person cannot sign in and is signed out at once', () => {
   const auth = read('lib/auth.ts');
   assert.match(auth, /databaseHooks: \{[\s\S]{0,200}session: \{[\s\S]{0,100}create: \{[\s\S]{0,100}before: async[\s\S]{0,200}isActive/);
-  assert.match(read('lib/actions/workshop.ts'), /const sessionForRequest = cache\(async \(\) => \{[\s\S]{0,400}return u\?\.isActive \? session : null;/);
+  assert.match(read('lib/actions/workshop.ts'), /const sessionForRequest = perRequest\('sessionForRequest', async \(\) => \{[\s\S]{0,400}return u\?\.isActive \? session : null;/);
   assert.match(read('app/(app)/layout.tsx'), /if \(!user\?\.isActive\) redirect\('\/signed-out\?reason=inactive'\)/);
   // …which clears the browser's session cookies (no redirect loop with the middleware).
   const out = read('app/signed-out/route.ts');

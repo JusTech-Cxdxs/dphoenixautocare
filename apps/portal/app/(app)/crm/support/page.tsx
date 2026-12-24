@@ -1,6 +1,8 @@
 import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
 import { getSupportInbox } from '@/lib/actions/support';
+import { ListPager } from '@/components/ListPager';
+import { readPaging } from '@/lib/list-paging';
 import { getMySupportAway } from '@/lib/actions/support-admin';
 import { setMySupportAwayAction } from '@/lib/actions/support-form-handlers';
 import { PageHeader, SectionCard, EmptyState, StatusChip, Icon, StatTile, HeaderAction, type Tone } from '@/components/ui';
@@ -39,11 +41,11 @@ const EMPTY: Record<SupportFilter, string> = {
  * and requests colleagues open from a call. Late and urgent first. Fenced to
  * the organisation and the person's branch reach.
  */
-export default async function SupportCentrePage({ searchParams }: { searchParams: Promise<{ filter?: string; q?: string; queue?: string; priority?: string; status?: string; error?: string }> }) {
+export default async function SupportCentrePage({ searchParams }: { searchParams: Promise<{ filter?: string; q?: string; queue?: string; priority?: string; status?: string; error?: string; page?: string; size?: string }> }) {
   const refused = await layoutGuard('support.tickets.manage', '/crm/support');
   if (refused) return refused;
   const sp = await searchParams;
-  const [inbox, away] = await Promise.all([getSupportInbox({ filter: sp.filter, q: sp.q, queue: sp.queue, priority: sp.priority }), getMySupportAway()]);
+  const [inbox, away] = await Promise.all([getSupportInbox({ filter: sp.filter, q: sp.q, queue: sp.queue, priority: sp.priority, paging: readPaging(sp) }), getMySupportAway()]);
   const q = (sp.q ?? '').slice(0, 60);
   const params = (o: Record<string, string | null | undefined>) => {
     const u = new URLSearchParams();
@@ -138,7 +140,7 @@ export default async function SupportCentrePage({ searchParams }: { searchParams
             <button type="submit" className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-4 text-sm font-medium text-[var(--ejo-text)]"><Icon name="search" size={16} /> Search</button>
           </form>
 
-          <SectionCard icon="inbox" title={SUPPORT_FILTER_LABEL[inbox.filter]} description={`${inbox.rows.length === 1 ? '1 request' : `${inbox.rows.length} requests`}${inbox.filter === 'resolved' ? ', most recent first' : ', urgent and late first'}`} flush>
+          <SectionCard icon="inbox" title={SUPPORT_FILTER_LABEL[inbox.filter]} description={`${inbox.total === 1 ? '1 request' : `${inbox.total} requests`}${inbox.filter === 'resolved' ? ', most recent first' : ', urgent and late first'}`} flush>
             {inbox.rows.length ? (
               <ul className="divide-y divide-[var(--ejo-border)]" data-testid="support-inbox">
                 {inbox.rows.map((r) => (
@@ -174,6 +176,7 @@ export default async function SupportCentrePage({ searchParams }: { searchParams
             ) : (
               <EmptyState icon="inbox" title={q ? 'No requests match your search' : 'Nothing here'} compact>{q ? 'Try a SUP number, a name, a phone number or an email address.' : EMPTY[inbox.filter]}</EmptyState>
             )}
+            {inbox.paging ? <div className="px-4 pb-3"><ListPager basePath="/crm/support" params={{ filter: sp.filter, q: sp.q, queue: sp.queue, priority: sp.priority }} paging={inbox.paging} total={inbox.total} noun="requests" testId="support-pager" /></div> : null}
           </SectionCard>
         </div>
       </div>

@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { throwIfRefused } from '@/lib/private-customers';
 import { redirect } from 'next/navigation';
 import { friendlyError } from '@/lib/errors';
 import { recordCustomerApprovalByPhone, sendEstimateApprovalLink } from './customer-approval';
@@ -31,7 +32,7 @@ export type ApprovalLinkState = { ok: boolean; message: string; whatsAppUrl?: st
 export async function sendEstimateApprovalLinkAction(_prev: ApprovalLinkState, formData: FormData): Promise<ApprovalLinkState> {
   const jobCardId = str(formData, 'jobCardId');
   try {
-    const sent = await sendEstimateApprovalLink(jobCardId);
+    const sent = throwIfRefused(await sendEstimateApprovalLink(jobCardId));
     revalidatePath(`/workshop/job-cards/${jobCardId}`);
     const parts = [
       'A new approval link is ready (any earlier link no longer works).',

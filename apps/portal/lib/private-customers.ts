@@ -2,7 +2,7 @@ import 'server-only';
 import { cache } from 'react';
 import { prisma, type Prisma } from '@ejo/database';
 import { allows } from '@/lib/authz/server';
-import { maskPrivate } from '@/lib/private-mask';
+import { maskPrivate, searchFenceFor, type PrivateSearchFence } from '@/lib/private-mask';
 import { formatWorkshopNumber, cleanVehiclePrefix } from '@ejo/utils/vehicle-ref';
 import { organisationCode } from '@/lib/employee-id';
 
@@ -88,6 +88,38 @@ export async function assertMayContactVehicleService(serviceId: string): Promise
   await assertMayContactCustomer(v?.customer);
 }
 
+/**
+ * The same guard for an action called directly (not only through its button): instead of throwing, which reaches
+ * a direct caller as a bare error code, it hands back the refusal with the private-client message, as
+ * `{ ok: false, message }`, for the action to return. null when the person may contact the customer.
+ */
+export type ContactRefused = { ok: false; message: string };
+async function refusalOf(check: () => Promise<void>): Promise<ContactRefused | null> {
+  try {
+    await check();
+    return null;
+  } catch (err) {
+    if (err instanceof Error && err.message === PRIVATE_CONTACT_MESSAGE) return { ok: false, message: PRIVATE_CONTACT_MESSAGE };
+    throw err;
+  }
+}
+export const privateContactRefusal = (customer: Parameters<typeof assertMayContactCustomer>[0]) => refusalOf(() => assertMayContactCustomer(customer));
+export const privateContactRefusalJobCard = (jobCardId: string) => refusalOf(() => assertMayContactJobCard(jobCardId));
+export const privateContactRefusalVehicleService = (serviceId: string) => refusalOf(() => assertMayContactVehicleService(serviceId));
+export const privateContactRefusalVehicleOwner = (vehicleId: string) => refusalOf(() => assertMayContactVehicleOwner(vehicleId));
+export const privateEmailRefusal = (addresses: string[]) => refusalOf(() => assertMayEmailAddresses(addresses));
+
+/** Whether an action's answer is a private-client refusal (see privateContactRefusal). */
+export function isContactRefused(r: unknown): r is ContactRefused {
+  return Boolean(r) && typeof r === 'object' && (r as { ok?: unknown }).ok === false && (r as { message?: unknown }).message === PRIVATE_CONTACT_MESSAGE;
+}
+
+/** For a form handler that reports through its own error path: the refusal becomes the plain message it shows. */
+export function throwIfRefused<T>(r: T | ContactRefused): T {
+  if (isContactRefused(r) || (Boolean(r) && typeof r === 'object' && (r as { ok?: unknown }).ok === false && typeof (r as { message?: unknown }).message === 'string')) throw new Error((r as ContactRefused).message);
+  return r as T;
+}
+
 /** Masks a result for the person asking (see maskPrivate). The display getters call it on what they return. */
 export async function presentPrivate<T>(value: T): Promise<T> {
   return maskPrivate(value, await canRevealPrivate());
@@ -155,3 +187,23 @@ export async function nextWorkshopNumber(tx: Tx, organisationId: string): Promis
   if (!seq) throw new Error('Could not number the vehicle.');
   return { workshopNumber: formatWorkshopNumber(await vehicleNumberPrefix(tx, organisationId), seq), workshopSeq: seq, workshopOrganisationId: organisationId };
 }
+
+/**
+ * Search and filters (Phase 4, round 2). For someone who may not find private customers, a private
+ * customer's own details (name, phone, email, address) and their vehicle's plate and VIN are never
+ * matched by any search or filter, so a search can never confirm that someone is a customer. The
+ * record can still be found by its own numbers: the job card, service, invoice or warranty number,
+ * the private-client number ("P-0001") or the vehicle's workshop number.
+ *
+ * Spread `customer` into a customer condition that matches the customer's details, and `vehicle`
+ * into a vehicle condition that matches its plate or VIN:
+ *   { customer: { fullName: { contains: q }, ...f.customer } }
+ *   { vehicle: { plateNumber: { contains: q }, ...f.vehicle } }
+ * Both are empty for someone who may find private customers (the MD).
+ */
+export type { PrivateSearchFence } from '@/lib/private-mask';
+export async function privateSearchFence(): Promise<PrivateSearchFence> {
+  return searchFenceFor(await canFindPrivate());
+}
+
+export { typedPrivateNumber, privateNumberMatch } from '@/lib/private-mask';

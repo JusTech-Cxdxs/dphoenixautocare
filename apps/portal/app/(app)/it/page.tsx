@@ -41,7 +41,7 @@ function SignInBars({ days }: { days: { label: string; ok: number; failed: numbe
         })}
       </svg>
       <figcaption className="mt-1 flex gap-4 text-xs text-[var(--ejo-text-muted)]"><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-[var(--ejo-primary)]" />Signed in</span><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-[var(--ejo-error)]" />Failed</span></figcaption>
-      <table className="sr-only"><caption>Sign-ins per day</caption><tbody>{days.map((d) => <tr key={d.label}><th>{d.label}</th><td>{d.ok} signed in</td><td>{d.failed} failed</td></tr>)}</tbody></table>
+      <div className="sr-only"><table><caption>Sign-ins per day</caption><tbody>{days.map((d) => <tr key={d.label}><th>{d.label}</th><td>{d.ok} signed in</td><td>{d.failed} failed</td></tr>)}</tbody></table></div>
     </figure>
   );
 }

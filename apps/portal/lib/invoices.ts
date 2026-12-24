@@ -20,6 +20,8 @@ import { logFailure } from '@/lib/log';
 import { whatsAppInvoice } from '@/lib/whatsapp/documents';
 import { invoiceMoney } from '@/lib/receipt-money';
 import { currentTermsVersion, termsForVersion } from '@/lib/document-terms';
+import { FREE_REWORK_VIA } from '@/lib/money-rules';
+import { toKobo } from '@ejo/utils/billing';
 
 /**
  * Invoices (server only, not a server action: the guarded actions are in
@@ -30,6 +32,9 @@ import { currentTermsVersion, termsForVersion } from '@/lib/document-terms';
 
 /** A Job Card whose work is finished can carry an invoice. */
 export const INVOICEABLE_STATUSES = ['COMPLETED', 'READY_FOR_COLLECTION', 'CHECKED_OUT', 'CLOSED'] as const;
+
+/** ensureInvoice refuses an invoice that charges anything when the only "approval" is a free rework's start (FREE_REWORK). */
+export const NO_CHARGE_WITHOUT_APPROVAL = 'This job’s work started as a free rework, without the customer’s approval, so its invoice cannot charge anything. Ask the MD to check the lines: every line stays covered by us.';
 
 /** INV-2026-000001 */
 async function nextInvoiceNumber(db: Pick<typeof prisma, 'invoice'>): Promise<string> {
@@ -59,17 +64,23 @@ export async function ensureInvoice(jobCardId: string, issuedById: string): Prom
       await lockExisting(tx, 'jobCard', [jobCardId], 'This Job Card no longer exists — refresh the page.');
       const already = await tx.invoice.findUnique({ where: { jobCardId }, select: { id: true, invoiceNumber: true } });
       if (already) return { invoice: already, created: false };
+      // Stage 5: a rework is invoiced only once the MD has decided free or charged; free means every line is covered by us.
+      const rw = await tx.jobCard.findUnique({ where: { id: jobCardId }, select: { reworkOfId: true, reworkCharge: true, reworkOf: { select: { jobNumber: true } } } });
+      if (rw?.reworkOfId && !rw.reworkCharge) return null;
+      if (rw?.reworkOfId && rw.reworkCharge === 'FREE') {
+        await tx.estimateLineItem.updateMany({ where: { estimate: { jobCardId }, billTo: 'CUSTOMER' }, data: { billTo: 'INTERNAL', billToNote: reworkFreeNote(rw.reworkOf?.jobNumber) } });
+      }
       const jc = await tx.jobCard.findUnique({
         where: { id: jobCardId },
         select: {
           status: true, branchId: true, customerId: true,
-          customer: { select: { customerType: true, customerCompany: { select: { paymentTermsDays: true, creditApprovedAt: true } } } },
+          customer: { select: { customerType: true, customerCompany: { select: { paymentTermsDays: true, creditLimit: true, creditApprovedAt: true } } } },
           branch: { select: { businessUnit: { select: { organisationId: true, organisation: { select: { ...BILLING_SETTINGS_SELECT, invoiceWarrantyOn: true, invoiceWarrantyText: true } } } } } },
           payments: { select: { amount: true } },
           refunds: { select: { amount: true } },
           estimate: {
             select: {
-              status: true, discountAmount: true, discountReason: true, vatRate: true,
+              status: true, discountAmount: true, discountReason: true, vatRate: true, customerApprovedVia: true,
               lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true } },
             },
           },
@@ -78,6 +89,8 @@ export async function ensureInvoice(jobCardId: string, issuedById: string): Prom
       if (!jc || !(INVOICEABLE_STATUSES as readonly string[]).includes(jc.status) || jc.estimate?.status !== 'MANAGER_APPROVED') return null;
       const settings = jc.branch.businessUnit.organisation;
       const t = jobCardTotals(jc.estimate, settings);
+      // Where money leaves: nobody approved paying for work started as a free rework, so its invoice never charges anything.
+      if (jc.estimate.customerApprovedVia === FREE_REWORK_VIA && toKobo(t.total) > 0) throw new Error(NO_CHARGE_WITHOUT_APPROVAL);
       // An organisation on credit pays by the due date (its payment terms); otherwise before collection.
       const issuedAt = new Date();
       const company = jc.customer.customerCompany;
@@ -138,10 +151,15 @@ export async function setInvoiceDueDate(invoiceId: string, paymentTermsDays: num
 
 /** An organisation customer on credit now, whose invoice has no due date yet: it gets one (issued date + its terms). */
 async function dueDateIfOnCredit(invoiceId: string): Promise<void> {
-  const inv = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { dueDate: true, customer: { select: { customerType: true, customerCompany: { select: { paymentTermsDays: true, creditApprovedAt: true } } } } } });
+  const inv = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { dueDate: true, customer: { select: { customerType: true, customerCompany: { select: { paymentTermsDays: true, creditLimit: true, creditApprovedAt: true } } } } } });
   if (!inv || inv.dueDate) return;
   const company = inv.customer.customerCompany;
   if (isOnCredit(String(inv.customer.customerType), company)) await setInvoiceDueDate(invoiceId, company!.paymentTermsDays!);
+}
+
+/** Stage 5: an individual released with a balance owes it at once: the invoice is due on the day of release. */
+export async function setInvoiceDueNow(invoiceId: string): Promise<void> {
+  await prisma.invoice.updateMany({ where: { id: invoiceId, dueDate: null }, data: { dueDate: new Date() } });
 }
 
 /** Everything a printed or PDF invoice shows. */
@@ -170,6 +188,9 @@ export type InvoiceDocument = Prisma.InvoiceGetPayload<{ select: typeof INVOICE_
 
 /** What the customer has paid towards the invoice now (payments less refunds): lib/receipt-money invoiceMoney. */
 export const paidTowards = (inv: InvoiceDocument) => invoiceMoney(inv).paidToDate;
+
+/** Stage 5: the reason on each line of a free rework. */
+export const reworkFreeNote = (original: string | null | undefined) => `Rework of job card ${original ?? 'an earlier job'}: free (our workmanship, the MD's decision)`;
 
 /** Stage 4: approved credit notes on a Job Card's invoice, added up (0 when none): what payments may not go beyond. Server only, not an action. */
 export async function creditedOnJobCard(jobCardId: string): Promise<number> {

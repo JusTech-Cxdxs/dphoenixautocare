@@ -146,6 +146,13 @@ model Organisation {
   // check-in, estimate, extra work, work started, ready, invoice and receipts,
   // collected, payment reminders and service due.
   customerHearsInternalSteps Boolean @default(false)
+  // Stage 5: the share of the invoice an individual customer pays before the
+  // vehicle is released (1-100, default 80). The MD can release with less,
+  // giving a reason. The 70% deposit before work stays off (depositRequired).
+  releaseMinPaidPercent Int @default(80)
+  /// Stage 6: Purchase Requests go to Finance for a review before the MD
+  /// approves. Off in this edition (the MD alone approves); kept in code.
+  purchaseFinanceReview Boolean @default(false)
   // Roles switched on beyond the edition's own two (Owner / MD and Front
   // Desk (Admin)): their slugs. A role not listed is hidden from the role
   // pickers; people who already hold it keep it.
@@ -824,6 +831,8 @@ model Customer {
   @@index([organisationId])
   @@unique([organisationId, privateNumber])
   @@index([organisationId, isPrivate])
+  // Phase 4 (speed): the Customers list, newest first within the organisation.
+  @@index([organisationId, createdAt])
   @@unique([organisationId, externalSource, externalId])
   @@index([importJobId])
   // Search by the SAP / old-system number alone.
@@ -834,6 +843,8 @@ model Customer {
   warrantyClaims WarrantyClaim[]
   notes           CustomerNote[]
   notificationReads CustomerNotificationRead[]
+  /// Stage 5: every change to the company's credit terms (the MD's), oldest first.
+  creditTermsChanges CreditTermsChange[]
 }
 
 // Optional company details when the customer is a business (fleet account).
@@ -844,10 +855,11 @@ model CustomerCompany {
 
   companyName String
   taxId       String?
-  // Credit terms (Customers → the organisation's page), set by Finance or the
-  // Manager: on credit = paymentTermsDays > 0 and approved. Its Job Cards
-  // need no deposit and can leave with a balance once invoiced, while its
-  // unpaid invoices stay within creditLimit (no limit when blank).
+  // Credit terms (the organisation's customer and fleet pages), set by the MD
+  // alone (Stage 5): on credit = paymentTermsDays > 0, a credit limit, and
+  // approved. Its Job Cards need no deposit and can leave with a balance once
+  // invoiced, while its unpaid invoices stay within creditLimit. Days with no
+  // limit (rows from before) give no credit until the MD enters a limit.
   creditLimit        Decimal?  @db.Decimal(14, 2)
   paymentTermsDays   Int?
   creditApprovedById String?
@@ -855,6 +867,27 @@ model CustomerCompany {
   creditApprovedBy   User?     @relation("CustomerCreditApprovedBy", fields: [creditApprovedById], references: [id])
 
   @@map("customer_companies")
+}
+
+/// Stage 5: one change to a company's credit terms, written in the same
+/// transaction as the change itself: who, when, and both fields before and
+/// after (null = not set). Set, changed or removed by the MD alone.
+model CreditTermsChange {
+  id            String   @id @default(cuid())
+  customerId    String
+  customer      Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  changedById   String
+  changedByName String
+  changedAt     DateTime @default(now())
+  /// SET (first terms), CHANGED or REMOVED.
+  kind          String
+  fromDays      Int?
+  toDays        Int?
+  fromLimit     Decimal? @db.Decimal(14, 2)
+  toLimit       Decimal? @db.Decimal(14, 2)
+
+  @@index([customerId, changedAt])
+  @@map("credit_terms_changes")
 }
 
 model CustomerVehicle {
@@ -914,6 +947,8 @@ model CustomerVehicle {
   reminderLogs ServiceReminderLog[]
 
   @@index([customerId])
+  // Phase 4 (speed): the Vehicles list, newest first.
+  @@index([createdAt])
   @@index([workshopNumber])
   @@unique([workshopOrganisationId, workshopNumber])
   @@index([isPrivate])
@@ -1097,7 +1132,17 @@ model JobCard {
   externalProcurementRequests ExternalProcurementRequest[]
   // Reverse side of VehicleService.escalatedToJobCard.
   escalatedFromVehicleService VehicleService? @relation("VehicleServiceEscalatedJobCard")
+  // Stage 5: a rework (comeback) is linked to its original, finished job.
+  // Whether it is free or charged is the MD's decision (FREE | CHARGED).
+  reworkOfId        String?
+  reworkOf          JobCard?  @relation("JobCardRework", fields: [reworkOfId], references: [id], onDelete: SetNull)
+  reworks           JobCard[] @relation("JobCardRework")
+  reworkCharge      String?
+  reworkDecidedById String?
+  reworkDecidedAt   DateTime?
+  reworkNote        String?
 
+  @@index([reworkOfId])
   @@index([branchId, status])
   @@index([branchId, createdAt])
   @@index([customerId])
@@ -1330,6 +1375,9 @@ model EstimateLineItem {
   // Per-line link used by multi-line requests; separate from the legacy
   // request-level relation above.
   externalProcurementRequestLines ExternalProcurementRequestLine[] @relation("ExternalProcurementRequestLineEstimate")
+  // Stage 6: the line's cost price, staff only, kept off the line itself so
+  // nothing that reads lines for a customer can carry it.
+  cost        EstimateLineCost?
   partType    PartType? @relation(fields: [partTypeId], references: [id])
   matchedPart Part?     @relation("EstimateLineItemMatchedPart", fields: [matchedPartId], references: [id])
 
@@ -1532,6 +1580,7 @@ model Invoice {
   issuedBy     User         @relation("InvoiceIssuedBy", fields: [issuedById], references: [id])
 
   creditNotes  CreditNote[]
+  reminders    InvoiceReminder[]
 
   @@index([organisationId, issuedAt])
   @@index([branchId])
@@ -2242,6 +2291,10 @@ model AuditLog {
   @@index([userId, createdAt])
   // Each organisation's audit trail and activity feed, newest first.
   @@index([organisationId, createdAt])
+  // Phase 4 (speed): the dashboard counts one action of one organisation since a date; the scheduled-job
+  // health and "first owner" checks look an action up by its record.
+  @@index([organisationId, action, createdAt])
+  @@index([action, entityType, entityId, createdAt])
   @@map("audit_logs")
 }
 
@@ -2790,9 +2843,41 @@ model ExternalProcurementRequest {
   retiredById String?
   retiredAt   DateTime?
 
+  // Stage 6 (Purchase Requests): cash given for a part bought outside or an
+  // outside job, raised from one approved estimate line.
+  /// PART (bought outside) or OUTSIDE_JOB. Null on requests from before.
+  purchaseType     String?
+  /// The line's selling price (after its discount) when the request was
+  /// raised; the line's price is locked while the request is open.
+  sellingPrice     Decimal?  @db.Decimal(14, 2)
+  /// Raised before the customer approved the line: the MD's reason.
+  overrideReason   String?
+  overrideById     String?
+  overrideAt       DateTime?
+  /// Who collected the cash (a staff member, from the staff list).
+  collectedById    String?
+  collectedByName  String?
+  /// Retirement: what was actually spent and the change brought back.
+  actualCost       Decimal?  @db.Decimal(14, 2)
+  changeReturned   Decimal?  @db.Decimal(14, 2)
+  /// The receipt photo (a JobCardPhoto, stage PURCHASE), optional.
+  receiptPhotoId   String?
+  retirementNote   String?
+  /// A cost above the cash given waits for the MD: PENDING, APPROVED or DECLINED.
+  excessStatus     String?
+  excessDecidedById String?
+  excessDecidedAt  DateTime?
+  excessNote       String?
+  /// For when Inventory is switched on: a part bought outside is received
+  /// into stock through a goods receipt. Unused while Inventory is off.
+  goodsReceivedAt   DateTime?
+  goodsReceivedById String?
+  goodsReceiptId    String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
 
+  cashMovements    PurchaseCashMovement[]
   jobCard          JobCard           @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
   branch           Branch            @relation(fields: [branchId], references: [id], onDelete: Cascade)
   estimateLineItem EstimateLineItem? @relation(fields: [estimateLineItemId], references: [id])
@@ -5988,8 +6073,86 @@ model JobCardRelease {
   feedbackRating     Int?
   feedbackComment    String?
   feedbackAt         DateTime?
+  /// Stage 5: how the payment rule was met at release: FULL, CREDIT (an
+  /// organisation on credit), MIN_PAID (an individual paid the set share)
+  /// MD_OVERRIDE (the MD released with less, with the reason) or
+  /// CREDIT_OVER_LIMIT (the MD's own tick to go over the credit limit).
+  paymentRule        String?
+  paidAtRelease      Decimal?  @db.Decimal(14, 2)
+  owedAtRelease      Decimal?  @db.Decimal(14, 2)
+  overrideReason     String?
   createdAt          DateTime  @default(now())
 
   @@index([feedbackDueAt])
   @@map("job_card_releases")
+}
+
+/// Stage 5: a payment reminder sent for an invoice with a balance: by the
+/// daily run (email), by the MD (email) or by one tap on WhatsApp. Kept as
+/// proof the customer was told.
+model InvoiceReminder {
+  id             String   @id @default(cuid())
+  organisationId String
+  invoiceId      String
+  invoice        Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  /// BEFORE, DUE, AFTER_<days> or MANUAL.
+  stage          String
+  /// EMAIL or WHATSAPP.
+  channel        String
+  /// Who sent it (null for the daily automatic run).
+  sentById       String?
+  sentTo         String?
+  balance        Decimal  @db.Decimal(14, 2)
+  dueDate        DateTime
+  sentAt         DateTime @default(now())
+  /// "<invoiceId>:<stage>" on an automatic email, so the daily run sends each stage once.
+  autoKey        String?  @unique
+
+  @@index([organisationId, sentAt])
+  @@index([invoiceId])
+  @@map("invoice_reminders")
+}
+
+/// Stage 6: every movement of cash on a Purchase Request: the cash given to
+/// the collector, change brought back, and any extra paid when the MD
+/// approves a cost above the cash given. The daily cash summary and the cash
+/// outstanding per person are read from these.
+model PurchaseCashMovement {
+  id             String   @id @default(cuid())
+  requestId      String
+  request        ExternalProcurementRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  branchId       String
+  jobCardId      String
+  /// CASH_GIVEN, CHANGE_RETURNED or EXTRA_PAID.
+  kind           String
+  amount         Decimal  @db.Decimal(14, 2)
+  /// The staff member holding the cash (the collector).
+  personId       String?
+  personName     String?
+  /// Cash, Transfer…
+  method         String?
+  recordedById   String
+  at             DateTime @default(now())
+  note           String?
+
+  @@index([branchId, at])
+  @@index([requestId])
+  @@index([personId])
+  @@map("purchase_cash_movements")
+}
+
+/// Stage 6: the cost price of one estimate line (the whole line), staff only.
+/// Typed by staff (ENTERED) or filled from a retired Purchase Request
+/// (PURCHASE). Never on the line row, so no customer view can carry it.
+model EstimateLineCost {
+  id         String           @id @default(cuid())
+  lineItemId String           @unique
+  lineItem   EstimateLineItem @relation(fields: [lineItemId], references: [id], onDelete: Cascade)
+  costAmount Decimal          @db.Decimal(14, 2)
+  /// ENTERED or PURCHASE.
+  source     String           @default("ENTERED")
+  setById    String
+  setAt      DateTime         @default(now())
+
+  @@map("estimate_line_costs")
 }

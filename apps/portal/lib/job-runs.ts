@@ -27,6 +27,7 @@ export const JOBS: { key: string; name: string; when: string; does: string }[] =
   { key: 'enyo-cleanup', name: 'Enyo chat clean-up', when: '8:00 am daily, with the pricing digest (Vercel)', does: 'Removes Enyo conversations 12 months after their last message (staff and customers) and website chats after 90 days.' },
   { key: 'mail-retention', name: 'Mail clean-up', when: '8:00 am daily, with the pricing digest (Vercel)', does: 'Removes stored copies of emails older than 90 days. The mailbox itself is not touched.' },
   { key: 'feedback-requests', name: 'Feedback requests', when: '8:00 am daily, with the pricing digest (Vercel)', does: 'A day after a vehicle is released, asks the customer how we did (1 to 5 stars), by email and WhatsApp.' },
+  { key: 'payment-reminders', name: 'Payment reminders', when: '8:00 am daily, with the pricing digest (Vercel)', does: 'Emails customers about each invoice with a balance: 3 days before the due date, on the day, 3 days after and then every 7 days. Each one is logged on the invoice (Workshop → Owed and overdue), where the MD can also remind by one tap on WhatsApp.' },
   { key: 'reminder-retention', name: 'Reminder clean-up', when: '8:00 am daily, with the pricing digest (Vercel)', does: 'Removes reminders that were done or cancelled more than 12 months ago.' },
   { key: 'site-visit-retention', name: 'Website visit clean-up', when: '8:00 am daily, with the pricing digest (Vercel)', does: 'Removes anonymous website page views older than 13 months.' },
   { key: 'whatsapp-retention', name: 'WhatsApp log clean-up', when: '8:00 am daily, with the pricing digest (Vercel)', does: 'Removes WhatsApp message records (template, last four digits, outcome) older than 90 days.' },
@@ -41,15 +42,21 @@ export type JobStatus = { key: string; name: string; when: string; does: string;
 /** Last run and 7-day count per job, plus email delivery health. */
 export async function jobStatuses(): Promise<{ jobs: JobStatus[]; emails7d: { sent: number; failed: number; lastError: string | null } }> {
   const since = new Date(Date.now() - 7 * 86400000);
-  const jobs = await Promise.all(
-    JOBS.map(async (j) => {
-      const [last, runs7d] = await Promise.all([
-        prisma.auditLog.findFirst({ where: { action: 'system.job_run', entityType: 'ScheduledJob', entityId: j.key }, orderBy: { createdAt: 'desc' }, select: { createdAt: true, metadata: true } }),
-        prisma.auditLog.count({ where: { action: 'system.job_run', entityType: 'ScheduledJob', entityId: j.key, createdAt: { gte: since } } }),
-      ]);
-      return { ...j, lastRun: last?.createdAt ?? null, lastResult: (last?.metadata as Record<string, unknown> | null) ?? null, runs7d };
-    }),
-  );
+  // Two queries for every job at once (not two per job): the last run of each, and the runs of the last 7 days.
+  const keys = JOBS.map((j) => j.key);
+  const [lastRuns, counts] = await Promise.all([
+    prisma.$queryRaw<{ entityId: string; createdAt: Date; metadata: unknown }[]>`
+      SELECT DISTINCT ON ("entityId") "entityId", "createdAt", "metadata" FROM "audit_logs"
+      WHERE "action" = 'system.job_run' AND "entityType" = 'ScheduledJob' AND "entityId" = ANY(${keys})
+      ORDER BY "entityId", "createdAt" DESC`,
+    prisma.auditLog.groupBy({ by: ['entityId'], where: { action: 'system.job_run', entityType: 'ScheduledJob', entityId: { in: keys }, createdAt: { gte: since } }, _count: { _all: true } }),
+  ]);
+  const lastOf = new Map(lastRuns.map((r) => [r.entityId, r]));
+  const countOf = new Map(counts.map((c: { entityId: string | null; _count: { _all: number } }) => [c.entityId, c._count._all]));
+  const jobs = JOBS.map((j) => {
+    const last = lastOf.get(j.key);
+    return { ...j, lastRun: last?.createdAt ?? null, lastResult: (last?.metadata as Record<string, unknown> | null) ?? null, runs7d: countOf.get(j.key) ?? 0 };
+  });
   const [sent, failed, lastFail] = await Promise.all([
     prisma.securityEmailLog.count({ where: { sent: true, createdAt: { gte: since } } }),
     prisma.securityEmailLog.count({ where: { sent: false, createdAt: { gte: since } } }),

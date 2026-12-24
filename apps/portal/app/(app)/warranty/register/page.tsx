@@ -1,6 +1,6 @@
 import { layoutGuardAny } from '@/lib/authz/layout-guard';
 import { orgWhere } from '@/lib/authz/server';
-import { canRevealPrivate } from '@/lib/private-customers';
+import { canRevealPrivate, privateSearchFence } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { prisma } from '@ejo/database';
 import { durationLabel } from '@/lib/warranty-state';
@@ -35,9 +35,10 @@ export default async function RegisterWarrantyPage({ searchParams }: { searchPar
           where: {
             customer: mine,
             OR: [
-              { chassisNumber: { contains: q.trim(), mode: 'insensitive' } },
-              { plateNumber: { contains: q.trim(), mode: 'insensitive' } },
-              { customer: { fullName: { contains: q.trim(), mode: 'insensitive' } } },
+              { chassisNumber: { contains: q.trim(), mode: 'insensitive' }, ...(await privateSearchFence()).vehicle },
+              { plateNumber: { contains: q.trim(), mode: 'insensitive' }, ...(await privateSearchFence()).vehicle },
+              { workshopNumber: { contains: q.trim(), mode: 'insensitive' } },
+              { customer: { fullName: { contains: q.trim(), mode: 'insensitive' }, ...(await privateSearchFence()).customer } },
             ],
           },
           take: 20,

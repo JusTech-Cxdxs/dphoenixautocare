@@ -2,6 +2,7 @@
 
 import { withoutPrivateCustomers } from '@/lib/private-customers';
 import { prisma, type Prisma } from '@ejo/database';
+import { clampPaging, type Paging } from '@/lib/list-paging';
 import { authorize, allows, getPrincipal, myOrganisationId, jobReach, reachWhere, NOT_AVAILABLE } from '@/lib/authz/server';
 import { decide, type Principal, PERMISSIONS, type PermissionKey } from '@/lib/authz/catalogue';
 import { requireUser } from './workshop';
@@ -58,6 +59,8 @@ export type SupportInboxRow = {
 };
 
 export type SupportInbox = {
+  /** Every request matching the tab, the search and the filters; `paging` is the page shown (null: no paging asked). */
+  total: number; paging: Paging | null;
   filter: SupportFilter;
   queueId: string | null;
   rows: SupportInboxRow[];
@@ -69,7 +72,7 @@ export type SupportInbox = {
   canSetUp: boolean;
 };
 
-export async function getSupportInbox(input: { filter?: string; q?: string; queue?: string; priority?: string } = {}): Promise<SupportInbox> {
+export async function getSupportInbox(input: { filter?: string; q?: string; queue?: string; priority?: string; paging?: Paging } = {}): Promise<SupportInbox> {
   await authorize(PERM, undefined, 'getSupportInbox');
   const me = await requireUser();
   const reach = (await fenceStaffHelp(ticketReachWhere(await reachWhere(PERM), await myOrganisationId()))) as Where;
@@ -84,12 +87,19 @@ export async function getSupportInbox(input: { filter?: string; q?: string; queu
   const narrow: Where = { ...(queueId ? { queueId } : {}), ...(priority ? { priority } : {}) };
   const now = new Date();
   const countOf = (f: SupportFilter) => prisma.supportTicket.count({ where: { AND: [reach, narrow, filterWhere(f, me.id, now) as Where] } });
-  const [rows, open, unassigned, mine, late, waiting, onHold, resolved, canCrm, canManage, canSettings, queues, perQueue] = await Promise.all([
+  // Round 2: the list is paged (25 or 50), with the real total. Resolved requests (the list that grows) are paged by
+  // the database; open work is sorted by urgency in code, so its first 1000 are read and paged here.
+  const listWhere: Where = { AND: [reach, narrow, filterWhere(filter, me.id, now) as Where, search] };
+  const total = await prisma.supportTicket.count({ where: listWhere });
+  const paging = input.paging ? clampPaging(input.paging, total) : null;
+  const byDatabase = filter === 'resolved' && paging;
+  const [rowsRead, open, unassigned, mine, late, waiting, onHold, resolved, canCrm, canManage, canSettings, queues, perQueue] = await Promise.all([
     prisma.supportTicket.findMany({
-      where: { AND: [reach, narrow, filterWhere(filter, me.id, now) as Where, search] },
+      where: listWhere,
       // Late and urgent first, then the oldest waiting.
-      orderBy: filter === 'resolved' ? [{ updatedAt: 'desc' }] : [{ dueFirstResponseAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
-      take: 150,
+      orderBy: filter === 'resolved' ? [{ updatedAt: 'desc' }, { id: 'desc' }] : [{ dueFirstResponseAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }, { id: 'asc' }],
+      skip: byDatabase ? paging.skip : 0,
+      take: byDatabase ? paging.take : paging ? 1000 : 150,
       select: {
         id: true, number: true, status: true, channel: true, contactName: true, customerId: true, subject: true, createdAt: true, updatedAt: true,
         assignedToId: true, branchId: true, firstResponseAt: true, dueFirstResponseAt: true, priority: true, queueId: true, topic: true, aiOutcome: true, sentiment: true,
@@ -103,7 +113,8 @@ export async function getSupportInbox(input: { filter?: string; q?: string; queu
   ]);
   // Urgent first within the same due time.
   const rank: Record<string, number> = { URGENT: 0, HIGH: 1, NORMAL: 2, LOW: 3 };
-  if (filter !== 'resolved') rows.sort((a, b) => (rank[a.priority] ?? 2) - (rank[b.priority] ?? 2) || (a.dueFirstResponseAt?.getTime() ?? Infinity) - (b.dueFirstResponseAt?.getTime() ?? Infinity));
+  if (filter !== 'resolved') rowsRead.sort((a, b) => (rank[a.priority] ?? 2) - (rank[b.priority] ?? 2) || (a.dueFirstResponseAt?.getTime() ?? Infinity) - (b.dueFirstResponseAt?.getTime() ?? Infinity));
+  const rows = paging && !byDatabase ? rowsRead.slice(paging.skip, paging.skip + paging.take) : rowsRead;
   const userIds = [...new Set(rows.map((r) => r.assignedToId).filter((x): x is string => Boolean(x)))];
   const branchIds = [...new Set(rows.map((r) => r.branchId).filter((x): x is string => Boolean(x)))];
   const [users, branches] = await Promise.all([
@@ -115,6 +126,7 @@ export async function getSupportInbox(input: { filter?: string; q?: string; queu
   const qname = new Map(queues.map((x) => [x.id, x.name]));
   const qopen = new Map(perQueue.map((x) => [x.queueId, x._count._all]));
   return {
+    total, paging,
     filter, queueId, canCrm, canManage, canSetUp: canManage && canSettings,
     counts: { open, unassigned, mine, late, waiting, on_hold: onHold, resolved },
     queues: queues.map((x) => ({ ...x, open: qopen.get(x.id) ?? 0 })),

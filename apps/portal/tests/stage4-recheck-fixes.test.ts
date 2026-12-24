@@ -215,9 +215,19 @@ test('pageOpens follows the guards: the most specific section, both halves of a 
   assert.equal(md('/settings/support'), true);
   assert.equal(desk('/crm'), true);
   // Edition features are hidden for everyone, even when the role permission exists.
-  for (const href of ['/workshop/external-procurement', '/data-requests', '/news', '/roadmap', '/support/speak-up', '/data-exchange/sap']) {
+  for (const href of ['/data-requests', '/news', '/roadmap', '/support/speak-up', '/data-exchange/sap']) {
     assert.equal(md(href), false, `${href} is switched off in this edition`);
   }
+  // Stage 6: Purchase Requests replace the outside purchases (the old address opens the new list); profit is the MD's.
+  assert.equal(md('/workshop/purchase-requests'), true);
+  assert.equal(desk('/workshop/purchase-requests'), true);
+  assert.equal(tech('/workshop/purchase-requests'), false, 'a technician sees no money');
+  assert.equal(tech('/workshop/purchase-requests/abc'), false);
+  assert.equal(tech('/workshop/job-cards/abc/purchases'), false);
+  assert.equal(md('/workshop/profit'), true);
+  assert.equal(desk('/workshop/profit'), false, 'the Front Desk never sees profit');
+  assert.equal(desk('/workshop/job-cards/abc/reconciliation'), false);
+  assert.equal(md('/workshop/job-cards/abc/reconciliation'), true);
 });
 
 test('What I can do here: a technician is never offered a link to a page that refuses them', () => {
@@ -234,7 +244,7 @@ test('What I can do here: a technician is never offered a link to a page that re
 test('a refused payment returns directly to its visible error beside the payment form, with unique anchors', () => {
   const page = read('app/(app)/workshop/job-cards/[id]/page.tsx');
   const handler = read('lib/actions/workshop-form-handlers.ts');
-  assert.match(handler, /flashPaymentError\(jobCardId, message\);\s+redirect\(`\/workshop\/job-cards\/\$\{encodeURIComponent\(jobCardId\)\}\?paymentError=1#payment-error`\)/, 'the address carries a flag, never the words');
+  assert.match(handler, /flashPaymentError\(jobCardId, refused\);\s+redirect\(`\/workshop\/job-cards\/\$\{encodeURIComponent\(jobCardId\)\}\?paymentError=1#payment-error`\)/, 'the address carries a flag, never the words');
   assert.doesNotMatch(handler, /paymentError=\$\{encodeURIComponent\(message\)\}/);
   assert.match(page, /id="payments"/);
   assert.match(page, /id="payment-error"[\s\S]{0,180}FormFeedbackBanner kind="error" message=\{paymentError\}/);

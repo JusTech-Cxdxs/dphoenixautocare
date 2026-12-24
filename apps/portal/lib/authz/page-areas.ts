@@ -5,7 +5,7 @@
  * (lib/demo/tour.ts, tests/demo-tour.test.ts) and its e2e proof — so a
  * tour can never promise a page the catalogue refuses, or the reverse.
  */
-import { STORE_COST_PERMISSIONS, scopeFor, type PermissionKey, type Principal } from './catalogue';
+import { PURCHASE_REQUEST_KEYS, STORE_COST_PERMISSIONS, scopeFor, worksOwnJobs, type PermissionKey, type Principal } from './catalogue';
 import { featureOn, moduleIsOn } from '../modules';
 
 /** Protected areas and the permission(s) any of which opens them (from each page's guard). */
@@ -32,9 +32,13 @@ export const AREAS: { url: string; needs: PermissionKey[] }[] = [
   { url: '/workshop/vehicle-service/book', needs: ['workshop.job_card.create'] },
   { url: '/workshop/refunds', needs: ['workshop.refund.record'] },
   { url: '/workshop/parts-requests', needs: ['store.view'] },
-  { url: '/workshop/external-procurement', needs: ['procurement.epr.review', 'procurement.epr.approve', 'procurement.epr.disburse'] },
   { url: '/workshop/vehicle-service-custody', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage'] },
   { url: '/workshop/staff', needs: ['staff.records.manage'] },
+  // Stage 5: what customers owe and what is overdue, with the reminders (the MD's).
+  { url: '/workshop/owed', needs: ['finance.receivables.view'] },
+  // Stage 6: Purchase Requests for those who work them; profit and cash for the MD.
+  { url: '/workshop/purchase-requests', needs: PURCHASE_REQUEST_KEYS },
+  { url: '/workshop/profit', needs: ['finance.profit.view'] },
   { url: '/inventory', needs: ['store.view'] },
   { url: '/inventory/parts', needs: ['store.view'] },
   // Delivery costs and margins: the Store, Finance, management and Warranty — not the workshop floor.
@@ -113,12 +117,14 @@ export const RECORD_PAGES: RecordPage[] = [
   // Releasing the vehicle is the MD's alone.
   { url: '/workshop/job-cards/[id]/release', needs: ['workshop.vehicle.release'] },
   { url: '/workshop/job-cards/[id]/request-parts', needs: ['sourcing.request'] },
-  { url: '/workshop/job-cards/[id]/request-procurement', needs: ['sourcing.request'] },
+  // Stage 6: a job's Purchases and costs (never a technician), its reconciliation and profit (the MD), and one Purchase Request.
+  { url: '/workshop/job-cards/[id]/purchases', needs: ['procurement.epr.request', 'procurement.epr.disburse', 'procurement.epr.approve', 'workshop.cost.view'] },
+  { url: '/workshop/job-cards/[id]/reconciliation', needs: ['finance.profit.view'] },
+  { url: '/workshop/purchase-requests/[id]', needs: PURCHASE_REQUEST_KEYS },
   // Estimate versions are all prices: only the people who see money.
   { url: '/workshop/job-cards/[id]/revisions', needs: ['workshop.estimate.edit', 'workshop.estimate.revision_approve', 'workshop.customer.notify'], both: ['workshop.job_card.money'] },
   { url: '/workshop/vehicle-service/[id]/inspection', needs: ['workshop.inspection.perform', 'workshop.job.run_alone'] },
   { url: '/workshop/vehicle-service/[id]/request-parts', needs: ['sourcing.request'] },
-  { url: '/workshop/external-procurement/[id]', needs: ['procurement.epr.review', 'procurement.epr.approve', 'procurement.epr.disburse', 'sourcing.request'] },
   { url: '/data-exchange/documents', needs: ['dataexchange.export.sensitive'] },
   { url: '/data-exchange/sap', needs: ['dataexchange.export.run', 'dataexchange.import.approve'] },
   { url: '/data-exchange/sap/[id]', needs: ['dataexchange.export.run', 'dataexchange.import.approve'] },
@@ -195,7 +201,7 @@ export function pageOpens(href: string, allowed: (k: PermissionKey) => boolean, 
   // A record page that is more specific than the section it sits in decides on its own.
   if (record && (!area || segments(record.url) >= segments(area.url))) {
     if (record.platformOnly && !principal?.isSuperAdmin) return false;
-    if (!record.needs.some(allowed) && !(record.ownJobs && principal && scopeFor(principal, 'workshop.job_card.view') === 'ASSIGNED' && allowed('workshop.job_card.view'))) return false;
+    if (!record.needs.some(allowed) && !(record.ownJobs && principal && worksOwnJobs(principal) && allowed('workshop.job_card.view'))) return false;
     return (record.both ?? []).every(allowed);
   }
   if (area && !area.needs.some(allowed)) return false;

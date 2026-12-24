@@ -19,7 +19,8 @@ export type PaymentAmountOption = {
  * so the dropdown and a typed amount can never disagree.
  */
 export function PaymentAmountField({ options }: { options: PaymentAmountOption[] }) {
-  const [selected, setSelected] = useState('');
+  // One amount to choose from (the full payment, or the remaining balance): chosen already, one tap less.
+  const [selected, setSelected] = useState(options.length === 1 ? options[0]!.key : '');
   const [customValue, setCustomValue] = useState('');
 
   const isOther = selected === 'OTHER';

@@ -10,6 +10,7 @@ import { warrantyCoverage } from '@/lib/warranty-state';
 import { BILL_TO_LABEL, billingOf, billingSplit, jobCardTotals, JOB_CARD_BILLING_SELECT, type BillTo } from '@/lib/estimate-billing';
 import { moduleIsOn } from '@/lib/modules';
 import { creditedOnJobCard } from '@/lib/invoices';
+import { FREE_REWORK_VIA } from '@/lib/money-rules';
 
 class BillingError extends Error {}
 
@@ -126,6 +127,11 @@ export async function setEstimateLineBillTo(lineId: string, billTo: BillTo, warr
   // lock as recording a payment: the two are decided one after the other.
   await prisma.$transaction(async (tx) => {
     await lockExisting(tx, 'jobCard', [jc.id]);
+    // A free rework whose work started without the customer's approval: no line goes back to the customer.
+    if (billTo === 'CUSTOMER') {
+      const est = await tx.estimate.findUnique({ where: { jobCardId: jc.id }, select: { customerApprovedVia: true } });
+      if (est?.customerApprovedVia === FREE_REWORK_VIA) throw new BillingError('The work on this free rework started without the customer’s approval, so no line can be charged to the customer. Open a new job card for work the customer should pay for.');
+    }
     claimed(await tx.estimateLineItem.updateMany({ where: { id: lineId, billTo: line.billTo, coveringWarrantyId: line.coveringWarrantyId }, data: { billTo, coveringWarrantyId, billToNote: why || null } }), 'Who pays for this line was just changed by someone else — refresh the page.');
   });
   const metadata = {

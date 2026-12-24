@@ -179,6 +179,13 @@ export const WHATSAPP_TEMPLATES = [
     footer: CUSTOMER_FOOTER,
   },
   {
+    key: 'payment_reminder', name: 'dpa_payment_reminder', category: 'UTILITY', audience: 'customer', header: null,
+    when: 'An invoice with a balance is due soon, due today or overdue (the daily run, or "Send reminder" on Owed and overdue).',
+    body: 'Hello {{1}}, this is a reminder about invoice {{2}} for {{3}}.\n\nWhen it is due: {{4}}\n\nBalance to pay: {{5}}\n\nPay by bank transfer to {{6}}, quoting the invoice number. If you have already paid, please send us the transfer details so we can record it. Thank you.',
+    params: [SAMPLE.name, { key: 'invoiceNumber', example: 'INV-2026-000012' }, SAMPLE.record, { key: 'when', example: 'Payment was due on 20 December 2026: it is now 3 days overdue.' }, { key: 'balance', example: '₦403,125.00' }, { key: 'bank', example: 'Example Bank, account 0123456789' }],
+    footer: CUSTOMER_FOOTER,
+  },
+  {
     key: 'payment_receipt', name: 'dpa_payment_receipt', category: 'UTILITY', audience: 'customer', header: 'DOCUMENT',
     when: 'A payment is recorded on a Job Card (with the receipt PDF); also "Send now on WhatsApp" for a receipt.',
     body: 'Hello {{1}}, we have received {{2}} on {{3}} for {{4}}. Your receipt number is {{5}}.\n\nBalance: {{6}}\n\nYour receipt is attached; please keep it for your records. Thank you.',
@@ -330,7 +337,7 @@ const PASSWORD_ONLY_BY_EMAIL = 'Password and sign-in links stay email-only: a se
 const RECORD_ONLY = 'A record of something already done; nothing waits on the colleague, so the email and the portal’s notifications carry it and a phone is not buzzed for it.';
 const OFF_INVENTORY = 'The Store and parts sourcing are switched off in this edition, so this email is never sent. Give it a template before switching Inventory back on.';
 const OFF_WARRANTY = 'Warranty is switched off in this edition, so this email is never sent. Give it a template before switching Warranty back on.';
-const OFF_PROCUREMENT = 'Outside-purchase approvals are switched off in this edition, so this email is never sent. Give it a template before switching them back on.';
+const OLD_PROCUREMENT = 'The older outside-purchase steps (Finance review, Manager approval, Finance pays out) are closed: Purchase Requests are decided on the job card and the colleagues told by the workflow notice (portal:workflow-notice), so this email is never sent.';
 
 /**
  * Every email template file in apps/portal/lib/email-templates ("portal:…")
@@ -356,6 +363,7 @@ export const EMAIL_COVERAGE: Record<string, EmailCoverage> = {
   'portal:customer-estimate-revision': { whatsapp: ['estimate_revision'] },
   'portal:customer-approval-reminder': { whatsapp: ['estimate_reminder'] },
   'portal:customer-invoice': { whatsapp: ['invoice'] },
+  'portal:customer-payment-reminder': { whatsapp: ['payment_reminder'] },
   'portal:customer-payment-received': { whatsapp: ['payment_receipt'] },
   'portal:customer-refund-receipt': { whatsapp: ['refund'] },
   // Customers — a (separate) Vehicle Service
@@ -447,7 +455,7 @@ export const EMAIL_COVERAGE: Record<string, EmailCoverage> = {
   'portal:service-store-matching-status': { emailOnly: OFF_INVENTORY, off: 'inventory' },
   'portal:part-request-status': { emailOnly: OFF_INVENTORY, off: 'inventory' },
   'portal:service-estimate-part-request-status': { emailOnly: OFF_INVENTORY, off: 'inventory' },
-  'portal:external-procurement-status': { emailOnly: OFF_PROCUREMENT, off: 'externalProcurement' },
+  'portal:external-procurement-status': { emailOnly: OLD_PROCUREMENT },
 };
 
 // ── The doc for creating the templates in Meta ───────────────────────

@@ -1,5 +1,6 @@
 'use client';
 
+import { staffOptionLabel } from '@/lib/staff-label';
 import { SavingContext, noAnswerWords, useSave, type NoAnswer } from '@/components/useSave';
 import { useState } from 'react';
 import { saveQualityCheckAction, type QcFormState } from '@/lib/actions/stage3-form-handlers';
@@ -52,7 +53,7 @@ const invTone = (s: string): Tone => (s === 'PRESENT' ? 'ok' : s === 'MISSING' ?
  * check-in: the inventory returned and any new damage, with after-photos.
  */
 export function QcChecklistForm({ jobCardId, values, staff, photosOn, photoCounts, checkInHref }: {
-  jobCardId: string; values: QcFormValues; staff: { id: string; fullName: string; department?: string | null; jobTitle?: string | null }[]; photosOn: boolean; photoCounts: Record<string, number>; checkInHref: string;
+  jobCardId: string; values: QcFormValues; staff: { id: string; fullName: string; department?: string | null; jobTitle?: string | null; employeeId?: string | null }[]; photosOn: boolean; photoCounts: Record<string, number>; checkInHref: string;
 }) {
   const { state, pending, onSubmit, fallback } = useSave<QcFormState>(saveQualityCheckAction, null, notSent);
   const [by, setBy] = useState(values.checkedById);
@@ -96,7 +97,7 @@ export function QcChecklistForm({ jobCardId, values, staff, photosOn, photoCount
           <label htmlFor="qc-by" className={label}>QC by</label>
           <select data-search="person" id="qc-by" value={by} onChange={(e) => setBy(e.target.value)} required className={input}>
             <option value="">Choose from the staff list…</option>
-            {staff.map((s) => <option key={s.id} value={s.id}>{s.fullName}{s.jobTitle || s.department ? ` (${[s.jobTitle, s.department].filter(Boolean).join(', ')})` : ''}</option>)}
+            {staff.map((s) => <option key={s.id} value={s.id}>{staffOptionLabel(s)}</option>)}
           </select>
         </section>
 

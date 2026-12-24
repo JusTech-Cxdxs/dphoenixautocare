@@ -1,6 +1,7 @@
 'use server';
 
 import { friendlyError } from '@/lib/errors';
+import { throwIfRefused } from '@/lib/private-customers';
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
@@ -225,7 +226,7 @@ export async function attendToOverdueVehicleFormAction(formData: FormData) {
 export async function sendVehicleServiceCollectionReminderFormAction(formData: FormData) {
   const serviceId = str(formData, 'serviceId');
   try {
-    await sendVehicleServiceCollectionReminder(serviceId);
+    throwIfRefused(await sendVehicleServiceCollectionReminder(serviceId));
   } catch (err) {
     const message = friendlyError(err, 'Could not send the collection reminder.', 'vehicle-service-form-handlers');
     redirect(`/workshop/vehicle-service-custody?error=${encodeURIComponent(message)}`);
@@ -244,7 +245,7 @@ export async function sendManualServiceReminderFormAction(formData: FormData) {
   const vehicleId = str(formData, 'vehicleId');
   const returnTo = safeWorkshopPath(str(formData, 'returnTo'), '/workshop/service-tracker');
   try {
-    await sendManualServiceReminder(vehicleId);
+    throwIfRefused(await sendManualServiceReminder(vehicleId));
   } catch (err) {
     const message = friendlyError(err, 'Could not send the reminder.', 'vehicle-service-form-handlers');
     redirect(`${returnTo}?error=${encodeURIComponent(message)}`);
@@ -335,7 +336,7 @@ export async function handBackCancelledVehicleServiceFormAction(formData: FormDa
 export async function sendVehicleServiceCancelledCollectionNoticeFormAction(formData: FormData) {
   const serviceId = str(formData, 'serviceId');
   try {
-    await sendVehicleServiceCancelledCollectionNotice(serviceId, str(formData, 'notes') || undefined);
+    throwIfRefused(await sendVehicleServiceCancelledCollectionNotice(serviceId, str(formData, 'notes') || undefined));
   } catch (err) {
     const message = friendlyError(err, 'Could not send the collection notice.', 'vehicle-service-form-handlers');
     redirect(`/workshop/vehicle-service-custody?error=${encodeURIComponent(message)}`);

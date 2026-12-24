@@ -307,6 +307,12 @@ test('the Owner / MD sets how the workshop runs; the Front Desk cannot open the 
   await as(page, SOLO_OWNER);
   await page.goto('/organisation');
   const rules = page.locator('#how-the-workshop-runs');
+  // A page that is still streaming in can briefly hold the old and the new copy: wait until one copy holds still.
+  await expect(async () => {
+    await expect(rules).toHaveCount(1);
+    await page.waitForTimeout(700);
+    await expect(rules).toHaveCount(1);
+  }).toPass({ timeout: 30_000 });
   await expect(rules.getByLabel('The MD approves every estimate')).not.toBeChecked();
   await expect(rules.getByLabel('Front Desk sees money totals')).toBeChecked();
   // A click made while the page is still starting up can be lost (the box springs back): untick until it stays unticked.

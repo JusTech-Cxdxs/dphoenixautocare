@@ -95,8 +95,10 @@ test('the skip is checked on the server, fenced to the job\'s branch, and kept i
   assert.match(create, /await actsForAnyRole\(/);
   assert.match(create, /action: 'job_card\.run_alone'/);
   // The history shows each in plain words.
-  const page = src('app/(app)/workshop/job-cards/[id]/page.tsx');
-  for (const label of ["'job_card.step_skipped'", "'job_card.run_alone'", "'estimate.approved_alone'"]) assert.ok(page.includes(label), `${label} has a label in the job's history`);
+  // The job's history takes its words from lib/activity-labels.ts (shared with the news bar).
+  const labels = src('lib/activity-labels.ts');
+  assert.match(src('app/(app)/workshop/job-cards/[id]/page.tsx'), /workshopActionLabel\(entry\.action\)/);
+  for (const label of ["'job_card.step_skipped'", "'job_card.run_alone'", "'estimate.approved_alone'"]) assert.ok(labels.includes(label), `${label} has a label in the job's history`);
   assert.match(src('components/JobCardStatusForm.tsx'), /name="skipReason"/);
 });
 

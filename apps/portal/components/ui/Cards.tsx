@@ -40,7 +40,7 @@ export function SectionCard({
             {description ? <div className="-mt-1 text-xs text-[var(--ejo-text-muted)]">{description}</div> : null}
           </div>
         </div>
-        {actions ? <div className="flex flex-wrap items-center gap-2 text-xs">{actions}</div> : null}
+        {actions ? <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 text-xs">{actions}</div> : null}
       </div>
       <div className={flush ? '' : 'px-4 pb-4 pt-3 sm:px-5 sm:pb-5'}>{children}</div>
     </section>

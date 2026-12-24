@@ -5,9 +5,11 @@ import { getFleet } from '@/lib/actions/fleet';
 import { JOB_STATUS_LABEL, jobTone, naira, type Tone } from '@/lib/crm';
 import { DUE_LABEL, dayText, dueText, jobListHref, lastServiceText, nextDueText, vehicleListHref, type DueStatus } from '@/lib/fleet';
 import { CrmIcon } from '@/components/crm/CrmIcon';
-import { Chip, Empty, Kpi, Section } from '@/components/crm/ui';
+import { Chip, Empty, Kpi, NoticeBox, Section } from '@/components/crm/ui';
 import { FleetReminderButton } from '@/components/fleet/FleetReminderButton';
 import { FleetReportPanel } from '@/components/fleet/FleetReportPanel';
+import { CreditTermsForm } from '@/components/crm/CreditTermsForm';
+import { CreditTermsHistory } from '@/components/crm/CreditTermsHistory';
 
 export const metadata = { title: 'Fleet' };
 
@@ -17,10 +19,11 @@ const th = 'px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wid
 const td = 'px-3 py-2.5 align-top text-sm text-[var(--ejo-text)]';
 
 /** One fleet: the client company, its vehicles with their figures, the report, the reminders and the full job history. */
-export default async function FleetDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function FleetDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ status?: string; error?: string }> }) {
   const refused = await layoutGuard('crm.view', '/fleet');
   if (refused) return refused;
   const { id } = await params;
+  const sp = await searchParams;
   const fleet = await getFleet(id);
   if (!fleet) notFound();
   const t = fleet.totals;
@@ -30,6 +33,10 @@ export default async function FleetDetailPage({ params }: { params: Promise<{ id
   return (
     <div className="w-full max-w-7xl p-4 sm:p-8">
       <Link href="/fleet" className="text-sm text-[var(--ejo-text-muted)] hover:text-[var(--ejo-text)]">← All fleets</Link>
+
+      {sp.status === 'credit_saved' ? <NoticeBox n={{ kind: 'success', title: 'Credit terms saved.', text: 'New invoices for this company show the due date from these payment days.' }} /> : null}
+      {sp.status === 'credit_removed' ? <NoticeBox n={{ kind: 'success', title: 'Credit switched off.', text: 'This company now pays before its vehicles leave.' }} /> : null}
+      {sp.error ? <NoticeBox n={{ kind: 'error', title: 'Not saved', text: String(sp.error).slice(0, 300) }} /> : null}
 
       <section className="ejo-rise mt-3 rounded-[var(--ejo-radius-xl)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -71,6 +78,24 @@ export default async function FleetDetailPage({ params }: { params: Promise<{ id
       {!money ? <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Money totals are switched off for the Front Desk (Organisation → How the workshop runs).</p> : null}
 
       <div className="mt-6 space-y-6">
+        <Section icon="wallet" title="Payment terms" subtitle={fleet.company.onCredit ? `On credit: ${fleet.company.paymentTermsDays} ${fleet.company.paymentTermsDays === 1 ? 'day' : 'days'} to pay after the invoice` : fleet.company.awaitingLimit ? 'No credit until the MD sets a credit limit: pays before collection' : 'Not on credit: pays before collection'}>
+          {/* The terms as plain text for everyone who opens the fleet (the money-totals setting hides totals, not the terms); only the MD gets the form. */}
+          <dl className="grid grid-cols-2 gap-3 text-sm sm:max-w-md" data-testid="fleet-terms">
+            <div><dt className="text-xs text-[var(--ejo-text-muted)]">Payment days</dt><dd className="font-semibold text-[var(--ejo-text)]" data-testid="fleet-terms-days">{fleet.company.paymentTermsDays ? `${fleet.company.paymentTermsDays} ${fleet.company.paymentTermsDays === 1 ? 'day' : 'days'}` : 'Not on credit'}</dd></div>
+            <div><dt className="text-xs text-[var(--ejo-text-muted)]">Credit limit</dt><dd className="font-semibold text-[var(--ejo-text)]" data-testid="fleet-terms-limit">{fleet.company.paymentTermsDays ? (fleet.company.creditLimit !== null ? naira(fleet.company.creditLimit) : 'Not set') : '—'}</dd></div>
+          </dl>
+          {fleet.company.awaitingLimit ? <p className="mt-2 text-sm text-[var(--ejo-warning)]" data-testid="fleet-terms-awaiting">No credit limit is set, so this company gets no credit: its vehicles leave only when paid in full, until the MD sets a credit limit.</p> : null}
+          {fleet.can.owed ? <p className="mt-2 text-sm"><Link href={`/workshop/owed?customer=${fleet.id}`} prefetch={false} className="inline-flex min-h-11 items-center font-medium text-[var(--ejo-primary)] hover:underline" data-testid="fleet-owed-link">Owed and overdue for this company</Link></p> : null}
+          {fleet.can.credit ? (
+            <>
+              <details className="mt-3 border-t border-[var(--ejo-border)] pt-3" open={!fleet.company.onCredit}>
+                <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-[var(--ejo-primary)]">{fleet.company.paymentTermsDays ? 'Change payment days or credit limit' : 'Put on credit'}</summary>
+                <CreditTermsForm customerId={fleet.id} days={fleet.company.paymentTermsDays} limit={fleet.company.creditLimit} returnTo="fleet" />
+              </details>
+              <CreditTermsHistory rows={fleet.creditHistory} />
+            </>
+          ) : null}
+        </Section>
         <Section icon="car" title="Vehicles" subtitle="The ones needing attention come first. Service is due by date or by mileage, whichever comes first.">
           {fleet.rows.length === 0 ? (
             <Empty icon="car" title="No vehicles yet" text="Add this company’s vehicles on its customer page." />

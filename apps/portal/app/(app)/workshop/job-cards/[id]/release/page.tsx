@@ -14,6 +14,7 @@ import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { BackLink, PageTitle } from '@/components/ui';
 import { nextServiceText, RELEASE_STATEMENT } from '@/lib/workshop/examination';
 import { SaveForm } from '@/components/SaveForm';
+const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const input = 'min-h-11 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
 const card = 'rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-4 sm:p-5';
@@ -48,7 +49,8 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
   const v = await getReleaseView(id);
   if (!v) notFound();
   // The free one-tap WhatsApp: the feedback request from the MD's own phone, until the customer has answered.
-  const askFeedback = v.released && !v.released.feedbackRating ? await feedbackWhatsApp(id) : null;
+  const feedback = v.released && !v.released.feedbackRating ? await feedbackWhatsApp(id) : null;
+  const askFeedback = typeof feedback === 'string' ? feedback : null;
   const finalYes = (code: string) => (v.qc.final[code] === 'YES' ? 'Yes' : v.qc.final[code] === 'NO' ? 'No' : v.qc.final[code] === 'NA' ? 'N/A' : 'Not answered');
 
   return (
@@ -80,6 +82,13 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
         <section className={`${card} mb-5`} data-testid="release-done">
           <h2 className="text-base font-semibold text-[var(--ejo-success)]">Released</h2>
           <p className="mt-1 text-sm text-[var(--ejo-text)]">By {v.released.by}, {stamp(v.released.at)}, collected by {v.released.collectedByName}.</p>
+          {v.released.paymentRule === 'MD_OVERRIDE' || v.released.paymentRule === 'CREDIT_OVER_LIMIT' ? (
+            <p className="mt-1 text-sm text-[var(--ejo-text)]" data-testid="release-record-money">
+              {v.released.paymentRule === 'MD_OVERRIDE' ? 'Released with less paid than the rule asks' : 'Released over the company’s credit limit'}, by {v.released.by}, {stamp(v.released.at)}:
+              {' '}paid {naira(v.released.paidAtRelease ?? 0)}, owed {naira(v.released.owedAtRelease ?? 0)}.
+              {v.released.overrideReason ? ` Reason: ${v.released.overrideReason}` : ''}
+            </p>
+          ) : null}
           {nextServiceText({ date: v.released.nextServiceDate, km: v.released.nextServiceKm }) ? <p className="mt-1 text-sm text-[var(--ejo-text-muted)]">{nextServiceText({ date: v.released.nextServiceDate, km: v.released.nextServiceKm })}</p> : null}
           {askFeedback ? <div className="mt-3"><WhatsAppLink href={askFeedback} label="Ask for feedback on WhatsApp" testId="release-feedback-whatsapp" /></div> : null}
           {v.released.feedbackRating ? <p className="mt-1 text-sm text-[var(--ejo-text-muted)]" data-testid="release-feedback">Customer feedback: {'★'.repeat(v.released.feedbackRating)}{'☆'.repeat(5 - v.released.feedbackRating)}{v.released.feedbackComment ? `: “${v.released.feedbackComment}”` : ''}</p> : null}
@@ -109,7 +118,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
         </section>
       ) : null}
 
-      {!v.released && v.mayRelease ? (
+      {!v.released && (v.mayRelease || v.mayOverridePayment) ? (
         <SaveForm action={releaseVehicleFormAction} className={`${card} space-y-4`} data-testid="release-form">
           <input type="hidden" name="jobCardId" value={id} />
           <div>
@@ -139,7 +148,16 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
             <div className="mt-2"><SignaturePad name="customerSignature" label="Customer signature (optional)" /></div>
           </div>
           {v.money.onCredit && !v.money.withinLimit ? (
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="overCreditLimit" className="h-5 w-5" /> Let it go over the credit limit</label>
+            <label className="flex items-center gap-2 text-sm" data-testid="release-over-limit"><input type="checkbox" name="overCreditLimit" className="h-5 w-5" /> Let it go over the credit limit: your decision, kept in the job&apos;s history</label>
+          ) : v.mayOverridePayment ? (
+            <div className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/50 bg-[var(--ejo-warning)]/10 p-3" data-testid="release-override">
+              <p className="text-sm font-semibold text-[var(--ejo-text)]">Release with less paid</p>
+              <p className="mt-1 text-sm text-[var(--ejo-text)]">{v.money.text} The balance stays owed on the invoice, due now. Your reason is kept in the job&apos;s history.</p>
+              <label htmlFor="release-override-reason" className={`${lbl} mt-2`}>Why is it released now?</label>
+              <textarea id="release-override-reason" name="paymentOverrideReason" required minLength={5} maxLength={300} rows={2} className={input} placeholder="e.g. Long-standing customer; balance promised by Friday" />
+            </div>
+          ) : v.money.kind === 'MIN_PAID' ? (
+            <p className="text-sm text-[var(--ejo-text-muted)]" data-testid="release-min-paid">{v.money.text}. The invoice shows the balance, due now.</p>
           ) : null}
           <SubmitButton label="Release the vehicle" pendingLabel="Releasing…" className="min-h-12 w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-5 text-sm font-semibold text-white sm:w-auto" />
         </SaveForm>

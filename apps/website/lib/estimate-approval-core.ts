@@ -1,6 +1,6 @@
 import 'server-only';
 import { after } from 'next/server';
-import { prisma, Prisma } from '@ejo/database';
+import { prisma, Prisma, partsStatusReason, settleJobPartsStatus } from '@ejo/database';
 import { billingTotals, depositFractionFor, depositOf, vatSettingFor, workMayStart } from '@ejo/utils';
 import { hashApprovalToken, isApprovalToken } from '@ejo/utils/approval-link';
 import { sendEmail, websiteBaseUrl } from '@/lib/email';
@@ -222,6 +222,17 @@ export async function recordEstimateAnswer(o: { via: AnswerVia; answer: Estimate
       }
       // The first start of the work on this job (none recorded before, read under the lock): the customer hears once.
       const firstStart = workStarted && !jc.workStartedAt;
+      // A part already being bought for this job (raised by the MD before this approval): the job waits for it,
+      // the same rule the staff portal applies (@ejo/database settleJobPartsStatus).
+      const parts = workStarted ? await settleJobPartsStatus(tx, jobCardId) : null;
+      if (parts) {
+        await tx.auditLog.create({
+          data: {
+            organisationId: jc.branch.businessUnit.organisationId, userId: null, action: 'job_card.status_updated', entityType: 'JobCard', entityId: jobCardId,
+            metadata: { jobNumber: parts.jobNumber, from: parts.from, to: parts.to, automatic: true, reason: partsStatusReason(parts.to) },
+          },
+        });
+      }
       // The business event (no note text, never the link): drives the staff portal's bell and the Job Card's history.
       await tx.auditLog.create({
         data: {

@@ -99,6 +99,7 @@ export const DATA_INVENTORY: Record<string, DataEntry> = {
   // ── Customers and vehicles ─────────────────────────────────────────
   Customer: { tenancy: 'ORGANISATION', owner: 'organisationId', classification: ['PERSONAL'], lifecycle: 'RECYCLE_BIN', retention: PERSONAL_RETENTION, ai: 'AUTHORISED_USER', recycleBin: true },
   CustomerCompany: { tenancy: 'VIA_PARENT', owner: 'customerId', classification: ['PERSONAL'], lifecycle: 'CASCADE', retention: PERSONAL_RETENTION, ai: 'AUTHORISED_USER' },
+  CreditTermsChange: { tenancy: 'VIA_PARENT', owner: 'customerId', classification: ['FINANCIAL', 'AUDIT'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'NEVER' },
   CustomerAddress: { tenancy: 'VIA_PARENT', owner: 'customerId', classification: ['PERSONAL'], lifecycle: 'CASCADE', retention: PERSONAL_RETENTION, ai: 'AUTHORISED_USER' },
   CustomerContact: { tenancy: 'VIA_PARENT', owner: 'customerId', classification: ['PERSONAL'], lifecycle: 'CASCADE', retention: PERSONAL_RETENTION, ai: 'AUTHORISED_USER' },
   CustomerSession: { tenancy: 'VIA_PARENT', owner: 'customerId', classification: ['SECRET'], lifecycle: 'EXPIRES', retention: 'Until signed out or expired', ai: 'NEVER' },
@@ -149,6 +150,8 @@ export const DATA_INVENTORY: Record<string, DataEntry> = {
   Invoice: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['FINANCIAL', 'PERSONAL'], lifecycle: 'IMMUTABLE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   // Stage 4: a correction to an issued invoice (the invoice itself never changes); only the MD approves.
   CreditNote: { tenancy: 'VIA_PARENT', owner: 'invoiceId', classification: ['FINANCIAL'], lifecycle: 'IMMUTABLE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
+  // Stage 5: each payment reminder sent (email or one-tap WhatsApp), kept with its invoice as proof the customer was told.
+  InvoiceReminder: { tenancy: 'ORGANISATION', owner: 'organisationId', classification: ['FINANCIAL', 'PERSONAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   CancellationRequest: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['INTERNAL'], lifecycle: 'STATE_MACHINE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   CloseRequest: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['INTERNAL'], lifecycle: 'STATE_MACHINE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
 
@@ -181,6 +184,10 @@ export const DATA_INVENTORY: Record<string, DataEntry> = {
   ExternalProcurementRequest: { tenancy: 'BRANCH', owner: 'branchId', classification: ['FINANCIAL'], lifecycle: 'STATE_MACHINE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   ExternalProcurementRequestLine: { tenancy: 'VIA_PARENT', owner: 'requestId', classification: ['FINANCIAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   ExternalProcurementSupplementaryLine: { tenancy: 'VIA_PARENT', owner: 'requestId', classification: ['FINANCIAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
+  // Stage 6: cash given, change returned and extra paid on a Purchase Request (staff only, never shown to a customer).
+  PurchaseCashMovement: { tenancy: 'VIA_PARENT', owner: 'requestId', classification: ['FINANCIAL', 'INTERNAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'NEVER' },
+  // Stage 6: an estimate line's cost price (staff only, never shown to a customer).
+  EstimateLineCost: { tenancy: 'VIA_PARENT', owner: 'lineItemId', classification: ['FINANCIAL', 'INTERNAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'NEVER' },
 
   // ── Warranty ───────────────────────────────────────────────────────
   WarrantyProvider: { tenancy: 'ORGANISATION', owner: 'organisationId', classification: ['INTERNAL'], lifecycle: 'ARCHIVE', retention: 'Life of the contract', ai: 'AUTHORISED_USER' },

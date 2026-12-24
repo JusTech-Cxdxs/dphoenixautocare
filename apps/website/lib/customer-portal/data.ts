@@ -199,7 +199,8 @@ export function jobCardItem(jc: JobCardRow, now = new Date(), sent: SentEstimate
     nextServiceDueOdometer: due?.odometer ?? null,
     nextServiceFrom: due?.from ?? null,
     isServiceJobCard: jc.isService,
-    answer: jc.estimate && (jc.estimate.customerApprovedAt || jc.estimate.customerDeclinedAt) ? { approvedAt: jc.estimate.customerApprovedAt, via: jc.estimate.customerApprovedVia, declinedAt: jc.estimate.customerDeclinedAt, declineNote: jc.estimate.customerDeclineNote } : null,
+    // Stage 5: a free rework started without the customer's approval (nothing to approve) is not shown as their answer.
+    answer: jc.estimate && jc.estimate.customerApprovedVia !== 'FREE_REWORK' && (jc.estimate.customerApprovedAt || jc.estimate.customerDeclinedAt) ? { approvedAt: jc.estimate.customerApprovedAt, via: jc.estimate.customerApprovedVia, declinedAt: jc.estimate.customerDeclinedAt, declineNote: jc.estimate.customerDeclineNote } : null,
     invoice: jc.invoice ? { id: jc.invoice.id, number: jc.invoice.invoiceNumber, issuedAt: jc.invoice.issuedAt, total: num(jc.invoice.total), credits: jc.invoice.creditNotes.map((c) => ({ number: c.creditNoteNumber ?? 'Credit note', amount: num(c.amount) })) } : null,
   };
 }

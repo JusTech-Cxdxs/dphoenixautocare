@@ -38,12 +38,28 @@ export function tunedDatabaseUrl(raw: string | undefined): string | undefined {
 
 const url = tunedDatabaseUrl(process.env.DATABASE_URL);
 
-export const prisma =
-  globalForPrisma.prisma ??
-  new PrismaClient({
-    log: process.env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
+/**
+ * Query counting for the speed measurements (scripts/perf): with PRISMA_QUERY_STATS=1 every query is
+ * written to stdout as one "[prisma-query] <ms> <sql>" line, which the harness counts per request. Off by
+ * default, and never on a hosted deployment (Vercel, Render) whatever the variable says.
+ */
+export const queryStatsOn = process.env.PRISMA_QUERY_STATS === '1' && !process.env.VERCEL && !process.env.RENDER;
+
+function newClient(): PrismaClient {
+  const base = process.env.NODE_ENV === 'development' ? (['warn', 'error'] as const) : (['error'] as const);
+  const client = new PrismaClient({
+    log: queryStatsOn ? [...base.map((level) => ({ emit: 'stdout' as const, level })), { emit: 'event' as const, level: 'query' as const }] : [...base],
     ...(url ? { datasources: { db: { url } } } : {}),
   });
+  if (queryStatsOn) {
+    (client as unknown as { $on: (e: 'query', cb: (q: { duration: number; query: string }) => void) => void }).$on('query', (q) => {
+      process.stdout.write(`[prisma-query] ${q.duration} ${q.query.replace(/\s+/g, ' ').slice(0, 400)}\n`);
+    });
+  }
+  return client;
+}
+
+export const prisma = globalForPrisma.prisma ?? newClient();
 
 // Every create / update / delete through this shared client is written to
 // audit_logs (audit-journal.ts). Installed once, here, so nothing bypasses it.
@@ -54,5 +70,6 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 export { answerEstimateRevision, revisionRemovals, RevisionAnswerRefused, type RevisionAnswerVia, type RevisionRemoval } from './estimate-revision';
+export { jobHasOpenPartsRequests, partsStatusReason, partsStatusTarget, settleJobPartsStatus, type PartsStatusMove } from './job-parts';
 export { setAuditActor, getAuditActor, currentAuditActor, setAuditActorResolver, redactForJournal } from './audit-journal';
 export * from '@prisma/client';

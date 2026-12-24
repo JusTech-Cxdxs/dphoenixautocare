@@ -12,6 +12,7 @@
  */
 import { withoutPrivateCustomers } from '@/lib/private-customers';
 import { Prisma, prisma } from '@ejo/database';
+import { clampPaging, type Paging } from '@/lib/list-paging';
 import { authorize, getPrincipal, myOrganisationId, refuseDuringAssist } from '@/lib/authz/server';
 import { checkVerifiedHow, isRequestKind, isVia, OPEN_STATUSES, requestNumber, type RequestKind } from '@/lib/privacy/requests';
 
@@ -40,15 +41,27 @@ const clean = (s: unknown, max: number) => String(s ?? '').replace(/\r\n?/g, '\n
 
 export type RequestRow = { id: string; number: string; kind: RequestKind; status: string; receivedVia: string; receivedAt: Date; customer: { id: string; name: string } | null; days: number; packDownloads: number };
 
-export async function listDataRequests(filter: 'open' | 'closed' | 'all' = 'open'): Promise<RequestRow[]> {
+export async function listDataRequests(filter: 'open' | 'closed' | 'all' = 'open', o: { q?: string; paging?: Paging } = {}): Promise<{ rows: RequestRow[]; total: number; paging: Paging }> {
   const { organisationId } = await privacyDesk('/data-requests');
+  const q = (o.q ?? '').trim().slice(0, 80);
+  // Search (round 2): the request's number, or the customer's name (a private customer's name only for someone who may find them).
+  const byName = q ? (await prisma.customer.findMany({ where: { organisationId, ...(await withoutPrivateCustomers()), fullName: { contains: q, mode: 'insensitive' } }, select: { id: true }, take: 500 })).map((c: { id: string }) => c.id) : [];
+  const where: Prisma.DataRequestWhereInput = {
+    organisationId,
+    ...(filter === 'open' ? { status: { in: [...OPEN_STATUSES] } } : filter === 'closed' ? { status: { notIn: [...OPEN_STATUSES] } } : {}),
+    ...(q ? { OR: [{ number: { contains: q, mode: 'insensitive' } }, ...(byName.length ? [{ customerId: { in: byName } }] : [])] } : {}),
+  };
+  // One page from the database, with the real total.
+  const total = await prisma.dataRequest.count({ where });
+  const paging = clampPaging(o.paging ?? { page: 1, size: 200, skip: 0, take: 200 }, total);
   const rows = await prisma.dataRequest.findMany({
-    where: { organisationId, ...(filter === 'open' ? { status: { in: [...OPEN_STATUSES] } } : filter === 'closed' ? { status: { notIn: [...OPEN_STATUSES] } } : {}) },
-    orderBy: filter === 'open' ? { receivedAt: 'asc' } : { receivedAt: 'desc' }, take: 200,
+    where,
+    orderBy: filter === 'open' ? [{ receivedAt: 'asc' }, { id: 'asc' }] : [{ receivedAt: 'desc' }, { id: 'desc' }], skip: paging.skip, take: paging.take,
   });
   const customers = new Map((await prisma.customer.findMany({ where: { organisationId, id: { in: rows.map((r) => r.customerId) } }, select: { id: true, fullName: true } })).map((c) => [c.id, c.fullName]));
   const now = Date.now();
-  return rows.map((r) => ({ id: r.id, number: r.number, kind: r.kind as RequestKind, status: r.status, receivedVia: r.receivedVia, receivedAt: r.receivedAt, customer: customers.has(r.customerId) ? { id: r.customerId, name: customers.get(r.customerId)! } : null, days: Math.max(0, Math.floor((now - +r.receivedAt) / 86_400_000)), packDownloads: r.packDownloads }));
+  const out: RequestRow[] = rows.map((r) => ({ id: r.id, number: r.number, kind: r.kind as RequestKind, status: r.status, receivedVia: r.receivedVia, receivedAt: r.receivedAt, customer: customers.has(r.customerId) ? { id: r.customerId, name: customers.get(r.customerId)! } : null, days: Math.max(0, Math.floor((now - +r.receivedAt) / 86_400_000)), packDownloads: r.packDownloads }));
+  return { rows: out, total, paging };
 }
 
 /** Customers to pick from: by name, phone, email or SAP number, in the organisation (at most 10). */
