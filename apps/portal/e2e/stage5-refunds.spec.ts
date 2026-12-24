@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { CUSTOMER, SOLO_DESK, SOLO_OWNER, ORGANISATION_SLUG } from './people';
+import { CUSTOMER, SOLO_DESK, SOLO_OWNER, ORGANISATION_SLUG, who } from './people';
 import { as, open, urlError } from './helpers';
 import { db, freshVehicle } from './db';
 import { jcForm } from './workflows';
@@ -25,6 +25,8 @@ const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDi
 test.beforeAll(async () => {
   const prisma = db();
   await prisma.user.updateMany({ where: { email: { in: people } }, data: { isActive: true } });
+  // The finance officer is part of the seed and stays as it was found (switched on here, never off).
+  await prisma.user.updateMany({ where: { email: who('finance-officer').email }, data: { isActive: true } });
   const desk = await prisma.user.findUniqueOrThrow({ where: { email: SOLO_DESK.email }, select: { id: true, branchId: true } });
   S.deskId = desk.id;
   S.branchId = desk.branchId ?? (await prisma.branch.findFirstOrThrow({ where: { businessUnit: { organisation: { slug: ORGANISATION_SLUG } }, type: 'WORKSHOP' }, orderBy: { createdAt: 'asc' }, select: { id: true } })).id;
@@ -50,11 +52,11 @@ test.beforeAll(async () => {
     data: {
       jobNumber: `JC-E2E-S5P-${stamp}`, branchId: S.branchId, customerId: customer.id, vehicleId: w.id, createdById: S.deskId, status: 'IN_PROGRESS', workStartedAt: now,
       complaints: { create: [{ sequenceNumber: 1, description: 'Brake judder' }] },
-      estimate: { create: { createdById: S.deskId, status: 'MANAGER_APPROVED', managerApprovedAt: now, managerApprovedById: S.deskId, customerNotifiedAt: now, customerApprovedAt: now, customerApprovedVia: 'PHONE', lineItems: { create: [{ type: 'LABOUR', description: 'Brake service', quantity: 1, unitPrice: 50000, amount: 50000, enteredById: S.deskId }] } } },
+      estimate: { create: { createdById: S.deskId, status: 'MANAGER_APPROVED', managerApprovedAt: now, managerApprovedById: S.deskId, customerNotifiedAt: now, customerApprovedAt: now, customerApprovedVia: 'PHONE', lineItems: { create: [{ type: 'LABOUR', description: 'Brake service', quantity: 1, unitPrice: 100000, amount: 100000, enteredById: S.deskId }] } } },
     },
     select: { id: true },
   });
-  await prisma.payment.create({ data: { jobCardId: jc.id, amount: 50000, method: 'BANK_TRANSFER', notes: 'In full', recordedById: S.deskId } });
+  await prisma.payment.create({ data: { jobCardId: jc.id, amount: 100000, method: 'BANK_TRANSFER', notes: 'In full', recordedById: S.deskId } });
   await prisma.refund.create({ data: { referenceNumber: `RF-S5P-${stamp}`, jobCardId: jc.id, amount: 20000, method: 'BANK_TRANSFER', paidToName: CUSTOMER.name, reason: 'Overcharged', recordedById: S.deskId } });
   S.jobId = jc.id;
 });
@@ -62,8 +64,11 @@ test.afterAll(async () => {
   await db().user.updateMany({ where: { email: { in: people } }, data: { isActive: false } });
 });
 
+// A Vehicle Service's payment form is offered to the branch's finance officer (the page's own rule).
+const CASHIER = 'finance-officer';
+
 test('a Vehicle Service paid in full, then ₦20,000 refunded: the page asks for the balance; no close until it is paid', async ({ page }) => {
-  await as(page, SOLO_DESK);
+  await as(page, CASHIER);
   await open(page, S.vsUrl);
   await expect(page.getByText('Paid in full — nothing further to record.')).toHaveCount(0);
   await expect(page.getByTestId('paid-less-refunds')).toContainText(naira(30000));
@@ -75,7 +80,7 @@ test('a Vehicle Service paid in full, then ₦20,000 refunded: the page asks for
 });
 
 test('one kobo more than the balance is refused; the exact balance is accepted, and the service reads paid in full', async ({ page }) => {
-  await as(page, SOLO_DESK);
+  await as(page, CASHIER);
   await open(page, S.vsUrl);
   const pay = jcForm(page, 'Record payment');
   await pay.locator('select').first().selectOption('OTHER');
@@ -97,13 +102,13 @@ test('one kobo more than the balance is refused; the exact balance is accepted, 
 
 test('the printed estimates read paid less refunds and ask for the right balance', async ({ page }) => {
   await as(page, SOLO_OWNER);
-  // The Job Card: ₦50,000 paid, ₦20,000 back: ₦30,000 kept, ₦20,000 to pay.
+  // The Job Card (the tester's case): ₦100,000 paid, ₦20,000 back: ₦80,000 kept, ₦20,000 to pay.
   await open(page, `/print/job-cards/${S.jobId}/estimate`);
   const body = page.locator('body');
   await expect(body).toContainText('Total Paid (less refunds)');
   const row = (label: string) => page.locator('tr').filter({ has: page.locator('td', { hasText: new RegExp(`^${label}$`) }) }).locator('td').last();
   await expect(row('Refunded')).toHaveText(naira(20000));
-  await expect(row('Total Paid \\(less refunds\\)')).toHaveText(naira(30000));
+  await expect(row('Total Paid \\(less refunds\\)')).toHaveText(naira(80000));
   await expect(row('Balance Remaining')).toHaveText(naira(20000));
   // The Vehicle Service, now settled: ₦70,000 recorded, ₦20,000 back, nothing left.
   await open(page, `/print/vehicle-service/${S.vsId}/estimate`);

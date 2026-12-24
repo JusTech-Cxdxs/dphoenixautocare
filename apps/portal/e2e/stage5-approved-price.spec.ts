@@ -229,7 +229,10 @@ test('an undecided rework whose approval step was skipped: the work started with
   expect((await db().jobCard.findUniqueOrThrow({ where: { id: job.id }, select: { reworkCharge: true } })).reworkCharge, 'still undecided').toBeNull();
   // Route two, a line moved to the customer: lowering it is fine, moving it back is refused (no price agreed).
   expect(await whoPays(page, job, 'Refit engine mount', 'Internal', 'Our fitting', true)).toBeNull();
-  expect(await whoPays(page, job, 'Refit engine mount', 'Customer'), 'a line moved to the customer is refused').toContain('the customer never approved a price');
+  // Now nothing is owed, so the panel reads as settled and offers no change; the move back, sent anyway, is refused.
+  await open(page, job.url);
+  await expect(page.locator('#who-pays').getByLabel('Who pays')).toHaveCount(0);
+  expect(await replayToCustomer(page, job, 'Refit engine mount'), 'a line moved to the customer is refused').toContain('the customer never approved a price');
   // Free is still the MD's to choose.
   await open(page, job.url);
   await page.getByTestId('rework-decide').getByTestId('rework-free').check();
@@ -350,7 +353,8 @@ test('an ordinary job approved in the client portal: a line moved to the custome
   test.skip(!(await websiteUp(request)), 'the client portal (apps/website) is not running');
   const job = await jobAwaitingAnswer('ORD', {
     customerEmail: PORTAL_CUSTOMER.email,
-    lines: () => [{ description: 'Brake service', amount: 2500 }, { description: 'Wheel alignment', amount: 15000, billTo: 'GOODWILL', note: 'Goodwill for a regular' }],
+    // Inspection stays on the customer throughout, so something is always owed and the Who pays panel stays open.
+    lines: () => [{ description: 'Brake service', amount: 2500 }, { description: 'Inspection', amount: 1000 }, { description: 'Wheel alignment', amount: 15000, billTo: 'GOODWILL', note: 'Goodwill for a regular' }],
   });
   await customerSignedIn(page, PORTAL_CUSTOMER);
   await page.goto(`${WEB}/customer-portal/dashboard/services/jc/${job.id}`);
@@ -358,7 +362,7 @@ test('an ordinary job approved in the client portal: a line moved to the custome
   await expect(page.getByTestId('estimate-answer-done')).toBeVisible({ timeout: 30_000 });
   const agreed = (await approvedNaira(job.id))!;
   expect(agreed, 'the goodwill line is not in the price agreed').toBeLessThan(15000);
-  expect(agreed).toBeGreaterThanOrEqual(2500);
+  expect(agreed).toBeGreaterThanOrEqual(3500);
 
   await as(page, SOLO_OWNER);
   const up = await whoPays(page, job, 'Wheel alignment', 'Customer');
