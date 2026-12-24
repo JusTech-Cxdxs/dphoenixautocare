@@ -175,6 +175,32 @@ test('the release rule is a setting: at least 80% of the invoice, for individual
   expect((await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { depositRequired: true } })).depositRequired).toBe(false);
 });
 
+test('the share paid before release is the MD’s alone: the Organisation Administrator sees it as text, and a change from them is refused', async ({ page }) => {
+  await as(page, 'administrator');
+  await open(page, '/organisation?editBilling=true');
+  await expect(page.getByTestId('release-share-text')).toHaveText(/80% \(set by the MD\)/);
+  await expect(page.locator('input[name="releaseMinPaidPercent"]')).toHaveCount(0);
+  // Saving the rest of billing works and leaves the share alone; the same post with the share added is refused.
+  const saved = page.waitForRequest((r) => r.method() === 'POST' && Boolean(r.headers()['next-action']));
+  await page.getByRole('button', { name: 'Save Billing & Tax' }).click();
+  const req = await saved;
+  await page.waitForURL(/status=billing-updated/);
+  const body = req.postDataBuffer()!.toString('latin1');
+  const boundary = /boundary=(.+)$/.exec(req.headers()['content-type'] ?? '')?.[1];
+  const prefix = /name="((?:_?\d+_)?)organisationId"/.exec(body)?.[1];
+  expect(boundary, 'a multipart post').toBeTruthy();
+  expect(prefix, `the organisation field in: ${body.slice(0, 600)}`).not.toBeUndefined();
+  const withShare = body.replace(`--${boundary}--`, `--${boundary}\r\nContent-Disposition: form-data; name="${prefix}releaseMinPaidPercent"\r\n\r\n50\r\n--${boundary}--`);
+  const res = await page.request.post('/organisation?editBilling=true', {
+    headers: { 'next-action': req.headers()['next-action']!, 'content-type': req.headers()['content-type']!, accept: 'text/x-component' },
+    data: Buffer.from(withShare, 'latin1'),
+    maxRedirects: 0,
+  });
+  const back = decodeURIComponent(res.headers()['x-action-redirect'] ?? res.headers()['location'] ?? '');
+  expect(back, 'refused in plain words').toContain('Only the MD changes the share');
+  expect((await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { releaseMinPaidPercent: true } })).releaseMinPaidPercent).toBe(80);
+});
+
 test('an individual with 50% paid: blocked; the MD releases with a reason, written to the history', async ({ page }) => {
   await as(page, SOLO_DESK);
   J.url = await openJob(page, CUSTOMER.name, J.plate, 'Engine knocking');
@@ -697,7 +723,7 @@ test('the MD’s credit-terms save, replayed by every other role, is refused on 
   // in plain words and changes nothing (the form's own checks are passed by in a replay).
   const field = (name: string, to: string) => {
     const text = SAVE.body.toString('latin1');
-    const re = new RegExp(`(name="(?:\\d+_)?${name}"\\r?\\n\\r?\\n)[^\\r\\n]*`);
+    const re = new RegExp(`(name="(?:_?\\d+_)?${name}"\\r?\\n\\r?\\n)[^\\r\\n]*`);
     expect(re.test(text), `${name} in the captured save`).toBe(true);
     return Buffer.from(text.replace(re, `$1${to}`), 'latin1');
   };
