@@ -2,7 +2,7 @@
 
 import { privateContactRefusal, type ContactRefused } from '@/lib/private-customers';
 import { addressee } from '@/lib/addressee';
-import { customerNameForStaffText } from '@ejo/utils/customer-name';
+import { customerNameForStaffText, visibleText } from '@ejo/utils/customer-name';
 import { revalidatePath } from 'next/cache';
 import { prisma, answerEstimateRevision, RevisionAnswerRefused, type Prisma } from '@ejo/database';
 import { estimatePrice } from '@ejo/utils/billing';
@@ -41,7 +41,8 @@ class RevisionError extends Error {}
 const LINE_TYPES = ['EXTERNAL_PART', 'EXTERNAL_JOB', 'INTERNAL_JOB', 'LABOUR', 'SUNDRY'] as const;
 type RevisionLineType = (typeof LINE_TYPES)[number];
 
-const clean = (s: unknown, max: number) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+// As it reads: a reason of invisible or filler characters is empty (@ejo/utils visibleText).
+const clean = (s: unknown, max: number) => visibleText(s, max);
 
 async function jobFor(jobCardId: string) {
   return prisma.jobCard.findUnique({

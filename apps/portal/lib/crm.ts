@@ -1,4 +1,5 @@
 import { invoiceFigures } from '@ejo/utils/billing';
+import { visibleText } from '@ejo/utils/customer-name';
 /**
  * Customers (CRM) — pure rules shared by the server actions, the pages and
  * the tests. No database, no framework imports (relative imports and pure @ejo/utils only).
@@ -20,7 +21,8 @@ export const TAGS_MAX = 12;
 
 export class CrmInputError extends Error {}
 
-const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
+// Names and free text as they read: a name of zero-width or filler characters is no name (@ejo/utils visibleText).
+const squash = (s: string) => visibleText(s);
 
 /** Nigerian-friendly phone check: digits, spaces and an optional leading +,
  * 7–20 characters, at least 7 digits. Returns the tidied number (or null when

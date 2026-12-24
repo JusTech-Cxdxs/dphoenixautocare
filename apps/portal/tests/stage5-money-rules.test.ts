@@ -822,9 +822,7 @@ test('LOW: the share paid before release is the MD’s alone; invisible reasons 
   assert.match(org, /if \(releaseMinPaidPercent !== before\.releaseMinPaidPercent && !\(await allows\('finance\.release_rule\.set'\)\)\) \{\s*throw new OrganisationActionError\('Only the MD changes the share/);
   assert.match(read('app/(app)/organisation/page.tsx'), /\{maySetReleaseShare \? \([\s\S]{0,1500}data-testid="release-share-text"/);
   const rel = read('lib/actions/release.ts');
-  assert.match(rel, /replace\(\/\[\\p\{Cf\}\\p\{Cc\}\]\/gu, ' '\)/);
-  const clean = (x: string) => x.replace(/[\p{Cf}\p{Cc}]/gu, ' ').replace(/\s+/g, ' ').trim();
-  assert.equal(clean('\u200B\u200C\u200D\u2060\uFEFF\u00AD'), '');
+  assert.match(rel, /const overrideReason = visibleText\(input\.paymentOverrideReason, 300\);/);
   assert.match(rel, /`Payment: \$\{moneyText\.replace\(\/\\\.\+\$\/, ''\)\}\. Record the payment first\.`/);
   assert.match(read('app/(app)/crm/customers/[id]/page.tsx'), /Service and payment reminders: \{c\.privateReminders \? 'on' : 'off'\}/);
   assert.match(read('../../.gitignore'), /^\/test-results\/$/m);
@@ -931,4 +929,30 @@ test('one shared rule hides money-only history from anyone without workshop.job_
   assert.doesNotMatch(read('lib/actions/search.ts'), /auditLog\.findMany/);
   assert.match(read('lib/brief/collect.ts'), /getActivityFeed\(/);
   assert.match(feed, /getActivityFeed\(\{ unreadOnly: true, take: 100 \}\)/, 'the summary behind the bell and the ticker');
+});
+
+// ── LOW 4 to 9: reasons and names that only look written, leftover credit rows, wordless refusals, the over-limit message ──
+
+test('a reason or a company name that only looks written is refused: at least one letter or digit', async () => {
+  const { visibleText } = await import('@ejo/utils/customer-name');
+  for (const blank of ['\u3164\u3164\u3164\u3164\u3164', '\u2800\u2800\u2800\u2800\u2800', '\uFE0F\uFE0F\uFE0F\uFE0F\uFE0F', '\u115F\u1160\u115F\u1160\u115F', '\uFFA0\uFFA0\uFFA0\uFFA0\uFFA0', '\u034F\u034F\u034F\u034F\u034F', '\u200B\u200C\u200D\u2060\uFEFF\u00AD', ' \u3164 \u2800 \uFE0F ', '..., !!']) {
+    assert.equal(visibleText(blank), '', JSON.stringify(blank));
+  }
+  assert.equal(visibleText('  Long-standing\u200B customer\u3164 '), 'Long-standing customer');
+  assert.equal(visibleText('Ọlá Motors Ltd'), 'Ọlá Motors Ltd');
+  assert.equal(visibleText('12'), '12');
+  assert.equal(visibleText('abcdef', 3), 'abc');
+  // The same rule everywhere a reason or a name is read.
+  const { cleanName, cleanOptional } = await import('../lib/crm');
+  assert.throws(() => cleanName('\u3164\u3164\u200B', 'Company name'), /Company name is required/);
+  assert.equal(cleanOptional('\u2800\u2800', 160, 'Company name'), null);
+  const { skipReasonProblem, skipsAStep, SKIP_REASON_NEEDED } = await import('../lib/job-card-status-rules');
+  assert.ok(skipsAStep('CHECKED_IN' as never, 'READY_FOR_COLLECTION' as never));
+  assert.equal(skipReasonProblem('CHECKED_IN' as never, 'READY_FOR_COLLECTION' as never, '\u3164\u3164\u3164\u3164'), SKIP_REASON_NEEDED);
+  assert.equal(skipReasonProblem('CHECKED_IN' as never, 'READY_FOR_COLLECTION' as never, 'Customer waiting'), null);
+  assert.match(read('lib/job-card-status-rules.ts'), /return visibleText\(reason\)\.length < SKIP_REASON_MIN \? SKIP_REASON_NEEDED : null;/);
+  assert.match(read('lib/actions/estimate-revisions.ts'), /const clean = \(s: unknown, max: number\) => visibleText\(s, max\);/);
+  assert.match(read('lib/actions/credit-notes.ts'), /const reason = visibleText\(reasonRaw, 300\);/);
+  assert.match(read('lib/actions/workshop.ts'), /if \(isReworkTransition && !visibleText\(reworkReason\)\) \{/);
+  assert.match(read('lib/crm.ts'), /const squash = \(s: string\) => visibleText\(s\);/);
 });

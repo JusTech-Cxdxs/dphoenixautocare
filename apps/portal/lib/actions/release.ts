@@ -5,6 +5,7 @@ import { addressee } from '@/lib/addressee';
 import { randomBytes } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import type { CustomerNameFields } from '@ejo/utils/customer-name';
+import { visibleText } from '@ejo/utils/customer-name';
 import { prisma, JobCardStatus } from '@ejo/database';
 import { allows, refuse, refuseDuringAssist, seeJobCard, NOT_AVAILABLE } from '@/lib/authz/server';
 import { workshopContactFor, writeAuditLog } from '@/lib/workshop-core';
@@ -187,8 +188,8 @@ export async function releaseVehicle(jobCardId: string, input: ReleaseInput): Pr
   if (!view) throw new ReleaseError(NOT_AVAILABLE);
   // The payment rule: "over the credit limit" is the MD's tick for an organisation on credit; anything
   // else short of the rule needs the MD's reason. The close and the checkout check the money again.
-  // Invisible characters (zero-width spaces, joiners, soft hyphens, control characters) count as nothing: a reason made only of them is blank.
-  const overrideReason = String(input.paymentOverrideReason ?? '').replace(/[\p{Cf}\p{Cc}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+  // A reason that only looks written (zero-width, filler or blank-pattern characters) is no reason: at least one letter or digit.
+  const overrideReason = visibleText(input.paymentOverrideReason, 300);
   // Over the credit limit: only for an organisation on credit that is over it, and only the MD's own decision.
   const overLimitTick = Boolean(input.overCreditLimit && view.money.onCredit && !view.money.withinLimit && !view.money.ruleMet);
   if (overLimitTick && !(await allows('finance.credit_terms.set'))) throw new ReleaseError('Only the MD can let a release go over the credit limit.');

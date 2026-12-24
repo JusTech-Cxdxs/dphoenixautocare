@@ -5,7 +5,7 @@ import { vehicleWithPlate, customerIdsByPhone, vehicleIdsByPlate } from '@/lib/m
 import { perRequest } from '@/lib/request-memo';
 import { looksLikePhone, plateKey } from '@ejo/utils/match-keys';
 import { addressee } from '@/lib/addressee';
-import { customerName } from '@ejo/utils/customer-name';
+import { customerName, visibleText } from '@ejo/utils/customer-name';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import type { CustomerNameFields } from '@ejo/utils/customer-name';
 import { completionBlockedByRevision } from '@/lib/workshop/revisions';
@@ -1472,7 +1472,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
   // Rework is the one allowed backward move (see job-card-status-rules.ts).
   // It needs a reason and is logged as its own action.
   const isReworkTransition = isReworkMove(priorStatus, status);
-  if (isReworkTransition && !reworkReason?.trim()) {
+  if (isReworkTransition && !visibleText(reworkReason)) {
     throw new WorkshopActionError('A reason is required to send this Job Card back for rework.');
   }
   // Reworking a vehicle whose close is already being decided would leave
@@ -1760,7 +1760,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
     entityId: id,
     metadata: isReworkTransition
       ? { from: priorStatus, to: status, reason: reworkReason?.trim() }
-      : skippedStep ? { from: priorStatus, to: status, reason: skipReason!.trim().slice(0, 300) } : { from: priorStatus, to: status },
+      : skippedStep ? { from: priorStatus, to: status, reason: visibleText(skipReason, 300) } : { from: priorStatus, to: status },
   });
 
   return result;
