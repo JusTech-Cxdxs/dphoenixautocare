@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test';
+import { expect, type Locator } from '@playwright/test';
 
 /**
  * Fills the one customer form (Individual or Fleet first), whichever page it is on:
@@ -9,6 +9,7 @@ export async function fillCustomer(
   form: Locator,
   c: { kind?: 'individual' | 'fleet'; title?: string; name: string; contactTitle?: string; contactName?: string; phone: string; email?: string; address?: string; isPrivate?: boolean },
 ): Promise<void> {
+  await settled(form);
   await form.getByTestId(c.kind === 'fleet' ? 'customer-kind-fleet' : 'customer-kind-individual').check({ force: true });
   if (c.kind === 'fleet') {
     await form.locator('input[name="fullName"]').fill(c.name);
@@ -26,4 +27,19 @@ export async function fillCustomer(
     await form.locator('input[name="address"]').fill(c.address);
   }
   if (c.isPrivate) await form.getByTestId('private-customer').check();
+}
+
+/**
+ * Waits until the form is on the page once and holds still. While a page streams in, React can briefly hold a
+ * hidden second copy of it (in a `hidden` holder, never shown, never typed into, then dropped); a locator that
+ * matches both would fail on strict mode, or type into the copy that is thrown away. Round 5: every caller of
+ * fillCustomer gets this, so no spec fills the form before the page has settled.
+ */
+export async function settled(form: Locator): Promise<void> {
+  await expect(async () => {
+    await expect(form).toHaveCount(1);
+    await form.page().waitForTimeout(500);
+    await expect(form).toHaveCount(1);
+    await expect(form).toBeVisible();
+  }).toPass({ timeout: 30_000 });
 }
