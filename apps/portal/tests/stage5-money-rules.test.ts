@@ -89,6 +89,7 @@ test('organisations: on credit and within the limit, never by a share; over the 
   const notOnCredit = releasePayment({ ...company, total: 100_000, paid: 90_000, onCredit: false, withinLimit: true });
   assert.equal(notOnCredit.kind, 'BLOCKED', 'a company not on credit pays in full, even at 90%');
   assert.equal(notOnCredit.needed, 10_000);
+  assert.equal(releasePaymentText(notOnCredit, naira), '₦10,000.00 still to pay', 'never "at least 80%" for a company');
 });
 
 test('the release rule in words', () => {

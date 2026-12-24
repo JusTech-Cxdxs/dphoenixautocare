@@ -58,7 +58,8 @@ export function releasePayment(i: ReleasePaymentInput): ReleasePayment {
   if (i.customerType === 'ORGANIZATION') {
     // Over the limit is never met here, whoever approved the close: it is the MD's own tick at release (CREDIT_OVER_LIMIT).
     const met = i.onCredit && i.withinLimit;
-    return { kind: i.onCredit ? (met ? 'CREDIT' : 'BLOCKED') : 'BLOCKED', met, owed, balance, needed: i.onCredit ? 0 : balance, percentPaid, minPercent };
+    // An organisation never goes by the individual's share: off credit it pays in full (minPercent 100, so the words say so).
+    return { kind: i.onCredit ? (met ? 'CREDIT' : 'BLOCKED') : 'BLOCKED', met, owed, balance, needed: i.onCredit ? 0 : balance, percentPaid, minPercent: 100 };
   }
   // Compared in whole kobo: 80% of ₦100,000.00 is exactly ₦80,000.00.
   const mustPay = Math.ceil((toKobo(owed) * minPercent) / 100);
