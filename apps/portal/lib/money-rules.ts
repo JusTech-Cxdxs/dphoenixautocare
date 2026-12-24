@@ -36,8 +36,6 @@ export type ReleasePaymentInput = {
   minPaidPercent: number;
   onCredit: boolean;
   withinLimit: boolean;
-  /** The organisation's close was already approved over its limit. */
-  closedOverLimit?: boolean;
 };
 
 export type ReleasePayment = { kind: ReleasePaymentKind; met: boolean; owed: number; balance: number; needed: number; percentPaid: number; minPercent: number };
@@ -58,8 +56,10 @@ export function releasePayment(i: ReleasePaymentInput): ReleasePayment {
   const percentPaid = owed > 0 ? Math.floor((paid / owed) * 100) : 100;
   if (toKobo(balance) <= 0) return { kind: 'FULL', met: true, owed, balance: 0, needed: 0, percentPaid: 100, minPercent };
   if (i.customerType === 'ORGANIZATION') {
-    const met = i.onCredit && (i.withinLimit || Boolean(i.closedOverLimit));
-    return { kind: i.onCredit ? (met ? 'CREDIT' : 'BLOCKED') : 'BLOCKED', met, owed, balance, needed: i.onCredit ? 0 : balance, percentPaid, minPercent };
+    // Over the limit is never met here, whoever approved the close: it is the MD's own tick at release (CREDIT_OVER_LIMIT).
+    const met = i.onCredit && i.withinLimit;
+    // An organisation never goes by the individual's share: off credit it pays in full (minPercent 100, so the words say so).
+    return { kind: i.onCredit ? (met ? 'CREDIT' : 'BLOCKED') : 'BLOCKED', met, owed, balance, needed: i.onCredit ? 0 : balance, percentPaid, minPercent: 100 };
   }
   // Compared in whole kobo: 80% of ₦100,000.00 is exactly ₦80,000.00.
   const mustPay = Math.ceil((toKobo(owed) * minPercent) / 100);

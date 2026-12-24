@@ -20,7 +20,7 @@ export const metadata = { title: 'Owed and overdue' };
 
 const th = 'px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-[var(--ejo-text-muted)]';
 const td = 'px-3 py-2.5 align-top text-sm text-[var(--ejo-text)]';
-const RELEASED: Record<string, string> = { CREDIT: 'Left on credit', MIN_PAID: 'Left part-paid', MD_OVERRIDE: 'Left on the MD’s say-so', FULL: 'Collected' };
+const RELEASED: Record<string, string> = { CREDIT: 'Left on credit', CREDIT_OVER_LIMIT: 'Left over its credit limit (the MD)', MIN_PAID: 'Left part-paid', MD_OVERRIDE: 'Left on the MD’s say-so', FULL: 'Collected' };
 
 function lateText(d: number | null): string {
   if (d === null) return 'Pay before collection';

@@ -27,6 +27,7 @@ import { titledName, privateLabel, privateRef } from '@ejo/utils/customer-name';
 import { TitleInput } from '@/components/crm/CustomerFields';
 import { setCustomerPrivateFormAction, setPrivateRemindersFormAction } from '@/lib/actions/crm-form-handlers';
 import { CreditTermsForm } from '@/components/crm/CreditTermsForm';
+import { CreditTermsHistory } from '@/components/crm/CreditTermsHistory';
 import { RefineTextButton } from '@/components/enyo/RefineTextButton';
 import { ExportAction } from '@/components/ExportAction';
 import { SapTrail } from '@/components/data-exchange/SapTrail';
@@ -471,9 +472,11 @@ function AccountCard({ data }: { data: Data }) {
   const { customer: c, can } = data;
   const overdue = a.invoices.filter((i) => i.overdue);
   return (
-    <Section icon="wallet" title="On account" subtitle={a.onCredit ? `On credit: ${a.paymentTermsDays} days to pay` : 'Not on credit: pays before collection'}>
+    <Section icon="wallet" title="On account" subtitle={a.onCredit ? `On credit: ${a.paymentTermsDays} days to pay` : a.awaitingLimit ? 'No credit until the MD sets a credit limit: pays before collection' : 'Not on credit: pays before collection'}>
       <dl className="space-y-1.5 text-sm" data-testid="on-account">
-        <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Credit limit</dt><dd className="text-right text-[var(--ejo-text)]">{a.onCredit ? (a.creditLimit !== null ? naira(a.creditLimit) : 'No limit') : '—'}</dd></div>
+        {/* The terms as plain text for everyone who sees the account; only the MD gets the form below. */}
+        <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Payment days</dt><dd className="text-right text-[var(--ejo-text)]" data-testid="account-terms-days">{a.paymentTermsDays ? `${a.paymentTermsDays} ${a.paymentTermsDays === 1 ? 'day' : 'days'}` : 'Not on credit'}</dd></div>
+        <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Credit limit</dt><dd className="text-right text-[var(--ejo-text)]" data-testid="account-terms-limit">{a.creditLimit !== null && a.paymentTermsDays ? naira(a.creditLimit) : a.awaitingLimit ? 'Not set: no credit until the MD sets one' : '—'}</dd></div>
         <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Owed now</dt><dd className={`text-right font-medium ${a.owed > 0 ? 'text-[var(--ejo-warning)]' : 'text-[var(--ejo-text)]'}`}>{naira(a.owed)}</dd></div>
         <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Overdue</dt><dd className={`text-right font-medium ${a.overdue > 0 ? 'text-[var(--ejo-error)]' : 'text-[var(--ejo-text)]'}`}>{naira(a.overdue)}</dd></div>
         {a.onCredit && a.approvedAt ? <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Approved</dt><dd className="text-right text-[var(--ejo-text)]">{a.approvedBy ?? 'Former staff member'} · {formatDateOnly(a.approvedAt)}</dd></div> : null}
@@ -492,12 +495,15 @@ function AccountCard({ data }: { data: Data }) {
       {overdue.length ? <p className="mt-2 text-xs text-[var(--ejo-error)]">{pluralize(overdue.length, 'invoice')} past the due date.</p> : null}
       {can.owed && a.invoices.length ? <p className="mt-2 text-xs"><Link href={`/workshop/owed?customer=${c.id}`} prefetch={false} className="font-medium text-[var(--ejo-primary)] hover:underline">Owed and overdue, with the reminders sent</Link></p> : null}
       {can.credit ? (
-        <details className="mt-3 border-t border-[var(--ejo-border)] pt-3">
-          <summary className="cursor-pointer text-xs font-medium text-[var(--ejo-text)]">{a.onCredit ? 'Change credit terms' : 'Put on credit'}</summary>
-          {a.hasCompany ? (
-            <CreditTermsForm customerId={c.id} days={a.paymentTermsDays} limit={a.creditLimit} />
-          ) : <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Add the company name first (Edit details), then set its credit terms.</p>}
-        </details>
+        <>
+          <details className="mt-3 border-t border-[var(--ejo-border)] pt-3">
+            <summary className="cursor-pointer text-xs font-medium text-[var(--ejo-text)]">{a.onCredit || a.awaitingLimit ? 'Change credit terms' : 'Put on credit'}</summary>
+            {a.hasCompany ? (
+              <CreditTermsForm customerId={c.id} days={a.paymentTermsDays} limit={a.creditLimit} />
+            ) : <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Add the company name first (Edit details), then set its credit terms.</p>}
+          </details>
+          <CreditTermsHistory rows={a.creditHistory} />
+        </>
       ) : null}
     </Section>
   );

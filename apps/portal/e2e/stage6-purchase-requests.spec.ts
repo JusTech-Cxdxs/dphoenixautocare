@@ -558,6 +558,9 @@ test('the new screens fit a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, '/workshop/purchase-requests?show=all');
   const card = page.getByTestId('purchase-row').filter({ hasText: B.ref });
+  // The card may sit below the fold (earlier runs' requests are listed too): bring it on screen, as a thumb would,
+  // before tapping by position (a click outside the viewport lands nowhere).
+  await card.scrollIntoViewIfNeeded();
   const box = (await card.boundingBox())!;
   expect(box.height, 'the card is thumb-sized').toBeGreaterThanOrEqual(44);
   const amount = (await card.getByTestId('purchase-row-amount').boundingBox())!;

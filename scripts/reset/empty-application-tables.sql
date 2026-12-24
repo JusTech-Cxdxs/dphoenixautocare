@@ -68,6 +68,7 @@ DECLARE
     'contractor_passes',
     'countries',
     'credit_notes',
+    'credit_terms_changes',
     'customer_accounts',
     'customer_addresses',
     'customer_companies',

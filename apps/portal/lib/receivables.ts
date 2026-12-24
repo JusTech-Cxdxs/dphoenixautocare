@@ -53,7 +53,7 @@ export type Receivable = {
   /** The reminder stage reached today (BEFORE, DUE, AFTER_n), or null. */
   stage: string | null;
   jobCardId: string; jobNumber: string; jobStatus: string; vehicle: string; plate: string | null;
-  /** How the vehicle left: CREDIT, MIN_PAID, MD_OVERRIDE (or FULL); null while it is still here. */
+  /** How the vehicle left: CREDIT, CREDIT_OVER_LIMIT, MIN_PAID, MD_OVERRIDE (or FULL); null while it is still here. */
   releasedAs: string | null;
   /** customerName: as this viewer may see it (a private client's label unless they may see private customers). */
   customerId: string; customerName: string; companyName: string | null; organisation: boolean; email: string | null; phone: string | null; altPhone: string | null; paymentTermsDays: number | null;

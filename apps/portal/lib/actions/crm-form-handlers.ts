@@ -131,7 +131,11 @@ export async function customerNoteFormAction(f: FormData) {
   done(path, `note_${op}`);
 }
 
-/** Credit terms for an organisation customer (Finance or a Manager). */
+/**
+ * Credit terms for an organisation customer: the MD alone (finance.credit_terms.set, an owner-only permission
+ * no other role can be given; setCustomerCreditTerms refuses everyone else, Accounts, the Administrator and the
+ * Manager included). The form is on the customer page and the fleet page, shown to the MD only.
+ */
 export async function customerCreditTermsFormAction(f: FormData): Promise<void> {
   const id = str(f, 'customerId');
   const days = str(f, 'paymentTermsDays');
