@@ -536,7 +536,7 @@ test('rework: opened from the finished job, linked both ways, the unpaid origina
   const decidePress = page.waitForRequest((q) => q.method() === 'POST' && Boolean(q.headers()['next-action']), { timeout: 60_000 });
   await decide.getByRole('button', { name: 'Save decision' }).click();
   const decided = await decidePress;
-  const asCharged = Buffer.from(decided.postDataBuffer()!.toString('latin1').replace(/(name="(?:\d+_)?charge"\r?\n\r?\n)FREE/, '$1CHARGED'), 'latin1');
+  const asCharged = Buffer.from(decided.postDataBuffer()!.toString('latin1').replace(/(name="(?:_?\d+_)?charge"\r?\n\r?\n)FREE/, '$1CHARGED'), 'latin1');
   expect(asCharged.toString('latin1'), `the decision body: ${decided.postDataBuffer()!.toString('latin1').slice(0, 1500)}`).toContain('CHARGED');
   const replayCharged = () => page.request.post(R.url, {
     headers: { 'next-action': decided.headers()['next-action']!, 'content-type': decided.headers()['content-type']!, accept: 'text/x-component' },
