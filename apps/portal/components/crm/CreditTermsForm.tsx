@@ -13,10 +13,11 @@ const labelCls = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]';
 const field = 'w-full min-h-11 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-3 py-2 text-sm text-[var(--ejo-text)] focus:border-[var(--ejo-primary)] focus:outline-none';
 
 /**
- * Payment days and credit limit for a company (fleet) customer: tap a
- * common number of days or type any other, and the limit in naira (blank
- * for no limit). 0 days switches credit off. Used on the customer page and
- * the fleet page; `returnTo` says which page to come back to.
+ * Payment days and credit limit for a company (fleet) customer, the MD's
+ * alone: tap a common number of days or type any other, and the limit in
+ * naira (needed for credit). 0 days switches credit off (the limit may then
+ * be blank). Used on the customer page and the fleet page; `returnTo` says
+ * which page to come back to.
  */
 export function CreditTermsForm({ customerId, days, limit, returnTo }: { customerId: string; days: number | null; limit: number | null; returnTo?: 'fleet' }) {
   const [value, setValue] = useState(String(days ?? 30));
@@ -49,10 +50,10 @@ export function CreditTermsForm({ customerId, days, limit, returnTo }: { custome
         </div>
         <div>
           <label htmlFor={`creditLimit-${customerId}`} className={labelCls}>Credit limit (₦)</label>
-          <input id={`creditLimit-${customerId}`} name="creditLimit" type="number" inputMode="decimal" min="0" step="0.01" defaultValue={limit ?? ''} placeholder="Blank: no limit" className={field} data-testid="terms-limit" />
+          <input id={`creditLimit-${customerId}`} name="creditLimit" type="number" inputMode="decimal" min="0" step="0.01" defaultValue={limit ?? ''} required={Number(value) > 0} placeholder="Needed for credit" className={field} data-testid="terms-limit" />
         </div>
       </div>
-      <p className="text-[11px] text-[var(--ejo-text-muted)]">On credit, the company’s vehicles can leave once invoiced, while its unpaid invoices stay within the limit. The invoice shows the due date. 0 days switches credit off. Saved with your name.</p>
+      <p className="text-[11px] text-[var(--ejo-text-muted)]">On credit, the company’s vehicles can leave once invoiced, while its unpaid invoices stay within the limit; going over it is your own tick at the release. The invoice shows the due date. 0 days switches credit off. Every change is kept in the history below, with your name.</p>
       <SubmitButton label="Save credit terms" pendingLabel="Saving…" className="min-h-11 rounded-full bg-[var(--ejo-primary)] px-4 text-sm font-semibold text-white" />
     </SaveForm>
   );

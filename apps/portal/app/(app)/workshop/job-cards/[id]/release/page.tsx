@@ -140,7 +140,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
             <div className="mt-2"><SignaturePad name="customerSignature" label="Customer signature (optional)" /></div>
           </div>
           {v.money.onCredit && !v.money.withinLimit ? (
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="overCreditLimit" className="h-5 w-5" /> Let it go over the credit limit</label>
+            <label className="flex items-center gap-2 text-sm" data-testid="release-over-limit"><input type="checkbox" name="overCreditLimit" className="h-5 w-5" /> Let it go over the credit limit: your decision, kept in the job&apos;s history</label>
           ) : v.mayOverridePayment ? (
             <div className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/50 bg-[var(--ejo-warning)]/10 p-3" data-testid="release-override">
               <p className="text-sm font-semibold text-[var(--ejo-text)]">Release with less paid</p>

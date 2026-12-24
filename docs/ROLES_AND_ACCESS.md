@@ -304,15 +304,31 @@ client company with its vehicles in one view.
   less, only the MD can release, giving a reason: the release records
   `MD_OVERRIDE` and the reason, and `job_card.release_payment_override` goes
   into the history. The balance stays owed on the invoice, due at once.
-- **Fleet credit.** A client company's payment days (one tap for 1, 2, 3, 7,
-  12, 14, 30 or 31 days, or any number typed) and credit limit are set on its
-  fleet page (or its customer page) by whoever records payments or approves
-  closing jobs (`workshop.payment.record` or `workshop.close.approve`). By
-  default that is the MD, the Front Desk (Administrator), the Manager and
-  Accounts. Accounts holds `workshop.payment.record` but not `crm.view`, so it
-  opens neither page and never sees the form. Its vehicle leaves
-  on credit and the invoice shows the due date. Going over the credit limit
-  at the close needs the MD.
+- **Fleet credit (the MD only).** A client company's payment days (one tap
+  for 1, 2, 3, 7, 12, 14, 30 or 31 days, or any number typed) and credit
+  limit are set, changed or removed by the MD alone, on its fleet page or its
+  customer page (`finance.credit_terms.set`). It is an owner-only permission:
+  no other role holds it, it cannot be added to a role on the Roles page, and
+  the server refuses everyone else, Accounts, the Administrator and the
+  Manager included, and refuses it during an assisted session. Customer
+  edits and the customer imports never write the terms.
+  - The Administrator and the Manager see the payment days and the credit
+    limit as plain text on both pages, with no form, button or "Put on
+    credit". The fleet page shows the terms even when money totals are
+    switched off for the Front Desk; that setting hides the totals only.
+  - A limit is required with the days. A company with no terms gets no
+    credit: its vehicle leaves only when paid in full. A company that has
+    days but no limit (set before this rule) also gets no credit until the
+    MD enters a limit, and its page says so.
+  - Every set, change and removal is saved together with a history row (who,
+    when, payment days and credit limit before and after) in one
+    transaction, and audited (`credit_terms_set` / `credit_terms_removed`).
+    The MD reads the history on the fleet page and the customer page.
+  - On credit, its vehicle leaves once invoiced while its unpaid invoices
+    stay within the limit, and the invoice shows the due date. Going over the
+    limit is the MD's own decision, ticked at the release: it records
+    `CREDIT_OVER_LIMIT` and `job_card.release_over_credit_limit`, even when a
+    Manager approved the close.
 - **Owed and overdue** (`/workshop/owed`, a card on the Workshop hub) needs
   `finance.receivables.view`: the MD's alone, never handed to the
   Administrator, and to another role only if switched on. It lists what is

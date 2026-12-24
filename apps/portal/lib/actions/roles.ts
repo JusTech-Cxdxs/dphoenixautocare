@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { prisma } from '@ejo/database';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { authorize, getPrincipal, inMyOrganisation } from '@/lib/authz/server';
-import { CORE_ROLES, PERMISSIONS, ROLE_GRANTS, isPlatformOnlyKey, roleInUse, scopeFor, type PermissionKey } from '@/lib/authz/catalogue';
+import { CORE_ROLES, PERMISSIONS, ROLE_GRANTS, isPlatformOnlyKey, isOwnerOnlyKey, roleInUse, scopeFor, type PermissionKey } from '@/lib/authz/catalogue';
 import { permissionShown, roleShown } from '@/lib/edition';
 
 export type RoleForEditor = { id: string; name: string; slug: string; isPlatform: boolean; users: number; defaults: PermissionKey[]; added: PermissionKey[];
@@ -53,6 +53,8 @@ export async function grantRolePermission(roleId: string, key: string): Promise<
   if (!(key in PERMISSIONS)) throw new Error('That permission does not exist.');
   // The platform account's own steps are never given to an organisation's roles.
   if (isPlatformOnlyKey(key)) throw new Error('That step belongs to the platform account and cannot be given to a role.');
+  // The MD's own decisions (OWNER_ONLY_KEYS) are never handed to another role.
+  if (isOwnerOnlyKey(key)) throw new Error('That decision is the MD’s alone and cannot be given to another role.');
   const { p, role } = await editableRole(roleId);
   if (key in (ROLE_GRANTS[role.slug] ?? {})) throw new Error('This role already includes that permission by default.');
   // No one hands out more than they hold: outside the Organisation Administrator (and the platform team),
