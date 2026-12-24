@@ -23,7 +23,7 @@ import {
   approveRefusal, changeTopUpRefusal, cleanAmount, cleanMoney, defaultPurchaseType, excessPaymentMethod, excessRefusal, expectedProfit, givenMethodOf, firstStatus, isPurchaseType,
   lineSellingPrice, outstandingOf, purchaseCost, purchaseTypeLabel, raiseCheck, requestProfit, retireCheck, type RequestProfit,
 } from '@/lib/purchase-requests/rules';
-import { customerApproved, jobLines, lockedLineIds, purchaseById, purchasesWhere, reconciliationOf, type JobLine, type PurchaseView, type Reconciliation } from '@/lib/purchase-requests/server';
+import { customerApproved, jobLines, lockedLineIds, purchaseById, purchasesAll, purchasesWhere, reconciliationOf, type JobLine, type PurchaseView, type Reconciliation } from '@/lib/purchase-requests/server';
 import { requireUser } from './workshop';
 import { listJobStaffFor } from './examination';
 
@@ -180,7 +180,7 @@ export async function listPurchaseRequests(show: PurchaseListShow = 'waiting', q
   const principalMay = (await Promise.all(PURCHASE_KEYS.map((k) => allows(k)))).some(Boolean);
   if (!principalMay) throw new PurchaseError(NOT_AVAILABLE);
   const [reach, find] = await Promise.all([jobReach(), canFindPrivate()]);
-  const all = await purchasesWhere({ jobCard: reach }, 5000);
+  const all = await purchasesAll({ jobCard: reach });
   const is: Record<PurchaseListShow, (q: PurchaseView) => boolean> = {
     waiting: (q) => q.status === 'PENDING_FINANCE_REVIEW' || q.status === 'PENDING_MANAGER_APPROVAL' || q.excessStatus === 'PENDING',
     cash: (q) => q.status === 'APPROVED',

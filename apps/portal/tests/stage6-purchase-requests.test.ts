@@ -634,3 +634,45 @@ test('the parts rule is shared, and its "work resumed" notice stays behind the o
   assert.match(sync, /customerHearsInternalSteps === true/);
   assert.match(body(read('lib/actions/sourcing.ts'), 'syncJobCardSourcingStatus'), /await syncJobPartsStatus\(jobCardId\);/);
 });
+
+// ── Every total is complete (the tester's HIGH 3, Stage 6 part) ──
+
+test('every-row: reads past any number of pages, by id, and stops on a short page', async () => {
+  const { everyRow, inGroups } = await import('../lib/every-row');
+  const all = Array.from({ length: 2_345 }, (_, i) => ({ id: `r${String(i).padStart(5, '0')}` }));
+  const asked: { take: number; cursor?: string; skip?: number }[] = [];
+  const got = await everyRow(async (page) => {
+    asked.push({ take: page.take, cursor: page.cursor?.id, skip: page.skip });
+    assert.deepEqual(page.orderBy, { id: 'asc' });
+    const from = page.cursor ? all.findIndex((r) => r.id === page.cursor!.id) + (page.skip ?? 0) : 0;
+    return all.slice(from, from + page.take);
+  });
+  assert.equal(got.length, 2_345, 'every row, none twice');
+  assert.equal(new Set(got.map((r) => r.id)).size, 2_345);
+  assert.deepEqual(asked.map((a) => a.cursor), [undefined, 'r00999', 'r01999']);
+  assert.ok(asked.slice(1).every((a) => a.skip === 1), 'the cursor row is not read twice');
+  // A full last page asks once more and gets nothing.
+  const exact = Array.from({ length: 2_000 }, (_, i) => ({ id: `x${String(i).padStart(5, '0')}` }));
+  let calls = 0;
+  const g2 = await everyRow(async (page) => { calls++; const from = page.cursor ? exact.findIndex((r) => r.id === page.cursor!.id) + 1 : 0; return exact.slice(from, from + page.take); });
+  assert.equal(g2.length, 2_000);
+  assert.equal(calls, 3);
+  assert.deepEqual(inGroups([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
+  assert.deepEqual(inGroups([], 2), []);
+});
+
+test('the profit, daily cash and cash-outstanding reports, and the Purchase Requests list, read every row', () => {
+  const src = read('lib/purchase-requests/server.ts');
+  for (const fn of ['profitReport', 'dailyCashReport', 'outstandingReport', 'purchasesAll']) {
+    const b = body(src, fn);
+    assert.doesNotMatch(b, /\btake:\s*[\d_]+/, `${fn}: no cap`);
+    assert.match(b, /everyRow\(\(page\) => prisma\.\w+\.findMany\(/, `${fn}: read in pages`);
+  }
+  assert.equal((body(src, 'dailyCashReport').match(/everyRow\(/g) ?? []).length, 3, 'payments, refunds and purchase cash');
+  assert.match(body(src, 'profitReport'), /invoices\.sort\(\(a, b\) => b\.issuedAt\.getTime\(\) - a\.issuedAt\.getTime\(\)/, 'newest first, as before');
+  assert.match(body(src, 'outstandingReport'), /rows\.sort\(\(a, b\) => \(a\.disbursedAt\?\.getTime\(\) \?\? 0\) - \(b\.disbursedAt\?\.getTime\(\) \?\? 0\)/, 'oldest cash first, as before');
+  assert.match(body(src, 'openCashByLine'), /inGroups\(\[\.\.\.new Set\(lineIds\)\]\)/, 'long id lists in groups');
+  assert.match(read('lib/actions/purchase-requests.ts'), /const all = await purchasesAll\(\{ jobCard: reach \}\);/, 'the list counts and pages every request');
+  // Credit notes count up to the invoice total, as on Owed and the job card.
+  assert.match(src, /Number\(i\.discountAmount\) \+ creditedOn\(Number\(i\.total\), i\.creditNotes\)/);
+});
