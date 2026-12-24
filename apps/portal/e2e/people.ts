@@ -76,6 +76,10 @@ export const P2_ADMIN: Person = { email: 'admin-p2@e2e.test', name: 'Amaka Admin
 /** Phase 3 (terms-and-checkin.spec): the MD who writes the Terms and the check-in tick boxes, and the Administrator who may read them only. Switched on only for that spec. */
 export const P3_MD: Person = { email: 'md-p3@e2e.test', name: 'Tobi Termsmd', role: 'owner' };
 export const P3_ADMIN: Person = { email: 'admin-p3@e2e.test', name: 'Ifeoma Termsadmin', role: 'front-desk-admin' };
+/** Phase 4 (speed-and-clicks.spec): the MD and the Administrator who time the daily jobs, and a technician with a job title and staff ID for the pickers (and a second role for the union). Switched on only for that spec. */
+export const P4_MD: Person = { email: 'md-p4@e2e.test', name: 'Kunle Speedmd', role: 'owner' };
+export const P4_ADMIN: Person = { email: 'admin-p4@e2e.test', name: 'Yemi Speeddesk', role: 'front-desk-admin' };
+export const P4_TECH: Person = { email: 'tech-p4@e2e.test', name: 'Obi Speedtech', role: 'technician', dept: 'workshop-passenger' };
 /** The Front Desk refused the MD-only screens (stage4-refusals.spec); switched on only for that spec. */
 export const REFUSE_DESK: Person = { email: 'desk-refuse@e2e.test', name: 'Rafiu Refusedesk', role: 'front-desk-admin' };
 

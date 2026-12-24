@@ -10,6 +10,8 @@ import { warrantyCoverage } from '@/lib/warranty-state';
 import { BILL_TO_LABEL, billingOf, billingSplit, jobCardTotals, JOB_CARD_BILLING_SELECT, type BillTo } from '@/lib/estimate-billing';
 import { moduleIsOn } from '@/lib/modules';
 import { creditedOnJobCard } from '@/lib/invoices';
+import { PriceAboveApproved, withinApprovedPrice } from '@/lib/approved-price';
+import { APPROVAL_SET_ASIDE } from '@/lib/approved-price-core';
 
 class BillingError extends Error {}
 
@@ -124,10 +126,13 @@ export async function setEstimateLineBillTo(lineId: string, billTo: BillTo, warr
   const previous = BILL_TO_LABEL[(line.billTo ?? 'CUSTOMER') as BillTo];
   // Who pays changes what the customer owes, so it takes the same Job Card
   // lock as recording a payment: the two are decided one after the other.
-  await prisma.$transaction(async (tx) => {
+  const { setAside } = await prisma.$transaction(async (tx) => {
     await lockExisting(tx, 'jobCard', [jc.id]);
-    claimed(await tx.estimateLineItem.updateMany({ where: { id: lineId, billTo: line.billTo, coveringWarrantyId: line.coveringWarrantyId }, data: { billTo, coveringWarrantyId, billToNote: why || null } }), 'Who pays for this line was just changed by someone else — refresh the page.');
-  });
+    // Stage 5: never above what the customer agreed to (lib/approved-price-core), on any job: a rework, or an ordinary job once approved.
+    return withinApprovedPrice(tx, jc.id, 'line', async () => {
+      claimed(await tx.estimateLineItem.updateMany({ where: { id: lineId, billTo: line.billTo, coveringWarrantyId: line.coveringWarrantyId }, data: { billTo, coveringWarrantyId, billToNote: why || null } }), 'Who pays for this line was just changed by someone else — refresh the page.');
+    });
+  }).catch((err: unknown) => { throw err instanceof PriceAboveApproved ? new BillingError(err.message) : err; });
   const metadata = {
     line: line.description,
     amount: line.amount === null ? null : Number(line.amount),
@@ -136,6 +141,7 @@ export async function setEstimateLineBillTo(lineId: string, billTo: BillTo, warr
     note: why || undefined,
   };
   await writeAuditLog({ userId: user.id, action: 'job_card.line_bill_to_set', entityType: 'JobCard', entityId: jc.id, metadata: { jobNumber: jc.jobNumber, ...metadata } });
+  if (setAside) await writeAuditLog({ userId: user.id, action: 'estimate.customer_approval_set_aside', entityType: 'JobCard', entityId: jc.id, metadata: { jobNumber: jc.jobNumber, reason: APPROVAL_SET_ASIDE } });
   if (coveringWarrantyId) {
     await writeAuditLog({ userId: user.id, action: 'warranty.covers_job_card_line', entityType: 'Warranty', entityId: coveringWarrantyId, metadata: { jobNumber: jc.jobNumber, ...metadata } });
   }

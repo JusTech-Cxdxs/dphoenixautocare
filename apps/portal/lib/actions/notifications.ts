@@ -9,6 +9,7 @@ import { requireUser } from './workshop';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { featureOn } from '@/lib/modules';
 import { authorize, allows, currentAssist, getPrincipal, refuseDuringAssist, jobReach, jobsAssignedOnly } from '@/lib/authz/server';
+import { moneyOnlyActionsWhere, withoutMoneyKeys } from '@/lib/authz/redact';
 import { actorLabel } from '@/lib/assist/rules';
 import { nameWithRole } from '@/lib/authz/catalogue';
 import { scopeFor } from '@/lib/authz/catalogue';
@@ -89,13 +90,16 @@ export async function getActivityFeed(opts: { unreadOnly?: boolean; take?: numbe
   // outside purchase — so they know when money is expected or moves.
   const financeWatch = m.roleSlugs.includes('finance-officer') ? [{ action: { contains: 'payment' } }, { action: { contains: 'refund' } }, { action: { contains: 'customer_notified' } }, { entityType: 'ExternalProcurementRequest' }] : [];
   const involved = [...byType.entries()].map(([entityType, ids]) => ({ entityType, entityId: { in: ids } }));
+  // Someone who may not see money is never told it moved (a payment, a refund, the MD's release with less paid or over a
+  // credit limit…), here, in the bell, the Latest ticker or the morning brief: the shared rule of lib/authz/redact.
+  const seesMoney = m.isMaster || (await allows('workshop.job_card.money').catch(() => false));
   const where = {
     // Only this organisation's events (the platform team sees every organisation).
     ...(m.isMaster ? {} : { organisationId: m.organisationId ?? '__no_organisation__' }),
     createdAt: { gte: since },
     action: { notIn: HIDDEN_ACTIONS },
     // Not the low-level data journal, and not failed API attempts.
-    NOT: [{ entityType: { startsWith: 'db:' } }, { action: { endsWith: '.failed' } }, ...(privateHelp.length ? [{ entityType: 'SupportTicket', entityId: { in: privateHelp } }] : [])],
+    NOT: [{ entityType: { startsWith: 'db:' } }, { action: { endsWith: '.failed' } }, ...(privateHelp.length ? [{ entityType: 'SupportTicket', entityId: { in: privateHelp } }] : []), ...(seesMoney ? [] : [moneyOnlyActionsWhere()])],
     OR: [{ userId: null }, { userId: { not: m.id } }],
     ...(scope === 'ALL' ? {} : { AND: [{ OR: [...(scope.length ? [{ entityType: { in: scope } }] : []), ...involved, ...financeWatch] }] }),
   };
@@ -130,7 +134,7 @@ export async function getActivityFeed(opts: { unreadOnly?: boolean; take?: numbe
       if (!d) return [];
       return [{ key: `audit:${r.id}`, id: r.id, title: d.title, detail: null, area: 'SYSTEM', url: d.url, actor: r.userId ? name.get(r.userId) ?? null : 'System', at: r.createdAt, read: read.has(`audit:${r.id}`) }];
     }
-    const meta = r.metadata && typeof r.metadata === 'object' ? (r.metadata as Record<string, unknown>) : null;
+    const meta = r.metadata && typeof r.metadata === 'object' ? ((seesMoney ? r.metadata : withoutMoneyKeys(r.metadata)) as Record<string, unknown>) : null;
     const number = meta && typeof meta === 'object' ? (['jobNumber', 'serviceNumber', 'visitNumber', 'passNumber', 'permitNumber', 'exitNumber', 'incidentNumber', 'deliveryNumber', 'appointmentNumber', 'warrantyNumber', 'claimNumber', 'slipNumber', 'referenceNumber', 'broadcastNumber'].map((k) => meta[k]).find((v) => typeof v === 'string') as string | undefined) : undefined;
     return [{
       key: `audit:${r.id}`,

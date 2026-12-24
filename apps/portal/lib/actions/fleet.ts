@@ -14,6 +14,7 @@ import { fleetReportPdf, fleetReportXlsx, reportOf } from '@/lib/fleet-report';
 import { fleetReminderMessage, jobShowIsMoney, jobsBehind, jobsTotal, reminderLines, reportPeriod, sortVehicles, vehicleMatches, vehicleShows, vehiclesToRemind, type FleetJob, type FleetVehicleRow, type JobListLine, type JobShow, type VehicleShow, type VehicleSort } from '@/lib/fleet';
 import { renderFleetReminderEmail, renderFleetReportEmail } from '@/lib/email-templates/fleet';
 import { requireUser } from './workshop';
+import { creditTermsHistory } from '@/lib/actions/crm';
 
 /**
  * Fleet: each client company (an organisation customer) with its vehicles
@@ -84,7 +85,9 @@ export async function getFleet(customerId: string) {
       billed: money ? j.billed : 0, paid: money ? Math.round(paid(j) * 100) / 100 : 0,
     })),
     toRemind: vehiclesToRemind(fleet.rows).length,
-    can: { remind: await allows('workshop.customer.notify'), report: money, manage: await allows('crm.manage') },
+    // The MD reads every change to the credit terms here (creditTermsHistory is the MD's alone).
+    creditHistory: await creditTermsHistory(fleet.id),
+    can: { remind: await allows('workshop.customer.notify'), report: money, manage: await allows('crm.manage'), credit: await allows('finance.credit_terms.set'), owed: await allows('finance.receivables.view') },
   };
 }
 export type FleetView = NonNullable<Awaited<ReturnType<typeof getFleet>>>;

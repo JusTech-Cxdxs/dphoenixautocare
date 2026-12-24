@@ -1,9 +1,10 @@
 'use server';
 
-import { assertMayContactCustomer } from '@/lib/private-customers';
+import { privateContactRefusal, type ContactRefused } from '@/lib/private-customers';
 import { addressee } from '@/lib/addressee';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
-import { prisma, JobCardStatus } from '@ejo/database';
+import { prisma, JobCardStatus, keepApprovedPrice } from '@ejo/database';
+import { estimatePrice } from '@ejo/utils/billing';
 import { allows, authorizeOnJobCard, refuse, refuseDuringAssist } from '@/lib/authz/server';
 import { claimed, lockExisting } from '@/lib/integrity';
 import { writeAuditLog, getWorkshopOrgContext } from '@/lib/workshop-core';
@@ -123,6 +124,8 @@ export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith
       }
     }
     claimed(won, 'The customer has just approved this estimate another way — refresh the page.');
+    // Stage 5: the price they agreed to, as the invoice would read it now.
+    await keepApprovedPrice(tx, estimateId, estimatePrice);
     await revokeApprovalLinks(tx, estimateId);
     const started = await startWorkIfReady(tx, jobCardId);
     return { workStarted: started, firstStart: started && !before?.workStartedAt, repeat: false };
@@ -160,12 +163,13 @@ export type ApprovalLinkSent = { emailed: boolean; whatsAppUrl: string | null; e
  * WhatsApp message for the colleague to send from their own phone. The link
  * is never stored or recorded in the audit trail.
  */
-export async function sendEstimateApprovalLink(jobCardId: string): Promise<ApprovalLinkSent> {
+export async function sendEstimateApprovalLink(jobCardId: string): Promise<ApprovalLinkSent | ContactRefused> {
   await authorizeOnJobCard('workshop.job_card.view', jobCardId, 'sendEstimateApprovalLink');
   const jc = await waitingJobCard(jobCardId);
   if (!jc) throw new CustomerApprovalError('Job Card not found.');
   const user = await requireAnswerTaker(jc, 'sendEstimateApprovalLink');
-  await assertMayContactCustomer(jc.customerId);
+  const refused = await privateContactRefusal(jc.customerId);
+  if (refused) return refused;
   assertAwaitingAnswer(jc);
   const total = jobCardTotals(jc.estimate, billingOf(jc)).total;
   const deposit = depositDueOn(total, billingOf(jc), String(jc.customer.customerType));
@@ -232,13 +236,14 @@ async function estimateWhatsApp(jc: WaitingJobCard, userId: string, a: { url: st
  * approval link replaces the one in any earlier email or message. Audited
  * without either link.
  */
-export async function prepareEstimateWhatsApp(jobCardId: string): Promise<{ whatsAppUrl: string; expiresAt: Date }> {
+export async function prepareEstimateWhatsApp(jobCardId: string): Promise<{ whatsAppUrl: string; expiresAt: Date } | ContactRefused> {
   await refuseDuringAssist('prepareEstimateWhatsApp');
   await authorizeOnJobCard('workshop.job_card.view', jobCardId, 'prepareEstimateWhatsApp');
   const jc = await waitingJobCard(jobCardId);
   if (!jc) throw new CustomerApprovalError('Job Card not found.');
   const user = await requireAnswerTaker(jc, 'prepareEstimateWhatsApp');
-  await assertMayContactCustomer(jc.customerId);
+  const refused = await privateContactRefusal(jc.customerId);
+  if (refused) return refused;
   assertAwaitingAnswer(jc);
   // Checked before any link is made, so the emailed link keeps working.
   if (!whatsAppShareUrlFor([jc.customer.phone, jc.customer.altPhone], 'x')) throw new CustomerApprovalError('There is no mobile number WhatsApp can take on file for this customer.');
@@ -259,13 +264,14 @@ export async function prepareEstimateWhatsApp(jobCardId: string): Promise<{ what
  * estimate template with the PDF and a fresh approval link, which replaces
  * the earlier one. Audited without either link.
  */
-export async function sendEstimateOnWhatsAppNow(jobCardId: string): Promise<{ sent: boolean; message: string }> {
+export async function sendEstimateOnWhatsAppNow(jobCardId: string): Promise<{ sent: boolean; message: string } | ContactRefused> {
   await refuseDuringAssist('sendEstimateOnWhatsAppNow');
   await authorizeOnJobCard('workshop.job_card.view', jobCardId, 'sendEstimateOnWhatsAppNow');
   const jc = await waitingJobCard(jobCardId);
   if (!jc) throw new CustomerApprovalError('Job Card not found.');
   const user = await requireAnswerTaker(jc, 'sendEstimateOnWhatsAppNow');
-  await assertMayContactCustomer(jc.customerId);
+  const refused = await privateContactRefusal(jc.customerId);
+  if (refused) return refused;
   assertAwaitingAnswer(jc);
   const refusal = await customerWhatsAppRefusal(jc.customerId);
   if (refusal) throw new CustomerApprovalError(refusal);

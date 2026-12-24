@@ -1,0 +1,94 @@
+import { toKobo } from '@ejo/utils/billing';
+import { FREE_REWORK_VIA } from './money-rules';
+
+/**
+ * Stage 5: never charge more than the customer agreed to. One rule, pure, for
+ * every place the price a customer pays can go up after they said yes: the
+ * MD's rework decision (Charged), a change of who pays for a line, and the
+ * invoice of a rework. The server reads the state under the Job Card's lock
+ * and asks this (lib/approved-price.ts); the screens ask it too, so they offer
+ * only what the server would accept.
+ *
+ * The price agreed (in kobo, after discounts and VAT, as on the invoice):
+ *  - What the customer approved, kept on the estimate with every approval
+ *    (`customerApprovedTotal`; a revision adds what it changed).
+ *  - A rework: no approval, an approval while it was free ("no approval
+ *    needed"), or an approval recorded before the price was kept all count
+ *    as ₦0. Nobody agreed to pay.
+ *  - An ordinary job: no approval yet means no limit (changes before the
+ *    customer says yes are part of writing the estimate; a job whose approval
+ *    step was skipped stays as it is). An approval recorded before the price
+ *    was kept reads as the job's total just before the change, and is kept
+ *    from then on: it can go down or stay, never up by accident, and nothing
+ *    gets stuck.
+ */
+
+export type PriceState = {
+  /** A rework (reworkOfId set). */
+  rework: boolean;
+  status: string;
+  workStartedAt: Date | null;
+  approvedAt: Date | null;
+  approvedVia: string | null;
+  /** customerApprovedTotal as stored (a Decimal, a number, or null). */
+  approvedTotal: unknown;
+};
+
+/** Where the price can go up: the MD choosing Charged, a line moved to the customer, the invoice. */
+export type PriceChange = 'charge' | 'line' | 'invoice';
+
+export type PriceVerdict =
+  | { ok: true; agreedKobo: number | null; clearApproval: boolean }
+  | { ok: false; agreedKobo: number; reason: string };
+
+/** The statuses before the work itself: anything later (however it got there, a skipped step included) is started. */
+const BEFORE_WORK = ['CHECKED_IN', 'AWAITING_CUSTOMER_APPROVAL'];
+
+export function workHasStarted(s: Pick<PriceState, 'status' | 'workStartedAt'>): boolean {
+  return Boolean(s.workStartedAt) || !BEFORE_WORK.includes(String(s.status));
+}
+
+/** The approval on record was given (or stood in) at a price we no longer know: no value kept. */
+export function priceNotKept(s: PriceState): boolean {
+  return Boolean(s.approvedAt) && s.approvedVia !== FREE_REWORK_VIA && (s.approvedTotal === null || s.approvedTotal === undefined);
+}
+
+/** The price agreed, in kobo; null: no limit (an ordinary job the customer has not approved). `beforeKobo`: the total just before this change. */
+export function agreedKobo(s: PriceState, beforeKobo: number): number | null {
+  if (!s.approvedAt) return s.rework ? 0 : null;
+  if (s.approvedVia === FREE_REWORK_VIA) return 0;
+  if (priceNotKept(s)) return s.rework ? 0 : Math.max(0, beforeKobo);
+  return Math.max(0, toKobo(s.approvedTotal));
+}
+
+const naira = (kobo: number) => `₦${(kobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+export const ABOVE_APPROVED_ORDINARY = (agreed: number, after: number) =>
+  `The customer approved ${naira(agreed)}, and this would make it ${naira(after)}. A higher price needs the customer’s approval: use "Extra work found" to ask them.`;
+export const REWORK_STARTED_ABOVE_APPROVED = (agreed: number, after: number, approved: boolean) =>
+  approved
+    ? `The work on this rework has started and the customer approved ${naira(agreed)}, so it cannot be charged ${naira(after)}. Use "Extra work found" to ask the customer, or keep it within what they approved.`
+    : `The work on this rework has started and the customer never approved a price, so it cannot be charged now. Open a new job card for work the customer should pay for.`;
+export const INVOICE_ABOVE_APPROVED = (agreed: number, after: number) =>
+  `This rework’s invoice would be ${naira(after)}, but the customer approved ${naira(agreed)}. Nothing is invoiced above what the customer agreed to: ask the MD to check the rework decision.`;
+
+/**
+ * May the price go from `beforeKobo` to `afterKobo` here?
+ *  - Within the price agreed (or no limit): yes.
+ *  - The invoice of a rework above it: no.
+ *  - An ordinary job above it, once approved: no ("Extra work found" asks the customer).
+ *  - A rework above it once the work has started: no.
+ *  - A rework above it before the work starts: yes, but an approval given at
+ *    the lower price no longer counts (`clearApproval`): the customer is asked again.
+ */
+export function priceVerdict(s: PriceState, o: { beforeKobo: number; afterKobo: number; change: PriceChange }): PriceVerdict {
+  const agreed = agreedKobo(s, o.beforeKobo);
+  if (agreed === null || o.afterKobo <= agreed) return { ok: true, agreedKobo: agreed, clearApproval: false };
+  if (o.change === 'invoice') return s.rework ? { ok: false, agreedKobo: agreed, reason: INVOICE_ABOVE_APPROVED(agreed, o.afterKobo) } : { ok: true, agreedKobo: agreed, clearApproval: false };
+  if (!s.rework) return { ok: false, agreedKobo: agreed, reason: ABOVE_APPROVED_ORDINARY(agreed, o.afterKobo) };
+  if (workHasStarted(s)) return { ok: false, agreedKobo: agreed, reason: REWORK_STARTED_ABOVE_APPROVED(agreed, o.afterKobo, Boolean(s.approvedAt) && s.approvedVia !== FREE_REWORK_VIA) };
+  return { ok: true, agreedKobo: agreed, clearApproval: Boolean(s.approvedAt) };
+}
+
+/** Said in the job's history when an approval at a lower price is set aside. */
+export const APPROVAL_SET_ASIDE = 'The customer approved a lower price (or no price), so their approval no longer counts: they are asked again at the new price.';

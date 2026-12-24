@@ -11,7 +11,9 @@ import { LoadingLink } from '@/components/LoadingLink';
 import { getJobCardOutcomes } from '@/lib/actions/visit-outcomes';
 import { OutcomeFilterTabs } from '@/components/OutcomeFilterTabs';
 import { matchesOutcomeFilter, outcomeBadge, parseOutcomeFilter, OUTCOME_FILTERS } from '@/lib/visit-outcome';
-import { actsForAnyRole, listJobCards, listStaffForNewJobCard } from '@/lib/actions/workshop';
+import { actsForAnyRole, listFinishedJobCardIds, listJobCardPage, listStaffForNewJobCard } from '@/lib/actions/workshop';
+import { ListPager } from '@/components/ListPager';
+import { readPaging } from '@/lib/list-paging';
 import { getWorkshopBranchId } from '@/lib/workshop-core';
 import { JOB_STATES, isJobState } from '@/lib/job-card-states';
 import { createJobCardFormAction } from '@/lib/actions/workshop-form-handlers';
@@ -27,6 +29,7 @@ import { BackLink, PageHeader, StatusChip } from '@/components/ui';
 import { CustomerLink } from '@/components/CustomerLink';
 import { parseJobCardPrefill } from '@/lib/enyo/prefill';
 import { checkJobCardPrefill, checkServiceVehiclePrefill } from '@/lib/enyo/prefill-server';
+import { reworkPrefill } from '@/lib/workshop/rework';
 import { ServiceJobCardBadge } from '@/components/ServiceJobCardBadge';
 import { ExportAction } from '@/components/ExportAction';
 
@@ -52,7 +55,7 @@ const VISIT_DOT = 'h-4 w-4 shrink-0 rounded-full border-2 border-[var(--ejo-bord
 export default async function WorkshopJobCardsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; type?: string; state?: string; status?: string; error?: string; outcome?: string; binned?: string; prefill?: string; customerId?: string; vehicleId?: string; complaint?: string | string[]; mileage?: string; service?: string; vehicle?: string }>;
+  searchParams: Promise<{ page?: string; size?: string; q?: string; type?: string; state?: string; status?: string; error?: string; outcome?: string; binned?: string; prefill?: string; customerId?: string; vehicleId?: string; complaint?: string | string[]; mileage?: string; service?: string; vehicle?: string; rework?: string }>;
 }) {
   const refused = await layoutGuardRoute('/workshop/job-cards');
   if (refused) return refused;
@@ -64,7 +67,9 @@ export default async function WorkshopJobCardsPage({
   const enyoPrefill = canCreateJobCard ? await checkJobCardPrefill(parseJobCardPrefill(sp)) : null;
   // "Open a service Job Card" from a vehicle (?service=1&vehicle=<id>).
   const forService = sp.service === '1';
-  const prefill = canCreateJobCard ? enyoPrefill ?? (forService ? await checkServiceVehiclePrefill(sp.vehicle) : null) : null;
+  // Stage 5: "Open a rework" from a finished job (?rework=<id>): its customer, vehicle and number filled in.
+  const reworkFill = canCreateJobCard && !enyoPrefill ? await reworkPrefill(sp.rework) : null;
+  const prefill = canCreateJobCard ? enyoPrefill ?? reworkFill ?? (forService ? await checkServiceVehiclePrefill(sp.vehicle) : null) : null;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
   // Front Desk (acting supervisor, while that setting is on) or the MD opens the Job Card and supervises it: no supervisor to choose.
@@ -75,14 +80,22 @@ export default async function WorkshopJobCardsPage({
   const vehicleType = type === 'PASSENGER' || type === 'COMMERCIAL' ? type : undefined;
   // A figure's list (the dashboard's workshop boxes): exactly the Job Cards it counts.
   const state = isJobState(sp.state) ? sp.state : null;
-  const jobCards = await listJobCards(undefined, q, vehicleType, state ? JOB_STATES[state].statuses : undefined);
-  // How each Job Card ended — completed normally, or cancelled (refunded or
-  // not). Works alongside the Passenger / Commercial filter above.
-  const outcomes = await getJobCardOutcomes(jobCards.map((jc: (typeof jobCards)[number]) => jc.id));
+  const statuses = state ? JOB_STATES[state].statuses : undefined;
+  // How each finished Job Card ended — completed, or cancelled (refunded or
+  // not): the counts on the outcome tabs cover every Job Card the search
+  // matches, not only this page.
+  const finishedIds = await listFinishedJobCardIds({ search: q, vehicleType, statuses });
+  const outcomes = await getJobCardOutcomes(finishedIds);
   const outcomeCounts = Object.fromEntries(
-    OUTCOME_FILTERS.map((f) => [f.key, jobCards.filter((jc: (typeof jobCards)[number]) => outcomes[jc.id] && matchesOutcomeFilter(f.key, outcomes[jc.id]!.outcome, outcomes[jc.id]!.refund)).length]),
+    OUTCOME_FILTERS.map((f) => [f.key, finishedIds.filter((id) => outcomes[id] && matchesOutcomeFilter(f.key, outcomes[id]!.outcome, outcomes[id]!.refund)).length]),
   );
-  const shown = outcomeFilter ? jobCards.filter((jc: (typeof jobCards)[number]) => outcomes[jc.id] && matchesOutcomeFilter(outcomeFilter, outcomes[jc.id]!.outcome, outcomes[jc.id]!.refund)) : jobCards;
+  const onlyIds = outcomeFilter ? finishedIds.filter((id) => outcomes[id] && matchesOutcomeFilter(outcomeFilter, outcomes[id]!.outcome, outcomes[id]!.refund)) : undefined;
+  // One page at a time (25 or 50 rows); the page and the search stay in the address.
+  const paging = readPaging(sp);
+  const list = await listJobCardPage({ search: q, vehicleType, statuses, onlyIds, page: paging.page, size: paging.size });
+  const jobCards = list.rows;
+  const shown = jobCards;
+  const shownPaging = { page: list.page, size: list.size, skip: (list.page - 1) * list.size, take: list.size };
 
   return (
     <div className="p-8">
@@ -90,7 +103,7 @@ export default async function WorkshopJobCardsPage({
       <BinnedNotice reference={binned} />
       {state ? (
         <p data-testid="job-list-filter" className="mb-4 flex flex-wrap items-center gap-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-primary)]/30 bg-[var(--ejo-primary)]/5 px-3 py-2 text-sm">
-          <span>Showing <strong>{JOB_STATES[state].label}</strong>: <span data-testid="job-list-count">{shown.length}</span> {shown.length === 1 ? 'Job Card' : 'Job Cards'}.</span>
+          <span>Showing <strong>{JOB_STATES[state].label}</strong>: <span data-testid="job-list-count">{list.total}</span> {list.total === 1 ? 'Job Card' : 'Job Cards'}.</span>
           <LoadingLink href="/workshop/job-cards" className="font-medium text-[var(--ejo-primary)] hover:underline">Show all</LoadingLink>
         </p>
       ) : null}
@@ -124,6 +137,7 @@ export default async function WorkshopJobCardsPage({
 
       {canCreateJobCard ? <FormJumpLink target="open-job-card" startOpen={Boolean(error || prefill)}>Open a new Job Card</FormJumpLink> : null}
       <div className={canCreateJobCard ? "grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]" : "grid gap-6"}>
+        <div className="min-w-0">
         <ResponsiveTable className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]">
           {shown.length === 0 ? (
             <div className="p-8 text-center text-sm text-[var(--ejo-text-muted)]">
@@ -188,6 +202,8 @@ export default async function WorkshopJobCardsPage({
             </table>
           )}
         </ResponsiveTable>
+        <ListPager basePath="/workshop/job-cards" params={sp as Record<string, string | undefined>} paging={shownPaging} total={list.total} noun="Job Cards" testId="job-cards-pager" />
+        </div>
 
         {canCreateJobCard ? (
         <div id="open-job-card" data-panel=""{...(error || prefill ? { "data-open": "" } : {})} className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">
@@ -222,6 +238,12 @@ export default async function WorkshopJobCardsPage({
               <label htmlFor="job-card-mileage" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Mileage at check-in (km) <span className="font-normal">— needed for a service</span></label>
               <input id="job-card-mileage" name="mileageAtCheckIn" type="number" defaultValue={prefill?.mileage ?? undefined} className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]" />
             </div>
+            <details className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-2" open={Boolean(reworkFill)} data-testid="rework-field">
+              <summary className="cursor-pointer text-xs font-medium text-[var(--ejo-text)]">Is this a comeback (rework) of an earlier job?</summary>
+              <label htmlFor="job-card-rework-of" className="mb-1 mt-2 block text-xs font-medium text-[var(--ejo-text-muted)]">Original job card number</label>
+              <input id="job-card-rework-of" name="reworkOfJobNumber" defaultValue={reworkFill?.reworkOf ?? ''} placeholder="For example JC-2026-000123" autoCapitalize="characters" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]" />
+              <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">The same vehicle, after that job was collected. The MD decides whether it is free or charged, and is told if the original job is not fully paid.</p>
+            </details>
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">
                 Complaints / reasons for visit <span className="text-[var(--ejo-error)]">*</span>

@@ -35,13 +35,48 @@ export function withoutContact<T extends CustomerLike | null | undefined>(custom
   return { ...customer, phone: null, altPhone: null, email: null, address: null } as T;
 }
 
-/** History entries that are about money alone: someone who may not see money is not shown they happened. */
-const MONEY_ACTIONS = /^(payment\.|refund\.|invoice\.|credit\.|credit_note\.|estimate\.discount|estimate\.line_discount|estimate\.vat|estimate\.billed_to)/;
+/**
+ * History entries that are about money alone, by how their action starts: someone who may not see money
+ * (`workshop.job_card.money`) is not shown they happened, on any surface that reads the history (a job's
+ * history, the activity feed behind the bell, the Latest ticker and the morning brief, the audit trail and
+ * its export, a customer's activity). Among them, the MD's release with less paid and over a credit limit.
+ */
+export const MONEY_ACTION_PREFIXES = [
+  'payment.', 'refund.', 'invoice.', 'credit.', 'credit_note.', 'estimate.discount', 'estimate.line_discount', 'estimate.vat', 'estimate.billed_to',
+  'job_card.release_payment_override', 'job_card.release_over_credit_limit',
+] as const;
+const MONEY_ACTIONS = new RegExp(`^(${MONEY_ACTION_PREFIXES.map((p) => p.replace(/[.]/g, '\\.')).join('|')})`);
+
+/** True for an entry about money alone (MONEY_ACTION_PREFIXES). */
+export function isMoneyOnlyAction(action: string): boolean {
+  return MONEY_ACTIONS.test(action);
+}
+
+/** The data journal's rows for records that are money alone (the audit trail's Data tab). */
+export const MONEY_ONLY_MODELS = ['Payment', 'Refund', 'Invoice', 'CreditNote', 'CreditTermsChange', 'HistoricalInvoice', 'InvoiceReminder'] as const;
+
+/**
+ * The database filter for the same entries, to put under NOT: one rule for the queries and the lists they
+ * feed. With `journal`, the data journal's rows for money-only records too.
+ */
+export function moneyOnlyActionsWhere(opts: { journal?: boolean } = {}): { OR: ({ action: { startsWith: string } } | { entityType: { in: string[] } })[] } {
+  return {
+    OR: [
+      ...MONEY_ACTION_PREFIXES.map((p) => ({ action: { startsWith: p } })),
+      ...(opts.journal ? [{ entityType: { in: MONEY_ONLY_MODELS.map((m) => `db:${m}`) } }] : []),
+    ],
+  };
+}
 
 /** The names under which a history entry keeps a figure. */
 const MONEY_KEYS = new Set([
   'amount', 'total', 'totalPaid', 'unitPrice', 'price', 'estimatedAmount', 'disbursedAmount', 'balance', 'discount', 'discountAmount',
-  'vat', 'vatAmount', 'subtotal', 'percentOfSubtotal', 'paid', 'owed', 'refunded', 'deposit',
+  'vat', 'vatAmount', 'subtotal', 'percentOfSubtotal', 'paid', 'owed', 'refunded', 'deposit', 'percentPaid', 'owedIncludingThis',
+  // How the payment rule was met at release (FULL, CREDIT, MIN_PAID, MD_OVERRIDE, CREDIT_OVER_LIMIT), and the rule's share and limit:
+  // the release itself stays in the history, without how it was paid.
+  'paymentRule', 'minPercent', 'limit', 'paidAtRelease', 'owedAtRelease', 'overrideReason',
+  // The price the customer approved, and a company's credit terms.
+  'customerApprovedTotal', 'creditLimit', 'paymentTermsDays',
 ]);
 
 /** A history entry's detail with every figure taken out, however deep it sits. */
@@ -57,5 +92,5 @@ export function withoutMoneyKeys(value: unknown): unknown {
 
 /** A job's history for someone who may not see money: the money-only entries leave, the others lose their figures. */
 export function historyWithoutMoney<T extends { action: string; metadata: unknown }>(entries: T[]): T[] {
-  return entries.filter((e) => !MONEY_ACTIONS.test(e.action)).map((e) => ({ ...e, metadata: withoutMoneyKeys(e.metadata) }));
+  return entries.filter((e) => !isMoneyOnlyAction(e.action)).map((e) => ({ ...e, metadata: withoutMoneyKeys(e.metadata) }));
 }

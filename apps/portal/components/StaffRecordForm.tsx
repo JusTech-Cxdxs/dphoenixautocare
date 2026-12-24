@@ -18,10 +18,13 @@ export function StaffRecordForm({ departments, roles, loginRoles }: { department
   const val = (k: string) => state.values[k] ?? '';
   // With an email (a login), someone who does not manage people gives the Technician role only; the server checks it too.
   const [email, setEmail] = useState(val('email'));
-  const [roleId, setRoleId] = useState(val('roleId'));
+  const before = val('roleIds').split(',').filter(Boolean);
+  const [roleId, setRoleId] = useState(before[0] ?? '');
+  // A person who does more than one job: the other roles they hold too (they may do what any of them allows).
+  const [also, setAlso] = useState<string[]>(before.slice(1));
   const wantsLogin = email.trim() !== '';
   const loginOk = (slug: string) => !wantsLogin || loginRoles === null || loginRoles.includes(slug);
-  const chosen = roles.find((r) => r.id === roleId);
+  const chosen = [roleId, ...also].map((id) => roles.find((r) => r.id === id)).find((r) => r && !loginOk(r.slug));
   return (
     <form action={action} autoComplete="off" className="grid gap-4 sm:grid-cols-2" data-testid="add-staff-record">
       <div><label className={lbl} htmlFor="sr-name">Full name <span className="text-[var(--ejo-error)]" aria-hidden="true">*</span></label><input id="sr-name" name="fullName" required minLength={2} maxLength={120} defaultValue={val('fullName')} key={`n-${val('fullName')}`} placeholder="First and last name" className={field} /></div>
@@ -33,6 +36,19 @@ export function StaffRecordForm({ departments, roles, loginRoles }: { department
         </select>
         <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">{roles.some((r) => r.slug === 'technician') ? 'Technician: offered as the technician on job cards.' : 'Technician not in the list? The MD switches it on: Roles → Other roles.'}</p>
       </div>
+      {roles.length > 1 ? (
+        <fieldset className="sm:col-span-2" data-testid="staff-record-also">
+          <legend className={lbl}>Also does <span className="font-normal text-[var(--ejo-text-muted)]">(optional: tick every other job they do)</span></legend>
+          <div className="flex flex-wrap gap-2">
+            {roles.filter((r) => r.id !== roleId).map((r) => (
+              <label key={r.id} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--ejo-border)] px-3 text-sm has-[:checked]:border-[var(--ejo-primary)] has-[:checked]:bg-[var(--ejo-primary)]/10">
+                <input type="checkbox" name="roleIds" value={r.id} checked={also.includes(r.id)} disabled={!loginOk(r.slug)} onChange={(e) => setAlso((xs) => (e.target.checked ? [...xs, r.id] : xs.filter((x) => x !== r.id)))} className="h-5 w-5" />
+                {r.name}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
       <div><label className={lbl} htmlFor="sr-title">Job title</label><input id="sr-title" name="jobTitle" maxLength={120} defaultValue={val('jobTitle')} key={`t-${val('jobTitle')}`} placeholder="e.g. Panel beater, Auto electrician" className={field} /></div>
       <div><label className={lbl} htmlFor="sr-phone">Phone</label><input id="sr-phone" name="phone" type="tel" maxLength={40} defaultValue={val('phone')} key={`p-${val('phone')}`} placeholder="e.g. 0803 000 0000" className={field} /></div>
       <div><label className={lbl} htmlFor="sr-phone2">Second phone</label><input id="sr-phone2" name="secondPhone" type="tel" maxLength={40} defaultValue={val('secondPhone')} key={`p2-${val('secondPhone')}`} placeholder="Optional" className={field} /></div>
@@ -48,7 +64,7 @@ export function StaffRecordForm({ departments, roles, loginRoles }: { department
         <label className={lbl} htmlFor="sr-email">Email <span className="font-normal text-[var(--ejo-text-muted)]">(optional)</span></label>
         <input id="sr-email" name="email" type="email" maxLength={200} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Leave blank for no login" className={field} />
         <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">Without an email: Not verified, no login, no emails. With one, they get an invitation, with the same role{loginRoles ? ' (a login: Technician only; the MD gives other roles a login under Users)' : ''}.</p>
-        {chosen && !loginOk(chosen.slug) ? <p className="mt-1 text-xs font-medium text-[var(--ejo-warning-text)]" data-testid="staff-record-login-md-only">Only the MD can give a login with the {chosen.name} role — leave the email empty, or ask the MD to do it under Users.</p> : null}
+        {chosen ? <p className="mt-1 text-xs font-medium text-[var(--ejo-warning-text)]" data-testid="staff-record-login-md-only">Only the MD can give a login with the {chosen.name} role — leave the email empty, or ask the MD to do it under Users.</p> : null}
       </div>
       {state.error ? <p role="alert" className="text-sm font-medium text-[var(--ejo-error)] sm:col-span-2">{state.error}</p> : null}
       <div className="sm:col-span-2"><SubmitButton label="Add the staff record" pendingLabel="Adding…" className="min-h-11 w-full rounded-full bg-[var(--ejo-primary)] px-5 text-sm font-semibold text-white sm:w-auto" /></div>

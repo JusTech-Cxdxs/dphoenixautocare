@@ -43,6 +43,7 @@ export async function loadFleetData(customerIds: string[], organisationId: strin
         estimate: { select: ESTIMATE_TOTALS_SELECT },
         payments: { select: { amount: true, recordedAt: true } },
         refunds: { select: { amount: true, recordedAt: true } },
+        invoice: { select: { total: true, creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } } } },
       },
     }),
     // Jobs from the system used before (read-only history).
@@ -77,6 +78,7 @@ export async function loadFleetData(customerIds: string[], organisationId: strin
       billed: jobCardTotals(j.estimate, billingOf(j)).total,
       payments: j.payments.map((p: { amount: unknown; recordedAt: Date }) => ({ at: p.recordedAt, amount: num(p.amount) })),
       refunds: j.refunds.map((p: { amount: unknown; recordedAt: Date }) => ({ at: p.recordedAt, amount: num(p.amount) })),
+      invoice: j.invoice ? { total: num(j.invoice.total), credited: j.invoice.creditNotes.reduce((s: number, c: { amount: unknown }) => s + num(c.amount), 0) } : null,
     });
   }
   for (const j of pastJobs) {

@@ -9,7 +9,7 @@ import { getCustomer360, getCustomerActivity } from '@/lib/actions/crm';
 import { getRecycleBinOffer } from '@/lib/actions/recycle-bin';
 import { RecycleBinPanel } from '@/components/RecycleBinPanel';
 import {
-  setCustomerPortalAccessFormAction, sendCustomerSetPasswordLinkFormAction, customerAddressFormAction, customerContactFormAction, customerNoteFormAction, customerCreditTermsFormAction,
+  setCustomerPortalAccessFormAction, sendCustomerSetPasswordLinkFormAction, customerAddressFormAction, customerContactFormAction, customerNoteFormAction,
 } from '@/lib/actions/crm-form-handlers';
 import { CUSTOMER_ACTION_LABEL, JOB_STATUS_LABEL, WARRANTY_STATUS_LABEL, customerActionLabel, describeChanges, jobTone, naira } from '@/lib/crm';
 import { CLAIM_STATUS_LABEL } from '@/lib/warranty-claim-status';
@@ -26,6 +26,8 @@ import { EditCustomerForm } from '@/components/crm/EditCustomerForm';
 import { titledName, privateLabel, privateRef } from '@ejo/utils/customer-name';
 import { TitleInput } from '@/components/crm/CustomerFields';
 import { setCustomerPrivateFormAction, setPrivateRemindersFormAction } from '@/lib/actions/crm-form-handlers';
+import { CreditTermsForm } from '@/components/crm/CreditTermsForm';
+import { CreditTermsHistory } from '@/components/crm/CreditTermsHistory';
 import { RefineTextButton } from '@/components/enyo/RefineTextButton';
 import { ExportAction } from '@/components/ExportAction';
 import { SapTrail } from '@/components/data-exchange/SapTrail';
@@ -54,8 +56,8 @@ const TABS: { key: string; label: string; icon: CrmIconName }[] = [
 
 const field = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
 const labelCls = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]';
-const ghost = 'inline-flex items-center gap-1.5 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-3 py-1.5 text-xs font-medium text-[var(--ejo-text)] transition hover:border-[var(--ejo-primary)]/50 hover:text-[var(--ejo-primary)]';
-const primary = 'inline-flex items-center gap-1.5 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:opacity-95';
+const ghost = 'inline-flex min-h-11 items-center gap-1.5 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-3 py-1.5 text-xs font-medium text-[var(--ejo-text)] transition hover:border-[var(--ejo-primary)]/50 hover:text-[var(--ejo-primary)]';
+const primary = 'inline-flex min-h-11 items-center gap-1.5 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:opacity-95';
 
 const STATUS: Record<string, Notice> = {
   registered: { kind: 'success', title: 'Customer registered', text: 'A welcome email with a link to set their own password (valid 72 hours) is on its way.' },
@@ -64,8 +66,8 @@ const STATUS: Record<string, Notice> = {
   registered_private: { kind: 'success', title: 'Private customer registered', text: 'Their details show only to the MD and the Administrator; everyone else sees “Private client” and a number. Their Client Portal works as for anyone with an email; they are left out of broadcasts.' },
   made_private: { kind: 'success', title: 'This customer is now private', text: 'Only the MD and the Administrator see their details. They keep their Client Portal access and see their own name there, and they are left out of broadcasts.' },
   made_ordinary: { kind: 'success', title: 'This customer is no longer private', text: 'Everyone who can open customers sees their details again. Their Client Portal access is unchanged.' },
-  reminders_on: { kind: 'success', title: 'Service reminders switched on', text: 'This private customer now gets service reminders.' },
-  reminders_off: { kind: 'success', title: 'Service reminders switched off' },
+  reminders_on: { kind: 'success', title: 'Service and payment reminders switched on', text: 'This private customer now gets service reminders and payment reminders.' },
+  reminders_off: { kind: 'success', title: 'Service and payment reminders switched off' },
   existing: { kind: 'success', title: 'This customer was already registered', text: 'That customer already existed — no duplicate was created.' },
   saved: { kind: 'success', title: 'Changes saved', text: 'Every change is in the Activity tab, with who made it and when.' },
   unchanged: { kind: 'success', title: 'Nothing to save', text: 'No details were changed.' },
@@ -113,7 +115,7 @@ export default async function Customer360Page({ params, searchParams }: { params
 
   return (
     <div className="w-full max-w-7xl p-4 sm:p-8">
-      <Link href="/crm" className="mb-4 inline-flex items-center gap-1 text-sm text-[var(--ejo-text-muted)] hover:text-[var(--ejo-text)]">← Customers</Link>
+      <Link href="/crm" className="mb-4 inline-flex min-h-11 items-center gap-1 text-sm text-[var(--ejo-text-muted)] hover:text-[var(--ejo-text)]">← Customers</Link>
 
       {/* Hero */}
       <section className="ejo-roadmap-hero ejo-rise relative overflow-hidden rounded-[var(--ejo-radius-xl)] border border-[var(--ejo-border)] p-5 sm:p-7">
@@ -134,8 +136,8 @@ export default async function Customer360Page({ params, searchParams }: { params
                 {c.tags.map((t) => <Link key={t} href={`/crm?tag=${encodeURIComponent(t)}`} prefetch={false}><Chip tone="info"><CrmIcon name="tag" size={11} />{t}</Chip></Link>)}
               </div>
               <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-sm text-[var(--ejo-text)]">
-                <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="phone" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" />{c.phone ? <a href={tel(c.phone)} className="hover:text-[var(--ejo-primary)]">{c.phone}</a> : <span className="text-[var(--ejo-warning)]">No phone</span>}{c.altPhone ? <> · <a href={tel(c.altPhone)} className="hover:text-[var(--ejo-primary)]">{c.altPhone}</a></> : null}</li>
-                <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="mail" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" />{c.email ? <a href={`mailto:${c.email}`} className="truncate hover:text-[var(--ejo-primary)]">{c.email}</a> : <span className="text-[var(--ejo-text-muted)]">No email: no Client Portal account</span>}</li>
+                <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="phone" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" />{c.phone ? <a href={tel(c.phone)} className="inline-flex min-h-11 items-center hover:text-[var(--ejo-primary)]">{c.phone}</a> : <span className="text-[var(--ejo-warning)]">No phone</span>}{c.altPhone ? <> · <a href={tel(c.altPhone)} className="hover:text-[var(--ejo-primary)]">{c.altPhone}</a></> : null}</li>
+                <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="mail" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" />{c.email ? <a href={`mailto:${c.email}`} className="inline-block min-h-11 max-w-full truncate py-3 leading-5 hover:text-[var(--ejo-primary)]">{c.email}</a> : <span className="text-[var(--ejo-text-muted)]">No email: no Client Portal account</span>}</li>
                 <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="map" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" />{c.address ? <span className="break-words">{c.address}</span> : <span className="text-[var(--ejo-text-muted)]">No address on file</span>}</li>
               </ul>
               <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Customer since {formatDateOnly(c.customerSince ?? c.createdAt)}{c.customerSince ? ` (from ${oldSystemName(c.externalSource)}${c.externalId ? `, customer ${c.externalId}` : ''}) · in EJO 100 since ${formatDateOnly(c.createdAt)}` : ''}{c.createdBy ? ` · registered by ${c.createdBy}` : ''}</p>
@@ -180,7 +182,7 @@ export default async function Customer360Page({ params, searchParams }: { params
             <form action={setPrivateRemindersFormAction} className="mt-2 flex flex-wrap items-center gap-3 border-t border-[var(--ejo-border)] pt-2">
               <input type="hidden" name="customerId" value={c.id} />
               <input type="hidden" name="on" value={c.privateReminders ? 'false' : 'true'} />
-              <p className="text-xs text-[var(--ejo-text-muted)]">Service reminders: {c.privateReminders ? 'on' : 'off'} (a private customer gets none unless you switch them on).</p>
+              <p className="text-xs text-[var(--ejo-text-muted)]" data-testid="private-reminders">Service and payment reminders: {c.privateReminders ? 'on' : 'off'} (a private customer gets neither unless you switch them on).</p>
               <SubmitButton label={c.privateReminders ? 'Switch reminders off' : 'Switch reminders on'} pendingLabel="Saving…" className={ghost} />
             </form>
           ) : null}
@@ -214,7 +216,7 @@ export default async function Customer360Page({ params, searchParams }: { params
         <ul className="flex flex-wrap gap-1 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-1">
           {TABS.map((t) => (
             <li key={t.key}>
-              <Link href={t.key === 'overview' ? base : `${base}?tab=${t.key}`} scroll={false} aria-current={tab === t.key ? 'page' : undefined} className={`flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-[var(--ejo-radius-md)] px-3 py-1.5 text-sm font-medium transition sm:min-h-0 ${tab === t.key ? 'bg-[var(--ejo-primary)] text-white shadow-sm' : 'text-[var(--ejo-text-muted)] hover:bg-[var(--ejo-bg)] hover:text-[var(--ejo-text)]'}`}>
+              <Link href={t.key === 'overview' ? base : `${base}?tab=${t.key}`} scroll={false} aria-current={tab === t.key ? 'page' : undefined} className={`flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-[var(--ejo-radius-md)] px-3 py-1.5 text-sm font-medium transition sm:min-h-0 ${tab === t.key ? 'bg-[var(--ejo-primary)] text-white shadow-sm' : 'text-[var(--ejo-text-muted)] hover:bg-[var(--ejo-bg)] hover:text-[var(--ejo-text)]'}`}>
                 <CrmIcon name={t.icon} size={14} />{t.label}
                 {t.key === 'notes' && data.notes.length ? <span className={`rounded-full px-1.5 text-[10px] ${tab === t.key ? 'bg-white/25' : 'bg-[var(--ejo-bg)]'}`}>{data.notes.length}</span> : null}
               </Link>
@@ -230,7 +232,7 @@ export default async function Customer360Page({ params, searchParams }: { params
               <Section icon="chart" title="Spend over the last 12 months" subtitle="Paid in each month (net of refunds), and work billed to them when it was finished · Lagos calendar months">
                 {data.months.some((m) => m.net || m.billed) ? <SpendChart data={data.months} /> : <Empty icon="chart" title="No money in or out in the last 12 months." />}
               </Section>
-              <Section icon="wrench" title="Recent jobs & services" action={<Link href={`${base}?tab=jobs`} className="text-xs font-medium text-[var(--ejo-primary)] hover:underline">All {data.jobs.length} →</Link>}>
+              <Section icon="wrench" title="Recent jobs & services" action={<Link href={`${base}?tab=jobs`} className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--ejo-primary)] hover:underline">All {data.jobs.length} →</Link>}>
                 <JobList jobs={data.jobs.slice(0, 5)} />
               </Section>
             </div>
@@ -243,10 +245,10 @@ export default async function Customer360Page({ params, searchParams }: { params
                   <ul className="space-y-2">{pinned.slice(0, 3).map((n) => <li key={n.id} className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/30 bg-[var(--ejo-warning)]/[0.06] p-3 text-sm"><p className="whitespace-pre-line break-words text-[var(--ejo-text)]">{n.body}</p><p className="mt-1 text-[11px] text-[var(--ejo-text-muted)]">{n.author} · {formatDateTimeCompact(n.createdAt)}</p></li>)}</ul>
                 </Section>
               ) : null}
-              <Section icon="car" title="Vehicles" action={<Link href={`${base}?tab=vehicles`} className="text-xs font-medium text-[var(--ejo-primary)] hover:underline">Details →</Link>}>
+              <Section icon="car" title="Vehicles" action={<Link href={`${base}?tab=vehicles`} className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--ejo-primary)] hover:underline">Details →</Link>}>
                 {data.vehicles.length === 0 ? <p className="text-sm text-[var(--ejo-text-muted)]">No vehicles registered yet.</p> : (
                   <ul className="space-y-2">{data.vehicles.slice(0, 4).map((v) => (
-                    <li key={v.id}><Link href={`/workshop/vehicles/${v.id}/edit`} prefetch={false} className="flex items-center justify-between gap-2 rounded-[var(--ejo-radius-md)] px-2 py-1.5 text-sm hover:bg-[var(--ejo-bg)]"><span className="min-w-0 truncate"><span className="font-medium text-[var(--ejo-text)]">{vehicleTag(v, true) || v.chassisNumber || 'No plate'}</span> <span className="text-[var(--ejo-text-muted)]">{[v.year, v.make, v.model].filter(Boolean).join(' ')}</span></span><span className="shrink-0 text-xs text-[var(--ejo-text-muted)]">{pluralize(v.jobs, 'visit')}</span></Link></li>
+                    <li key={v.id}><Link href={`/workshop/vehicles/${v.id}/edit`} prefetch={false} className="flex min-h-11 items-center justify-between gap-2 rounded-[var(--ejo-radius-md)] px-2 py-1.5 text-sm hover:bg-[var(--ejo-bg)]"><span className="min-w-0 truncate"><span className="font-medium text-[var(--ejo-text)]">{vehicleTag(v, true) || v.chassisNumber || 'No plate'}</span> <span className="text-[var(--ejo-text-muted)]">{[v.year, v.make, v.model].filter(Boolean).join(' ')}</span></span><span className="shrink-0 text-xs text-[var(--ejo-text-muted)]">{pluralize(v.jobs, 'visit')}</span></Link></li>
                   ))}</ul>
                 )}
               </Section>
@@ -441,7 +443,8 @@ function JobList({ jobs }: { jobs: Data['jobs'] }) {
   return (
     <ul className="divide-y divide-[var(--ejo-border)]">
       {jobs.map((j) => {
-        const owed = !j.cancelled && j.finishedAt ? Math.max(0, j.customerBilled - j.paid) : 0;
+        // The same balance as Owed (credit notes included), worked out once on the server (lib/crm crmJobOwed).
+        const owed = j.owed;
         return (
           <li key={`${j.kind}-${j.id}`}>
             <Link href={j.href} prefetch={false} className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--ejo-radius-md)] px-2 py-3 transition hover:bg-[var(--ejo-bg)]">
@@ -470,9 +473,11 @@ function AccountCard({ data }: { data: Data }) {
   const { customer: c, can } = data;
   const overdue = a.invoices.filter((i) => i.overdue);
   return (
-    <Section icon="wallet" title="On account" subtitle={a.onCredit ? `On credit: ${a.paymentTermsDays} days to pay` : 'Not on credit: pays before collection'}>
+    <Section icon="wallet" title="On account" subtitle={a.onCredit ? `On credit: ${a.paymentTermsDays} days to pay` : a.awaitingLimit ? 'No credit until the MD sets a credit limit: pays before collection' : 'Not on credit: pays before collection'}>
       <dl className="space-y-1.5 text-sm" data-testid="on-account">
-        <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Credit limit</dt><dd className="text-right text-[var(--ejo-text)]">{a.onCredit ? (a.creditLimit !== null ? naira(a.creditLimit) : 'No limit') : '—'}</dd></div>
+        {/* The terms as plain text for everyone who sees the account; only the MD gets the form below. */}
+        <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Payment days</dt><dd className="text-right text-[var(--ejo-text)]" data-testid="account-terms-days">{a.paymentTermsDays ? `${a.paymentTermsDays} ${a.paymentTermsDays === 1 ? 'day' : 'days'}` : 'Not on credit'}</dd></div>
+        <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Credit limit</dt><dd className="text-right text-[var(--ejo-text)]" data-testid="account-terms-limit">{a.creditLimit !== null && a.paymentTermsDays ? naira(a.creditLimit) : a.awaitingLimit ? 'Not set: no credit until the MD sets one' : '—'}</dd></div>
         <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Owed now</dt><dd className={`text-right font-medium ${a.owed > 0 ? 'text-[var(--ejo-warning)]' : 'text-[var(--ejo-text)]'}`}>{naira(a.owed)}</dd></div>
         <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Overdue</dt><dd className={`text-right font-medium ${a.overdue > 0 ? 'text-[var(--ejo-error)]' : 'text-[var(--ejo-text)]'}`}>{naira(a.overdue)}</dd></div>
         {a.onCredit && a.approvedAt ? <div className="flex justify-between gap-2"><dt className="text-[var(--ejo-text-muted)]">Approved</dt><dd className="text-right text-[var(--ejo-text)]">{a.approvedBy ?? 'Former staff member'} · {formatDateOnly(a.approvedAt)}</dd></div> : null}
@@ -489,28 +494,17 @@ function AccountCard({ data }: { data: Data }) {
         </ul>
       ) : <p className="mt-3 text-xs text-[var(--ejo-text-muted)]">No unpaid invoices.</p>}
       {overdue.length ? <p className="mt-2 text-xs text-[var(--ejo-error)]">{pluralize(overdue.length, 'invoice')} past the due date.</p> : null}
+      {can.owed && a.invoices.length ? <p className="mt-2 text-xs"><Link href={`/workshop/owed?customer=${c.id}`} prefetch={false} className="inline-flex min-h-11 items-center font-medium text-[var(--ejo-primary)] hover:underline">Owed and overdue, with the reminders sent</Link></p> : null}
       {can.credit ? (
-        <details className="mt-3 border-t border-[var(--ejo-border)] pt-3">
-          <summary className="cursor-pointer text-xs font-medium text-[var(--ejo-text)]">{a.onCredit ? 'Change credit terms' : 'Put on credit'}</summary>
-          {a.hasCompany ? (
-            <form action={customerCreditTermsFormAction} className="mt-2 space-y-2">
-              <FormPendingOverlay />
-              <input type="hidden" name="customerId" value={c.id} />
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label htmlFor="paymentTermsDays" className={labelCls}>Payment terms (days)</label>
-                  <input id="paymentTermsDays" name="paymentTermsDays" type="number" min="0" max="365" step="1" defaultValue={a.paymentTermsDays ?? 30} className={field} />
-                </div>
-                <div>
-                  <label htmlFor="creditLimit" className={labelCls}>Credit limit (₦)</label>
-                  <input id="creditLimit" name="creditLimit" type="number" min="0" step="0.01" defaultValue={a.creditLimit ?? ''} placeholder="Blank: no limit" className={field} />
-                </div>
-              </div>
-              <p className="text-[11px] text-[var(--ejo-text-muted)]">On credit, its Job Cards need no deposit and can leave with a balance once invoiced, while its unpaid invoices stay within the limit. 0 days switches credit off. Saved with your name.</p>
-              <SubmitButton label="Save credit terms" pendingLabel="Saving…" className={primary} />
-            </form>
-          ) : <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Add the company name first (Edit details), then set its credit terms.</p>}
-        </details>
+        <>
+          <details className="mt-3 border-t border-[var(--ejo-border)] pt-3">
+            <summary className="flex min-h-11 cursor-pointer items-center text-xs font-medium text-[var(--ejo-text)]">{a.onCredit || a.awaitingLimit ? 'Change credit terms' : 'Put on credit'}</summary>
+            {a.hasCompany ? (
+              <CreditTermsForm customerId={c.id} days={a.paymentTermsDays} limit={a.creditLimit} />
+            ) : <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Add the company name first (Edit details), then set its credit terms.</p>}
+          </details>
+          <CreditTermsHistory rows={a.creditHistory} />
+        </>
       ) : null}
     </Section>
   );

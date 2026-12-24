@@ -107,6 +107,15 @@ export function vatIsFixed(estimate: { vatRate?: unknown } | null | undefined): 
   return estimate?.vatRate !== null && estimate?.vatRate !== undefined;
 }
 
+/**
+ * An estimate's total now, in naira: the invoice's figure (the customer's
+ * lines, the discount, the VAT fixed on it or else the organisation's).
+ * What the customer agrees to when they approve (Stage 5).
+ */
+export function estimatePrice(e: { discountAmount?: unknown; vatRate?: unknown; lineItems: readonly BillingLine[]; jobCard: { branch: { businessUnit: { organisation: VatSetting } } } }): number {
+  return billingTotals({ lines: e.lineItems, discountAmount: e.discountAmount, vat: vatSettingFor(e, e.jobCard.branch.businessUnit.organisation) }).total;
+}
+
 /** The whole-estimate discount as a percentage of the customer subtotal (two decimals). */
 export function discountPercent(t: Pick<BillingTotals, 'subtotal' | 'discountAmount'>): number {
   const sub = toKobo(t.subtotal);
@@ -131,6 +140,18 @@ export function depositOf(total: number, fraction: number): number {
 }
 
 /** Has `paid` covered `total`? Compared in whole kobo. */
+/**
+ * What has been paid on a Job Card (or a Vehicle Service): its payments less
+ * its refunds, never below ₦0, to the kobo. The one rule behind every "paid"
+ * figure (the Job Card, the payment check, the close, the release, the
+ * invoice, the receipts and the client portal), so a refund always shows as
+ * money that is owed again.
+ */
+export function paidNet(payments: readonly { amount: unknown }[], refunds: readonly { amount: unknown }[] = []): number {
+  const sum = (rows: readonly { amount: unknown }[]) => rows.reduce((s, r) => s + Math.max(0, toKobo(r.amount)), 0);
+  return naira(Math.max(0, sum(payments) - sum(refunds)));
+}
+
 export function paidInFull(paid: number, total: number): boolean {
   return toKobo(paid) >= toKobo(total);
 }

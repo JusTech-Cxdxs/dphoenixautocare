@@ -13,7 +13,7 @@
 import { hiddenCustomerIds, withoutPrivateCustomers, withoutPrivateVehicles } from '@/lib/private-customers';
 import { lineTypeWord } from '@/lib/estimate-line-types';
 import { estimateLineOrder } from '@/lib/estimate-sections';
-import { lineQuantity } from '@ejo/utils/billing';
+import { invoiceFigures, lineQuantity } from '@ejo/utils/billing';
 import { AREA_BRANCH_TYPES } from '@/lib/branch-types';
 import { DEFECT_CAUSES, DEFECT_LOCATIONS, DEFECT_TYPES } from '@/lib/plant/line';
 import { prisma, type Prisma } from '@ejo/database';
@@ -37,6 +37,7 @@ import { parseSourceFilter, sourceWhere } from '@/lib/source-filter';
 import { importIdsFor } from '@/lib/source-filter-server';
 import { billingOf, JOB_CARD_BILLING_SELECT, jobCardTotals } from '@/lib/estimate-billing';
 import type { ExportColumn } from './format';
+import { daysOverdue } from '@/lib/credit-core';
 
 export type Params = Record<string, string | undefined>;
 type Ctx = { userId: string; organisationId: string | null };
@@ -519,8 +520,9 @@ const invoices: ExportKind = {
   note: 'Every invoice issued in EJO within your reach, newest first, with what has been paid towards it on the day of the export.',
   columns: [
     { header: 'Invoice number', type: 'code', width: 16, get: (r) => r.invoiceNumber },
-    { header: 'Invoice date', type: 'day', width: 12, get: (r) => r.issuedAt },
-    { header: 'Due date', type: 'day', width: 12, get: (r) => r.dueDate },
+    // Moments, written as their Lagos day ('date'), not the UTC day: an invoice issued at 00:30 in Lagos is that day's.
+    { header: 'Invoice date', type: 'date', width: 12, get: (r) => r.issuedAt },
+    { header: 'Due date', type: 'date', width: 12, get: (r) => r.dueDate },
     { header: 'Status', type: 'text', width: 10, get: (r) => r.state },
     { header: 'Job Card', type: 'code', width: 16, get: (r) => r.jobCard?.jobNumber },
     { header: 'Branch', type: 'text', width: 14, get: (r) => r.branch?.name },
@@ -551,12 +553,16 @@ const invoices: ExportKind = {
         branch: { select: { name: true } }, issuedBy: { select: { fullName: true } },
         customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, externalId: true, customerCompany: { select: { companyName: true } } } },
         jobCard: { select: { jobNumber: true, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, chassisNumber: true, make: true, model: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } },
+        creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } },
       },
     }), from)) {
       const rows = b.map((r) => {
-        const paid = Math.max(0, Math.round((r.jobCard.payments.reduce((x, y) => x + Number(y.amount), 0) - r.jobCard.refunds.reduce((x, y) => x + Number(y.amount), 0)) * 100) / 100);
-        const balance = Math.max(0, Math.round((Number(r.total) - paid) * 100) / 100);
-        const overdue = balance > 0 && r.dueDate !== null && r.dueDate.getTime() < now;
+        // The one balance rule (invoiceFigures, as Owed, the invoice and the receipts): the total, less the approved
+        // credit notes (never more than the total), less what was paid (payments less refunds), to the kobo.
+        const f = invoiceFigures({ total: r.total, creditNotes: r.creditNotes, payments: r.jobCard.payments, refunds: r.jobCard.refunds });
+        const paid = f.paidToDate;
+        const balance = f.balance;
+        const overdue = balance > 0 && r.dueDate !== null && daysOverdue(r.dueDate, new Date(now)) > 0;
         return { ...r, paid, balance, overdue, state: balance <= 0 ? 'Paid' : overdue ? 'Overdue' : 'Owing' };
       });
       yield { next, rows: owingOnly ? rows.filter((r) => r.balance > 0 && (p.overdue !== 'yes' || r.overdue)) : rows };

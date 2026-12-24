@@ -1,5 +1,7 @@
 import { dayKind, lagosYmd } from './nigeria-calendar';
 import { pluralize } from './utils/pluralize';
+import { daysOverdue } from './credit-core';
+import { invoiceFigures } from '@ejo/utils/billing';
 
 /**
  * Master analytics — pure functions over plain rows (tested against
@@ -40,6 +42,8 @@ export type Job = {
   organisation?: boolean;
   /** Its invoice's due date (an organisation on credit); null = due before collection. */
   dueDate?: Date | null;
+  /** Its invoice, once issued: what is owed is then read by the one balance rule (@ejo/utils/billing invoiceFigures). */
+  invoice?: { total: number; credited: number } | null;
 };
 export type Purchase = { at: Date; cost: number };
 export type Settlement = { at: Date; amount: number };
@@ -66,7 +70,18 @@ export function jobMoney(j: Job) {
   const sales = customer + warranty;
   const cost = j.partsCost + j.subletCost;
   const paid = sum(j.payments.map((p) => p.amount)) - sum(j.refunds.map((p) => p.amount));
-  return { ...g, customer: r2(customer), warranty: r2(warranty), givenAway: r2(givenAway), sales: r2(sales), cost: r2(cost), grossProfit: r2(sales - cost), paid: r2(paid), owed: r2(customer - paid) };
+  return { ...g, customer: r2(customer), warranty: r2(warranty), givenAway: r2(givenAway), sales: r2(sales), cost: r2(cost), grossProfit: r2(sales - cost), paid: r2(paid), owed: owedOn(j, customer, paid) };
+}
+
+/**
+ * What the customer still owes on a job (negative: paid more than owed). Invoiced: the one balance rule Owed,
+ * the invoice and the receipts use (its total, less the approved credit notes never above it, less payments less
+ * refunds), so a credit note is never owed. Not invoiced yet: the customer's lines less what was paid.
+ */
+function owedOn(j: Job, customerLines: number, paid: number): number {
+  if (!j.invoice) return r2(customerLines - paid);
+  const f = invoiceFigures({ total: j.invoice.total, creditNotes: [{ amount: j.invoice.credited }], payments: j.payments, refunds: j.refunds });
+  return f.balance > 0 ? f.balance : r2(f.owed - paid);
 }
 
 function inRange(d: Date | null, from: Date, to: Date) {
@@ -191,7 +206,7 @@ export function computeMasterAnalytics(input: { jobs: Job[]; purchases: Purchase
     overpaidTotal: r2(-sum(overpaid.map((x) => x.m.owed))),
     // Of the receivables: what organisation customers owe, and the part past its invoice's due date.
     organisationsOwed: r2(sum(finishedOwing.filter((x) => x.j.organisation).map((x) => x.m.owed))),
-    organisationsOverdue: r2(sum(finishedOwing.filter((x) => x.j.organisation && x.j.dueDate && +x.j.dueDate < +now).map((x) => x.m.owed))),
+    organisationsOverdue: r2(sum(finishedOwing.filter((x) => x.j.organisation && x.j.dueDate && daysOverdue(x.j.dueDate, now) > 0).map((x) => x.m.owed))),
   };
 
   // ── Weekly trend (12 weeks ending this week, Monday starts)

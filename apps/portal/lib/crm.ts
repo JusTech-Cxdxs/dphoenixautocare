@@ -1,6 +1,8 @@
+import { invoiceFigures } from '@ejo/utils/billing';
+import { visibleText } from '@ejo/utils/customer-name';
 /**
  * Customers (CRM) — pure rules shared by the server actions, the pages and
- * the tests. No database, no framework imports (relative imports only).
+ * the tests. No database, no framework imports (relative imports and pure @ejo/utils only).
  *
  *  • Registration: a primary address (one short line, ≤ 80 characters — it is
  *    printed on Job Cards) and a primary phone are required from v28 on.
@@ -19,7 +21,8 @@ export const TAGS_MAX = 12;
 
 export class CrmInputError extends Error {}
 
-const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
+// Names and free text as they read: a name of zero-width or filler characters is no name (@ejo/utils visibleText).
+const squash = (s: string) => visibleText(s);
 
 /** Nigerian-friendly phone check: digits, spaces and an optional leading +,
  * 7–20 characters, at least 7 digits. Returns the tidied number (or null when
@@ -186,7 +189,15 @@ export type CrmJob = {
   customerBilled: number;
   payments: { at: Date; amount: number }[];
   refunds: { at: Date; amount: number }[];
+  /** Its invoice, once issued: what is owed is then the one balance rule Owed uses (@ejo/utils/billing invoiceFigures). */
+  invoice?: { total: number; credited: number } | null;
 };
+
+/** Still owed on one job, never below nothing: invoiced, the invoice's balance (credit notes included); else billed less paid. */
+export function crmJobOwed(j: CrmJob): number {
+  if (j.invoice) return invoiceFigures({ total: j.invoice.total, creditNotes: [{ amount: j.invoice.credited }], payments: j.payments, refunds: j.refunds }).balance;
+  return Math.max(0, r2(j.customerBilled - (total(j.payments) - total(j.refunds))));
+}
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const total = (xs: { amount: number }[]) => xs.reduce((s, x) => s + (Number.isFinite(x.amount) ? x.amount : 0), 0);
@@ -226,7 +237,7 @@ export function customerMoney(jobs: CrmJob[], now: Date = new Date(), sap: SapIn
   const finished = jobs.filter((j) => !j.cancelled && j.finishedAt);
   const billed = r2(finished.reduce((s, j) => s + j.customerBilled, 0));
   // Owed per finished job (an over-payment on one job never hides a debt on another).
-  const outstanding = r2(finished.reduce((s, j) => s + Math.max(0, j.customerBilled - (total(j.payments) - total(j.refunds))), 0));
+  const outstanding = r2(finished.reduce((s, j) => s + crmJobOwed(j), 0));
   const visitsList = jobs.filter((j) => j.receivedAt);
   const turnarounds = finished.filter((j) => j.receivedAt && j.finishedAt && +j.finishedAt >= +j.receivedAt).map((j) => (+j.finishedAt! - +j.receivedAt!) / DAY);
   const yearStart = lagosYearStart(now);
@@ -278,11 +289,10 @@ export function monthlySpend(jobs: CrmJob[], now: Date = new Date(), months = 12
   return out;
 }
 
-/** ₦12,345 (no kobo unless there are some). */
+/** ₦12,345.00: naira always with two decimals, as on every document. */
 export function naira(n: number | null | undefined): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return '—';
-  const hasKobo = Math.round(n * 100) % 100 !== 0;
-  return `₦${n.toLocaleString('en-NG', { minimumFractionDigits: hasKobo ? 2 : 0, maximumFractionDigits: 2 })}`;
+  return `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 /** ₦1.2m / ₦350k for tight tiles and chart axes. */
@@ -336,7 +346,7 @@ export function sortCrmRows<T extends CrmRow>(rows: T[], sort: string | undefine
   return copy;
 }
 
-export const CRM_PAGE_SIZE = 24;
+export const CRM_PAGE_SIZE = 25;
 
 export function paginate<T>(rows: T[], page: number | string | undefined, size = CRM_PAGE_SIZE): { items: T[]; page: number; pages: number; total: number } {
   const pages = Math.max(1, Math.ceil(rows.length / size));

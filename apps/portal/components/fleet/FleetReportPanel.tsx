@@ -5,8 +5,8 @@ import { emailFleetReport, type FleetSent } from '@/lib/actions/fleet';
 import { PERIOD_PRESETS, type PeriodPreset } from '@/lib/fleet';
 import { SharePdfActions } from '@/components/SharePdfActions';
 
-const field = 'min-h-10 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
-const plain = 'inline-flex min-h-10 items-center rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-2 text-sm font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]';
+const field = 'min-h-11 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
+const plain = 'inline-flex min-h-11 items-center rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-2 text-sm font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]';
 
 /**
  * The fleet report for a chosen period: download it as a PDF or as Excel,
@@ -49,7 +49,7 @@ export function FleetReportPanel({ customerId, fleetName, contact, today }: { cu
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <a href={`${base}&format=xlsx`} download data-testid="fleet-report-excel" className={plain}>Download Excel</a>
-        <button type="button" onClick={email} disabled={pending || !contact.email} data-testid="fleet-report-email" className="inline-flex min-h-10 items-center rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:opacity-95 disabled:opacity-60">
+        <button type="button" onClick={email} disabled={pending || !contact.email} data-testid="fleet-report-email" className="inline-flex min-h-11 items-center rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:opacity-95 disabled:opacity-60">
           {pending ? 'Sending…' : `Email to ${contact.name}`}
         </button>
       </div>

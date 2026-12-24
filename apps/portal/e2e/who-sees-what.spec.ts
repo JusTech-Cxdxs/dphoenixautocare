@@ -68,6 +68,10 @@ const MUST: { who: Account; url: string; allowed: boolean }[] = [
   // The MD's: people, roles, the Recycle bin and Data Exchange (imports and exports).
   ...['/users', '/users/new', '/roles', '/permissions', '/recycle-bin', '/data-exchange', '/data-exchange/exports', '/data-exchange/new'].map((url) => ({ who: ADMIN, url, allowed: false })),
   ...['/analytics', '/settings', '/organisation', '/it', '/audit-logs', '/enyo/models'].map((url) => ({ who: ADMIN, url, allowed: false })),
+  // Phase 5: Owed and overdue is the MD's alone (the Administrator never has it, whatever else is granted).
+  { who: MD, url: '/workshop/owed', allowed: true },
+  { who: ADMIN, url: '/workshop/owed', allowed: false },
+  ...ACCOUNTS.filter((a) => ['Supervisor', 'Technician', 'Accounts'].includes(a.label)).map((who) => ({ who, url: '/workshop/owed', allowed: false })),
   { who: ADMIN_WITH_ANALYTICS, url: '/analytics', allowed: true },
   { who: ADMIN_WITH_ANALYTICS, url: '/settings', allowed: false },
   // Not even with every grant: the MD's areas stay the MD's.
@@ -79,6 +83,15 @@ const MUST: { who: Account; url: string; allowed: boolean }[] = [
 
 test('the business rules agree with the catalogue', () => {
   const wrong = MUST.filter((m) => inEdition(m.url) && may(m.who, m.url) !== m.allowed).map((m) => `${m.who.label} ${m.url}: expected ${m.allowed ? 'allowed' : 'blocked'}`);
+  expect(wrong, wrong.join('\n')).toEqual([]);
+});
+
+// The owner's decision (Stage 5): a company's credit terms are the MD's alone, whatever else is granted.
+test('only the MD sets a company’s credit terms: no other role, not even with the permission granted', () => {
+  const everyGrant = person('Administrator with every grant', MATRIX_ADMIN, ['analytics', 'settings', 'it', 'finance.credit_terms.set']);
+  const others = [...ACCOUNTS.filter((a) => a !== MD), everyGrant, person('Manager', who('workshop-manager'), ['finance.credit_terms.set'])];
+  expect(decide(principal(MD), 'finance.credit_terms.set').allowed).toBe(true);
+  const wrong = others.filter((a) => decide(principal(a), 'finance.credit_terms.set').allowed).map((a) => a.label);
   expect(wrong, wrong.join('\n')).toEqual([]);
 });
 

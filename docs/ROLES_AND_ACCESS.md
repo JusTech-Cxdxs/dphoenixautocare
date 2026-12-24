@@ -183,6 +183,7 @@ the table for any other page.
 | `/workshop/job-cards/[id]/qc` | Opens | Opens | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/release` | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/revisions` | Opens | Opens | – | – | – | – | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – |
+| `/workshop/owed` | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/qc` | Opens | If set | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/refunds` | Opens | Opens | – | – | – | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/service-tracker` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
@@ -211,6 +212,32 @@ Only people with a login and an email get notifications. Only the MD
 permanently deletes a staff member (typing their email or full name to
 confirm). Removing anything else from the Recycle bin for good (once its restore
 period is over, or before) is also the MD's.
+
+**Several roles on one person (Phase 4).** A staff record can hold more than
+one role: the main role, and any others ticked under **Also does** (Staff
+records, and Users for the MD). The person gets what those roles allow
+together, the union: every permission any of their roles grants, and every
+page any of them opens. The Administrator's held-back areas (the MD's own:
+people and roles, the Recycle bin, Terms and Conditions, release, revisions and
+credit notes) stay held back only where no other role of theirs grants them;
+no role but the MD's grants release, so release stays the MD's alone. The
+Front Desk gives no role wider than Technician, as the main role or under
+**Also does**, with or without a login (round 2): the form offers only those
+roles, each role chosen is checked again on the server, and a staff record
+holding a role the Front Desk may not give is not theirs to change. "No wider
+than Technician" means everything the role allows, Technician allows too, as
+widely (its defaults and anything added on the Roles page); in this edition
+that is Technician alone. `tests/page-access-table.test.ts` checks the union
+for every pair of roles in the table. Vehicles add up the same way: a role that
+works its own jobs (Supervisor, Technician) opens the page of a vehicle on one
+of their own jobs; paired with Accounts (which sees every job card but opens no
+vehicle page) the person keeps exactly that, and a plate on someone else's job
+is plain text for them, not a link.
+
+**Job title and staff ID.** The staff pickers (supervisor, technician, QC,
+service consultant) read "Name (Job title, Department) · Staff ID"; the staff
+card shows the job title beside the name and the staff ID under it; the Staff
+records search finds a person by staff ID, name, phone or job title.
 
 **The job flow.** Check in → Inspection (optional; skip with a reason) →
 Estimate → Send to customer → Work in progress → Ready for collection →
@@ -261,6 +288,72 @@ client company with its vehicles in one view.
   recorded on each vehicle and as `fleet.service_reminder_sent`.
 - A fleet is read inside the organisation and the branches the person
   reaches; a pasted address to another organisation's fleet opens nothing.
+
+### Money rules: release, credit, what is owed, and reworks (Phase 5, Stage 5)
+
+- **Release.** An individual customer's vehicle is released once at least
+  80% of the invoice (after approved credit notes) is paid; the percentage is
+  a setting on *Organisation* (`releaseMinPaidPercent`, 80 by default). Only
+  the MD changes it (`finance.release_rule.set`, owner-only like the credit
+  terms): everyone else, the Organisation Administrator included, sees it as
+  text, and the server refuses a change from them. With less paid, only the
+  MD can release, giving a reason (invisible characters alone count as no
+  reason): the release records `MD_OVERRIDE` and the reason, and
+  `job_card.release_payment_override` goes into the history. Who, when, the
+  amount paid, the amount owed and the reason show in the job card's history
+  and on the release record, to those who may see money (the entry is hidden
+  from anyone who may not). The over-limit release shows the same way. The
+  balance stays owed on an invoice with a due date, due at once. "Paid" is
+  always payments less refunds (`paidNet`), so a refund is owed again.
+- **Fleet credit (the MD only).** A client company's payment days (one tap
+  for 1, 2, 3, 7, 12, 14, 30 or 31 days, or any whole number from 1 to 31
+  typed in digits; rows set earlier with more days stay and show as they are),
+  a credit limit above ₦0, and "Remove credit" as its own button. These
+  are set, changed or removed by the MD alone, on its fleet page or its
+  customer page (`finance.credit_terms.set`). It is an owner-only permission:
+  no other role holds it, it cannot be added to a role on the Roles page, and
+  the server refuses everyone else, Accounts, the Administrator and the
+  Manager included, and refuses it during an assisted session. Customer
+  edits and the customer imports never write the terms.
+  - The Administrator and the Manager see the payment days and the credit
+    limit as plain text on both pages, with no form, button or "Put on
+    credit". The fleet page shows the terms even when money totals are
+    switched off for the Front Desk; that setting hides the totals only.
+  - A limit is required with the days. A company with no terms gets no
+    credit: its vehicle leaves only when paid in full. A company that has
+    days but no limit (set before this rule) also gets no credit until the
+    MD enters a limit, and its page says so.
+  - Every set, change and removal is saved together with a history row (who,
+    when, payment days and credit limit before and after) in one
+    transaction, and audited (`credit_terms_set` / `credit_terms_removed`).
+    The MD reads the history on the fleet page and the customer page.
+  - On credit, its vehicle leaves once invoiced while its unpaid invoices
+    stay within the limit, and the invoice shows the due date. Going over the
+    limit is the MD's own decision, ticked at the release: it records
+    `CREDIT_OVER_LIMIT` and `job_card.release_over_credit_limit`, even when a
+    Manager approved the close.
+- **Owed and overdue** (`/workshop/owed`, a card on the Workshop hub) needs
+  `finance.receivables.view`: the MD's alone, never handed to the
+  Administrator, and to another role only if switched on. It lists what is
+  owed by company and by invoice, 25 or 50 to a page, with a search by name,
+  company, plate, invoice or job number (a private client is found only by
+  Job Card number, P-number or workshop number by anyone who may not find
+  private customers). A reminder goes by email or by
+  one-tap WhatsApp (`wa.me`), and each is logged with who sent it. The daily
+  run (`/api/cron/pricing-alerts`, recorded as `payment-reminders`) emails
+  the reminder due that day once per stage. A private customer is listed
+  only for someone who may find private customers, is named as "Private
+  client P-…" for anyone who may not see them, is contacted only through the
+  private-customer guard, and gets automatic reminders only when the MD has
+  switched reminders on for them.
+- **Reworks (comebacks).** A rework is opened from the finished job on the
+  same vehicle and the two are linked both ways; if the original is not
+  fully paid, the MD is told. Only the MD decides whether it is free or
+  charged (`workshop.rework.decide`, the MD's alone). A free rework needs no
+  customer approval: once its estimate is approved, the MD or the Front Desk
+  starts the work with one press, nothing is charged and nothing is sent to
+  the customer (`estimate.customer_approval_not_needed` in the history). Its
+  invoice comes out at no charge.
 
 ### Bringing records in and taking them out
 
@@ -611,8 +704,8 @@ records and the reset refusing a hosted database.
 | **Organisation Administrator** | Sets up the organisation for every branch; sees every module read-only, the audit trail and all analytics. | Every module, Administration, Audit Logs. Activity: everything in the organisation. | Nothing (does not approve money or open jobs). | Other organisations. |
 | **Master Administrator** (platform team) | The platform owner and support staff. | Everything, in every organisation, plus Approvals (they may decide any step). | Any step. | — |
 
-A person may hold several roles; they get what those roles allow together
-(`supermanager@e2e.test` holds Workshop Supervisor and Workshop Manager and
+A person may hold several roles; they get what those roles allow together, the
+union (see "Several roles on one person" above; `supermanager@e2e.test` holds Workshop Supervisor and Workshop Manager and
 still may not give final approval to an estimate they approved as supervisor).
 
 ## Security for people who are not on the desk

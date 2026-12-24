@@ -1,6 +1,7 @@
 'use server';
 
 import { friendlyError } from '@/lib/errors';
+import { throwIfRefused } from '@/lib/private-customers';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { emailInvoice, issueInvoice } from './invoices';
@@ -27,7 +28,7 @@ export async function issueInvoiceFormAction(formData: FormData) {
 export async function emailInvoiceFormAction(formData: FormData) {
   const jobCardId = str(formData, 'jobCardId');
   try {
-    await emailInvoice(str(formData, 'invoiceId'));
+    throwIfRefused(await emailInvoice(str(formData, 'invoiceId')));
   } catch (err) {
     const message = friendlyError(err, 'Could not email the invoice.', 'invoices-form-handlers');
     redirect(`/workshop/job-cards/${jobCardId}?error=${encodeURIComponent(message)}`);

@@ -1,4 +1,6 @@
 import { layoutGuard } from '@/lib/authz/layout-guard';
+import { ListPager } from '@/components/ListPager';
+import { readPaging } from '@/lib/list-paging';
 import { PageRedirect } from '@/components/PageRedirect';
 import { listUsersForAdmin, staffPlacementOptions } from '@/lib/actions/users-admin';
 import { assignRoleFormAction, removeRoleFormAction, setStaffActiveFormAction, resendWelcomeFormAction, assignMissingEmployeeIdsFormAction, deleteStaffFormAction, setCompanyEmailFormAction, giveStaffLoginFormAction, setStaffDepartmentFormAction, setAccessGrantsFormAction, setStaffDetailsFormAction } from '@/lib/actions/users-admin-form-handlers';
@@ -44,7 +46,7 @@ function Stat({ label, value, tone, href }: { label: string; value: number; tone
   );
 }
 
-export default async function UsersPage({ searchParams }: { searchParams: Promise<{ q?: string; error?: string; status?: string; id?: string; show?: string; branch?: string; role?: string; department?: string; add?: string }> }) {
+export default async function UsersPage({ searchParams }: { searchParams: Promise<{ q?: string; error?: string; status?: string; id?: string; show?: string; branch?: string; role?: string; department?: string; add?: string; page?: string; size?: string }> }) {
   const refused = await layoutGuard('admin.users.manage', '/users');
   if (refused) return refused;
   const sp = await searchParams;
@@ -53,10 +55,13 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const { q, error, status } = sp;
   // Only something shaped like an employee ID is ever shown back.
   const id = sp.id && /^[A-Z0-9-]{3,24}$/.test(sp.id) ? sp.id : undefined;
-  const [{ users, roles, me, isPlatformTeam, isMd, counts }, placement] = await Promise.all([
-    listUsersForAdmin(q, { status: sp.show, branchId: sp.branch, roleId: sp.role, departmentId: sp.department }),
+  const [{ users: everyone, roles, me, isPlatformTeam, isMd, counts, total, paging: pagingOrNull }, placement] = await Promise.all([
+    listUsersForAdmin(q, { status: sp.show, branchId: sp.branch, roleId: sp.role, departmentId: sp.department, paging: readPaging(sp) }),
     staffPlacementOptions(),
   ]);
+  // One page at a time (25 or 50 people), read from the database with the real total; the page and every filter stay in the address.
+  const users = everyone;
+  const paging = pagingOrNull ?? readPaging(sp);
   const idsGiven = status?.startsWith('ids_') ? Number(status.slice(4)) : null;
   const filtered = Boolean(q || sp.show || sp.branch || sp.role || sp.department);
 
@@ -138,7 +143,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
       </form>
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-[var(--ejo-text-muted)]">{users.length} {users.length === 1 ? 'person' : 'people'}{filtered ? ' match' : ''}{users.length === 300 ? ' shown — search to narrow' : ''}</p>
+        <p className="text-sm text-[var(--ejo-text-muted)]">{total} {total === 1 ? 'person' : 'people'}{filtered ? ' match' : ''}{total === 300 ? ' shown — search to narrow' : ''}</p>
         {counts.withoutId > 0 ? (
           <form action={assignMissingEmployeeIdsFormAction}>
             <input type="hidden" name="q" value={q ?? ''} />
@@ -153,9 +158,9 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
           <p className="mt-1 text-sm text-[var(--ejo-text-muted)]">{filtered ? 'Try a different search, or clear the filters.' : <a href="/users/new" className="font-medium text-[var(--ejo-primary)] hover:underline">Add the first staff member</a>}</p>
         </div>
       ) : (
-        <ul className="mt-3 grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+        <ul className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
           {users.map((u) => (
-            <li key={u.id} className={`flex flex-col rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-4 transition-shadow hover:shadow-md ${u.isActive ? '' : 'border-dashed'}`} aria-label={u.fullName}>
+            <li key={u.id} className={`flex min-w-0 flex-col rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-4 transition-shadow hover:shadow-md ${u.isActive ? '' : 'border-dashed'}`} aria-label={u.fullName}>
               <div className="flex items-start gap-3">
                 <Avatar name={u.fullName} size={48} active={u.isActive} />
                 <div className="min-w-0 flex-1">
@@ -278,6 +283,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
           ))}
         </ul>
       )}
+      <ListPager basePath="/users" params={{ q, show: sp.show, branch: sp.branch, role: sp.role, department: sp.department }} paging={paging} total={total} noun="people" testId="users-pager" />
     </div>
   );
 }

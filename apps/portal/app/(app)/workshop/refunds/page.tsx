@@ -4,9 +4,10 @@ import { customerName } from '@ejo/utils/customer-name';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { allows } from '@/lib/authz/server';
 import { listAllRefunds } from '@/lib/actions/refunds';
+import { ListPager } from '@/components/ListPager';
+import { readPaging } from '@/lib/list-paging';
 import { LoadingLink } from '@/components/LoadingLink';
 import { PrintMenu } from '@/components/print/PrintMenu';
-import { pluralize } from '@/lib/utils/pluralize';
 import { formatDateTime } from '@/lib/utils/format-date';
 import { LiveSearchInput } from '@/components/LiveSearchInput';
 import { PageHeader } from '@/components/ui';
@@ -17,16 +18,16 @@ function naira(n: number): string {
 }
 
 /** Refunds register: every refund paid to a customer, with its printable receipt. */
-export default async function RefundsRegisterPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+export default async function RefundsRegisterPage({ searchParams }: { searchParams: Promise<{ q?: string; page?: string; size?: string }> }) {
   const refused = await layoutGuardRoute('/workshop/refunds');
   if (refused) return refused;
   const reveal = await canRevealPrivate();
-  const { q } = await searchParams;
+  const sp = await searchParams;
+  const { q } = sp;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
-  const refunds = await listAllRefunds(q);
-  const total = refunds.reduce((s: number, r: (typeof refunds)[number]) => s + Number(r.amount), 0);
-  const cash = refunds.filter((r: (typeof refunds)[number]) => r.method === 'CASH').reduce((s: number, r: (typeof refunds)[number]) => s + Number(r.amount), 0);
+  // One page at a time (25 or 50), read from the database; the count and the sums are over every matching refund.
+  const { rows: refunds, total: count, paging, sum: total, cashSum: cash } = await listAllRefunds(q, readPaging(sp));
 
   return (
     <div className="p-8">
@@ -41,7 +42,7 @@ export default async function RefundsRegisterPage({ searchParams }: { searchPara
       <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-4">
           <p className="text-xs text-[var(--ejo-text-muted)]">Refunds{q ? ' (matching search)' : ''}</p>
-          <p className="mt-1 text-2xl font-bold text-[var(--ejo-text)]">{refunds.length}</p>
+          <p className="mt-1 text-2xl font-bold text-[var(--ejo-text)]">{count}</p>
         </div>
         <div className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-4">
           <p className="text-xs text-[var(--ejo-text-muted)]">Total refunded</p>
@@ -123,7 +124,7 @@ export default async function RefundsRegisterPage({ searchParams }: { searchPara
           </table>
         </ResponsiveTable>
       )}
-      {refunds.length >= 200 ? <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Showing the latest {pluralize(200, 'refund')} — search to narrow down.</p> : null}
+      <ListPager basePath="/workshop/refunds" params={{ q }} paging={paging} total={count} noun="refunds" testId="refunds-pager" />
     </div>
   );
 }

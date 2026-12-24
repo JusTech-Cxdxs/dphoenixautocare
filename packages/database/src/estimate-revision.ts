@@ -11,10 +11,15 @@
  *    customer approved earlier are never changed.
  *  - No: the revision is marked declined; the estimate stays as it was.
  *  - Either way, the revision's other unused links stop working.
+ *  - Yes also adds what the revision changed to the price the customer
+ *    agreed to (`customerApprovedTotal`): what they agreed before, plus the
+ *    revision's difference. Never the whole new total: they did not agree
+ *    to lines they were never asked about.
  *
  * The caller holds the Job Card's row lock.
  */
 import type { Prisma } from '@prisma/client';
+import { estimateForPrice, type PriceOf } from './approved-price';
 
 type Tx = Prisma.TransactionClient;
 
@@ -38,7 +43,7 @@ export function revisionRemovals(raw: unknown): RevisionRemoval[] {
 
 export async function answerEstimateRevision(
   tx: Tx,
-  o: { revisionId: string; answer: 'approve' | 'decline'; via: RevisionAnswerVia; byStaffId?: string | null; note?: string | null; now?: Date },
+  o: { revisionId: string; answer: 'approve' | 'decline'; via: RevisionAnswerVia; byStaffId?: string | null; note?: string | null; now?: Date; priceOf: PriceOf },
 ): Promise<{ jobCardId: string; number: number; added: number; removed: number }> {
   const now = o.now ?? new Date();
   const rev = await tx.estimateRevision.findUnique({
@@ -78,6 +83,7 @@ export async function answerEstimateRevision(
       },
     });
     if (claimed.count !== 1) throw new RevisionAnswerRefused('answered');
+    const priceBefore = await estimateForPrice(tx, rev.estimate.id);
     const lastPosition = rev.estimate.lineItems.reduce((m, l) => Math.max(m, l.position ?? -1), -1);
     for (const [i, l] of rev.lines.entries()) {
       await tx.estimateLineItem.create({
@@ -91,7 +97,17 @@ export async function answerEstimateRevision(
       added += 1;
     }
     if (removeIds.length) removed = (await tx.estimateLineItem.deleteMany({ where: { id: { in: removeIds }, estimateId: rev.estimate.id } })).count;
-    await tx.estimate.update({ where: { id: rev.estimate.id }, data: { version: rev.number } });
+    const priceAfter = await estimateForPrice(tx, rev.estimate.id);
+    const totalBefore = priceBefore ? o.priceOf(priceBefore) : 0;
+    // No price kept (an approval from before it was kept): a rework counts it as ₦0 agreed; an ordinary job as its total
+    // just before this revision (what the customer was billed for until now), the same reading as the portal's rule.
+    const rework = priceBefore?.customerApprovedTotal == null
+      ? Boolean((await tx.estimate.findUnique({ where: { id: rev.estimate.id }, select: { jobCard: { select: { reworkOfId: true } } } }))?.jobCard?.reworkOfId)
+      : false;
+    const agreedBefore = priceBefore?.customerApprovedTotal == null ? (rework ? 0 : totalBefore) : Number(priceBefore.customerApprovedTotal);
+    const change = (priceAfter ? o.priceOf(priceAfter) : 0) - totalBefore;
+    const agreed = Math.max(0, Math.round((agreedBefore + change) * 100) / 100);
+    await tx.estimate.update({ where: { id: rev.estimate.id }, data: { version: rev.number, customerApprovedTotal: agreed } });
   } else {
     const claimed = await tx.estimateRevision.updateMany({
       where: { id: rev.id, status: 'MD_APPROVED', customerApprovedAt: null, customerDeclinedAt: null },

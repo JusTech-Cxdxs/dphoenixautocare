@@ -27,7 +27,7 @@ const SENDS = new RegExp(
     String.raw`\b(sendInvoiceEmail|sendCreditNoteEmail|sendCustomerAccessEmail|prepareCustomerAccessWhatsApp|sendServiceReminder|sendCheckInSummary|issueCustomerSetPasswordLink)\(`,
   ].join('|'),
 );
-const GUARD = /\bassertMayContact(Customer|JobCard|VehicleService|VehicleOwner)\(/;
+const GUARD = /\b(assertMayContact(Customer|JobCard|VehicleService|VehicleOwner)|privateContactRefusal(JobCard|VehicleService|VehicleOwner)?)\(/;
 
 /**
  * Actions that send to a customer as a step of the workflow itself, or on a schedule the owner set, and are not
@@ -54,6 +54,9 @@ const AUTOMATIC: Record<string, string> = {
   runServiceRemindersNow: 'service reminders follow privateReminders for private customers',
   syncJobCardSourcingStatus: 'the “work resumed” notice when parts arrive, only where the organisation tells customers internal steps',
   decideCreditNote: 'the credit note is emailed when it is decided',
+  // Stage 5: a rework's invoice waited for the MD's free-or-charged decision; it is emailed once, when it is first issued.
+  decideRework: 'the invoice is emailed when it is first issued, after the rework decision',
+  decideReworkFormAction: 'the invoice is emailed when it is first issued, after the rework decision',
   walkInAction: 'the welcome follows registering; a private client is registered by the MD or the Administrator only',
   findOrCreateCustomer: 'the welcome follows registering; a private client is registered by the MD or the Administrator only',
   // read-only: tells whether a message could be sent

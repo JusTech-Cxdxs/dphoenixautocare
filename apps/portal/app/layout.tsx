@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { portalConfig } from '@/lib/site-config';
 import { THEME_BOOT_SCRIPT } from '@/lib/theme';
 import { CrashNet } from '@/components/CrashNet';
+import { CommitNudge } from '@/components/CommitNudge';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -53,6 +54,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         {children}
         {/* Under the error screens: covers Next.js's built-in "Application error" page if the router itself fails. */}
         <CrashNet />
+        {/* Shows the answer to a tap as soon as it is in (see the component). */}
+        <CommitNudge />
       </body>
     </html>
   );

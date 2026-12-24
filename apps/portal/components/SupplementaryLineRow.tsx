@@ -1,10 +1,10 @@
 'use client';
 
+import { ReadyButton } from '@/components/ReadyButton';
 import { useState } from 'react';
 import { editExternalProcurementSupplementaryLineFormAction, removeExternalProcurementSupplementaryLineFormAction } from '@/lib/actions/sourcing-form-handlers';
 import { SubmitButton } from '@/components/SubmitButton';
 import { FormPendingOverlay } from '@/components/FormPendingOverlay';
-import { useHydrated } from '@/lib/hooks/use-hydrated';
 
 function formatNaira(amount: number): string {
   return `₦${amount.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -25,7 +25,6 @@ export function SupplementaryLineRow({
   addedByName: string;
   canEdit: boolean;
 }) {
-  const hydrated = useHydrated();
   const [isEditing, setIsEditing] = useState(false);
 
   if (!isEditing) {
@@ -44,9 +43,9 @@ export function SupplementaryLineRow({
               <form action={removeExternalProcurementSupplementaryLineFormAction}>
                 <input type="hidden" name="requestId" value={requestId} />
                 <input type="hidden" name="lineId" value={lineId} />
-                <button type="submit" disabled={!hydrated} className="text-[var(--ejo-error)] hover:underline">
+                <ReadyButton type="submit" pendingLabel="Removing…" className="text-[var(--ejo-error)] hover:underline">
                   Remove
-                </button>
+                </ReadyButton>
               </form>
             </>
           ) : null}
