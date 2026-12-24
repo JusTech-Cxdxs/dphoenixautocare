@@ -387,7 +387,7 @@ test('the daily reminder run works with nobody signed in, and a reminder that fa
   // The run: today's stage, an address, not yet emailed at that stage; the rest are counted, not sent.
   const run = body(lib, 'sendDuePaymentReminders');
   assert.match(run, /rows\.filter\(\(r\) => r\.stage && r\.remindersOn && reminderEmailable\(r\.email\) && !r\.reminders\.some/);
-  assert.match(run, /for \(const r of due\.slice\(0, 200\)\)/);
+  assert.match(run, /const batch = due\.slice\(done, done \+ REMINDER_BATCH\);/);
   assert.match(run, /sentById: null, auto: true/);
   // The cron route does no sign-in.
   const cron = read('app/api/cron/pricing-alerts/route.ts');
@@ -632,4 +632,45 @@ test('where money leaves: no invoice charges anything while the only approval is
   assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /estimate\.customerApprovedAt && estimate\.customerApprovedVia === 'FREE_REWORK' \? \(/);
   // Money taken before the change to free stays visible as money to refund or credit.
   assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /OVERPAID: 'Paid more than owed — refund or credit due'/);
+});
+
+// ── What is owed covers every unpaid invoice: no cap before the paid ones are dropped ──
+
+test('the database picks the unpaid invoices before any limit, with the same sum as invoiceMoney, in whole kobo', () => {
+  const sql = read('lib/unpaid-invoices.ts');
+  // Each amount in whole kobo, never below 0 (toKobo then Math.max(0, …)).
+  assert.match(sql, /const kobo = \(col: Prisma\.Sql\) => Prisma\.sql`GREATEST\(ROUND\(\$\{col\} \* 100\), 0\)`;/);
+  // total − min(total, approved credit notes) − max(0, payments − refunds), as owedFigures.
+  assert.match(sql, /- LEAST\(\$\{kobo\(Prisma\.sql`i\."total"`\)\}, COALESCE\(\(SELECT SUM\(\$\{kobo\(Prisma\.sql`c\."amount"`\)\}\) FROM "credit_notes" c WHERE c\."invoiceId" = i\."id" AND c\."status" = 'APPROVED'\), 0\)\)/);
+  assert.match(sql, /- GREATEST\(\s*COALESCE\(\(SELECT SUM\([^`]*`p\."amount"`\)\}\) FROM "payments" p WHERE p\."jobCardId" = i\."jobCardId"\), 0\)\s*- COALESCE\(\(SELECT SUM\([^`]*`r\."amount"`\)\}\) FROM "refunds" r WHERE r\."jobCardId" = i\."jobCardId"\), 0\),\s*0\)/);
+  assert.match(sql, /WHERE \$\{scopeSql\(scope\)\} AND \$\{BALANCE_KOBO_SQL\} > 0`/);
+  assert.match(sql, /j\."status" <> 'CANCELLED'/);
+  assert.doesNotMatch(sql, /LIMIT|take:/, 'no cap on the unpaid invoices');
+  // No stored "paid" column that could drift from the payments.
+  assert.doesNotMatch(read('../../packages/database/prisma/schema.prisma').match(/model Invoice \{[\s\S]*?\n\}/)![0], /paidTotal|isPaid|paidAt\b|balance\s+Decimal/);
+});
+
+test('Owed, the credit limit and the reminder run read every unpaid invoice; the run works through all in batches', () => {
+  const rec = read('lib/receivables.ts');
+  const list = body(rec, 'receivables');
+  assert.match(list, /const unpaid = await unpaidInvoiceBalances\(unpaidScope\(where, dueBy\)\);/);
+  assert.match(list, /\{ id: \{ in: \[\.\.\.unpaid\.keys\(\)\] \} \}/);
+  assert.doesNotMatch(list, /take:/, 'no cap on the rows');
+  // Each row read with invoiceMoney, the same rule the database picked it by.
+  assert.match(rec, /const \{ credited, paidToDate: paid, balance \} = invoiceMoney\(r\);/);
+  const owed = body(read('lib/credit.ts'), 'owedOnInvoices');
+  assert.match(owed, /await unpaidInvoiceBalances\(\{ customerId \}\)/);
+  assert.doesNotMatch(owed, /take:/, 'no cap on a customer’s invoices');
+  const run = body(rec, 'sendDuePaymentReminders');
+  assert.doesNotMatch(run, /slice\(0, 200\)/, 'no 200 cap');
+  assert.match(run, /while \(done < due\.length\) \{\s*if \(Date\.now\(\) - started > budgetMs\) break;/);
+  assert.match(run, /if \(left > 0\) logFailure\('Payment reminders stopped for time; the rest go on the next run'/);
+  assert.match(run, /return \{ checked: rows\.length, sent, skipped, failed, left \};/);
+  // Once per stage, still: the unique autoKey on each automatic email.
+  assert.match(rec, /autoKey: opts\.auto \? `\$\{invoiceId\}:\$\{opts\.stage\}` : null/);
+  // The stage reached stays reached until the next one: a missed day is sent on the next run.
+  assert.equal(reminderStage(new Date('2026-03-10T09:00:00Z'), new Date('2026-03-11T09:00:00Z')), 'DUE');
+  assert.equal(reminderStage(new Date('2026-03-10T09:00:00Z'), new Date('2026-03-15T09:00:00Z')), 'AFTER_3');
+  // The Owed page shows the exact figures it counted (the browser test reads them).
+  assert.match(read('app/(app)/workshop/owed/page.tsx'), /data-owed=\{t\.owed\} data-overdue=\{t\.overdue\} data-invoices=\{t\.invoices\}/);
 });

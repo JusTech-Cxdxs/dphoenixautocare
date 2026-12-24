@@ -14,6 +14,8 @@ import { ageBand, daysOverdue, reminderEmailable, reminderStage } from '@/lib/mo
 import { customerName, isHidden } from '@ejo/utils/customer-name';
 import { addressee } from '@/lib/addressee';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { invoiceMoney } from '@/lib/receipt-money';
+import { unpaidInvoiceBalances, type UnpaidScope } from '@/lib/unpaid-invoices';
 
 /**
  * Stage 5: what customers owe on their invoices, how late it is, and the
@@ -24,7 +26,6 @@ import { vehicleTag } from '@ejo/utils/vehicle-ref';
  */
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
-const net = (rows: { amount: unknown }[]) => rows.reduce((s, r) => s + Number(r.amount), 0);
 
 const ROW_SELECT = {
   id: true, invoiceNumber: true, issuedAt: true, dueDate: true, total: true, branchId: true,
@@ -66,9 +67,8 @@ export type Receivable = {
 
 function toReceivable(r: Row, names: Map<string, string>, now: Date, reveal: boolean): Receivable | null {
   if (r.jobCard.status === 'CANCELLED') return null;
-  const credited = r2(net(r.creditNotes));
-  const paid = r2(Math.max(0, net(r.jobCard.payments) - net(r.jobCard.refunds)));
-  const balance = r2(Math.max(0, Number(r.total) - credited - paid));
+  // The one invoice reading (lib/receipt-money), the same sum the database picked the row by (lib/unpaid-invoices).
+  const { credited, paidToDate: paid, balance } = invoiceMoney(r);
   if (balance <= 0) return null;
   const late = r.dueDate ? daysOverdue(r.dueDate, now) : null;
   const c = r.customer;
@@ -93,9 +93,21 @@ function toReceivable(r: Row, names: Map<string, string>, now: Date, reveal: boo
 }
 
 
-/** Every invoice with a balance within `where`, most overdue first. `reveal`: the viewer may see private customers (the daily run and the senders do). */
-export async function receivables(where: Prisma.InvoiceWhereInput, now = new Date(), reveal = true): Promise<Receivable[]> {
-  const rows = await prisma.invoice.findMany({ where: { AND: [where, { jobCard: { status: { not: 'CANCELLED' } } }] }, orderBy: { issuedAt: 'asc' }, take: 3000, select: ROW_SELECT });
+/** The part of `where` the database can narrow the unpaid invoices by before reading them (the rest is applied after, to the unpaid ones only). */
+function unpaidScope(where: Prisma.InvoiceWhereInput, dueBy?: Date): UnpaidScope {
+  const str = (v: unknown) => (typeof v === 'string' ? v : null);
+  return { organisationId: str(where.organisationId), customerId: str(where.customerId), invoiceId: str(where.id), dueBy: dueBy ?? null };
+}
+
+/**
+ * Every invoice with a balance within `where`, most overdue first. `reveal`: the viewer may see private customers
+ * (the daily run and the senders do). The database picks the invoices that still have a balance first, with no
+ * limit, so paid history never crowds out an unpaid invoice: the totals and counts cover every unpaid one.
+ */
+export async function receivables(where: Prisma.InvoiceWhereInput, now = new Date(), reveal = true, dueBy?: Date): Promise<Receivable[]> {
+  const unpaid = await unpaidInvoiceBalances(unpaidScope(where, dueBy));
+  if (unpaid.size === 0) return [];
+  const rows = await prisma.invoice.findMany({ where: { AND: [where, { id: { in: [...unpaid.keys()] } }, { jobCard: { status: { not: 'CANCELLED' } } }] }, orderBy: { issuedAt: 'asc' }, select: ROW_SELECT });
   const ids = [...new Set(rows.flatMap((r) => r.reminders.map((m) => m.sentById)).filter((x): x is string => Boolean(x)))];
   const people = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true } }) : [];
   const names = new Map(people.map((p) => [p.id, p.fullName] as const));
@@ -194,15 +206,24 @@ export async function bankLine(branchId: string): Promise<string> {
   return /^\d/.test(b.accountNumber) ? `${b.bankName}, ${b.accountName}, account ${b.accountNumber}` : 'the account on your invoice';
 }
 
+/** How long the daily run may spend on reminders (the cron has 60 seconds for all its jobs). */
+const REMINDER_RUN_MS = 35_000;
+/** Reminders sent at once, a batch at a time. */
+const REMINDER_BATCH = 10;
+
 /**
  * The daily run: for every invoice with a balance and a due date, emails the
- * reminder stage reached today (3 days before, on the day, 3 days after,
- * then every 7 days), once per stage. A stage missed (the run did not run
- * that day) is not sent late: only today's stage goes.
+ * reminder stage reached (3 days before, on the day, 3 days after, then every
+ * 7 days), once per stage. The stage stays reached until the next one, so an
+ * invoice not reached on one run (the run did not run that day, or ran out of
+ * time) is sent on the next, still once per stage. Every invoice due is
+ * worked through in batches: none is dropped by a cap. If time runs out the
+ * rest wait for the next run, and that is logged and counted (`left`).
  */
-export async function sendDuePaymentReminders(now = new Date()): Promise<{ checked: number; sent: number; skipped: number; failed: number }> {
+export async function sendDuePaymentReminders(now = new Date(), budgetMs = REMINDER_RUN_MS): Promise<{ checked: number; sent: number; skipped: number; failed: number; left: number }> {
+  const started = Date.now();
   const from = new Date(now.getTime() + 4 * 86_400_000);
-  const rows = await receivables({ dueDate: { not: null, lte: from } }, now);
+  const rows = await receivables({ dueDate: { not: null, lte: from } }, now, true, from);
   let sent = 0;
   let failed = 0;
   // Only the invoices with a stage due today, an address to send to, and not yet emailed at that stage,
@@ -210,12 +231,21 @@ export async function sendDuePaymentReminders(now = new Date()): Promise<{ check
   // Phase 2: a private client is written to automatically only when the MD switched reminders on for them.
   const due = rows.filter((r) => r.stage && r.remindersOn && reminderEmailable(r.email) && !r.reminders.some((m) => m.channel === 'EMAIL' && m.stage === r.stage));
   let skipped = rows.length - due.length;
-  for (const r of due.slice(0, 200)) {
-    if (!r.stage) continue;
-    const res = await emailPaymentReminder(r.invoiceId, { stage: r.stage, sentById: null, auto: true, now }).catch((err) => { logFailure('Payment reminder failed', r.invoiceNumber, err); return { ok: false as const, reason: 'error' }; });
-    if (res.ok) sent++;
-    else if (res.reason === 'error' || res.reason.startsWith('The email could not')) failed++;
-    else skipped++;
+  let done = 0;
+  // Most overdue first (receivables' order): if time runs out, the newest wait a day, the longest owed do not.
+  while (done < due.length) {
+    if (Date.now() - started > budgetMs) break;
+    const batch = due.slice(done, done + REMINDER_BATCH);
+    const results = await Promise.all(batch.map((r) =>
+      emailPaymentReminder(r.invoiceId, { stage: r.stage!, sentById: null, auto: true, now }).catch((err) => { logFailure('Payment reminder failed', r.invoiceNumber, err); return { ok: false as const, reason: 'error' }; })));
+    for (const res of results) {
+      if (res.ok) sent++;
+      else if (res.reason === 'error' || res.reason.startsWith('The email could not')) failed++;
+      else skipped++;
+    }
+    done += batch.length;
   }
-  return { checked: rows.length, sent, skipped, failed };
+  const left = due.length - done;
+  if (left > 0) logFailure('Payment reminders stopped for time; the rest go on the next run', `${left} of ${due.length} left`);
+  return { checked: rows.length, sent, skipped, failed, left };
 }
