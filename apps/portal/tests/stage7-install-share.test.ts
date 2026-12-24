@@ -696,3 +696,48 @@ test('employee IDs: a branch coded like its organisation gives DPA-0002, not DPA
   assert.doesNotMatch(next, /update|updateMany/, 'IDs already given are never rewritten');
 });
 
+
+// ── Phase 5: Stage 7 brought up to date with Phases 1 to 4 ─────────────
+
+/** The text of one exported function, up to the next top-level export. */
+function fnBody(source: string, name: string): string {
+  const at = source.indexOf(`export async function ${name}(`);
+  assert.ok(at >= 0, `${name} exists`);
+  const next = source.indexOf('\nexport ', at + 10);
+  return source.slice(at, next < 0 ? undefined : next);
+}
+
+test('the Install page is open to everyone (signed in or not) and holds nothing private', () => {
+  assert.match(src('middleware.ts'), /const ALWAYS_PUBLIC = \[[^\]]*'\/install'[^\]]*\]/);
+  const page = src('app/install/page.tsx');
+  assert.doesNotMatch(page, /prisma\./, 'no records are read for the Install page');
+  assert.doesNotMatch(page, /customer|invoice|naira|amount/i);
+});
+
+test('notifications on a device: same-site JSON only, the signed-in staff member\'s own devices only', () => {
+  const route = src('app/api/push/route.ts');
+  assert.match(route, /if \(!origin \|\| origin !== request\.nextUrl\.origin \|\| !\(request\.headers\.get\('content-type'\) \?\? ''\)\.includes\('application\/json'\)\) return answer\(\{ error: 'Not allowed\.' \}, 403\);/);
+  assert.match(route, /if \(!u\?\.isActive \|\| !u\.organisationId\) return answer\(\{ error: 'Sign in first\.' \}, 401\);/);
+  // The account comes from the session, never from the request.
+  assert.match(route, /keepStaffDevice\(\{ userId: me\.id, organisationId: me\.organisationId,/);
+  assert.doesNotMatch(route, /b\.userId|body\.userId/);
+  const push = src('lib/push.ts');
+  assert.match(push, /deleteMany\(\{ where: \{ endpoint: o\.replaces, userId: o\.userId \} \}\)/, 'replacing a device only ever removes your own');
+  assert.match(push, /deleteMany\(\{ where: \{ endpoint, userId \} \}\)/, 'switching off only ever removes your own');
+});
+
+test('the set-password link on WhatsApp: never during an assisted session, the MD or the Front Desk for its own invitations, and the link never reaches the audit trail', () => {
+  const fn = fnBody(src('lib/actions/users-admin.ts'), 'staffSetPasswordOnWhatsApp');
+  assert.ok(fn.indexOf("refuseDuringAssist('users.set_password_whatsapp')") < fn.indexOf('getPrincipal()'), 'refused during assist before anything else');
+  assert.match(fn, /await authorize\('admin\.users\.manage', undefined, 'users\.set_password_whatsapp'\);\s*await manageableStaff\(userId\);/);
+  assert.match(fn, /await authorize\('staff\.records\.manage', undefined, 'staff_records\.set_password_whatsapp'\);/);
+  assert.match(fn, /if \(!invited\) throw new Error\('Only the MD can send this person a set-password link\.'\);/);
+  const audit = fn.slice(fn.indexOf("action: 'user.set_password_whatsapp'"));
+  assert.match(audit, /metadata: \{ person: u\.fullName, as: asMd \? 'MD' : 'Front Desk', newOneEmailed: issued\.emailed \}/);
+  assert.doesNotMatch(audit.slice(0, audit.indexOf('}') + 1), /url|link|token/i);
+});
+
+test('a push to a colleague goes only to active, verified staff accounts', () => {
+  const push = src('lib/push.ts');
+  assert.match(push, /user: \{\s*isActive: true, accountType: 'EMPLOYEE', \.\.\.VERIFIED_STAFF_WHERE,/);
+});
