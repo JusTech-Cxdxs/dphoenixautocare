@@ -1243,6 +1243,14 @@ model Estimate {
   customerApprovalNote      String?
   customerDeclinedAt        DateTime?
   customerDeclineNote       String?
+  // Stage 5: the total the customer agreed to pay, in naira, set with every
+  // approval (phone, WhatsApp, deposit, link, portal; a revision adds what
+  // it added). Nothing raises the price above it after the approval, and a
+  // rework's invoice never charges more (apps/portal/lib/approved-price-core).
+  // Null: no approval yet, or one recorded before this was kept. On a rework
+  // that counts as nothing agreed (₦0); on an ordinary job, as the total just
+  // before the first change after it, which is then kept here.
+  customerApprovedTotal     Decimal?  @db.Decimal(12, 2)
   // Phase 3: the document settings version whose Terms the estimate was
   // issued with (set when it is first sent to the customer), and the version
   // the customer agreed to when they approved it (by link, portal, or a

@@ -3,7 +3,8 @@
 import { privateContactRefusal, type ContactRefused } from '@/lib/private-customers';
 import { addressee } from '@/lib/addressee';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
-import { prisma, JobCardStatus } from '@ejo/database';
+import { prisma, JobCardStatus, keepApprovedPrice } from '@ejo/database';
+import { estimatePrice } from '@ejo/utils/billing';
 import { allows, authorizeOnJobCard, refuse, refuseDuringAssist } from '@/lib/authz/server';
 import { claimed, lockExisting } from '@/lib/integrity';
 import { writeAuditLog, getWorkshopOrgContext } from '@/lib/workshop-core';
@@ -123,6 +124,8 @@ export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith
       }
     }
     claimed(won, 'The customer has just approved this estimate another way — refresh the page.');
+    // Stage 5: the price they agreed to, as the invoice would read it now.
+    await keepApprovedPrice(tx, estimateId, estimatePrice);
     await revokeApprovalLinks(tx, estimateId);
     const started = await startWorkIfReady(tx, jobCardId);
     return { workStarted: started, firstStart: started && !before?.workStartedAt, repeat: false };

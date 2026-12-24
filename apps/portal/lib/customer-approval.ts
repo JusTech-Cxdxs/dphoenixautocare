@@ -89,6 +89,8 @@ export const CLEARED_CUSTOMER_ANSWER = {
   customerApprovalNote: null,
   customerDeclinedAt: null,
   customerDeclineNote: null,
+  // Stage 5: the price agreed goes with the approval.
+  customerApprovedTotal: null,
 } as const;
 
 /** The organisation's deposit switch for a branch's records (Vehicle Services carry no billing select of their own). */

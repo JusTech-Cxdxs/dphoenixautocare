@@ -5,6 +5,8 @@ import { addressee } from '@/lib/addressee';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { revalidatePath } from 'next/cache';
 import { prisma, answerEstimateRevision, RevisionAnswerRefused, type Prisma } from '@ejo/database';
+import { estimatePrice } from '@ejo/utils/billing';
+import { isCustomerLine } from '@/lib/estimate-billing';
 import { APPROVAL_LINK_MS, approvalLinkUrl, newApprovalToken } from '@ejo/utils/approval-link';
 import { allows, authorize, authorizeOnJobCard, refuse, refuseDuringAssist, seeJobCard, NOT_AVAILABLE } from '@/lib/authz/server';
 import { writeAuditLog, workshopContactFor } from '@/lib/workshop-core';
@@ -20,7 +22,6 @@ import { jobRecord, vehicleText } from '@/lib/whatsapp/words';
 import { isOpenRevision, revisionChange, revisionName, revisionRefusal, revisionRemovals, revisionStatusLabel, type RevisionRemoval } from '@/lib/workshop/revisions';
 import { customerGroupLabel } from '@/lib/estimate-line-types';
 import { requireUser, actsForAnyRole } from './workshop';
-import { FREE_REWORK_VIA } from '@/lib/money-rules';
 
 /**
  * Estimate revisions (Stage 4): extra work found after the customer approved
@@ -46,7 +47,7 @@ async function jobFor(jobCardId: string) {
   return prisma.jobCard.findUnique({
     where: { id: jobCardId },
     select: {
-      id: true, jobNumber: true, status: true, branchId: true, createdById: true, supervisorId: true, assignedTechnicianId: true, customerId: true,
+      id: true, jobNumber: true, status: true, branchId: true, createdById: true, supervisorId: true, assignedTechnicianId: true, customerId: true, reworkOfId: true, reworkCharge: true,
       invoice: { select: { id: true } },
       customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
       vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
@@ -170,8 +171,9 @@ export async function startEstimateRevision(jobCardId: string, reasonRaw: string
   const user = await revisionWriter(j, 'startEstimateRevision');
   const reason = clean(reasonRaw, 300);
   if (reason.length < 3) throw new RevisionError('Say what was found (for example: "Front brake discs worn out").');
-  // Extra work on a free rework started without the customer's approval: it would be priced to a customer who never agreed.
-  if (j.estimate.customerApprovedVia === FREE_REWORK_VIA) throw new RevisionError('This free rework started without the customer’s approval, so no extra work is added to it. Open a new job card for work the customer should pay for.');
+  // A free rework charges nothing, so extra work the customer should pay for goes on a new job card. (On any other job the
+  // revision's own approval adds what it changes to the price the customer agreed to: lib/approved-price-core.)
+  if (j.reworkOfId && j.reworkCharge === 'FREE') throw new RevisionError('This rework is free, so no extra work is added to it. Open a new job card for work the customer should pay for.');
   const refusal = revisionRefusal({ estimateStatus: j.estimate.status, customerApproved: Boolean(j.estimate.customerApprovedAt), jobStatus: String(j.status), invoiced: Boolean(j.invoice), openRevision: j.estimate.revisions.some((r) => isOpenRevision(r.status)) });
   if (refusal) throw new RevisionError(refusal);
   // The first revision is number 2: the estimate the customer approved is version 1.
@@ -243,14 +245,17 @@ export async function askToRemoveApprovedLine(revisionId: string, lineItemId: st
   if (reason.length < 3) throw new RevisionError('Say why this line should come off.');
   const line = await prisma.estimateLineItem.findFirst({
     where: { id: String(lineItemId ?? ''), estimate: { jobCardId: job.id } },
-    select: { id: true, description: true, amount: true, _count: { select: { requestSlipLines: true, externalProcurementRequests: true, externalProcurementRequestLines: true } } },
+    select: { id: true, description: true, amount: true, discountAmount: true, billTo: true, _count: { select: { requestSlipLines: true, externalProcurementRequests: true, externalProcurementRequestLines: true } } },
   });
   if (!line) throw new RevisionError(NOT_AVAILABLE);
   if (line._count.requestSlipLines + line._count.externalProcurementRequests + line._count.externalProcurementRequestLines > 0) {
     throw new RevisionError('A purchase has been raised for this line, so it cannot be removed here. Sort out the purchase first.');
   }
   const removals = revisionRemovals(rev.removals).filter((r) => r.id !== line.id);
-  removals.push({ id: line.id, description: line.description, amount: Number(line.amount ?? 0), reason });
+  // What the customer stops paying for it: a line covered by us, goodwill or a warranty was never on their bill (₦0), so
+  // replacing it with a charged line shows the customer the whole new price ("Extra work found" moving a cost to them).
+  const customerPays = isCustomerLine(line) ? Math.max(0, Math.round((Number(line.amount ?? 0) - Number(line.discountAmount ?? 0)) * 100) / 100) : 0;
+  removals.push({ id: line.id, description: line.description, amount: customerPays, reason });
   await prisma.estimateRevision.update({ where: { id: rev.id }, data: { removals: removals as unknown as Prisma.InputJsonValue } });
   await writeAuditLog({ userId: user.id, action: 'estimate.revision_removal_asked', entityType: 'JobCard', entityId: job.id, metadata: { revision: rev.number, line: line.description, reason } });
   done(job.id);
@@ -449,7 +454,7 @@ export async function recordEstimateRevisionAnswer(revisionId: string, answer: '
       await tx.$queryRaw`SELECT "id" FROM "job_cards" WHERE "id" = ${job.id} FOR UPDATE`;
       const inv = await tx.invoice.findUnique({ where: { jobCardId: job.id }, select: { id: true } });
       if (inv) throw new RevisionError('The invoice has been issued, so the estimate can no longer change.');
-      return answerEstimateRevision(tx, { revisionId: rev.id, answer, via, byStaffId: user.id, note });
+      return answerEstimateRevision(tx, { revisionId: rev.id, answer, via, byStaffId: user.id, note, priceOf: estimatePrice });
     });
   } catch (err) {
     if (err instanceof RevisionAnswerRefused) {

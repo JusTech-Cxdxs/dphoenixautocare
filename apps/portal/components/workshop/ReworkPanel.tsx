@@ -45,9 +45,10 @@ export function ReworkPanel({ jobCardId, v }: { jobCardId: string; v: ReworkView
               <SubmitButton label="Start the work (no customer approval needed)" pendingLabel="Starting…" testId="rework-start-free-button" className="mt-2 inline-flex min-h-11 items-center rounded-full bg-[var(--ejo-success)] px-4 text-sm font-semibold text-white" />
             </SaveForm>
           ) : null}
-          {v.startedFree ? <p className="mt-2 text-xs text-[var(--ejo-text-muted)]" data-testid="rework-started-free">The work started without the customer&apos;s approval, so this rework stays free and cannot be charged. Open a new job card for work the customer should pay for.</p> : null}
-          {/* Once the free work has started there is nothing left to decide: Charged is never offered (the server refuses it too). */}
-          {v.mayDecide && v.mayCharge ? (
+          {v.startedFree ? <p className="mt-2 text-xs text-[var(--ejo-text-muted)]" data-testid="rework-started-free">The work started as a free rework, without asking the customer: they have approved no price.</p> : null}
+          {/* Charged is offered only when the server would accept it (never above what the customer agreed to); otherwise, why not. */}
+          {v.mayDecide && !v.mayCharge && v.chargeRefusal ? <p className="mt-2 text-xs text-[var(--ejo-text-muted)]" data-testid="rework-charge-refused">{v.chargeRefusal}</p> : null}
+          {v.mayDecide && (v.mayCharge || v.charge !== 'FREE') ? (
             <SaveForm action={decideReworkFormAction} className="relative mt-3 space-y-2" data-testid="rework-decide">
               <FormPendingOverlay />
               <input type="hidden" name="jobCardId" value={jobCardId} />
@@ -55,8 +56,9 @@ export function ReworkPanel({ jobCardId, v }: { jobCardId: string; v: ReworkView
                 <legend className="mb-1 text-xs font-medium text-[var(--ejo-text-muted)]">{v.charge ? 'Change the decision (until the invoice is issued)' : 'Your decision'}</legend>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <label className={pill}><input type="radio" name="charge" value="FREE" required defaultChecked={v.charge === 'FREE'} data-testid="rework-free" /> Free (our workmanship)</label>
-                  <label className={pill}><input type="radio" name="charge" value="CHARGED" required defaultChecked={v.charge === 'CHARGED'} data-testid="rework-charged" /> Charged to the customer</label>
+                  {v.mayCharge ? <label className={pill}><input type="radio" name="charge" value="CHARGED" required defaultChecked={v.charge === 'CHARGED'} data-testid="rework-charged" /> Charged to the customer</label> : null}
                 </div>
+                {v.mayCharge && v.chargeAsksAgain ? <p className="mt-1 text-[11px] text-[var(--ejo-text-muted)]" data-testid="rework-charge-asks-again">The customer approved a lower price. Charged sets that approval aside: they are asked again at the full price before the work starts.</p> : null}
               </fieldset>
               <label className="block">
                 <span className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Note (optional)</span>

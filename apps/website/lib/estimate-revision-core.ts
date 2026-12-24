@@ -1,6 +1,7 @@
 import 'server-only';
 import { after } from 'next/server';
 import { prisma, answerEstimateRevision, revisionRemovals, RevisionAnswerRefused, type Prisma } from '@ejo/database';
+import { estimatePrice } from '@ejo/utils/billing';
 import { hashApprovalToken, isApprovalToken } from '@ejo/utils/approval-link';
 import { sendEmail, websiteBaseUrl } from '@/lib/email';
 import { portalBaseUrl } from '@/lib/site-urls';
@@ -161,7 +162,7 @@ export async function recordRevisionAnswer(o: { via: 'LINK' | 'PORTAL'; answer: 
       }
       if (repeat) return null;
       if (await tx.invoice.findUnique({ where: { jobCardId: r.estimate.jobCardId }, select: { id: true } })) throw new Stop('not-waiting');
-      const applied = await answerEstimateRevision(tx, { revisionId, answer: o.answer, via: o.via, note: o.note, now });
+      const applied = await answerEstimateRevision(tx, { revisionId, answer: o.answer, via: o.via, note: o.note, now, priceOf: estimatePrice });
       const row = (await tx.estimateRevision.findUnique({ where: { id: revisionId }, select: REVISION_SELECT }))!;
       await tx.auditLog.create({
         data: {

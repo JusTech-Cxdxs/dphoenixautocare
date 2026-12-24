@@ -595,42 +595,101 @@ test('no terms, or days with no limit (rows from before), means no credit: pay i
   assert.equal(notOnCredit.met, false);
 });
 
-// ── A free rework started without the customer's approval stays free ──
+// ── Never charge more than the customer agreed to (one shared rule) ──
 
-test('a free rework started without approval is never charged: decideRework refuses Charged under the job card and estimate locks', () => {
-  const rw = read('lib/actions/rework.ts');
-  const decide = body(rw, 'decideRework');
-  const tx = decide.slice(decide.indexOf('await prisma.$transaction('));
-  assert.match(tx, /await lockExisting\(tx, 'jobCard', \[j\.id\][^)]*\);\s*const \[est\] = await tx\.\$queryRaw<[^>]+>`SELECT "customerApprovedVia" FROM "estimates" WHERE "jobCardId" = \$\{j\.id\} FOR UPDATE`;/);
-  assert.match(tx, /if \(charge === 'CHARGED' && est\?\.customerApprovedVia === FREE_REWORK_VIA\) throw new ReworkError\(STARTED_FREE_STAYS_FREE\);/);
-  assert.ok(tx.indexOf('STARTED_FREE_STAYS_FREE') < tx.indexOf('tx.jobCard.updateMany('), 'refused before anything is written');
-  // startFreeRework takes the job card lock first too, so the two queue.
-  assert.match(body(rw, 'startFreeRework'), /await prisma\.\$transaction\(async \(tx\) => \{\s*await lockExisting\(tx, 'jobCard', \[j\.id\]/);
-  assert.match(rw, /mayCharge: j\.estimate\?\.customerApprovedVia !== FREE_REWORK_VIA/);
-  const panel = read('components/workshop/ReworkPanel.tsx');
-  assert.match(panel, /\{v\.mayDecide && v\.mayCharge \? \(/, 'no Charged choice once the free work started');
-  assert.match(panel, /so this rework stays free and cannot be charged\. Open a new job card for work the customer should pay for\./);
+test('the price agreed: a table of the shared rule (lib/approved-price-core priceVerdict)', async () => {
+  const { priceVerdict, agreedKobo, workHasStarted } = await import('../lib/approved-price-core');
+  const at = new Date('2026-03-01T09:00:00Z');
+  const base = { rework: true, status: 'IN_PROGRESS', workStartedAt: at as Date | null, approvedAt: null as Date | null, approvedVia: null as string | null, approvedTotal: null as unknown };
+  const K = (n: number) => n * 100;
+  type Row = [string, Partial<typeof base>, number, number, 'charge' | 'line' | 'invoice', 'ok' | 'refused' | 'asks-again'];
+  const rows: Row[] = [
+    // Reworks: no approval, an approval while free, or one with no price kept count as ₦0.
+    ['rework, started by a skipped step, undecided, no approval: Charged', {}, 0, 17_500, 'charge', 'refused'],
+    ['rework, started free (no approval needed): Charged', { approvedAt: at, approvedVia: 'FREE_REWORK', approvedTotal: 0 }, 0, 17_500, 'charge', 'refused'],
+    ['rework, approved ₦0 by phone while free, started: Charged', { approvedAt: at, approvedVia: 'PHONE', approvedTotal: 0 }, 0, 17_500, 'charge', 'refused'],
+    ['rework, approved ₦0 by the emailed link, started: Charged', { approvedAt: at, approvedVia: 'LINK', approvedTotal: '0.00' }, 0, 17_500, 'charge', 'refused'],
+    ['rework, approved ₦0 in the client portal, started: Charged', { approvedAt: at, approvedVia: 'PORTAL', approvedTotal: 0 }, 0, 17_500, 'charge', 'refused'],
+    ['rework, approved before the price was kept, started: Charged', { approvedAt: at, approvedVia: 'PHONE', approvedTotal: null }, 0, 17_500, 'charge', 'refused'],
+    ['rework, approved ₦17,500, then Free, then Charged again, started', { approvedAt: at, approvedVia: 'PHONE', approvedTotal: 17_500 }, 0, 17_500, 'charge', 'ok'],
+    ['rework, approved ₦17,500, Charged to ₦17,500.01', { approvedAt: at, approvedVia: 'PHONE', approvedTotal: 17_500 }, 0, 17_500.01, 'charge', 'refused'],
+    ['rework, not started, approved ₦0: Charged asks the customer again', { status: 'AWAITING_CUSTOMER_APPROVAL', workStartedAt: null, approvedAt: at, approvedVia: 'PHONE', approvedTotal: 0 }, 0, 17_500, 'charge', 'asks-again'],
+    ['rework, not started, no approval: Charged', { status: 'CHECKED_IN', workStartedAt: null }, 0, 17_500, 'charge', 'ok'],
+    ['rework, status before the work but workStartedAt set (a step skipped back): started', { status: 'AWAITING_CUSTOMER_APPROVAL', approvedAt: null }, 0, 17_500, 'charge', 'refused'],
+    ['rework, a line moved to the customer after a ₦0 approval, started', { approvedAt: at, approvedVia: 'LINK', approvedTotal: 0 }, 0, 15_000, 'line', 'refused'],
+    ['rework invoice above the approved ₦0', { approvedAt: at, approvedVia: 'PHONE', approvedTotal: 0 }, 17_500, 17_500, 'invoice', 'refused'],
+    ['rework invoice at ₦0', { approvedAt: at, approvedVia: 'FREE_REWORK', approvedTotal: 0 }, 0, 0, 'invoice', 'ok'],
+    ['rework invoice within the approved ₦17,500', { approvedAt: at, approvedVia: 'PORTAL', approvedTotal: 17_500 }, 17_500, 17_500, 'invoice', 'ok'],
+    // Ordinary jobs.
+    ['job, approved ₦2,500 in the portal: goodwill ₦15,000 moved to the customer', { rework: false, approvedAt: at, approvedVia: 'PORTAL', approvedTotal: 2_500 }, 2_500, 17_500, 'line', 'refused'],
+    ['job, approved ₦17,500: a line made goodwill (lower)', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: 17_500 }, 17_500, 2_500, 'line', 'ok'],
+    ['job, approved ₦17,500, lowered, then moved back up to ₦17,500', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: 17_500 }, 2_500, 17_500, 'line', 'ok'],
+    ['job, not approved yet: any change', { rework: false, status: 'AWAITING_CUSTOMER_APPROVAL', workStartedAt: null }, 2_500, 17_500, 'line', 'ok'],
+    ['job, approval step skipped (no approval), started: any change (the owner’s decision)', { rework: false }, 2_500, 17_500, 'line', 'ok'],
+    ['job, approved before the price was kept: reads as the total before the change; up refused', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: null }, 2_500, 17_500, 'line', 'refused'],
+    ['job, approved before the price was kept: the same total is fine', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: null }, 17_500, 17_500, 'line', 'ok'],
+    ['job invoice: never capped here (the line rule guards it)', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: 2_500 }, 17_500, 17_500, 'invoice', 'ok'],
+  ];
+  for (const [name, over, before, after, change, want] of rows) {
+    const v = priceVerdict({ ...base, ...over }, { beforeKobo: K(before), afterKobo: K(after), change });
+    const got = !v.ok ? 'refused' : v.clearApproval ? 'asks-again' : 'ok';
+    assert.equal(got, want, name);
+    if (!v.ok) assert.ok(v.reason.length > 20, `${name}: says why`);
+  }
+  assert.equal(agreedKobo({ ...base, approvedAt: at, approvedVia: 'PHONE', approvedTotal: '17500.00' }, 0), 1_750_000);
+  assert.equal(workHasStarted({ status: 'CHECKED_IN', workStartedAt: null }), false);
+  assert.equal(workHasStarted({ status: 'QUALITY_CHECK', workStartedAt: null }), true, 'a later status counts, however it got there');
+  const ordinary = priceVerdict({ ...base, rework: false, approvedAt: at, approvedVia: 'PORTAL', approvedTotal: 2_500 }, { beforeKobo: K(2_500), afterKobo: K(17_500), change: 'line' });
+  assert.ok(!ordinary.ok && ordinary.reason.includes('Extra work found'), 'the way to a higher price is named');
 });
 
-test('where money leaves: no invoice charges anything while the only approval is a free rework’s start', () => {
-  const inv = body(read('lib/invoices.ts'), 'ensureInvoice');
-  assert.match(inv, /customerApprovedVia: true/);
-  assert.match(inv, /if \(jc\.estimate\.customerApprovedVia === FREE_REWORK_VIA && toKobo\(t\.total\) > 0\) throw new Error\(NO_CHARGE_WITHOUT_APPROVAL\);/);
-  assert.ok(inv.indexOf('NO_CHARGE_WITHOUT_APPROVAL') < inv.indexOf('tx.invoice.create('), 'checked before the invoice is made');
-  // The related ways in: a line set back to the customer, and extra work by revision.
+test('every approval keeps the price agreed, in its own transaction; a revision adds only what it changed', () => {
+  assert.match(read('lib/actions/customer-approval.ts'), /claimed\(won, [^;]+;\s*\/\/ Stage 5[^\n]*\n\s*await keepApprovedPrice\(tx, estimateId, estimatePrice\);/);
+  assert.match(read('lib/actions/workshop.ts'), /customerApprovedVia: 'DEPOSIT'[\s\S]{0,300}await keepApprovedPrice\(tx, now\.estimate!\.id, estimatePrice\);/);
+  assert.match(readRepo('apps/website/lib/estimate-approval-core.ts'), /if \(set\.count !== 1\) throw new Refused\('answered'\);\s*\/\/ Stage 5[^\n]*\n\s*await keepApprovedPrice\(tx, estimateId, estimatePrice\);/);
+  assert.match(readRepo('apps/website/lib/estimate-revision-core.ts'), /answerEstimateRevision\(tx, \{[^}]*priceOf: estimatePrice \}\)/);
+  assert.match(read('lib/actions/estimate-revisions.ts'), /answerEstimateRevision\(tx, \{[^}]*priceOf: estimatePrice \}\)/);
+  const rev = readRepo('packages/database/src/estimate-revision.ts');
+  assert.match(rev, /const agreed = Math\.max\(0, Math\.round\(\(agreedBefore \+ change\) \* 100\) \/ 100\);/);
+  assert.match(rev, /data: \{ version: rev\.number, customerApprovedTotal: agreed \}/);
+  assert.match(read('lib/actions/rework.ts'), /customerApprovedVia: FREE_REWORK_VIA, customerApprovedTotal: 0,/);
+  // Sending the estimate back clears the price with the approval.
+  assert.match(read('lib/customer-approval.ts'), /customerApprovedTotal: null,\n\} as const;/);
+  assert.match(readRepo('packages/database/prisma/schema.prisma'), /customerApprovedTotal     Decimal\?  @db\.Decimal\(12, 2\)/);
+});
+
+test('the decision, the line change and the invoice all ask the shared rule, inside the Job Card lock', () => {
+  const rw = read('lib/actions/rework.ts');
+  const decide = body(rw, 'decideRework');
+  assert.match(decide, /await lockExisting\(tx, 'jobCard', \[j\.id\][^;]*;\s*await tx\.\$queryRaw`SELECT "id" FROM "estimates" WHERE "jobCardId" = \$\{j\.id\} FOR UPDATE`;/);
+  assert.match(decide, /return withinApprovedPrice\(tx, j\.id, 'charge', async \(\) => \{/);
+  assert.match(decide, /if \(setAside\) await writeAuditLog\(\{[^}]*action: 'estimate\.customer_approval_set_aside'/);
+  assert.doesNotMatch(rw, /mayCharge: j\.estimate\?\.customerApprovedVia/, 'no marker test left');
+  assert.match(rw, /mayCharge: charged\.ok,/);
   const bill = body(read('lib/actions/estimate-billing.ts'), 'setEstimateLineBillTo');
-  assert.match(bill, /if \(billTo === 'CUSTOMER'\) \{[\s\S]{0,300}customerApprovedVia === FREE_REWORK_VIA\) throw new BillingError/);
-  assert.match(body(read('lib/actions/estimate-revisions.ts'), 'startEstimateRevision'), /if \(j\.estimate\.customerApprovedVia === FREE_REWORK_VIA\) throw new RevisionError/);
-  // Never "the customer approved".
+  assert.match(bill, /await lockExisting\(tx, 'jobCard', \[jc\.id\]\);[\s\S]{0,200}return withinApprovedPrice\(tx, jc\.id, 'line', async \(\) => \{/);
+  assert.doesNotMatch(bill, /FREE_REWORK_VIA/);
+  const inv = body(read('lib/invoices.ts'), 'ensureInvoice');
+  assert.match(inv, /const verdict = priceVerdict\([\s\S]{0,400}change: 'invoice' \}/);
+  assert.ok(inv.indexOf('priceVerdict(') < inv.indexOf('tx.invoice.create('), 'checked before the invoice is made');
+  const shared = read('lib/approved-price.ts');
+  assert.match(shared, /const beforeKobo = await priceKoboOf\(tx, s\.estimateId\);[\s\S]*await apply\(\);\s*const afterKobo = await priceKoboOf\(tx, s\.estimateId\);/);
+  assert.match(shared, /if \(!verdict\.ok\) throw new PriceAboveApproved\(verdict\.reason\);/);
+  assert.match(shared, /await revokeApprovalLinks\(tx, s\.estimateId\);/, 'an open link is withdrawn when the approval is set aside');
+  const panel = read('components/workshop/ReworkPanel.tsx');
+  assert.match(panel, /\{v\.mayCharge \? <label className=\{pill\}><input type="radio" name="charge" value="CHARGED"/, 'Charged offered only when the server would accept it');
+  assert.match(panel, /data-testid="rework-charge-refused">\{v\.chargeRefusal\}/);
+  // A free rework takes no extra work; a covered line asked off in a revision counts at what the customer paid for it (₦0).
+  const revs = read('lib/actions/estimate-revisions.ts');
+  assert.match(body(revs, 'startEstimateRevision'), /if \(j\.reworkOfId && j\.reworkCharge === 'FREE'\) throw new RevisionError/);
+  assert.match(body(revs, 'askToRemoveApprovedLine'), /const customerPays = isCustomerLine\(line\) \?/);
+  // Never "the customer approved" on a free start; overpaid money stays visible.
   const flow = jobFlowSteps({
     status: 'IN_PROGRESS', createdAt: new Date(), inspectedAt: null, inspectionSkippedReason: null, inspectedByName: null, needsSignOff: false, supervisorSignedAt: null, supervisorName: null,
     technicianSignedAt: null, technicianName: null, workStartedAt: new Date(), readyForCollectionAt: null, checkedOutAt: null, closedAt: null, collectedByName: null,
     estimate: { status: 'MANAGER_APPROVED', managerApprovedAt: new Date(), customerNotifiedAt: null, customerApprovedAt: new Date(), customerApprovedVia: 'FREE_REWORK' },
   } as unknown as Parameters<typeof jobFlowSteps>[0]);
-  const approved = flow.find((x) => x.key === 'approved')!;
-  assert.equal(approved.detail, 'Not needed: a free rework (nothing is charged)');
-  assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /estimate\.customerApprovedAt && estimate\.customerApprovedVia === 'FREE_REWORK' \? \(/);
-  // Money taken before the change to free stays visible as money to refund or credit.
+  assert.equal(flow.find((x) => x.key === 'approved')!.detail, 'Not needed: a free rework (nothing is charged)');
   assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /OVERPAID: 'Paid more than owed — refund or credit due'/);
 });
 

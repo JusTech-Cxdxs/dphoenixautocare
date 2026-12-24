@@ -70,5 +70,6 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 export { answerEstimateRevision, revisionRemovals, RevisionAnswerRefused, type RevisionAnswerVia, type RevisionRemoval } from './estimate-revision';
+export { ESTIMATE_PRICE_SELECT, estimateForPrice, keepApprovedPrice, type EstimateForPrice, type PriceOf } from './approved-price';
 export { setAuditActor, getAuditActor, currentAuditActor, setAuditActorResolver, redactForJournal } from './audit-journal';
 export * from '@prisma/client';

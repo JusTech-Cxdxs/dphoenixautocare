@@ -53,11 +53,11 @@ import { findReworkOriginal, mdPeopleOf, type ReworkOriginal } from '@/lib/works
 import { creditStanding } from '@/lib/credit';
 import { CLEARED_CUSTOMER_ANSWER, issueApprovalLink, revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
 import { approvalLinkUrl } from '@ejo/utils/approval-link';
-import { lineQuantity, paidNet, wholeQuantity } from '@ejo/utils/billing';
+import { estimatePrice, lineQuantity, paidNet, wholeQuantity } from '@ejo/utils/billing';
 import { moduleIsOn } from '@/lib/modules';
 import { cleanEntry, diffLines, entryTotals, lineTotal, placementChanges, EstimateEntryError, ENTRY_TYPE_LABEL, type EntryType, type SavedLine } from '@/lib/estimate-entry';
 import { estimateLineOrder, pastLineSuggestions, MAX_SUGGESTIONS, type LineSuggestion } from '@/lib/estimate-sections';
-import { prisma, JobCardStatus, setAuditActor, setAuditActorResolver, type Prisma } from '@ejo/database';
+import { prisma, JobCardStatus, keepApprovedPrice, setAuditActor, setAuditActorResolver, type Prisma } from '@ejo/database';
 import { clampPaging, type Paging } from '@/lib/list-paging';
 import { claimed, lockExisting } from '@/lib/integrity';
 import { exceedsBalance, NUMBER_CLASH_TRIES, numberClashPause, retryOnNumberClash } from '@/lib/integrity-core';
@@ -3942,6 +3942,8 @@ async function recordPaymentNow(
         where: { id: now.estimate!.id, customerApprovedAt: null },
         data: { customerApprovedAt: new Date(), customerApprovedVia: 'DEPOSIT', customerDeclinedAt: null, customerDeclineNote: null, customerApprovedTermsVersion: agreed },
       }));
+      // Stage 5: paying the deposit agrees to the estimate's price as it stands.
+      await keepApprovedPrice(tx, now.estimate!.id, estimatePrice);
       await revokeApprovalLinks(tx, now.estimate!.id);
     }
     // Approved (now or earlier) and any deposit paid: work starts — the same

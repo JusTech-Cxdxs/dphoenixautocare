@@ -191,7 +191,7 @@ test('approved lines are never overwritten: an approved estimate refuses edits, 
   // Only the approved removals (MD, then customer) leave the estimate, and never a line a purchase acts on.
   assert.match(fn, /deleteMany\(\{ where: \{ id: \{ in: removeIds \}, estimateId: rev\.estimate\.id \} \}\)/);
   assert.match(fn, /if \(inUse\) throw new RevisionAnswerRefused\('line-in-use'\);/);
-  assert.match(fn, /tx\.estimate\.update\(\{ where: \{ id: rev\.estimate\.id \}, data: \{ version: rev\.number \} \}\)/);
+  assert.match(fn, /tx\.estimate\.update\(\{ where: \{ id: rev\.estimate\.id \}, data: \{ version: rev\.number, customerApprovedTotal: agreed \} \}\)/);
   // Declined: marked, the estimate stays as it was.
   assert.match(fn, /status: 'DECLINED', customerDeclinedAt: now/);
   // Revisions are kept: nothing deletes one.

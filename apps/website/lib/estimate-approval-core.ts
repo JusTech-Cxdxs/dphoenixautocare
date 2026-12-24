@@ -1,6 +1,7 @@
 import 'server-only';
 import { after } from 'next/server';
-import { prisma, Prisma } from '@ejo/database';
+import { prisma, Prisma, keepApprovedPrice } from '@ejo/database';
+import { estimatePrice } from '@ejo/utils/billing';
 import { billingTotals, depositFractionFor, depositOf, vatSettingFor, workMayStart } from '@ejo/utils';
 import { hashApprovalToken, isApprovalToken } from '@ejo/utils/approval-link';
 import { sendEmail, websiteBaseUrl } from '@/lib/email';
@@ -209,6 +210,8 @@ export async function recordEstimateAnswer(o: { via: AnswerVia; answer: Estimate
           data: { customerApprovedAt: now, customerApprovedVia: o.via, customerApprovedByStaffId: null, customerApprovalNote: o.note, customerDeclinedAt: null, customerDeclineNote: null, customerApprovedTermsVersion: agreed },
         });
         if (set.count !== 1) throw new Refused('answered');
+        // Stage 5: the price the customer agreed to (the figures they were shown, as the invoice reads them).
+        await keepApprovedPrice(tx, estimateId, estimatePrice);
       } else {
         await tx.estimate.updateMany({ where: { id: estimateId, customerApprovedAt: null }, data: { customerDeclinedAt: now, customerDeclineNote: o.note } });
       }
