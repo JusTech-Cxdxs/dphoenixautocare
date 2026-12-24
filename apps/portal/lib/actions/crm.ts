@@ -531,7 +531,7 @@ export type UpdateCustomerInput = {
   taxId?: string;
 };
 
-/** Who may put an organisation on credit: Finance (records payments) or a Manager (approves closing jobs). */
+/** Who may put an organisation on credit: workshop.payment.record or workshop.close.approve (by default the MD, the Front Desk, the Manager and Accounts; Accounts has no crm.view, so no page shows it the form). */
 async function mayGrantCredit(): Promise<boolean> {
   return (await allows('workshop.payment.record')) || (await allows('workshop.close.approve'));
 }
@@ -547,8 +547,9 @@ export type CreditTermsInput = {
  * Credit terms for an organisation (company or fleet) customer: payment
  * terms in days and an optional credit limit. On credit, its Job Cards need
  * no deposit and can leave with a balance once invoiced, within the limit.
- * Finance or a Manager sets them, and whoever does is recorded as approving
- * them; every change is audited. 0 days switches credit off.
+ * Set with workshop.payment.record or workshop.close.approve (by default the
+ * MD, the Front Desk, the Manager and Accounts); whoever does is recorded as
+ * approving them; every change is audited. 0 days switches credit off.
  */
 export async function setCustomerCreditTerms(customerId: string, input: CreditTermsInput): Promise<void> {
   // A money decision: never taken during an assisted session.

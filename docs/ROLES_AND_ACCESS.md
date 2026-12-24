@@ -299,8 +299,11 @@ client company with its vehicles in one view.
   into the history. The balance stays owed on the invoice, due at once.
 - **Fleet credit.** A client company's payment days (one tap for 1, 2, 3, 7,
   12, 14, 30 or 31 days, or any number typed) and credit limit are set on its
-  fleet page by whoever records payments or approves closing jobs
-  (`workshop.payment.record` or `workshop.close.approve`). Its vehicle leaves
+  fleet page (or its customer page) by whoever records payments or approves
+  closing jobs (`workshop.payment.record` or `workshop.close.approve`). By
+  default that is the MD, the Front Desk (Administrator), the Manager and
+  Accounts. Accounts holds `workshop.payment.record` but not `crm.view`, so it
+  opens neither page and never sees the form. Its vehicle leaves
   on credit and the invoice shows the due date. Going over the credit limit
   at the close needs the MD.
 - **Owed and overdue** (`/workshop/owed`, a card on the Workshop hub) needs

@@ -131,7 +131,12 @@ export async function customerNoteFormAction(f: FormData) {
   done(path, `note_${op}`);
 }
 
-/** Credit terms for an organisation customer (Finance or a Manager). */
+/**
+ * Credit terms for an organisation customer. Allowed with workshop.payment.record or workshop.close.approve
+ * (setCustomerCreditTerms checks): by default the MD, the Front Desk (Administrator), the Manager and Accounts.
+ * The form is on the customer page and the fleet page, which need crm.view: Accounts holds
+ * workshop.payment.record but not crm.view, so it opens neither page and never sees the form.
+ */
 export async function customerCreditTermsFormAction(f: FormData): Promise<void> {
   const id = str(f, 'customerId');
   const days = str(f, 'paymentTermsDays');

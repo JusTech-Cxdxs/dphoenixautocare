@@ -467,8 +467,9 @@ test('each new page and action, by role: the MD has it; the Administrator, Manag
     // The rework decision is the MD's: nobody else gets the form (a job they cannot reach is refused outright).
     await open(page, R.url);
     await expect(page.getByTestId('rework-decide'), role).toHaveCount(0);
-    // Credit terms are set by whoever records payments or approves closing jobs (the Administrator, the Manager);
-    // Accounts has no fleet page; the technician and the receptionist get no form.
+    // Credit terms: workshop.payment.record or workshop.close.approve (the MD, the Administrator, the Manager and
+    // Accounts). Accounts holds payment.record but not crm.view, so the fleet page refuses it and it never sees the
+    // form; the technician and the receptionist hold neither permission.
     await open(page, `/fleet/${F.customerId}`);
     await expect(page.getByTestId('credit-terms-form'), role).toHaveCount(['front-desk-admin', 'workshop-manager'].includes(role) ? 1 : 0);
     if (['finance-officer', 'technician'].includes(role)) await expect(page.getByRole('heading', { name: REFUSED }), role).toBeVisible();
