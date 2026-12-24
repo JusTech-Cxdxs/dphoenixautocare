@@ -12,7 +12,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { SNAPSHOT_ORDER, customerEligibility } from '../lib/recycle-bin/rules';
 import { join } from 'node:path';
 import {
   DEFAULT_RELEASE_MIN_PAID_PERCENT, FREE_REWORK_VIA, REWORK_CHARGE_LABEL, ageBand, daysOverdue, mayBeReworkOf, releaseMinPercent, releasePayment, releasePaymentText,
@@ -519,7 +520,7 @@ test('credit terms: the server refuses all but the MD, during assist too; a limi
   assert.match(fn, /await refuseDuringAssist\('setCustomerCreditTerms'\);\s*await authorize\('finance\.credit_terms\.set'/);
   assert.doesNotMatch(fn, /workshop\.payment\.record|workshop\.close\.approve/);
   assert.match(fn, /if \(on && limit === null\) throw new CrmError\('Enter the credit limit: a company gets credit only up to a limit\.'\);/);
-  assert.match(fn, /await prisma\.\$transaction\(\[\s*prisma\.customerCompany\.update\([\s\S]*prisma\.creditTermsChange\.create\(\{ data: \{ customerId: c\.id, changedById: me\.id, changedByName: who, changedAt: now, kind, fromDays, toDays, fromLimit, toLimit \} \}\),\s*\]\);/);
+  assert.match(fn, /await prisma\.\$transaction\(async \(tx: Prisma\.TransactionClient\) => \{[\s\S]*FOR UPDATE[\s\S]*await tx\.customerCompany\.update\([\s\S]*await tx\.creditTermsChange\.create\(\{ data: \{ customerId: c\.id, changedById: me\.id, changedByName: who, changedAt: now, kind, fromDays, toDays, fromLimit, toLimit \} \}\);/);
   // The pages: the form and the history only for the MD; the terms as text for everyone who opens them.
   assert.match(read('lib/actions/crm.ts'), /async function mayGrantCredit\(\): Promise<boolean> \{\s*return allows\('finance\.credit_terms\.set'\);/);
   assert.match(read('lib/actions/fleet.ts'), /credit: await allows\('finance\.credit_terms\.set'\)/);
@@ -528,10 +529,57 @@ test('credit terms: the server refuses all but the MD, during assist too; a limi
   assert.match(fleet, /data-testid="fleet-terms-awaiting"/);
   assert.match(fleet, /<CreditTermsHistory rows=\{fleet\.creditHistory\} \/>/);
   assert.match(read('app/(app)/crm/customers/[id]/page.tsx'), /<CreditTermsHistory rows=\{a\.creditHistory\} \/>/);
-  // No other way in: editing a customer and the imports never write the terms.
-  const edit = body(read('lib/actions/crm.ts'), 'updateCustomer');
-  assert.doesNotMatch(edit, /paymentTermsDays|creditLimit|creditApproved/);
+});
+
+/** Every source file of the portal that runs on the server or in the browser (no tests, no build output). */
+function sourceFiles(dir = ROOT): string[] {
+  const out: string[] = [];
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (['node_modules', '.next', '.test-out', 'tests', 'e2e', 'test-results', 'public'].includes(e.name)) continue;
+    const p = join(dir, e.name);
+    if (e.isDirectory()) out.push(...sourceFiles(p));
+    else if (/\.(ts|tsx)$/.test(e.name)) out.push(p);
+  }
+  return out;
+}
+
+test('a company’s credit terms leave only through the MD’s save: every write to the company row, its delete, upsert, nested write or raw SQL is known', () => {
+  // Any way the customer_companies row (and with it the terms) is written or removed, in any form.
+  const WRITE = /customerCompany\??\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\s*\(|customerCompany\s*:\s*\{\s*(create|connectOrCreate|update|upsert|delete|disconnect|set)\b|customer_companies/g;
+  const found: string[] = [];
+  for (const file of sourceFiles()) {
+    const text = readFileSync(file, 'utf8');
+    for (const m of text.matchAll(WRITE)) found.push(`${file.slice(ROOT.length + 1)}: ${m[0].replace(/\s+/g, ' ')}`);
+  }
+  // Each one, and why it cannot take the terms away without the history.
+  const KNOWN: Record<string, string> = {
+    'lib/actions/crm.ts: customerCompany.update(': 'setCustomerCreditTerms itself, with its history row in the same transaction',
+    'lib/actions/crm.ts: customerCompany.upsert(': 'updateCustomer keeps the row (name and tax ID only; the terms are not in its data)',
+    'lib/actions/crm.ts: customerCompany.delete(': 'updateCustomer, refused while the row has any terms (checked below)',
+    'lib/actions/crm.ts: customer_companies': 'the row locks (FOR UPDATE) in updateCustomer and setCustomerCreditTerms',
+    'lib/actions/data-exchange.ts: customerCompany.createMany(': 'new customers only, with a name and tax ID (never terms)',
+    'lib/workshop/demo/load.ts: customerCompany.update(': 'the demo workshop loader (sample data, not a person’s edit)',
+    'lib/workshop/demo/load.ts: customerCompany.create(': 'the demo workshop loader (sample data, not a person’s edit)',
+    'lib/demo/people-load.ts: customerCompany: { create': 'demo customers created with a company name only',
+    'lib/workshop/demo/load.ts: customerCompany: { create': 'the demo workshop loader (sample data, not a person’s edit)',
+  };
+  const unknown = [...new Set(found)].filter((f) => !(f in KNOWN));
+  assert.deepEqual(unknown, [], 'a new way to write or remove the company row: make sure it keeps the terms, then list it here');
   assert.doesNotMatch(read('lib/actions/data-exchange.ts'), /paymentTermsDays|creditLimit|creditApproved/);
+  // updateCustomer: no edit removes a company with credit terms or makes it an individual, checked on the locked row.
+  const edit = body(read('lib/actions/crm.ts'), 'updateCustomer');
+  assert.match(edit, /tx\.customerCompany\.upsert\(\{ where: \{ customerId: before\.id \}, create: \{ customerId: before\.id, companyName, taxId \}, update: \{ companyName, taxId \} \}\)/, 'the edit writes the name and tax ID only, never the terms');
+  assert.doesNotMatch(edit, /creditApproved/);
+  const guard = edit.indexOf('if (!companyName && company) {');
+  assert.ok(guard > 0 && guard < edit.indexOf('tx.customerCompany.delete('), 'the guard comes before the delete, in the same transaction');
+  assert.match(edit, /SELECT "paymentTermsDays", "creditLimit" FROM "customer_companies" WHERE "customerId" = \$\{before\.id\} FOR UPDATE`;\s*if \(held && keepsCreditTerms\(held\)\) throw new CrmError\(KEEPS_CREDIT_TERMS\);/);
+  assert.match(body(read('lib/actions/crm.ts'), 'setCustomerCreditTerms'), /SELECT "id" FROM "customer_companies" WHERE "customerId" = \$\{c\.id\} FOR UPDATE/);
+  // The Recycle bin: a company with terms is never binned; the history goes into the bin with the customer and comes back.
+  assert.deepEqual(customerEligibility({ jobCards: 0, vehicleServices: 0, warranties: 0, warrantyClaims: 0, gateExits: 0, roadTests: 0, signedIn: false, creditTerms: true }).eligible, false);
+  const bin = read('lib/recycle-bin/server.ts');
+  assert.match(bin, /NOT: \{ customerCompany: \{ is: \{ OR: \[\{ paymentTermsDays: \{ not: null \} \}, \{ creditLimit: \{ not: null \} \}\] \} \} \}/);
+  assert.equal((bin.match(/'creditTermsChange'\)/g) ?? []).length, 2, 'both snapshots keep the history');
+  assert.ok(SNAPSHOT_ORDER.Customer.includes('creditTermsChange'));
 });
 
 test('no terms, or days with no limit (rows from before), means no credit: pay in full before release', () => {

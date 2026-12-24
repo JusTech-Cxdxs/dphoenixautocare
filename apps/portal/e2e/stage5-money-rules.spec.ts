@@ -567,3 +567,79 @@ test('the MD’s credit-terms save, replayed by every other role, is refused on 
   expect((await db().customerCompany.findUniqueOrThrow({ where: { customerId: F.customerId } })).paymentTermsDays).toBe(31);
   expect(await history()).toBe(before.history + 1);
 });
+
+test('an edit never takes a company’s credit terms away: clearing its company name or making it an individual is refused, on screen and replayed; once the MD removes the terms, the edit works', async ({ page }) => {
+  test.setTimeout(420_000);
+  test.skip(!F.customerId, 'needs the fleet above');
+  const MESSAGE = 'This company has credit terms, so it stays a company';
+  const EDIT: { action: string; contentType: string; body: Buffer } = { action: '', contentType: '', body: Buffer.alloc(0) };
+  const history = () => db().creditTermsChange.count({ where: { customerId: F.customerId } });
+  const h0 = await history();
+  // Nothing half-saved: the company row, its terms, the customer's type and name, and the history all as they were.
+  const unchanged = async (label: string) => {
+    const t = await db().customerCompany.findUnique({ where: { customerId: F.customerId }, select: { companyName: true, paymentTermsDays: true, creditLimit: true } });
+    expect(t?.companyName, `${label}: the company record stays`).toBe(FLEET.name);
+    expect(t?.paymentTermsDays, `${label}: the days stay`).toBe(31);
+    expect(Number(t?.creditLimit), `${label}: the limit stays`).toBe(500000);
+    const c = await db().customer.findUniqueOrThrow({ where: { id: F.customerId }, select: { customerType: true, fullName: true } });
+    expect(c.customerType, `${label}: still a company`).toBe('ORGANIZATION');
+    expect(c.fullName, `${label}: the name is not half-saved`).toBe(FLEET.name);
+    expect(await history(), `${label}: no history row`).toBe(h0);
+  };
+  const editForm = () => page.locator('form', { has: page.locator('#ed-type') });
+  const save = async () => {
+    const press = page.waitForRequest((r) => r.method() === 'POST' && Boolean(r.headers()['next-action']), { timeout: 60_000 });
+    await editForm().getByRole('button', { name: 'Save changes' }).click();
+    return press;
+  };
+  for (const role of ['front-desk-admin', 'workshop-manager', 'receptionist']) {
+    await as(page, role === 'front-desk-admin' ? SOLO_DESK : role);
+    // Clearing "Company name (if different)".
+    await open(page, `/crm/customers/${F.customerId}?edit=1`);
+    await editForm().locator('#ed-company').fill('');
+    const req = await save();
+    if (!EDIT.action) Object.assign(EDIT, { action: req.headers()['next-action']!, contentType: req.headers()['content-type']!, body: req.postDataBuffer()! });
+    await expect(page.getByRole('alert').filter({ hasText: MESSAGE }), role).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: MESSAGE }), role).toContainText('The MD removes the credit terms first');
+    await unchanged(`${role}, name cleared`);
+    // Changing the type to Individual.
+    await open(page, `/crm/customers/${F.customerId}?edit=1`);
+    await editForm().locator('#ed-type').selectOption('INDIVIDUAL');
+    await save();
+    await expect(page.getByRole('alert').filter({ hasText: MESSAGE }), role).toBeVisible();
+    await unchanged(`${role}, made an individual`);
+  }
+  // The same request, replayed by each of them: refused the same way.
+  for (const role of ['front-desk-admin', 'workshop-manager', 'receptionist']) {
+    await as(page, role === 'front-desk-admin' ? SOLO_DESK : role);
+    const res = await page.request.post(`/crm/customers/${F.customerId}`, {
+      headers: { 'next-action': EDIT.action, 'content-type': EDIT.contentType, accept: 'text/x-component' },
+      data: EDIT.body, maxRedirects: 0, timeout: 60_000,
+    });
+    expect(res.status(), role).toBeLessThan(500);
+    expect(await res.text(), `${role}: the plain reason`).toContain('The MD removes the credit terms first');
+    await unchanged(`${role}, replayed`);
+  }
+  // The MD removes the terms: one REMOVED row, both fields before and after.
+  await as(page, SOLO_OWNER);
+  await open(page, `/fleet/${F.customerId}`);
+  await page.getByText('Change payment days or credit limit').click();
+  await page.getByTestId('terms-days').fill('0');
+  await page.getByTestId('terms-limit').fill('');
+  await page.getByTestId('credit-terms-form').getByRole('button', { name: 'Save credit terms' }).click();
+  await waitOutcome(page, /status=credit_removed/);
+  await expect(page.getByTestId('fleet-terms-days')).toHaveText('Not on credit');
+  expect(await history()).toBe(h0 + 1);
+  const removed = await db().creditTermsChange.findFirstOrThrow({ where: { customerId: F.customerId }, orderBy: { changedAt: 'desc' } });
+  expect([removed.kind, removed.fromDays, removed.toDays, Number(removed.fromLimit), removed.toLimit]).toEqual(['REMOVED', 31, null, 500000, null]);
+  // Now the edit works as it always did.
+  await as(page, SOLO_DESK);
+  await open(page, `/crm/customers/${F.customerId}?edit=1`);
+  await editForm().locator('#ed-company').fill('');
+  await save();
+  await page.waitForURL(/status=saved/);
+  expect(await db().customerCompany.findUnique({ where: { customerId: F.customerId } })).toBeNull();
+  expect(await history(), 'the history stays').toBe(h0 + 1);
+  // Put the company record back for the next run.
+  await db().customerCompany.create({ data: { customerId: F.customerId, companyName: FLEET.name } });
+});

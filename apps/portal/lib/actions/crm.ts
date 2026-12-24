@@ -572,26 +572,30 @@ export async function setCustomerCreditTerms(customerId: string, input: CreditTe
   const limit = input.creditLimit === null ? null : Math.round(Number(input.creditLimit) * 100) / 100;
   if (limit !== null && (!Number.isFinite(limit) || limit < 0 || limit > 999_999_999_999)) throw new CrmError('Enter the credit limit in naira.');
   if (on && limit === null) throw new CrmError('Enter the credit limit: a company gets credit only up to a limit.');
-  const before = await prisma.customerCompany.findUnique({ where: { customerId: c.id }, select: { id: true, paymentTermsDays: true, creditLimit: true } });
-  if (!before) throw new CrmError('Add the company name first (Edit details), then set its credit terms.');
-  const fromDays = before.paymentTermsDays ?? null;
-  const fromLimit = before.creditLimit === null ? null : Number(before.creditLimit);
+  const who = (await prisma.user.findUnique({ where: { id: me.id }, select: { fullName: true } }))?.fullName ?? 'The MD';
   const toDays = on ? days : null;
   const toLimit = on ? limit : null;
-  if (fromDays === toDays && fromLimit === toLimit) return;
-  const kind = !on ? 'REMOVED' : fromDays ? 'CHANGED' : 'SET';
-  const who = (await prisma.user.findUnique({ where: { id: me.id }, select: { fullName: true } }))?.fullName ?? 'The MD';
-  const now = new Date();
-  // The change and its history row together: neither exists without the other.
-  await prisma.$transaction([
-    prisma.customerCompany.update({
-      where: { id: before.id },
+  // The change and its history row together, on the company row locked (updateCustomer takes the same lock): the
+  // values before are read under the lock, so no edit can slip between them and the change.
+  const saved = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const [row] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "customer_companies" WHERE "customerId" = ${c.id} FOR UPDATE`;
+    if (!row) throw new CrmError('Add the company name first (Edit details), then set its credit terms.');
+    const before = await tx.customerCompany.findUniqueOrThrow({ where: { id: row.id }, select: { paymentTermsDays: true, creditLimit: true } });
+    const fromDays = before.paymentTermsDays ?? null;
+    const fromLimit = before.creditLimit === null ? null : Number(before.creditLimit);
+    if (fromDays === toDays && fromLimit === toLimit) return null;
+    const kind = !on ? 'REMOVED' : fromDays ? 'CHANGED' : 'SET';
+    const now = new Date();
+    await tx.customerCompany.update({
+      where: { id: row.id },
       data: { paymentTermsDays: toDays, creditLimit: toLimit, creditApprovedById: on ? me.id : null, creditApprovedAt: on ? now : null },
-    }),
-    prisma.creditTermsChange.create({ data: { customerId: c.id, changedById: me.id, changedByName: who, changedAt: now, kind, fromDays, toDays, fromLimit, toLimit } }),
-  ]);
+    });
+    await tx.creditTermsChange.create({ data: { customerId: c.id, changedById: me.id, changedByName: who, changedAt: now, kind, fromDays, toDays, fromLimit, toLimit } });
+    return { fromDays, fromLimit };
+  });
+  if (!saved) return;
   await audit(me.id, c, on ? 'credit_terms_set' : 'credit_terms_removed', {
-    changes: { paymentTermsDays: { from: fromDays, to: toDays }, creditLimit: { from: fromLimit, to: toLimit } },
+    changes: { paymentTermsDays: { from: saved.fromDays, to: toDays }, creditLimit: { from: saved.fromLimit, to: toLimit } },
   });
 }
 
@@ -605,6 +609,12 @@ export async function creditTermsHistory(customerId: string, take = 20): Promise
   const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
   return rows.map((r) => ({ id: r.id, kind: r.kind, by: r.changedByName, at: r.changedAt, fromDays: r.fromDays, toDays: r.toDays, fromLimit: n(r.fromLimit), toLimit: n(r.toLimit) }));
 }
+
+/** Any credit terms at all (days or a limit, even one left from before the MD-only rule). */
+function keepsCreditTerms(t: { paymentTermsDays: number | null; creditLimit: unknown }): boolean {
+  return t.paymentTermsDays !== null || (t.creditLimit !== null && t.creditLimit !== undefined);
+}
+const KEEPS_CREDIT_TERMS = 'This company has credit terms, so it stays a company with its company name. The MD removes the credit terms first (on its fleet or customer page); then it can be changed.';
 
 /** Edit a customer's details. Email stays unique across the platform; the
  * sign-in account is keyed by the customer id, so changing the email needs
@@ -646,6 +656,13 @@ export async function updateCustomer(input: UpdateCustomerInput): Promise<{ chan
   if (Object.keys(changes).length === 0) return { changed: 0 };
 
   await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    // Credit terms go only through the MD's setCustomerCreditTerms (so every removal is in the history): while the
+    // company has any, no edit removes its company record or makes it an individual. Checked on the row, locked
+    // (setCustomerCreditTerms takes the same lock), so this edit and the MD's save never cross.
+    if (!companyName && company) {
+      const [held] = await tx.$queryRaw<{ paymentTermsDays: number | null; creditLimit: unknown }[]>`SELECT "paymentTermsDays", "creditLimit" FROM "customer_companies" WHERE "customerId" = ${before.id} FOR UPDATE`;
+      if (held && keepsCreditTerms(held)) throw new CrmError(KEEPS_CREDIT_TERMS);
+    }
     // A change to the WhatsApp agreement is stamped with who recorded it and when (the change itself is audited below).
     await tx.customer.update({ where: { id: before.id }, data: { ...next, ...('whatsappOptIn' in changes ? { whatsappOptInAt: new Date(), whatsappOptInById: me.id } : {}) } });
     if (companyName) await tx.customerCompany.upsert({ where: { customerId: before.id }, create: { customerId: before.id, companyName, taxId }, update: { companyName, taxId } });
