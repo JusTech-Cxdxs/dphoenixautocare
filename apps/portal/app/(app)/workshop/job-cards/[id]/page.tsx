@@ -572,7 +572,7 @@ export default async function JobCardDetailPage({
   // The check-in page and its print are the front desk's (and the Manager's): the card is offered only to someone they open for.
   // Stage 3 (in the same round): the examination's findings, the repairs and old parts, QC and the MD's release.
   // Stage 5 (in the same round): rework (comeback) links and the MD's free-or-charged decision.
-  const [mayCreateHere, mayRemoveAnyPhoto, photoData, examination, repairData, qcView, mayReleaseHere, reworkView] = await Promise.all([
+  const [mayCreateHere, mayRemoveAnyPhoto, photoData, examination, repairData, qcView, mayReleaseHere, reworkView, mayGoOverCreditLimit] = await Promise.all([
     allows('workshop.job_card.create'),
     allows('workshop.close.approve'),
     listJobCardPhotos(id).catch(() => ({ photos: [], canAdd: false, storageReady: false })),
@@ -581,6 +581,8 @@ export default async function JobCardDetailPage({
     getQualityCheck(id).catch(() => null),
     allows('workshop.vehicle.release', { branchId: jobCard.branchId }),
     getReworkView(id).catch(() => null),
+    // Over a company's credit limit: the MD's own decision (finance.credit_terms.set, owner only).
+    allows('finance.credit_terms.set'),
   ]);
   const mayOpenCheckIn = mayCreateHere || mayRemoveAnyPhoto;
   const checkIn = mayOpenCheckIn ? await checkInStatus(id).catch(() => null) : null;
@@ -2013,7 +2015,7 @@ export default async function JobCardDetailPage({
                   : isPaidInFull
                   ? 'Next: request the close below — a Manager approves it, then the vehicle can be checked out.'
                   : credit?.onCredit
-                    ? `On credit: ${formatNaira(outstanding)} goes on the invoice${credit.paymentTermsDays ? ` (due in ${credit.paymentTermsDays} days)` : ''}. Request the close below.${credit.withinLimit ? '' : ' It takes the organisation over its credit limit, so only a Manager can close it.'}`
+                    ? `On credit: ${formatNaira(outstanding)} goes on the invoice${credit.paymentTermsDays ? ` (due in ${credit.paymentTermsDays} days)` : ''}. Request the close below.${credit.withinLimit ? '' : ' It takes the organisation over its credit limit: only the MD can let it go over, at the release.'}`
                     : `Next: collect the balance (${formatNaira(outstanding)}), then request the close.`}
               </p>
             ) : null}
@@ -2057,7 +2059,7 @@ export default async function JobCardDetailPage({
                   ) : !isCancelled && !isPaidInFull && !mayLeaveOnCredit ? (
                     <p className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/40 bg-[var(--ejo-warning)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]">
                       {credit?.onCredit
-                        ? `${formatNaira(outstanding)} outstanding takes the organisation to ${formatNaira(credit.owedIncludingThis)} unpaid, over its credit limit of ${formatNaira(credit.limit ?? 0)}. Record a payment first, or a Manager can close it over the limit.`
+                        ? `${formatNaira(outstanding)} outstanding takes the organisation to ${formatNaira(credit.owedIncludingThis)} unpaid, over its credit limit of ${formatNaira(credit.limit ?? 0)}. Record a payment first; only the MD can let it go over the limit, at the release.`
                         : `Payment must be completed in full before check-out — ${formatNaira(outstanding)} outstanding.`}
                     </p>
                   ) : (
@@ -2247,13 +2249,13 @@ export default async function JobCardDetailPage({
                     <div className={`rounded-[var(--ejo-radius-md)] border px-3 py-2 text-xs text-[var(--ejo-text)] ${credit.withinLimit ? 'border-[var(--ejo-info)]/40 bg-[var(--ejo-info)]/10' : 'border-[var(--ejo-warning)]/40 bg-[var(--ejo-warning)]/10'}`} data-testid="close-on-credit">
                       <p>On credit: {formatNaira(outstanding)} stays on the invoice. {credit.companyName ?? 'The organisation'} would owe {formatNaira(credit.owedIncludingThis)}{credit.limit !== null ? ` against a credit limit of ${formatNaira(credit.limit)}` : ''}.</p>
                       {!credit.withinLimit ? (
-                        mayReleaseHere ? (
+                        mayGoOverCreditLimit ? (
                           <label className="mt-2 flex items-center gap-2 font-medium">
                             <input type="checkbox" name="overCreditLimit" required />
-                            Close over the credit limit
+                            Close over the credit limit (the release asks you again, and records it)
                           </label>
                         ) : (
-                          <p className="mt-2 font-medium">Over the credit limit: only the MD can close it.</p>
+                          <p className="mt-2 font-medium">Over the credit limit: only the MD can let it go over, at the release.</p>
                         )
                       ) : null}
                     </div>

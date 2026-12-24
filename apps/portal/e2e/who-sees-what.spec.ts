@@ -86,6 +86,15 @@ test('the business rules agree with the catalogue', () => {
   expect(wrong, wrong.join('\n')).toEqual([]);
 });
 
+// The owner's decision (Stage 5): a company's credit terms are the MD's alone, whatever else is granted.
+test('only the MD sets a company’s credit terms: no other role, not even with the permission granted', () => {
+  const everyGrant = person('Administrator with every grant', MATRIX_ADMIN, ['analytics', 'settings', 'it', 'finance.credit_terms.set']);
+  const others = [...ACCOUNTS.filter((a) => a !== MD), everyGrant, person('Manager', who('workshop-manager'), ['finance.credit_terms.set'])];
+  expect(decide(principal(MD), 'finance.credit_terms.set').allowed).toBe(true);
+  const wrong = others.filter((a) => decide(principal(a), 'finance.credit_terms.set').allowed).map((a) => a.label);
+  expect(wrong, wrong.join('\n')).toEqual([]);
+});
+
 const accounts = [MATRIX_MD.email, MATRIX_ADMIN.email];
 test.beforeAll(async () => {
   await db().user.updateMany({ where: { email: { in: accounts } }, data: { isActive: true, accessGrants: [] } });

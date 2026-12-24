@@ -1399,7 +1399,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
   // No checkout while money is owed. Cancelled Job Cards are exempt: nothing
   // is being paid for, the vehicle is only waiting to be collected. An
   // organisation on credit may leave with a balance once invoiced, within
-  // its credit limit (a Job Card a Manager has closed has had that decision).
+  // its credit limit, or over it only when the MD ticked it at release.
   if (
     status === JobCardStatus.CHECKED_OUT
     && jobCard.status !== JobCardStatus.CANCELLED
@@ -1409,7 +1409,8 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
     const totalPaid = jobCard.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
     if (!paidInFull(totalPaid, totalEstimate)) {
       await leaveOnCredit(id, balanceDue(totalEstimate, totalPaid), user.id, {
-        checkLimit: jobCard.status !== JobCardStatus.CLOSED,
+        // Always checked (Stage 5): over the limit only after the MD's own tick at release (CREDIT_OVER_LIMIT), never because a Manager closed it.
+        checkLimit: true,
         refusal: 'The balance must be paid in full before the vehicle is released. Record the payment under Payments first.',
       });
     }
@@ -4183,11 +4184,12 @@ async function leaveOnCredit(jobCardId: string, balance: number, userId: string,
   // Stage 5: the MD has already released the vehicle with this balance (an
   // individual with the set share paid, or the MD's override with a reason).
   const release = await prisma.jobCardRelease.findUnique({ where: { jobCardId }, select: { paymentRule: true } });
-  const releasedOwing = release?.paymentRule === 'MIN_PAID' || release?.paymentRule === 'MD_OVERRIDE';
+  // CREDIT_OVER_LIMIT: the MD ticked it over the credit limit at release.
+  const releasedOwing = release?.paymentRule === 'MIN_PAID' || release?.paymentRule === 'MD_OVERRIDE' || release?.paymentRule === 'CREDIT_OVER_LIMIT';
   if (!standing.onCredit && !releasedOwing) throw new WorkshopActionError(o.refusal);
   if (o.checkLimit && !standing.withinLimit && !releasedOwing) {
     const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    throw new WorkshopActionError(`This would take ${standing.companyName ?? 'the organisation'} to ${naira(standing.owedIncludingThis)} unpaid, over its credit limit of ${naira(standing.limit ?? 0)}. Record a payment first, or a Manager can close it over the limit.`);
+    throw new WorkshopActionError(`This would take ${standing.companyName ?? 'the organisation'} to ${naira(standing.owedIncludingThis)} unpaid, over its credit limit of ${naira(standing.limit ?? 0)}. Record a payment first; only the MD can let it go over the limit, at the release.`);
   }
   const issued = await ensureInvoice(jobCardId, userId);
   if (!issued) throw new WorkshopActionError('The invoice could not be issued for this Job Card, so it cannot leave on credit — check that its estimate is approved and the work is finished.');
@@ -4564,7 +4566,7 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
   // Same full-payment rule as checkout, checked now so a request that could
   // never be approved isn't sent to a Manager. An organisation on credit:
   // its invoice is issued now, and the Manager deciding sees whether it fits
-  // the credit limit (only a Manager can close over it).
+  // the credit limit (over it, only the MD decides, at the release).
   // Stage 4: approved credit notes lower what is owed.
   const totalEstimate = Math.max(0, Math.round((jobCardTotals(jobCard.estimate, billingOf(jobCard)).total - (await creditedOnJobCard(jobCardId))) * 100) / 100);
   const totalPaid = jobCard.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
@@ -4678,9 +4680,9 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
     throw new WorkshopActionError('You asked for this — another Manager decides it.');
   }
   // Money is checked again at the decision: paid in full, or an organisation
-  // on credit (invoiced). Over its credit limit only the MD's explicit tick
-  // closes it (whoever may release the vehicle), and that is recorded.
-  if (overCreditLimit && !(await allows('workshop.vehicle.release', { branchId: request.jobCard.branchId }))) {
+  // on credit (invoiced) within its limit. Over the limit only the MD's own
+  // tick (finance.credit_terms.set, at the release), and that is recorded.
+  if (overCreditLimit && !(await allows('finance.credit_terms.set'))) {
     throw new WorkshopActionError('Only the MD can let a job go over the credit limit.');
   }
   const money = await prisma.jobCard.findUnique({ where: { id: request.jobCardId }, select: { estimate: { select: ESTIMATE_TOTALS_SELECT }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true } } } });

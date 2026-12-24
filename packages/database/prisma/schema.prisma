@@ -840,6 +840,8 @@ model Customer {
   warrantyClaims WarrantyClaim[]
   notes           CustomerNote[]
   notificationReads CustomerNotificationRead[]
+  /// Stage 5: every change to the company's credit terms (the MD's), oldest first.
+  creditTermsChanges CreditTermsChange[]
 }
 
 // Optional company details when the customer is a business (fleet account).
@@ -850,10 +852,11 @@ model CustomerCompany {
 
   companyName String
   taxId       String?
-  // Credit terms (Customers → the organisation's page), set by Finance or the
-  // Manager: on credit = paymentTermsDays > 0 and approved. Its Job Cards
-  // need no deposit and can leave with a balance once invoiced, while its
-  // unpaid invoices stay within creditLimit (no limit when blank).
+  // Credit terms (the organisation's customer and fleet pages), set by the MD
+  // alone (Stage 5): on credit = paymentTermsDays > 0, a credit limit, and
+  // approved. Its Job Cards need no deposit and can leave with a balance once
+  // invoiced, while its unpaid invoices stay within creditLimit. Days with no
+  // limit (rows from before) give no credit until the MD enters a limit.
   creditLimit        Decimal?  @db.Decimal(14, 2)
   paymentTermsDays   Int?
   creditApprovedById String?
@@ -861,6 +864,27 @@ model CustomerCompany {
   creditApprovedBy   User?     @relation("CustomerCreditApprovedBy", fields: [creditApprovedById], references: [id])
 
   @@map("customer_companies")
+}
+
+/// Stage 5: one change to a company's credit terms, written in the same
+/// transaction as the change itself: who, when, and both fields before and
+/// after (null = not set). Set, changed or removed by the MD alone.
+model CreditTermsChange {
+  id            String   @id @default(cuid())
+  customerId    String
+  customer      Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  changedById   String
+  changedByName String
+  changedAt     DateTime @default(now())
+  /// SET (first terms), CHANGED or REMOVED.
+  kind          String
+  fromDays      Int?
+  toDays        Int?
+  fromLimit     Decimal? @db.Decimal(14, 2)
+  toLimit       Decimal? @db.Decimal(14, 2)
+
+  @@index([customerId, changedAt])
+  @@map("credit_terms_changes")
 }
 
 model CustomerVehicle {
@@ -6013,7 +6037,8 @@ model JobCardRelease {
   feedbackAt         DateTime?
   /// Stage 5: how the payment rule was met at release: FULL, CREDIT (an
   /// organisation on credit), MIN_PAID (an individual paid the set share)
-  /// or MD_OVERRIDE (the MD released with less, with the reason).
+  /// MD_OVERRIDE (the MD released with less, with the reason) or
+  /// CREDIT_OVER_LIMIT (the MD's own tick to go over the credit limit).
   paymentRule        String?
   paidAtRelease      Decimal?  @db.Decimal(14, 2)
   owedAtRelease      Decimal?  @db.Decimal(14, 2)

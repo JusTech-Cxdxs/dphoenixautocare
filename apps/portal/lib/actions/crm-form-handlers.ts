@@ -132,10 +132,9 @@ export async function customerNoteFormAction(f: FormData) {
 }
 
 /**
- * Credit terms for an organisation customer. Allowed with workshop.payment.record or workshop.close.approve
- * (setCustomerCreditTerms checks): by default the MD, the Front Desk (Administrator), the Manager and Accounts.
- * The form is on the customer page and the fleet page, which need crm.view: Accounts holds
- * workshop.payment.record but not crm.view, so it opens neither page and never sees the form.
+ * Credit terms for an organisation customer: the MD alone (finance.credit_terms.set, an owner-only permission
+ * no other role can be given; setCustomerCreditTerms refuses everyone else, Accounts, the Administrator and the
+ * Manager included). The form is on the customer page and the fleet page, shown to the MD only.
  */
 export async function customerCreditTermsFormAction(f: FormData): Promise<void> {
   const id = str(f, 'customerId');

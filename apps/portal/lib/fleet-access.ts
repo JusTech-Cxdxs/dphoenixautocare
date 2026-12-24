@@ -2,6 +2,7 @@ import { canRevealPrivate, withoutPrivateCustomers } from '@/lib/private-custome
 import { prisma } from '@ejo/database';
 import { loadFleetData, type FleetData } from '@/lib/fleet-server';
 import { fleetContactOf, fleetTotals, fleetVehicleRows, type FleetContact, type FleetTotals, type FleetVehicleRow } from '@/lib/fleet';
+import { awaitingCreditLimit, isOnCredit } from '@/lib/credit-core';
 
 /**
  * The fleets a person may open, and one fleet opened. A fleet is a client
@@ -18,7 +19,7 @@ export type Reach = { branchId?: string | { in: string[] } };
 
 const COMPANY_SELECT = {
   id: true, fullName: true, email: true, phone: true, altPhone: true, organisationId: true, isActive: true, isPrivate: true, privateNumber: true,
-  customerCompany: { select: { companyName: true, paymentTermsDays: true, creditLimit: true } },
+  customerCompany: { select: { companyName: true, paymentTermsDays: true, creditLimit: true, creditApprovedAt: true } },
   contacts: { orderBy: { createdAt: 'asc' as const }, select: { id: true, title: true, name: true, email: true, phone: true, role: true } },
 } as const;
 
@@ -70,7 +71,7 @@ export async function listFleetNames(fence: Fence): Promise<{ id: string; name: 
     .sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name));
 }
 
-export type FleetOpened = FleetSummary & { data: FleetData; organisationId: string; company: { email: string | null; phone: string | null; altPhone: string | null; paymentTermsDays: number | null; creditLimit: number | null }; contacts: Company['contacts'] };
+export type FleetOpened = FleetSummary & { data: FleetData; organisationId: string; company: { email: string | null; phone: string | null; altPhone: string | null; paymentTermsDays: number | null; creditLimit: number | null; onCredit: boolean; awaitingLimit: boolean }; contacts: Company['contacts'] };
 
 /** One fleet, or null when it is not a client company the person can see. */
 export async function openFleet(customerId: string, fence: Fence, reach: Reach, now: Date = new Date()): Promise<FleetOpened | null> {
@@ -80,6 +81,6 @@ export async function openFleet(customerId: string, fence: Fence, reach: Reach, 
   const data = (await loadFleetData([c.id], c.organisationId, reach)).get(c.id)!;
   return {
     ...summarise(c, data, now), data, organisationId: c.organisationId, contacts: c.contacts,
-    company: { email: c.email, phone: c.phone, altPhone: c.altPhone, paymentTermsDays: c.customerCompany?.paymentTermsDays ?? null, creditLimit: c.customerCompany?.creditLimit == null ? null : Number(c.customerCompany.creditLimit) },
+    company: { email: c.email, phone: c.phone, altPhone: c.altPhone, paymentTermsDays: c.customerCompany?.paymentTermsDays ?? null, creditLimit: c.customerCompany?.creditLimit == null ? null : Number(c.customerCompany.creditLimit), onCredit: isOnCredit('ORGANIZATION', c.customerCompany), awaitingLimit: awaitingCreditLimit('ORGANIZATION', c.customerCompany) },
   };
 }

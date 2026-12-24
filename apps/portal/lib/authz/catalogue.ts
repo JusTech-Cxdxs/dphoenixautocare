@@ -82,6 +82,8 @@ export const PERMISSIONS = {
   'finance.credit_note.approve': { module: 'Finance', label: 'Approve a credit note that corrects an issued invoice (the MD; another role only if switched on here)' },
   'finance.receivables.view': { module: 'Finance', label: 'See what customers owe and what is overdue, and send payment reminders (the MD; another role only if switched on here)' },
   'workshop.rework.decide': { module: 'Workshop', label: 'Decide whether a rework (comeback) is free or charged (the MD; another role only if switched on here)' },
+  // Stage 5 (the owner's decision): a company's credit terms are the MD's alone (OWNER_ONLY_KEYS: no other role, no grant).
+  'finance.credit_terms.set': { module: 'Finance', label: 'Set, change or remove a company’s payment days and credit limit, and let a release go over the credit limit (the MD alone; never given to another role)' },
   // Customers (CRM)
   'crm.view': { module: 'Customers', label: 'See customers, their 360 pages, spend and history' },
   'crm.manage': { module: 'Customers', label: 'Edit customers, their contacts, addresses, notes, tags and portal access' },
@@ -128,6 +130,14 @@ export type PermissionKey = keyof typeof PERMISSIONS;
  * (scopeFor refuses them to everyone but the platform account).
  */
 export const PLATFORM_ONLY_KEYS: readonly PermissionKey[] = ['platform.owner.appoint'];
+/**
+ * The MD's alone (role `owner`): never held through any other role, an added role permission or an access grant,
+ * and never grantable on the Roles page. Stage 5: a company's credit terms decide who drives away owing money.
+ */
+export const OWNER_ONLY_KEYS: readonly PermissionKey[] = ['finance.credit_terms.set'];
+export function isOwnerOnlyKey(key: string): boolean {
+  return (OWNER_ONLY_KEYS as readonly string[]).includes(key);
+}
 export function isPlatformOnlyKey(key: string): boolean {
   return (PLATFORM_ONLY_KEYS as readonly string[]).includes(key);
 }
@@ -343,7 +353,7 @@ const EVERYTHING: Partial<Record<PermissionKey, Scope>> = Object.fromEntries((Ob
 /** Owner / MD: everything. */
 ROLE_GRANTS.owner = { ...EVERYTHING };
 /** Front Desk (Admin): everything except reviewing integrity alerts about staff and finding private customers in search and lists, which are the owner's. */
-ROLE_GRANTS['front-desk-admin'] = Object.fromEntries(Object.entries(EVERYTHING).filter(([k]) => k !== 'integrity.review' && k !== 'customer.private.find'));
+ROLE_GRANTS['front-desk-admin'] = Object.fromEntries(Object.entries(EVERYTHING).filter(([k]) => k !== 'integrity.review' && k !== 'customer.private.find' && !isOwnerOnlyKey(k)));
 
 /** The roles this edition runs on; every other role is switched off until an organisation switches it on (Roles). */
 export const CORE_ROLES: readonly string[] = ['owner', 'front-desk-admin'];
@@ -424,6 +434,8 @@ export const MD_ONLY_KEYS: readonly PermissionKey[] = [
   'workshop.estimate.revision_approve', 'finance.credit_note.approve',
   // Stage 5: the Owed and overdue list and the rework decision are the MD's.
   'finance.receivables.view', 'workshop.rework.decide',
+  // The owner's decision: credit terms (and going over the limit at release) are the MD's alone.
+  'finance.credit_terms.set',
   'dataexchange.import.run', 'dataexchange.import.approve', 'dataexchange.export.run', 'dataexchange.export.sensitive',
 ];
 
@@ -480,6 +492,8 @@ export function scopeFor(p: Principal, key: PermissionKey): Scope | null {
   // The platform account's own steps: nobody in an organisation, whatever their roles or grants.
   if (isPlatformOnlyKey(key)) return null;
   if (p.withheld?.includes(key)) return null;
+  // The MD's own decisions: through the owner role only, whatever else the person holds.
+  if (isOwnerOnlyKey(key)) return p.roleSlugs.includes('owner') ? (ROLE_GRANTS.owner?.[key] ?? null) : null;
   let best: Scope | null = BASELINE[key] ?? null;
   const consider = (s?: Scope) => { if (s && (!best || RANK[s] > RANK[best])) best = s; };
   for (const slug of p.roleSlugs) consider(ROLE_GRANTS[slug]?.[key]);
@@ -607,7 +621,7 @@ export const ROLE_DESCRIPTIONS: Record<string, string> = {
 /** Permissions that DECIDE something (approve, authorise, release, pay) —
  * listed separately on the Roles page and used for the Approvals menu. */
 export const APPROVAL_PERMISSIONS: PermissionKey[] = [
-  'workshop.job.supervise', 'workshop.estimate.approve', 'workshop.estimate.final_approve', 'workshop.close.approve', 'workshop.vehicle.release', 'workshop.estimate.revision_approve', 'finance.credit_note.approve', 'workshop.rework.decide', 'store.prs.approve_hod',
+  'workshop.job.supervise', 'workshop.estimate.approve', 'workshop.estimate.final_approve', 'workshop.close.approve', 'workshop.vehicle.release', 'workshop.estimate.revision_approve', 'finance.credit_note.approve', 'workshop.rework.decide', 'finance.credit_terms.set', 'store.prs.approve_hod',
   'store.prs.release', 'procurement.epr.review', 'procurement.epr.approve', 'procurement.epr.disburse', 'warranty.claim.approve', 'security.pass.approve',
   'plant.pdi.approve', 'plant.kit.release', 'plant.quality.gate',
 ];

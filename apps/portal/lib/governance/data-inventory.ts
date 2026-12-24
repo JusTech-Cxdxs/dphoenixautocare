@@ -99,6 +99,7 @@ export const DATA_INVENTORY: Record<string, DataEntry> = {
   // ── Customers and vehicles ─────────────────────────────────────────
   Customer: { tenancy: 'ORGANISATION', owner: 'organisationId', classification: ['PERSONAL'], lifecycle: 'RECYCLE_BIN', retention: PERSONAL_RETENTION, ai: 'AUTHORISED_USER', recycleBin: true },
   CustomerCompany: { tenancy: 'VIA_PARENT', owner: 'customerId', classification: ['PERSONAL'], lifecycle: 'CASCADE', retention: PERSONAL_RETENTION, ai: 'AUTHORISED_USER' },
+  CreditTermsChange: { tenancy: 'VIA_PARENT', owner: 'customerId', classification: ['FINANCIAL', 'AUDIT'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'NEVER' },
   CustomerAddress: { tenancy: 'VIA_PARENT', owner: 'customerId', classification: ['PERSONAL'], lifecycle: 'CASCADE', retention: PERSONAL_RETENTION, ai: 'AUTHORISED_USER' },
   CustomerContact: { tenancy: 'VIA_PARENT', owner: 'customerId', classification: ['PERSONAL'], lifecycle: 'CASCADE', retention: PERSONAL_RETENTION, ai: 'AUTHORISED_USER' },
   CustomerSession: { tenancy: 'VIA_PARENT', owner: 'customerId', classification: ['SECRET'], lifecycle: 'EXPIRES', retention: 'Until signed out or expired', ai: 'NEVER' },

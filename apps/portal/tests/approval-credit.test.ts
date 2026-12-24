@@ -224,17 +224,18 @@ test('WhatsApp: a wa.me link the colleague opens, from the stored phone in 234�
 
 // ── 4. Credit terms ──────────────────────────────────────────────────
 
-test('credit: organisations only, approved, with terms; the limit in whole kobo; due date and overdue', () => {
+test('credit: organisations only, approved, with terms and a limit; the limit in whole kobo; due date and overdue', () => {
   const approved = new Date('2026-11-01T09:00:00Z');
-  assert.equal(isOnCredit('ORGANIZATION', { paymentTermsDays: 30, creditApprovedAt: approved }), true);
-  assert.equal(isOnCredit('INDIVIDUAL', { paymentTermsDays: 30, creditApprovedAt: approved }), false);
-  assert.equal(isOnCredit('ORGANIZATION', { paymentTermsDays: 0, creditApprovedAt: approved }), false);
-  assert.equal(isOnCredit('ORGANIZATION', { paymentTermsDays: 30, creditApprovedAt: null }), false, 'approved by Finance or a Manager');
+  assert.equal(isOnCredit('ORGANIZATION', { paymentTermsDays: 30, creditLimit: 500000, creditApprovedAt: approved }), true);
+  assert.equal(isOnCredit('ORGANIZATION', { paymentTermsDays: 30, creditApprovedAt: approved }), false, 'days with no limit: no credit (Stage 5)');
+  assert.equal(isOnCredit('INDIVIDUAL', { paymentTermsDays: 30, creditLimit: 500000, creditApprovedAt: approved }), false);
+  assert.equal(isOnCredit('ORGANIZATION', { paymentTermsDays: 0, creditLimit: 500000, creditApprovedAt: approved }), false);
+  assert.equal(isOnCredit('ORGANIZATION', { paymentTermsDays: 30, creditLimit: 500000, creditApprovedAt: null }), false, 'approved by the MD');
   assert.equal(creditLimitOf({ creditLimit: '500000.00' }), 500000);
   assert.equal(creditLimitOf({ creditLimit: null }), null);
   assert.equal(withinCreditLimit(500000, 500000), true);
   assert.equal(withinCreditLimit(500000.01, 500000), false);
-  assert.equal(withinCreditLimit(9_999_999, null), true, 'no limit set');
+  assert.equal(withinCreditLimit(9_999_999, null), false, 'no limit set: no credit (Stage 5, the MD sets a limit)');
   const due = invoiceDueDate(new Date('2026-11-21T10:00:00Z'), 30);
   assert.equal(due.toISOString(), '2026-12-21T10:00:00.000Z');
   assert.equal(isOverdue({ dueDate: due, balance: 100 }, new Date('2026-12-22T00:00:00Z')), true);
@@ -242,18 +243,18 @@ test('credit: organisations only, approved, with terms; the limit in whole kobo;
   assert.equal(isOverdue({ dueDate: null, balance: 100 }), false);
 });
 
-test('checkout and close on credit: the invoice is issued, the limit holds, a Manager may close over it with an explicit tick', () => {
+test('checkout and close on credit: the invoice is issued, the limit holds, only the MD goes over it, with an explicit tick', () => {
   const ws = read('lib/actions/workshop.ts');
   const leave = body(ws, 'leaveOnCredit');
-  // Stage 5: a vehicle the MD already released with a balance (MIN_PAID or MD_OVERRIDE) may leave owing; anyone else pays in full.
-  assert.match(leave, /const releasedOwing = release\?\.paymentRule === 'MIN_PAID' \|\| release\?\.paymentRule === 'MD_OVERRIDE';/);
+  // Stage 5: a vehicle the MD already released with a balance (MIN_PAID, MD_OVERRIDE, or over the credit limit by the MD's tick) may leave owing; anyone else pays in full.
+  assert.match(leave, /const releasedOwing = release\?\.paymentRule === 'MIN_PAID' \|\| release\?\.paymentRule === 'MD_OVERRIDE' \|\| release\?\.paymentRule === 'CREDIT_OVER_LIMIT';/);
   assert.match(leave, /if \(!standing\.onCredit && !releasedOwing\) throw new WorkshopActionError\(o\.refusal\);/, 'anyone else pays in full');
   assert.match(leave, /if \(o\.checkLimit && !standing\.withinLimit && !releasedOwing\) \{/);
   assert.match(leave, /const issued = await ensureInvoice\(jobCardId, userId\);/, 'issued if missing, as on completion');
   assert.match(leave, /if \(standing\.onCredit\) await setInvoiceDueDate\(issued\.invoice\.id, standing\.paymentTermsDays \?\? 0\);/);
   assert.match(leave, /else await setInvoiceDueNow\(issued\.invoice\.id\);/, 'released owing: due at once, so the reminders start');
   const status = body(ws, 'updateJobCardStatus');
-  assert.match(status, /await leaveOnCredit\(id, balanceDue\(totalEstimate, totalPaid\), user\.id, \{\s*checkLimit: jobCard\.status !== JobCardStatus\.CLOSED,/);
+  assert.match(status, /await leaveOnCredit\(id, balanceDue\(totalEstimate, totalPaid\), user\.id, \{\s*\/\/[^\n]*\n\s*checkLimit: true,/, 'a closed job is checked against the limit too');
   const close = body(ws, 'approveCloseRequest');
   assert.match(close, /checkLimit: !overCreditLimit,/);
   assert.match(close, /action: 'credit\.closed_over_limit'/);
@@ -268,12 +269,12 @@ test('checkout and close on credit: the invoice is issued, the limit holds, a Ma
   assert.match(read('lib/email-templates/customer-invoice.ts'), /\['Payment due by', o\.dueOn\]/);
 });
 
-test('credit terms are set by Finance or a Manager, for organisations only, audited; the customer page shows the account', () => {
+test('credit terms are set by the MD alone, for organisations only, audited; the customer page shows the account', () => {
   const crm = read('lib/actions/crm.ts');
   const set = body(crm, 'setCustomerCreditTerms');
   assert.match(set, /refuseDuringAssist\('setCustomerCreditTerms'\)/);
   assert.match(set, /await fencedCustomer\(customerId\)/);
-  assert.match(set, /allows\('workshop\.payment\.record'\)\) && !\(await allows\('workshop\.close\.approve'\)\)/);
+  assert.match(set, /await authorize\('finance\.credit_terms\.set'/);
   assert.match(set, /c\.customerType !== 'ORGANIZATION'/);
   assert.match(set, /creditApprovedById: on \? me\.id : null/);
   assert.match(set, /await audit\(me\.id, c, on \? 'credit_terms_set' : 'credit_terms_removed'/);
