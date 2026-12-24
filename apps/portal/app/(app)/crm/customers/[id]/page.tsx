@@ -56,8 +56,8 @@ const TABS: { key: string; label: string; icon: CrmIconName }[] = [
 
 const field = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
 const labelCls = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]';
-const ghost = 'inline-flex items-center gap-1.5 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-3 py-1.5 text-xs font-medium text-[var(--ejo-text)] transition hover:border-[var(--ejo-primary)]/50 hover:text-[var(--ejo-primary)]';
-const primary = 'inline-flex items-center gap-1.5 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:opacity-95';
+const ghost = 'inline-flex min-h-11 items-center gap-1.5 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-3 py-1.5 text-xs font-medium text-[var(--ejo-text)] transition hover:border-[var(--ejo-primary)]/50 hover:text-[var(--ejo-primary)]';
+const primary = 'inline-flex min-h-11 items-center gap-1.5 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:opacity-95';
 
 const STATUS: Record<string, Notice> = {
   registered: { kind: 'success', title: 'Customer registered', text: 'A welcome email with a link to set their own password (valid 72 hours) is on its way.' },
@@ -115,7 +115,7 @@ export default async function Customer360Page({ params, searchParams }: { params
 
   return (
     <div className="w-full max-w-7xl p-4 sm:p-8">
-      <Link href="/crm" className="mb-4 inline-flex items-center gap-1 text-sm text-[var(--ejo-text-muted)] hover:text-[var(--ejo-text)]">← Customers</Link>
+      <Link href="/crm" className="mb-4 inline-flex min-h-11 items-center gap-1 text-sm text-[var(--ejo-text-muted)] hover:text-[var(--ejo-text)]">← Customers</Link>
 
       {/* Hero */}
       <section className="ejo-roadmap-hero ejo-rise relative overflow-hidden rounded-[var(--ejo-radius-xl)] border border-[var(--ejo-border)] p-5 sm:p-7">
@@ -136,8 +136,8 @@ export default async function Customer360Page({ params, searchParams }: { params
                 {c.tags.map((t) => <Link key={t} href={`/crm?tag=${encodeURIComponent(t)}`} prefetch={false}><Chip tone="info"><CrmIcon name="tag" size={11} />{t}</Chip></Link>)}
               </div>
               <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-sm text-[var(--ejo-text)]">
-                <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="phone" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" />{c.phone ? <a href={tel(c.phone)} className="hover:text-[var(--ejo-primary)]">{c.phone}</a> : <span className="text-[var(--ejo-warning)]">No phone</span>}{c.altPhone ? <> · <a href={tel(c.altPhone)} className="hover:text-[var(--ejo-primary)]">{c.altPhone}</a></> : null}</li>
-                <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="mail" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" />{c.email ? <a href={`mailto:${c.email}`} className="truncate hover:text-[var(--ejo-primary)]">{c.email}</a> : <span className="text-[var(--ejo-text-muted)]">No email: no Client Portal account</span>}</li>
+                <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="phone" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" />{c.phone ? <a href={tel(c.phone)} className="inline-flex min-h-11 items-center hover:text-[var(--ejo-primary)]">{c.phone}</a> : <span className="text-[var(--ejo-warning)]">No phone</span>}{c.altPhone ? <> · <a href={tel(c.altPhone)} className="hover:text-[var(--ejo-primary)]">{c.altPhone}</a></> : null}</li>
+                <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="mail" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" />{c.email ? <a href={`mailto:${c.email}`} className="inline-block min-h-11 max-w-full truncate py-3 leading-5 hover:text-[var(--ejo-primary)]">{c.email}</a> : <span className="text-[var(--ejo-text-muted)]">No email: no Client Portal account</span>}</li>
                 <li className="flex min-w-0 items-center gap-1.5"><CrmIcon name="map" size={14} className="shrink-0 text-[var(--ejo-text-muted)]" />{c.address ? <span className="break-words">{c.address}</span> : <span className="text-[var(--ejo-text-muted)]">No address on file</span>}</li>
               </ul>
               <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Customer since {formatDateOnly(c.customerSince ?? c.createdAt)}{c.customerSince ? ` (from ${oldSystemName(c.externalSource)}${c.externalId ? `, customer ${c.externalId}` : ''}) · in EJO 100 since ${formatDateOnly(c.createdAt)}` : ''}{c.createdBy ? ` · registered by ${c.createdBy}` : ''}</p>
@@ -216,7 +216,7 @@ export default async function Customer360Page({ params, searchParams }: { params
         <ul className="flex flex-wrap gap-1 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-1">
           {TABS.map((t) => (
             <li key={t.key}>
-              <Link href={t.key === 'overview' ? base : `${base}?tab=${t.key}`} scroll={false} aria-current={tab === t.key ? 'page' : undefined} className={`flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-[var(--ejo-radius-md)] px-3 py-1.5 text-sm font-medium transition sm:min-h-0 ${tab === t.key ? 'bg-[var(--ejo-primary)] text-white shadow-sm' : 'text-[var(--ejo-text-muted)] hover:bg-[var(--ejo-bg)] hover:text-[var(--ejo-text)]'}`}>
+              <Link href={t.key === 'overview' ? base : `${base}?tab=${t.key}`} scroll={false} aria-current={tab === t.key ? 'page' : undefined} className={`flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-[var(--ejo-radius-md)] px-3 py-1.5 text-sm font-medium transition sm:min-h-0 ${tab === t.key ? 'bg-[var(--ejo-primary)] text-white shadow-sm' : 'text-[var(--ejo-text-muted)] hover:bg-[var(--ejo-bg)] hover:text-[var(--ejo-text)]'}`}>
                 <CrmIcon name={t.icon} size={14} />{t.label}
                 {t.key === 'notes' && data.notes.length ? <span className={`rounded-full px-1.5 text-[10px] ${tab === t.key ? 'bg-white/25' : 'bg-[var(--ejo-bg)]'}`}>{data.notes.length}</span> : null}
               </Link>
@@ -232,7 +232,7 @@ export default async function Customer360Page({ params, searchParams }: { params
               <Section icon="chart" title="Spend over the last 12 months" subtitle="Paid in each month (net of refunds), and work billed to them when it was finished · Lagos calendar months">
                 {data.months.some((m) => m.net || m.billed) ? <SpendChart data={data.months} /> : <Empty icon="chart" title="No money in or out in the last 12 months." />}
               </Section>
-              <Section icon="wrench" title="Recent jobs & services" action={<Link href={`${base}?tab=jobs`} className="text-xs font-medium text-[var(--ejo-primary)] hover:underline">All {data.jobs.length} →</Link>}>
+              <Section icon="wrench" title="Recent jobs & services" action={<Link href={`${base}?tab=jobs`} className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--ejo-primary)] hover:underline">All {data.jobs.length} →</Link>}>
                 <JobList jobs={data.jobs.slice(0, 5)} />
               </Section>
             </div>
@@ -245,10 +245,10 @@ export default async function Customer360Page({ params, searchParams }: { params
                   <ul className="space-y-2">{pinned.slice(0, 3).map((n) => <li key={n.id} className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/30 bg-[var(--ejo-warning)]/[0.06] p-3 text-sm"><p className="whitespace-pre-line break-words text-[var(--ejo-text)]">{n.body}</p><p className="mt-1 text-[11px] text-[var(--ejo-text-muted)]">{n.author} · {formatDateTimeCompact(n.createdAt)}</p></li>)}</ul>
                 </Section>
               ) : null}
-              <Section icon="car" title="Vehicles" action={<Link href={`${base}?tab=vehicles`} className="text-xs font-medium text-[var(--ejo-primary)] hover:underline">Details →</Link>}>
+              <Section icon="car" title="Vehicles" action={<Link href={`${base}?tab=vehicles`} className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--ejo-primary)] hover:underline">Details →</Link>}>
                 {data.vehicles.length === 0 ? <p className="text-sm text-[var(--ejo-text-muted)]">No vehicles registered yet.</p> : (
                   <ul className="space-y-2">{data.vehicles.slice(0, 4).map((v) => (
-                    <li key={v.id}><Link href={`/workshop/vehicles/${v.id}/edit`} prefetch={false} className="flex items-center justify-between gap-2 rounded-[var(--ejo-radius-md)] px-2 py-1.5 text-sm hover:bg-[var(--ejo-bg)]"><span className="min-w-0 truncate"><span className="font-medium text-[var(--ejo-text)]">{vehicleTag(v, true) || v.chassisNumber || 'No plate'}</span> <span className="text-[var(--ejo-text-muted)]">{[v.year, v.make, v.model].filter(Boolean).join(' ')}</span></span><span className="shrink-0 text-xs text-[var(--ejo-text-muted)]">{pluralize(v.jobs, 'visit')}</span></Link></li>
+                    <li key={v.id}><Link href={`/workshop/vehicles/${v.id}/edit`} prefetch={false} className="flex min-h-11 items-center justify-between gap-2 rounded-[var(--ejo-radius-md)] px-2 py-1.5 text-sm hover:bg-[var(--ejo-bg)]"><span className="min-w-0 truncate"><span className="font-medium text-[var(--ejo-text)]">{vehicleTag(v, true) || v.chassisNumber || 'No plate'}</span> <span className="text-[var(--ejo-text-muted)]">{[v.year, v.make, v.model].filter(Boolean).join(' ')}</span></span><span className="shrink-0 text-xs text-[var(--ejo-text-muted)]">{pluralize(v.jobs, 'visit')}</span></Link></li>
                   ))}</ul>
                 )}
               </Section>

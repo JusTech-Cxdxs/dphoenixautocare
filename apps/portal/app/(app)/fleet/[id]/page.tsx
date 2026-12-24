@@ -32,7 +32,7 @@ export default async function FleetDetailPage({ params, searchParams }: { params
 
   return (
     <div className="w-full max-w-7xl p-4 sm:p-8">
-      <Link href="/fleet" className="text-sm text-[var(--ejo-text-muted)] hover:text-[var(--ejo-text)]">← All fleets</Link>
+      <Link href="/fleet" className="inline-flex min-h-11 items-center text-sm text-[var(--ejo-text-muted)] hover:text-[var(--ejo-text)]">← All fleets</Link>
 
       {sp.status === 'credit_saved' ? <NoticeBox n={{ kind: 'success', title: 'Credit terms saved.', text: 'New invoices for this company show the due date from these payment days.' }} /> : null}
       {sp.status === 'credit_removed' ? <NoticeBox n={{ kind: 'success', title: 'Credit switched off.', text: 'This company now pays before its vehicles leave.' }} /> : null}
@@ -53,7 +53,7 @@ export default async function FleetDetailPage({ params, searchParams }: { params
               {!fleet.contact.email && !fleet.contact.phone ? <p className="mt-1 text-xs text-[var(--ejo-warning)]">No email address or phone on file: add a fleet contact on the customer’s page so reports and reminders can reach them.</p> : null}
             </div>
           </div>
-          <Link href={`/crm/customers/${fleet.id}`} prefetch={false} className="inline-flex min-h-10 items-center gap-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-2 text-sm font-medium text-[var(--ejo-text)] hover:border-[var(--ejo-primary)]/50">
+          <Link href={`/crm/customers/${fleet.id}`} prefetch={false} className="inline-flex min-h-11 items-center gap-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-2 text-sm font-medium text-[var(--ejo-text)] hover:border-[var(--ejo-primary)]/50">
             <CrmIcon name="users" size={16} /> Customer page
           </Link>
         </div>
@@ -107,7 +107,7 @@ export default async function FleetDetailPage({ params, searchParams }: { params
                   <li key={r.id} className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] p-3">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <Link href={`/fleet/vehicles/${r.id}`} prefetch={false} className="text-base font-semibold text-[var(--ejo-text)] hover:text-[var(--ejo-primary)]">{r.plate}</Link>
+                        <Link href={`/fleet/vehicles/${r.id}`} prefetch={false} className="inline-flex min-h-11 items-center text-base font-semibold text-[var(--ejo-text)] hover:text-[var(--ejo-primary)]">{r.plate}</Link>
                         <p className="text-sm text-[var(--ejo-text-muted)]">{r.name}</p>
                       </div>
                       <Chip tone={DUE_TONE[r.due]}>{DUE_LABEL[r.due]}</Chip>
@@ -116,7 +116,7 @@ export default async function FleetDetailPage({ params, searchParams }: { params
                       <div><dt className="text-[11px] uppercase tracking-wide text-[var(--ejo-text-muted)]">Mileage</dt><dd className="tabular-nums text-[var(--ejo-text)]">{km(r.mileage)}</dd></div>
                       <div><dt className="text-[11px] uppercase tracking-wide text-[var(--ejo-text-muted)]">Last service</dt><dd className="text-[var(--ejo-text)]">{lastServiceText(r)}</dd></div>
                       <div className="col-span-2"><dt className="text-[11px] uppercase tracking-wide text-[var(--ejo-text-muted)]">Next service due</dt><dd className="text-[var(--ejo-text)]">{nextDueText(r)}{r.nextDue ? <span className="text-[var(--ejo-text-muted)]"> · {dueText(r)}</span> : null}</dd></div>
-                      <div><dt className="text-[11px] uppercase tracking-wide text-[var(--ejo-text-muted)]">Open jobs</dt><dd className="text-[var(--ejo-text)]">{r.openJobs.length === 0 ? 'None' : r.openJobs.map((j, i) => <span key={j.id}>{i > 0 ? ', ' : ''}<Link href={`/workshop/job-cards/${j.id}`} prefetch={false} className="font-medium text-[var(--ejo-primary)] hover:underline">{j.number}</Link></span>)}</dd></div>
+                      <div><dt className="text-[11px] uppercase tracking-wide text-[var(--ejo-text-muted)]">Open jobs</dt><dd className="text-[var(--ejo-text)]">{r.openJobs.length === 0 ? 'None' : r.openJobs.map((j, i) => <span key={j.id}>{i > 0 ? ', ' : ''}<Link href={`/workshop/job-cards/${j.id}`} prefetch={false} className="inline-flex min-h-11 items-center font-medium text-[var(--ejo-primary)] hover:underline">{j.number}</Link></span>)}</dd></div>
                       {money ? <div><dt className="text-[11px] uppercase tracking-wide text-[var(--ejo-text-muted)]">Total spent</dt><dd className="font-semibold tabular-nums text-[var(--ejo-text)]">{naira(r.totalSpent)}</dd></div> : null}
                     </dl>
                   </li>
@@ -139,14 +139,14 @@ export default async function FleetDetailPage({ params, searchParams }: { params
                   <tbody>
                     {fleet.rows.map((r) => (
                       <tr key={r.id} className="border-b border-[var(--ejo-border)] last:border-0">
-                        <td className={`${td} font-semibold`}><Link href={`/fleet/vehicles/${r.id}`} prefetch={false} className="hover:text-[var(--ejo-primary)]">{r.plate}</Link></td>
+                        <td className={`${td} font-semibold`}><Link href={`/fleet/vehicles/${r.id}`} prefetch={false} className="inline-flex min-h-11 items-center hover:text-[var(--ejo-primary)]">{r.plate}</Link></td>
                         <td className={td}>{r.name}</td>
                         <td className={`${td} text-right tabular-nums`}>{km(r.mileage)}</td>
                         <td className={td}>{lastServiceText(r)}</td>
                         <td className={td}>
                           <div className="flex flex-wrap items-center gap-2"><span>{nextDueText(r)}</span><Chip tone={DUE_TONE[r.due]}>{r.nextDue ? dueText(r) : DUE_LABEL[r.due]}</Chip></div>
                         </td>
-                        <td className={td}>{r.openJobs.length === 0 ? <span className="text-[var(--ejo-text-muted)]">None</span> : r.openJobs.map((j, i) => <span key={j.id}>{i > 0 ? ', ' : ''}<Link href={`/workshop/job-cards/${j.id}`} prefetch={false} className="font-medium text-[var(--ejo-primary)] hover:underline">{j.number}</Link></span>)}</td>
+                        <td className={td}>{r.openJobs.length === 0 ? <span className="text-[var(--ejo-text-muted)]">None</span> : r.openJobs.map((j, i) => <span key={j.id}>{i > 0 ? ', ' : ''}<Link href={`/workshop/job-cards/${j.id}`} prefetch={false} className="inline-flex min-h-11 items-center font-medium text-[var(--ejo-primary)] hover:underline">{j.number}</Link></span>)}</td>
                         {money ? <td className={`${td} text-right font-semibold tabular-nums`}>{naira(r.totalSpent)}</td> : null}
                       </tr>
                     ))}
@@ -199,7 +199,7 @@ export default async function FleetDetailPage({ params, searchParams }: { params
                     <tr key={`${j.source}-${j.id}`} className="border-b border-[var(--ejo-border)] last:border-0">
                       <td className={`${td} whitespace-nowrap`}>{dayText(j.openedAt)}</td>
                       <td className={`${td} whitespace-nowrap font-medium`}>
-                        {j.source === 'JOB_CARD' ? <Link href={`/workshop/job-cards/${j.id}`} prefetch={false} className="text-[var(--ejo-primary)] hover:underline">{j.number}</Link> : j.number}
+                        {j.source === 'JOB_CARD' ? <Link href={`/workshop/job-cards/${j.id}`} prefetch={false} className="inline-flex min-h-11 items-center text-[var(--ejo-primary)] hover:underline">{j.number}</Link> : j.number}
                         {j.service ? <span className="ml-1 text-xs font-normal text-[var(--ejo-text-muted)]">Service</span> : null}
                       </td>
                       <td className={`${td} whitespace-nowrap`}>{j.plate}</td>
