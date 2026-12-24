@@ -85,11 +85,11 @@ export default async function FleetDetailPage({ params, searchParams }: { params
             <div><dt className="text-xs text-[var(--ejo-text-muted)]">Credit limit</dt><dd className="font-semibold text-[var(--ejo-text)]" data-testid="fleet-terms-limit">{fleet.company.paymentTermsDays ? (fleet.company.creditLimit !== null ? naira(fleet.company.creditLimit) : 'Not set') : '—'}</dd></div>
           </dl>
           {fleet.company.awaitingLimit ? <p className="mt-2 text-sm text-[var(--ejo-warning)]" data-testid="fleet-terms-awaiting">No credit limit is set, so this company gets no credit: its vehicles leave only when paid in full, until the MD sets a credit limit.</p> : null}
-          {fleet.can.owed ? <p className="mt-2 text-sm"><Link href={`/workshop/owed?customer=${fleet.id}`} prefetch={false} className="font-medium text-[var(--ejo-primary)] hover:underline" data-testid="fleet-owed-link">Owed and overdue for this company</Link></p> : null}
+          {fleet.can.owed ? <p className="mt-2 text-sm"><Link href={`/workshop/owed?customer=${fleet.id}`} prefetch={false} className="inline-flex min-h-11 items-center font-medium text-[var(--ejo-primary)] hover:underline" data-testid="fleet-owed-link">Owed and overdue for this company</Link></p> : null}
           {fleet.can.credit ? (
             <>
               <details className="mt-3 border-t border-[var(--ejo-border)] pt-3" open={!fleet.company.onCredit}>
-                <summary className="cursor-pointer text-sm font-medium text-[var(--ejo-primary)]">{fleet.company.paymentTermsDays ? 'Change payment days or credit limit' : 'Put on credit'}</summary>
+                <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-[var(--ejo-primary)]">{fleet.company.paymentTermsDays ? 'Change payment days or credit limit' : 'Put on credit'}</summary>
                 <CreditTermsForm customerId={fleet.id} days={fleet.company.paymentTermsDays} limit={fleet.company.creditLimit} returnTo="fleet" />
               </details>
               <CreditTermsHistory rows={fleet.creditHistory} />

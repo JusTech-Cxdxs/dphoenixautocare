@@ -37,6 +37,7 @@ import { parseSourceFilter, sourceWhere } from '@/lib/source-filter';
 import { importIdsFor } from '@/lib/source-filter-server';
 import { billingOf, JOB_CARD_BILLING_SELECT, jobCardTotals } from '@/lib/estimate-billing';
 import type { ExportColumn } from './format';
+import { daysOverdue } from '@/lib/credit-core';
 
 export type Params = Record<string, string | undefined>;
 type Ctx = { userId: string; organisationId: string | null };
@@ -556,7 +557,7 @@ const invoices: ExportKind = {
       const rows = b.map((r) => {
         const paid = Math.max(0, Math.round((r.jobCard.payments.reduce((x, y) => x + Number(y.amount), 0) - r.jobCard.refunds.reduce((x, y) => x + Number(y.amount), 0)) * 100) / 100);
         const balance = Math.max(0, Math.round((Number(r.total) - paid) * 100) / 100);
-        const overdue = balance > 0 && r.dueDate !== null && r.dueDate.getTime() < now;
+        const overdue = balance > 0 && r.dueDate !== null && daysOverdue(r.dueDate, new Date(now)) > 0;
         return { ...r, paid, balance, overdue, state: balance <= 0 ? 'Paid' : overdue ? 'Overdue' : 'Owing' };
       });
       yield { next, rows: owingOnly ? rows.filter((r) => r.balance > 0 && (p.overdue !== 'yes' || r.overdue)) : rows };

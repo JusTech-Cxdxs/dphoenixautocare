@@ -51,7 +51,7 @@ export const WORKSHOP_ACTION_LABEL: Record<string, string> = {
   'job_card.old_part_disposition': 'What happens to the old part recorded',
   'job_card.release_signed': 'Collection signed',
   'job_card.released': 'Vehicle released to the customer',
-  'job_card.release_payment_override': 'Released before full payment (the MD)',
+  'job_card.release_payment_override': 'Released with less paid than the rule asks (the MD)',
   'job_card.release_over_credit_limit': 'Released over the company’s credit limit (the MD)',
   'job_card.check_in_box_ticked': 'The customer ticked a check-in box in the client portal',
   'assignment.accepted': 'Technician accepted',

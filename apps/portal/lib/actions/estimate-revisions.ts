@@ -20,6 +20,7 @@ import { jobRecord, vehicleText } from '@/lib/whatsapp/words';
 import { isOpenRevision, revisionChange, revisionName, revisionRefusal, revisionRemovals, revisionStatusLabel, type RevisionRemoval } from '@/lib/workshop/revisions';
 import { customerGroupLabel } from '@/lib/estimate-line-types';
 import { requireUser, actsForAnyRole } from './workshop';
+import { FREE_REWORK_VIA } from '@/lib/money-rules';
 
 /**
  * Estimate revisions (Stage 4): extra work found after the customer approved
@@ -50,7 +51,7 @@ async function jobFor(jobCardId: string) {
       customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
       vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       branch: { select: { name: true, businessUnit: { select: { organisationId: true } } } },
-      estimate: { select: { id: true, status: true, customerApprovedAt: true, version: true, revisions: { select: { id: true, status: true, number: true } } } },
+      estimate: { select: { id: true, status: true, customerApprovedAt: true, customerApprovedVia: true, version: true, revisions: { select: { id: true, status: true, number: true } } } },
     },
   });
 }
@@ -169,6 +170,8 @@ export async function startEstimateRevision(jobCardId: string, reasonRaw: string
   const user = await revisionWriter(j, 'startEstimateRevision');
   const reason = clean(reasonRaw, 300);
   if (reason.length < 3) throw new RevisionError('Say what was found (for example: "Front brake discs worn out").');
+  // Extra work on a free rework started without the customer's approval: it would be priced to a customer who never agreed.
+  if (j.estimate.customerApprovedVia === FREE_REWORK_VIA) throw new RevisionError('This free rework started without the customer’s approval, so no extra work is added to it. Open a new job card for work the customer should pay for.');
   const refusal = revisionRefusal({ estimateStatus: j.estimate.status, customerApproved: Boolean(j.estimate.customerApprovedAt), jobStatus: String(j.status), invoiced: Boolean(j.invoice), openRevision: j.estimate.revisions.some((r) => isOpenRevision(r.status)) });
   if (refusal) throw new RevisionError(refusal);
   // The first revision is number 2: the estimate the customer approved is version 1.

@@ -1,5 +1,6 @@
 import { dayKind, lagosYmd } from './nigeria-calendar';
 import { pluralize } from './utils/pluralize';
+import { daysOverdue } from './credit-core';
 
 /**
  * Master analytics — pure functions over plain rows (tested against
@@ -191,7 +192,7 @@ export function computeMasterAnalytics(input: { jobs: Job[]; purchases: Purchase
     overpaidTotal: r2(-sum(overpaid.map((x) => x.m.owed))),
     // Of the receivables: what organisation customers owe, and the part past its invoice's due date.
     organisationsOwed: r2(sum(finishedOwing.filter((x) => x.j.organisation).map((x) => x.m.owed))),
-    organisationsOverdue: r2(sum(finishedOwing.filter((x) => x.j.organisation && x.j.dueDate && +x.j.dueDate < +now).map((x) => x.m.owed))),
+    organisationsOverdue: r2(sum(finishedOwing.filter((x) => x.j.organisation && x.j.dueDate && daysOverdue(x.j.dueDate, now) > 0).map((x) => x.m.owed))),
   };
 
   // ── Weekly trend (12 weeks ending this week, Monday starts)

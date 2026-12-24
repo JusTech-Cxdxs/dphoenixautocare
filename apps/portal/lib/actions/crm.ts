@@ -541,11 +541,16 @@ async function mayGrantCredit(): Promise<boolean> {
 }
 
 export type CreditTermsInput = {
-  /** Days to pay after the invoice date; 0 or null = no credit (pay before collection). */
+  /** Days to pay after the invoice date: a whole number from 1 to MAX_TERMS_DAYS. */
   paymentTermsDays: number | null;
-  /** The most it may owe on unpaid invoices; required with days above 0 (no limit = no credit). */
+  /** The most it may owe on unpaid invoices, above ₦0: required (no limit = no credit). */
   creditLimit: number | null;
+  /** Take the company off credit (its own choice: days and limit are then ignored). */
+  remove?: boolean;
 };
+
+/** The owner's prompt: payment days "up to about 31 days". Rows set before this rule (more days) stay as they are until changed. */
+const MAX_TERMS_DAYS = 31;
 
 /**
  * Credit terms for an organisation (company or fleet) customer: payment
@@ -557,7 +562,8 @@ export type CreditTermsInput = {
  * Manager included, and never during an assisted session. Days above 0 need
  * a limit. Every set, change and removal is saved together with its history
  * row (who, when, both fields before and after) in one transaction, and
- * audited. 0 days switches credit off.
+ * audited. Days are 1 to 31 and the limit above ₦0; removing credit is its
+ * own choice (`remove`).
  */
 export async function setCustomerCreditTerms(customerId: string, input: CreditTermsInput): Promise<void> {
   // A money decision: never taken during an assisted session.
@@ -566,12 +572,14 @@ export async function setCustomerCreditTerms(customerId: string, input: CreditTe
   const me = await requireUser();
   const c = await fencedCustomer(customerId);
   if (c.customerType !== 'ORGANIZATION') throw new CrmError('Only an organisation (company or fleet customer) can be on credit.');
-  const days = input.paymentTermsDays ?? 0;
-  if (!Number.isInteger(days) || days < 0 || days > 365) throw new CrmError('Enter the payment terms as whole days between 0 and 365.');
-  const on = days > 0;
-  const limit = input.creditLimit === null ? null : Math.round(Number(input.creditLimit) * 100) / 100;
-  if (limit !== null && (!Number.isFinite(limit) || limit < 0 || limit > 999_999_999_999)) throw new CrmError('Enter the credit limit in naira.');
+  // Removing credit is its own choice; anything else is credit, with days from 1 to 31 and a limit above ₦0.
+  const on = !input.remove;
+  const days = input.paymentTermsDays;
+  if (on && (days === null || !Number.isInteger(days) || days < 1 || days > MAX_TERMS_DAYS)) throw new CrmError(`Enter the payment days as a whole number from 1 to ${MAX_TERMS_DAYS}, in digits.`);
+  const limit = !on || input.creditLimit === null ? null : Math.round(Number(input.creditLimit) * 100) / 100;
   if (on && limit === null) throw new CrmError('Enter the credit limit: a company gets credit only up to a limit.');
+  if (limit !== null && (!Number.isFinite(limit) || limit < 0 || limit > 999_999_999_999)) throw new CrmError('Enter the credit limit in naira, in digits.');
+  if (on && limit === 0) throw new CrmError('A credit limit of ₦0 gives no credit. Enter the most the company may owe, or remove its credit.');
   const who = (await prisma.user.findUnique({ where: { id: me.id }, select: { fullName: true } }))?.fullName ?? 'The MD';
   const toDays = on ? days : null;
   const toLimit = on ? limit : null;

@@ -36,12 +36,17 @@ export type ReworkView = {
   mayStartFree: boolean;
   /** The work on this free rework started without the customer's approval. */
   startedFree: boolean;
+  /** Charged may still be chosen: not once the free work started without the customer's approval. */
+  mayCharge: boolean;
 };
 
 /** A free rework needs no customer approval: who may start it (the MD, the one-person Front Desk, or whoever sends estimates to customers). */
 async function mayStartFreeRework(branchId: string): Promise<boolean> {
   return (await allows('workshop.rework.decide', { branchId })) || (await allows('workshop.job.run_alone', { branchId })) || (await allows('workshop.customer.notify', { branchId }));
 }
+
+/** Shown when Charged is asked for on a free rework whose work started without the customer's approval. */
+const STARTED_FREE_STAYS_FREE = 'The work on this rework started without the customer’s approval, so it stays free and cannot be charged. Open a new job card for work the customer should pay for.';
 
 /** The statuses a free rework can start from: before the work, with or without the estimate sent. */
 const FREE_START_FROM: JobCardStatus[] = [JobCardStatus.CHECKED_IN, JobCardStatus.AWAITING_CUSTOMER_APPROVAL];
@@ -76,14 +81,17 @@ export async function getReworkView(jobCardId: string): Promise<ReworkView | nul
     mayOpenRework: finished && (await allows('workshop.job_card.create')),
     mayStartFree: freeReady && (await mayStartFreeRework(j.branchId)),
     startedFree: j.estimate?.customerApprovedVia === FREE_REWORK_VIA,
+    // Charged is offered only while nobody has started the work as free (the server refuses it after).
+    mayCharge: j.estimate?.customerApprovedVia !== FREE_REWORK_VIA,
   };
 }
 
 /**
  * The MD decides: FREE (our workmanship: every line covered by us, no
  * charge) or CHARGED (the customer pays as usual). It can be changed until
- * the invoice is issued. When the work is already complete, the invoice is
- * issued at once.
+ * the invoice is issued, except that a free rework whose work started
+ * without the customer's approval stays free (STARTED_FREE_STAYS_FREE).
+ * When the work is already complete, the invoice is issued at once.
  */
 export async function decideRework(jobCardId: string, charge: 'FREE' | 'CHARGED', noteRaw: string): Promise<void> {
   await refuseDuringAssist('decideRework');
@@ -102,6 +110,11 @@ export async function decideRework(jobCardId: string, charge: 'FREE' | 'CHARGED'
   const note = String(noteRaw ?? '').replace(/\s+/g, ' ').trim().slice(0, 300) || null;
   const freeNote = reworkFreeNote(j.reworkOf.jobNumber);
   await prisma.$transaction(async (tx) => {
+    // The job card and its estimate locked, the same order as startFreeRework (job card first): the two never cross.
+    await lockExisting(tx, 'jobCard', [j.id], 'This Job Card no longer exists — refresh the page.');
+    const [est] = await tx.$queryRaw<{ customerApprovedVia: string | null }[]>`SELECT "customerApprovedVia" FROM "estimates" WHERE "jobCardId" = ${j.id} FOR UPDATE`;
+    // Started as free without the customer's approval: it stays free (nobody agreed to pay for it).
+    if (charge === 'CHARGED' && est?.customerApprovedVia === FREE_REWORK_VIA) throw new ReworkError(STARTED_FREE_STAYS_FREE);
     const moved = await tx.jobCard.updateMany({ where: { id: j.id, reworkCharge: j.reworkCharge }, data: { reworkCharge: charge, reworkDecidedById: user.id, reworkDecidedAt: new Date(), reworkNote: note } });
     if (moved.count !== 1) throw new ReworkError('This was decided by someone else just now. Refresh the page.');
     // Free: every line the customer would pay is covered by us; back to Charged: those lines (only) return to the customer.

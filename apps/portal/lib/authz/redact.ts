@@ -36,12 +36,12 @@ export function withoutContact<T extends CustomerLike | null | undefined>(custom
 }
 
 /** History entries that are about money alone: someone who may not see money is not shown they happened. */
-const MONEY_ACTIONS = /^(payment\.|refund\.|invoice\.|credit\.|credit_note\.|estimate\.discount|estimate\.line_discount|estimate\.vat|estimate\.billed_to)/;
+const MONEY_ACTIONS = /^(payment\.|refund\.|invoice\.|credit\.|credit_note\.|estimate\.discount|estimate\.line_discount|estimate\.vat|estimate\.billed_to|job_card\.release_payment_override|job_card\.release_over_credit_limit)/;
 
 /** The names under which a history entry keeps a figure. */
 const MONEY_KEYS = new Set([
   'amount', 'total', 'totalPaid', 'unitPrice', 'price', 'estimatedAmount', 'disbursedAmount', 'balance', 'discount', 'discountAmount',
-  'vat', 'vatAmount', 'subtotal', 'percentOfSubtotal', 'paid', 'owed', 'refunded', 'deposit',
+  'vat', 'vatAmount', 'subtotal', 'percentOfSubtotal', 'paid', 'owed', 'refunded', 'deposit', 'percentPaid', 'owedIncludingThis',
 ]);
 
 /** A history entry's detail with every figure taken out, however deep it sits. */

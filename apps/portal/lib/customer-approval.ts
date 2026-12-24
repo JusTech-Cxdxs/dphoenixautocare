@@ -3,6 +3,7 @@ import { prisma, JobCardStatus, type Prisma } from '@ejo/database';
 import { APPROVAL_LINK_MS, newApprovalToken } from '@ejo/utils/approval-link';
 import { claimed } from '@/lib/integrity';
 import { billingOf, depositDueOn, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT, jobCardTotals, workMayStart } from '@/lib/estimate-billing';
+import { paidNet } from '@ejo/utils/billing';
 
 /**
  * The customer's answer to a Job Card estimate, on the server (not a server
@@ -43,12 +44,13 @@ export async function startWorkIfReady(tx: Tx, jobCardId: string): Promise<boole
       estimate: { select: { ...ESTIMATE_TOTALS_SELECT, customerApprovedAt: true } },
       ...JOB_CARD_BILLING_SELECT,
       payments: { select: { amount: true } },
+      refunds: { select: { amount: true } },
     },
   });
   if (!jc || jc.status !== JobCardStatus.AWAITING_CUSTOMER_APPROVAL) return false;
   const total = jobCardTotals(jc.estimate, billingOf(jc)).total;
   const deposit = depositDueOn(total, billingOf(jc), String(jc.customer.customerType)).amount;
-  const paid = jc.payments.reduce((s: number, p: { amount: unknown }) => s + Number(p.amount ?? 0), 0);
+  const paid = paidNet(jc.payments, jc.refunds);
   if (!workMayStart({ approved: Boolean(jc.estimate?.customerApprovedAt), deposit, paid })) return false;
   claimed(await tx.jobCard.updateMany({
     where: { id: jobCardId, status: JobCardStatus.AWAITING_CUSTOMER_APPROVAL },

@@ -357,8 +357,10 @@ test('an approved credit note lowers what must be paid everywhere: the release, 
   // The credited amount is read with the page's other lookups (one round), then taken off.
   assert.match(page, /creditedHere[\s\S]*?creditedOnJobCard\(id\),/);
   assert.match(page, /const owedTotal = Math\.max\(0, Math\.round\(\(estimateTotal - creditedHere\) \* 100\) \/ 100\);/);
-  assert.match(page, /const isPaidInFull = paidInFull\(paymentsTotal, owedTotal\);/);
-  assert.match(page, /const outstanding = Math\.max\(0, Math\.round\(\(owedTotal - paymentsTotal\) \* 100\) \/ 100\);/);
+  // Paid is payments less refunds (paidNet), as everywhere (Stage 5).
+  assert.match(page, /const paidTotal = paidNet\(payments, refunds\);/);
+  assert.match(page, /const isPaidInFull = paidInFull\(paidTotal, owedTotal\);/);
+  assert.match(page, /const outstanding = balanceDue\(owedTotal, paidTotal\);/);
   // The Client Portal's balance on the job card follows it too.
   assert.match(readRepo('apps/website/lib/customer-portal/format.ts'), /balance: invoiceFigures\(\{ total, creditNotes: \[\{ amount: o\.credited \?\? 0 \}\], payments: o\.payments, refunds: o\.refunds \}\)\.balance/);
   assert.match(readRepo('apps/website/lib/customer-portal/data.ts'), /credited: round2\(\(jc\.invoice\?\.creditNotes \?\? \[\]\)/);

@@ -280,9 +280,9 @@ test('credit terms are set by the MD alone, for organisations only, audited; the
   assert.match(set, /await audit\(me\.id, c, on \? 'credit_terms_set' : 'credit_terms_removed'/);
   const page = read('app/(app)/crm/customers/[id]/page.tsx');
   for (const label of ['On account', 'Credit limit', 'Owed now', 'Overdue', '<CreditTermsForm customerId={c.id}']) assert.ok(page.includes(label), label);
-  // Stage 5: one form for the customer page and the fleet page, with one-tap days and any number.
+  // Stage 5: one form for the customer page and the fleet page, with one-tap days and any number up to 31.
   const form = read('components/crm/CreditTermsForm.tsx');
-  for (const label of ['Payment days (any number)', 'Credit limit (₦)', 'QUICK_TERMS_DAYS = [1, 2, 3, 7, 12, 14, 30, 31]']) assert.ok(form.includes(label), label);
+  for (const label of ['Payment days (1 to {MAX_TERMS_DAYS})', 'Credit limit (₦)', 'QUICK_TERMS_DAYS = [1, 2, 3, 7, 12, 14, 30, 31]']) assert.ok(form.includes(label), label);
   assert.ok(read('app/(app)/fleet/[id]/page.tsx').includes('<CreditTermsForm customerId={fleet.id}'), 'set on the fleet page too');
   assert.match(page, /href=\{`\/print\/invoices\/\$\{i\.id\}`\}/, 'links to the invoices');
 });
