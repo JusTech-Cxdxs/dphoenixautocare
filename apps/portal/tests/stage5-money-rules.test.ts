@@ -570,10 +570,11 @@ test('a company’s credit terms leave only through the MD’s save: every write
   // updateCustomer: no edit removes a company with credit terms or makes it an individual, checked on the locked row.
   const edit = body(read('lib/actions/crm.ts'), 'updateCustomer');
   assert.match(edit, /tx\.customerCompany\.upsert\(\{ where: \{ customerId: before\.id \}, create: \{ customerId: before\.id, companyName, taxId \}, update: \{ companyName, taxId \} \}\)/, 'the edit writes the name and tax ID only, never the terms');
-  assert.doesNotMatch(edit, /creditApproved/);
+  assert.doesNotMatch(edit, /creditApproved(At|ById)\s*:(?!\s*Date \| null)/, 'never writes the approval (it only reads it, typed)');
   const guard = edit.indexOf('if (!companyName && company) {');
   assert.ok(guard > 0 && guard < edit.indexOf('tx.customerCompany.delete('), 'the guard comes before the delete, in the same transaction');
-  assert.match(edit, /SELECT "paymentTermsDays", "creditLimit" FROM "customer_companies" WHERE "customerId" = \$\{before\.id\} FOR UPDATE`;\s*if \(held && keepsCreditTerms\(held\)\) throw new CrmError\(KEEPS_CREDIT_TERMS\);/);
+  // Terms that give credit hold it; terms that give none leave with the company, with a REMOVED history row (LOW 6).
+  assert.match(edit, /SELECT "paymentTermsDays", "creditLimit", "creditApprovedAt" FROM "customer_companies" WHERE "customerId" = \$\{before\.id\} FOR UPDATE`;\s*if \(held && isOnCredit\('ORGANIZATION', held\)\) throw new CrmError\(KEEPS_CREDIT_TERMS\);/);
   assert.match(body(read('lib/actions/crm.ts'), 'setCustomerCreditTerms'), /SELECT "id" FROM "customer_companies" WHERE "customerId" = \$\{c\.id\} FOR UPDATE/);
   // The Recycle bin: a company with terms is never binned; the history goes into the bin with the customer and comes back.
   assert.deepEqual(customerEligibility({ jobCards: 0, vehicleServices: 0, warranties: 0, warrantyClaims: 0, gateExits: 0, roadTests: 0, signedIn: false, creditTerms: true }).eligible, false);
@@ -823,7 +824,7 @@ test('LOW: the share paid before release is the MD’s alone; invisible reasons 
   assert.match(read('app/(app)/organisation/page.tsx'), /\{maySetReleaseShare \? \([\s\S]{0,1500}data-testid="release-share-text"/);
   const rel = read('lib/actions/release.ts');
   assert.match(rel, /const overrideReason = visibleText\(input\.paymentOverrideReason, 300\);/);
-  assert.match(rel, /`Payment: \$\{moneyText\.replace\(\/\\\.\+\$\/, ''\)\}\. Record the payment first\.`/);
+  assert.match(rel, /`Payment: \$\{moneyText\.replace\(\/\\\.\+\$\/, ''\)\}\. \$\{overLimit \? 'Record a payment first, or tick “Let it go over the credit limit”\.' : 'Record the payment first\.'\}`/);
   assert.match(read('app/(app)/crm/customers/[id]/page.tsx'), /Service and payment reminders: \{c\.privateReminders \? 'on' : 'off'\}/);
   assert.match(read('../../.gitignore'), /^\/test-results\/$/m);
 });
@@ -955,4 +956,28 @@ test('a reason or a company name that only looks written is refused: at least on
   assert.match(read('lib/actions/credit-notes.ts'), /const reason = visibleText\(reasonRaw, 300\);/);
   assert.match(read('lib/actions/workshop.ts'), /if \(isReworkTransition && !visibleText\(reworkReason\)\) \{/);
   assert.match(read('lib/crm.ts'), /const squash = \(s: string\) => visibleText\(s\);/);
+});
+
+test('leftover credit rows: the MD is shown Remove credit for any terms, and terms that give no credit never hold a company back', () => {
+  const form = read('components/crm/CreditTermsForm.tsx');
+  assert.match(form, /\{days !== null \|\| limit !== null \? \(/);
+  const crm = read('lib/actions/crm.ts');
+  assert.match(crm, /if \(held && isOnCredit\('ORGANIZATION', held\)\) throw new CrmError\(KEEPS_CREDIT_TERMS\);/);
+  assert.match(crm, /kind: 'REMOVED', fromDays: held\.paymentTermsDays, toDays: null/);
+  assert.match(crm, /audit\(me\.id, before, 'credit_terms_removed', \{[^}]*\}[^}]*\}[^}]*\}, unusable: true \}\)/);
+});
+
+test('a forged check-out by someone who may not release is refused before any money rule, in words without money', () => {
+  const w = read('lib/actions/workshop.ts');
+  const refusal = w.indexOf("return refuse('workshop.vehicle.release', 'workshop.updateJobCardStatus', 'Releasing the vehicle is the MD’s.');");
+  const money = w.indexOf("refusal: 'The balance must be paid in full before the vehicle is released.");
+  assert.ok(refusal > 0 && money > 0 && refusal < money, 'the release right is checked first');
+});
+
+test('over the credit limit, the release says by how much, against what, and what the MD can do', () => {
+  const rel = read('lib/actions/release.ts');
+  assert.match(rel, /would owe \$\{naira\(credit!\.owedIncludingThis\)\} on its unpaid invoices, over its credit limit of \$\{naira\(credit!\.limit \?\? 0\)\}/);
+  assert.match(rel, /Record a payment first, or tick “Let it go over the credit limit”\./);
+  // Two of the company's vehicles at once: each counts the other's unpaid invoice and its own balance once (lib/credit).
+  assert.match(read('lib/credit.ts'), /const others = invoices\.filter\(\(i\) => i\.jobCardId !== jobCardId\)/);
 });

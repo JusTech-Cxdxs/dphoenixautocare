@@ -625,11 +625,11 @@ export async function creditTermsHistory(customerId: string, take = 20): Promise
   return rows.map((r) => ({ id: r.id, kind: r.kind, by: r.changedByName, at: r.changedAt, fromDays: r.fromDays, toDays: r.toDays, fromLimit: n(r.fromLimit), toLimit: n(r.toLimit) }));
 }
 
-/** Any credit terms at all (days or a limit, even one left from before the MD-only rule). */
+/** Any credit terms at all (days or a limit, even one left from before the MD-only rule, or 0 days). */
 function keepsCreditTerms(t: { paymentTermsDays: number | null; creditLimit: unknown }): boolean {
   return t.paymentTermsDays !== null || (t.creditLimit !== null && t.creditLimit !== undefined);
 }
-const KEEPS_CREDIT_TERMS = 'This company has credit terms, so it stays a company with its company name. The MD removes the credit terms first (on its fleet or customer page); then it can be changed.';
+const KEEPS_CREDIT_TERMS = 'This company is on credit, so it stays a company with its company name. The MD removes its credit first (on its fleet or customer page); then it can be changed.';
 
 /** Edit a customer's details. Email stays unique across the platform; the
  * sign-in account is keyed by the customer id, so changing the email needs
@@ -670,13 +670,21 @@ export async function updateCustomer(input: UpdateCustomerInput): Promise<{ chan
   };
   if (Object.keys(changes).length === 0) return { changed: 0 };
 
+  let leftoverTerms: { fromDays: number | null; fromLimit: number | null } | null = null;
   await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     // Credit terms go only through the MD's setCustomerCreditTerms (so every removal is in the history): while the
     // company has any, no edit removes its company record or makes it an individual. Checked on the row, locked
     // (setCustomerCreditTerms takes the same lock), so this edit and the MD's save never cross.
+    // Terms that give no credit (a limit with no days, 0 days, days with no limit, or never approved by the MD) do not
+    // hold the company back: they leave with it, and the removal is kept in the credit terms history under this person.
     if (!companyName && company) {
-      const [held] = await tx.$queryRaw<{ paymentTermsDays: number | null; creditLimit: unknown }[]>`SELECT "paymentTermsDays", "creditLimit" FROM "customer_companies" WHERE "customerId" = ${before.id} FOR UPDATE`;
-      if (held && keepsCreditTerms(held)) throw new CrmError(KEEPS_CREDIT_TERMS);
+      const [held] = await tx.$queryRaw<{ paymentTermsDays: number | null; creditLimit: unknown; creditApprovedAt: Date | null }[]>`SELECT "paymentTermsDays", "creditLimit", "creditApprovedAt" FROM "customer_companies" WHERE "customerId" = ${before.id} FOR UPDATE`;
+      if (held && isOnCredit('ORGANIZATION', held)) throw new CrmError(KEEPS_CREDIT_TERMS);
+      if (held && keepsCreditTerms(held)) {
+        const by = (await tx.user.findUnique({ where: { id: me.id }, select: { fullName: true } }))?.fullName ?? 'Staff member';
+        await tx.creditTermsChange.create({ data: { customerId: before.id, changedById: me.id, changedByName: by, changedAt: new Date(), kind: 'REMOVED', fromDays: held.paymentTermsDays, toDays: null, fromLimit: held.creditLimit === null ? null : Number(held.creditLimit), toLimit: null } });
+        leftoverTerms = { fromDays: held.paymentTermsDays, fromLimit: held.creditLimit === null ? null : Number(held.creditLimit) };
+      }
     }
     // A change to the WhatsApp agreement is stamped with who recorded it and when (the change itself is audited below).
     await tx.customer.update({ where: { id: before.id }, data: { ...next, ...('whatsappOptIn' in changes ? { whatsappOptInAt: new Date(), whatsappOptInById: me.id } : {}) } });
@@ -684,6 +692,8 @@ export async function updateCustomer(input: UpdateCustomerInput): Promise<{ chan
     else if (company) await tx.customerCompany.delete({ where: { customerId: before.id } });
   });
   await audit(me.id, before, 'updated', { changes });
+  const left = leftoverTerms as { fromDays: number | null; fromLimit: number | null } | null;
+  if (left) await audit(me.id, before, 'credit_terms_removed', { changes: { paymentTermsDays: { from: left.fromDays, to: null }, creditLimit: { from: left.fromLimit, to: null } }, unusable: true });
   return { changed: Object.keys(changes).length };
 }
 

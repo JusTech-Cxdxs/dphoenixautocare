@@ -1396,6 +1396,13 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
       throw new WorkshopActionError(`₦${owed.toLocaleString('en-NG', { minimumFractionDigits: 2 })} paid on this Job Card must be refunded (recorded under Refunds) before the vehicle can be handed back.`);
     }
   }
+  // Releasing the vehicle is the MD's alone: anyone else is refused before any money rule is read, so a forged status
+  // change tells a technician nothing about what is paid or owed.
+  if (status === JobCardStatus.CHECKED_OUT && jobCard.status !== JobCardStatus.CANCELLED) {
+    if (!(await allows('workshop.vehicle.release', { branchId: jobCard.branchId, assigneeIds: [jobCard.supervisorId, jobCard.assignedTechnicianId], ownerIds: [jobCard.createdById] }))) {
+      return refuse('workshop.vehicle.release', 'workshop.updateJobCardStatus', 'Releasing the vehicle is the MD’s.');
+    }
+  }
   // No checkout while money is owed. Cancelled Job Cards are exempt: nothing
   // is being paid for, the vehicle is only waiting to be collected. An
   // organisation on credit may leave with a balance once invoiced, within
@@ -1428,9 +1435,6 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
   // Releasing the vehicle is the MD's alone, from the release page (it keeps
   // who and when). Handing back a cancelled job is not a release.
   if (status === JobCardStatus.CHECKED_OUT && priorStatus !== JobCardStatus.CANCELLED) {
-    if (!(await allows('workshop.vehicle.release', { branchId: jobCard.branchId, assigneeIds: [jobCard.supervisorId, jobCard.assignedTechnicianId], ownerIds: [jobCard.createdById] }))) {
-      return refuse('workshop.vehicle.release', 'workshop.updateJobCardStatus', 'Releasing the vehicle is the MD’s.');
-    }
     const released = releasing ? await prisma.jobCardRelease.findUnique({ where: { jobCardId: id }, select: { id: true } }) : null;
     // Stage 5: the release record must exist (releaseVehicle writes it after its payment rule), so a direct
     // status change, even one claiming to be the release, never skips the 80% rule.

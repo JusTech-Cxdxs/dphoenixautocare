@@ -118,8 +118,13 @@ export async function getReleaseView(jobCardId: string): Promise<ReleaseView | n
     onCredit: Boolean(credit?.onCredit), withinLimit: credit?.withinLimit ?? true,
   });
   const ruleMet = rule.met;
-  const moneyText = releasePaymentText(rule, naira, credit?.companyName) + (rule.kind === 'BLOCKED' && credit?.onCredit && !credit.withinLimit ? ' (over its credit limit)' : '');
-  const blockers = releaseBlockers({ status: j.status, qcPassed, qcNotOk: notOk, paymentRuleMet: ruleMet, paymentDetail: ruleMet ? null : `Payment: ${moneyText.replace(/\.+$/, '')}. Record the payment first.`, alreadyReleased: Boolean(j.release) });
+  // Over the limit, the page says by how much and what is counted: every unpaid invoice of the company (another of its
+  // vehicles released a moment ago included) with this job's balance once, against the limit.
+  const overLimit = rule.kind === 'BLOCKED' && Boolean(credit?.onCredit) && !credit!.withinLimit;
+  const moneyText = overLimit
+    ? `${naira(rule.balance)} still to pay: with it, ${credit!.companyName ?? 'the company'} would owe ${naira(credit!.owedIncludingThis)} on its unpaid invoices, over its credit limit of ${naira(credit!.limit ?? 0)}`
+    : releasePaymentText(rule, naira, credit?.companyName);
+  const blockers = releaseBlockers({ status: j.status, qcPassed, qcNotOk: notOk, paymentRuleMet: ruleMet, paymentDetail: ruleMet ? null : `Payment: ${moneyText.replace(/\.+$/, '')}. ${overLimit ? 'Record a payment first, or tick “Let it go over the credit limit”.' : 'Record the payment first.'}`, alreadyReleased: Boolean(j.release) });
   const mileageOut = q?.mileageOut ?? null;
   const cycle = computeServiceCycle(mileageOut ?? j.mileageAtCheckIn, new Date(), j);
   const rel = j.release;
