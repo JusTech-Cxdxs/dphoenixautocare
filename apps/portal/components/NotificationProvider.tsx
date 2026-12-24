@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useChangePings } from '@/lib/hooks/use-change-pings';
 import { getMailUnreadNow, getNotificationSummary, markNotificationsRead, setNotificationsMuted, type NotificationSummary } from '@/lib/actions/notifications';
 import { PLATFORM } from '@/lib/brand';
+import { pageIsLeaving, watchPageLeaving, whenPageStays } from '@ejo/utils/page-leaving';
 
 /** How often an open, visible tab asks "has anything changed?" (a tiny GET). */
 const PULSE_MS = 10000;
@@ -148,10 +149,26 @@ export function NotificationProvider({ children, userId }: { children: ReactNode
     router.refresh();
   }, [router]);
   const signedOut = useRef<string | null>(null);
+  // Set below to the live check, so a sign-out that waited for a leave to finish can ask again.
+  const checkAgain = useRef<() => void>(() => undefined);
+  /**
+   * To the sign-out page, unless the page is being left: then the person's own navigation wins (round 4: a page
+   * being left used to send them to "Your session ended" instead of where they were going). If the page stays after
+   * all (a cancelled leave, a download, back from the back/forward cache), the live check runs again and decides.
+   */
+  const goSignedOut = useCallback((to: string) => {
+    if (pageIsLeaving()) {
+      signedOut.current = null;
+      whenPageStays(() => checkAgain.current());
+      return;
+    }
+    if (!typing()) window.location.assign(to);
+  }, []);
   const signOutSoon = useCallback((inactive: boolean) => {
     signedOut.current = inactive ? '/signed-out?reason=inactive' : '/signed-out';
-    if (!typing()) window.location.assign(signedOut.current);
-  }, []);
+    goSignedOut(signedOut.current);
+  }, [goSignedOut]);
+  useEffect(() => watchPageLeaving(), []);
   // Live pages: whenever anything changes, the page you are looking at updates
   // itself (at most every 10 s, analytics once a minute; the last change is always applied; never while
   // you are typing — refreshPage waits for you to leave the field).
@@ -171,12 +188,12 @@ export function NotificationProvider({ children, userId }: { children: ReactNode
 
   useEffect(() => {
     const onLeaveField = () => {
-      if (signedOut.current) { const to = signedOut.current; setTimeout(() => { if (!typing()) window.location.assign(to); }, 300); return; }
+      if (signedOut.current) { const to = signedOut.current; setTimeout(() => goSignedOut(to), 300); return; }
       if (refreshWaiting.current) setTimeout(() => { if (!typing()) refreshPage(); }, 300);
     };
     document.addEventListener('focusout', onLeaveField);
     return () => document.removeEventListener('focusout', onLeaveField);
-  }, [refreshPage]);
+  }, [refreshPage, goSignedOut]);
 
   useEffect(() => { mutedRef.current = muted; }, [muted]);
 
@@ -227,6 +244,7 @@ export function NotificationProvider({ children, userId }: { children: ReactNode
       busy.current = false;
     }
   }, [load, refreshPageSoon, signOutSoon]);
+  useEffect(() => { checkAgain.current = () => { void check(); }; }, [check]);
 
   // Instant push: a ping means "something changed" — refresh now (coalesced).
   const pingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
