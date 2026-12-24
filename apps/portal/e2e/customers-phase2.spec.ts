@@ -520,7 +520,9 @@ test('a technician and a supervisor have no walk-in link anywhere; a pasted addr
       await expect(page.locator('a[href="/workshop/walk-in"]'), `${role} on ${url}`).toHaveCount(0);
     }
     await page.goto('/workshop/walk-in');
-    await expect(page.getByText(/You don.t have access to this page/)).toBeVisible();
+    // While the refused page moves to /access-denied, a hidden copy of the message can sit in the page for a moment
+    // (never shown): read the visible one.
+    await expect(page.getByText(/You don.t have access to this page/).filter({ visible: true }).first()).toBeVisible();
     await expect(page.getByTestId('walk-in-form')).toHaveCount(0);
   }
 });

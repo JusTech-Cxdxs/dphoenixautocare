@@ -1,6 +1,7 @@
 'use client';
 
-import { createContext, useMemo, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useMemo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createLiveStore, type LiveStore } from '@ejo/utils/live-store';
 import { useRouter } from 'next/navigation';
 import { useChangePings } from '@/lib/hooks/use-change-pings';
 import { getMailUnreadNow, getNotificationSummary, markNotificationsRead, setNotificationsMuted, type NotificationSummary } from '@/lib/actions/notifications';
@@ -56,8 +57,17 @@ export type LiveMode = 'push' | 'polling' | 'offline';
 /** Loading → Ready (with or without items) · Error (retrying) — never a false "caught up". */
 export type LoadState = 'loading' | 'ready' | 'error';
 type Ctx = { summary: NotificationSummary; loaded: boolean; state: LoadState; muted: boolean; toggleMute: () => void; markRead: (key: string) => Promise<void>; markManyRead: (keys: string[]) => Promise<void>; mode: LiveMode; lastSync: number };
-const NotificationContext = createContext<Ctx>({ summary: EMPTY, loaded: false, state: 'loading', muted: false, toggleMute: () => undefined, markRead: async () => undefined, markManyRead: async () => undefined, mode: 'polling', lastSync: 0 });
-export const useNotifications = () => useContext(NotificationContext);
+const STARTING: Ctx = { summary: EMPTY, loaded: false, state: 'loading', muted: false, toggleMute: () => undefined, markRead: async () => undefined, markManyRead: async () => undefined, mode: 'polling', lastSync: 0 };
+/**
+ * The context hands down a store that never changes, not the counts themselves (round 6): a new context value
+ * on every count change made React throw away and redraw any part of the page not yet live, emptying what the
+ * person had typed. Only the components that show the counts subscribe, and only they are redrawn.
+ */
+const NotificationContext = createContext<LiveStore<Ctx>>(createLiveStore(STARTING));
+export function useNotifications(): Ctx {
+  const store = useContext(NotificationContext);
+  return useSyncExternalStore(store.subscribe, store.get, store.get);
+}
 
 /**
  * Notification sounds, made in the browser (no sound files to load):
@@ -433,5 +443,8 @@ export function NotificationProvider({ children, userId }: { children: ReactNode
   }, []);
 
   const merged = useMemo(() => (mailUnread === null ? summary : { ...summary, mailUnread }), [summary, mailUnread]);
-  return <NotificationContext.Provider value={{ summary: merged, loaded, state, muted, toggleMute, markRead, markManyRead, mode, lastSync }}>{children}</NotificationContext.Provider>;
+  const value = useMemo<Ctx>(() => ({ summary: merged, loaded, state, muted, toggleMute, markRead, markManyRead, mode, lastSync }), [merged, loaded, state, muted, toggleMute, markRead, markManyRead, mode, lastSync]);
+  const [store] = useState(() => createLiveStore(value));
+  useLayoutEffect(() => { store.set(value); }, [store, value]);
+  return <NotificationContext.Provider value={store}>{children}</NotificationContext.Provider>;
 }
