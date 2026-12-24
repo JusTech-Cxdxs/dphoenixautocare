@@ -105,11 +105,12 @@ export async function getReleaseView(jobCardId: string): Promise<ReleaseView | n
   const paid = Math.max(0, j.payments.reduce((s, p) => s + Number(p.amount), 0) - j.refunds.reduce((s, r) => s + Number(r.amount), 0));
   const owedNow = Math.max(0, Math.round((total - credited - paid) * 100) / 100);
   const credit = owedNow > 0 ? await creditStanding(j.id, owedNow) : null;
-  // Stage 5: in full; an organisation on credit within its limit (or closed over it by the MD); an individual with at least the set share paid.
+  // Stage 5: in full; an organisation on credit within its limit; an individual with at least the set share paid. Over the
+  // limit is the MD's own tick at release, even when a Manager approved the close.
   const rule = releasePayment({
     customerType: String(j.customer.customerType), total, credited, paid,
     minPaidPercent: j.branch.businessUnit.organisation.releaseMinPaidPercent,
-    onCredit: Boolean(credit?.onCredit), withinLimit: credit?.withinLimit ?? true, closedOverLimit: j.status === 'CLOSED',
+    onCredit: Boolean(credit?.onCredit), withinLimit: credit?.withinLimit ?? true,
   });
   const ruleMet = rule.met;
   const moneyText = releasePaymentText(rule, naira, credit?.companyName) + (rule.kind === 'BLOCKED' && credit?.onCredit && !credit.withinLimit ? ' (over its credit limit)' : '');
@@ -182,12 +183,14 @@ export async function releaseVehicle(jobCardId: string, input: ReleaseInput): Pr
   // The payment rule: "over the credit limit" is the MD's tick for an organisation on credit; anything
   // else short of the rule needs the MD's reason. The close and the checkout check the money again.
   const overrideReason = String(input.paymentOverrideReason ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
-  const overLimitTick = Boolean(input.overCreditLimit && view.money.onCredit);
+  // Over the credit limit: only for an organisation on credit that is over it, and only the MD's own decision.
+  const overLimitTick = Boolean(input.overCreditLimit && view.money.onCredit && !view.money.withinLimit && !view.money.ruleMet);
+  if (overLimitTick && !(await allows('finance.credit_terms.set'))) throw new ReleaseError('Only the MD can let a release go over the credit limit.');
   const overriding = !view.money.ruleMet && !overLimitTick && overrideReason.length > 0;
   if (overriding && overrideReason.length < 5) throw new ReleaseError('Say why the vehicle is released with less paid (a few words).');
   const blockers = view.blockers.filter((b) => !((overLimitTick || overriding) && b.startsWith('Payment')));
   if (blockers.length) throw new ReleaseError(blockers.join(' '));
-  const paymentRule: string = view.money.ruleMet ? view.money.kind : overLimitTick ? 'CREDIT' : 'MD_OVERRIDE';
+  const paymentRule: string = view.money.ruleMet ? view.money.kind : overLimitTick ? 'CREDIT_OVER_LIMIT' : 'MD_OVERRIDE';
   const signature = input.customerSignature ? signatureBytes(input.customerSignature) : null;
   if (input.customerSignature && !signature) throw new ReleaseError('The signature could not be read. Clear it and sign again.');
   const date = input.nextServiceDate ? new Date(`${input.nextServiceDate}T09:00:00+01:00`) : null;
@@ -210,13 +213,17 @@ export async function releaseVehicle(jobCardId: string, input: ReleaseInput): Pr
     throw err;
   });
   try {
-    if (view.status === 'READY_FOR_COLLECTION') await closeJobAlone(job.id, Boolean(input.overCreditLimit), { byRelease: true });
+    if (view.status === 'READY_FOR_COLLECTION') await closeJobAlone(job.id, overLimitTick, { byRelease: true });
     await updateJobCardStatus(job.id, JobCardStatus.CHECKED_OUT, who, undefined, undefined, true);
   } catch (err) {
     await prisma.jobCardRelease.delete({ where: { id: created.id } }).catch(() => undefined);
     throw err;
   }
   await writeAuditLog({ userId: user.id, action: 'job_card.released', entityType: 'JobCard', entityId: job.id, metadata: { collectedBy: who, signed: Boolean(signature), nextServiceDate: date?.toISOString().slice(0, 10) ?? null, nextServiceKm: km, paymentRule, paid: view.money.paid, owed: view.money.balance } });
+  if (paymentRule === 'CREDIT_OVER_LIMIT') {
+    const credit = await creditStanding(job.id, view.money.balance);
+    await writeAuditLog({ userId: user.id, action: 'job_card.release_over_credit_limit', entityType: 'JobCard', entityId: job.id, metadata: { company: credit.companyName, owedIncludingThis: credit.owedIncludingThis, limit: credit.limit, owed: view.money.balance } });
+  }
   if (paymentRule === 'MD_OVERRIDE') {
     await writeAuditLog({ userId: user.id, action: 'job_card.release_payment_override', entityType: 'JobCard', entityId: job.id, metadata: { reason: overrideReason, paid: view.money.paid, owed: view.money.balance, percentPaid: view.money.percentPaid, minPercent: view.money.minPercent } });
   }

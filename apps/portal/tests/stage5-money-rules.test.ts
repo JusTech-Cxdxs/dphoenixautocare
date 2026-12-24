@@ -12,15 +12,17 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { SNAPSHOT_ORDER, customerEligibility } from '../lib/recycle-bin/rules';
 import { join } from 'node:path';
 import {
   DEFAULT_RELEASE_MIN_PAID_PERCENT, FREE_REWORK_VIA, REWORK_CHARGE_LABEL, ageBand, daysOverdue, mayBeReworkOf, releaseMinPercent, releasePayment, releasePaymentText,
   owedRowMatches, reminderEmailable, reminderStage, reminderStageLabel,
 } from '../lib/money-rules';
+import { awaitingCreditLimit, isOnCredit, withinCreditLimit } from '../lib/credit-core';
 import { paymentReminderWhen, renderCustomerPaymentReminderEmail } from '../lib/email-templates/customer-payment-reminder';
 import { customerWhatsAppUrl, paymentReminderMessage } from '../lib/whatsapp-messages';
-import { MD_ONLY_KEYS, ROLE_GRANTS, decide, withheldFor, type Principal } from '../lib/authz/catalogue';
+import { MD_ONLY_KEYS, OWNER_ONLY_KEYS, ROLE_GRANTS, decide, withheldFor, type Principal } from '../lib/authz/catalogue';
 
 const ROOT = join(__dirname, '..', '..');
 const REPO = join(ROOT, '..', '..');
@@ -74,13 +76,21 @@ test('the share is a setting: 1–100, anything else means in full', () => {
   assert.equal(releasePayment({ ...person, minPaidPercent: 50, total: 1000, paid: 500 }).met, true);
 });
 
-test('organisations: on credit and within the limit (or closed over it by the MD), never by a share', () => {
+test('organisations: on credit and within the limit, never by a share; over the limit only by the MD at release', () => {
   assert.equal(releasePayment({ ...company, total: 100_000, paid: 0, onCredit: true, withinLimit: true }).kind, 'CREDIT');
+  // Over the limit stays blocked whoever approved the close: the MD's own tick at release (CREDIT_OVER_LIMIT) lets it go.
   assert.equal(releasePayment({ ...company, total: 100_000, paid: 0, onCredit: true, withinLimit: false }).kind, 'BLOCKED');
-  assert.equal(releasePayment({ ...company, total: 100_000, paid: 0, onCredit: true, withinLimit: false, closedOverLimit: true }).kind, 'CREDIT');
+  const release = read('lib/actions/release.ts');
+  assert.doesNotMatch(release, /closedOverLimit/);
+  assert.match(release, /const overLimitTick = Boolean\(input\.overCreditLimit && view\.money\.onCredit && !view\.money\.withinLimit && !view\.money\.ruleMet\);\s*if \(overLimitTick && !\(await allows\('finance\.credit_terms\.set'\)\)\) throw new ReleaseError/);
+  assert.match(release, /overLimitTick \? 'CREDIT_OVER_LIMIT' : 'MD_OVERRIDE'/);
+  assert.match(release, /action: 'job_card\.release_over_credit_limit'/);
+  assert.match(read('lib/actions/workshop.ts'), /if \(overCreditLimit && !\(await allows\('finance\.credit_terms\.set'\)\)\) \{/);
+  assert.doesNotMatch(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /a Manager can close it over the limit|only a Manager can close it/);
   const notOnCredit = releasePayment({ ...company, total: 100_000, paid: 90_000, onCredit: false, withinLimit: true });
   assert.equal(notOnCredit.kind, 'BLOCKED', 'a company not on credit pays in full, even at 90%');
   assert.equal(notOnCredit.needed, 10_000);
+  assert.equal(releasePaymentText(notOnCredit, naira), '₦10,000.00 still to pay', 'never "at least 80%" for a company');
 });
 
 test('the release rule in words', () => {
@@ -299,7 +309,7 @@ test('the 80% rule holds on every path to Checked Out: the release page, the rel
   const act = body(rel, 'releaseVehicle');
   assert.match(act, /const \{ job, user \} = await releasing\(jobCardId, 'release\.releaseVehicle'\)/);
   assert.match(act, /const view = await getReleaseView\(job\.id\)/);
-  assert.match(act, /const overLimitTick = Boolean\(input\.overCreditLimit && view\.money\.onCredit\)/);
+  assert.match(act, /const overLimitTick = Boolean\(input\.overCreditLimit && view\.money\.onCredit && !view\.money\.withinLimit && !view\.money\.ruleMet\)/);
   assert.match(act, /const blockers = view\.blockers\.filter\(\(b\) => !\(\(overLimitTick \|\| overriding\) && b\.startsWith\('Payment'\)\)\)/);
   assert.match(act, /if \(blockers\.length\) throw new ReleaseError/);
   // The release record (with how the rule was met) is written BEFORE the close and the checkout, which check the money again.
@@ -412,10 +422,11 @@ test('rework: the MD alone is told, and an unpaid original is flagged even witho
 
 test('only the MD lets a fleet job go over its credit limit (on the server and on the page)', () => {
   const w = read('lib/actions/workshop.ts');
-  assert.match(w, /export async function approveCloseRequest[\s\S]{0,4000}if \(overCreditLimit && !\(await allows\('workshop\.vehicle\.release', \{ branchId: request\.jobCard\.branchId \}\)\)\) \{\s*throw new WorkshopActionError\('Only the MD can let a job go over the credit limit\.'\);/);
+  assert.match(w, /export async function approveCloseRequest[\s\S]{0,4000}if \(overCreditLimit && !\(await allows\('finance\.credit_terms\.set'\)\)\) \{\s*throw new WorkshopActionError\('Only the MD can let a job go over the credit limit\.'\);/);
   const page = read('app/(app)/workshop/job-cards/[id]/page.tsx');
-  assert.match(page, /mayReleaseHere \? \(\s*<label[^>]*>\s*<input type="checkbox" name="overCreditLimit" required \/>/);
-  assert.match(page, /Over the credit limit: only the MD can close it\./);
+  assert.match(page, /mayGoOverCreditLimit \? \(\s*<label[^>]*>\s*<input type="checkbox" name="overCreditLimit" required \/>/);
+  assert.match(page, /allows\('finance\.credit_terms\.set'\),\s*\]\);/);
+  assert.match(page, /Over the credit limit: only the MD can let it go over, at the release\./);
 });
 
 test('a technician on a rework sees that the original is unpaid, never the amount', () => {
@@ -487,4 +498,98 @@ test('Owed and overdue search: a private client is found only by Job Card number
   for (const q of ['Adaeze', 'fleet', 'LAG123', 'INV-2026-000041']) assert.equal(owedRowMatches(plain, q, false), true, q);
   // The action uses it with the viewer's find permission.
   assert.match(read('lib/actions/receivables.ts'), /\(!q \|\| owedRowMatches\(r, q, find\)\)/);
+});
+
+// ── The owner's decision: credit terms are the MD's alone ──────────────
+
+test('credit terms: an owner-only permission, held by the MD and by no other role, grant or Roles page', () => {
+  const md = { userId: 'u', roleSlugs: ['owner'], isSuperAdmin: false } as unknown as Parameters<typeof decide>[0];
+  assert.equal(decide(md, 'finance.credit_terms.set').allowed, true);
+  for (const role of Object.keys(ROLE_GRANTS).filter((r) => r !== 'owner')) {
+    const p = { userId: 'u', roleSlugs: [role], isSuperAdmin: false, extraGrants: { 'finance.credit_terms.set': 'ALL' } } as unknown as Parameters<typeof decide>[0];
+    assert.equal(decide(p, 'finance.credit_terms.set').allowed, false, `${role}, even with the permission added to the role`);
+  }
+  assert.ok(OWNER_ONLY_KEYS.includes('finance.credit_terms.set'));
+  assert.ok(MD_ONLY_KEYS.includes('finance.credit_terms.set'));
+  assert.match(read('lib/actions/roles.ts'), /if \(isOwnerOnlyKey\(key\)\) throw new Error\('That decision is the MD’s alone and cannot be given to another role\.'\);/);
+  assert.match(read('app/(app)/roles/[id]/page.tsx'), /!isOwnerOnlyKey\(k\)/);
+});
+
+test('credit terms: the server refuses all but the MD, during assist too; a limit is required; the history is saved with the change', () => {
+  const fn = body(read('lib/actions/crm.ts'), 'setCustomerCreditTerms');
+  assert.match(fn, /await refuseDuringAssist\('setCustomerCreditTerms'\);\s*await authorize\('finance\.credit_terms\.set'/);
+  assert.doesNotMatch(fn, /workshop\.payment\.record|workshop\.close\.approve/);
+  assert.match(fn, /if \(on && limit === null\) throw new CrmError\('Enter the credit limit: a company gets credit only up to a limit\.'\);/);
+  assert.match(fn, /await prisma\.\$transaction\(async \(tx: Prisma\.TransactionClient\) => \{[\s\S]*FOR UPDATE[\s\S]*await tx\.customerCompany\.update\([\s\S]*await tx\.creditTermsChange\.create\(\{ data: \{ customerId: c\.id, changedById: me\.id, changedByName: who, changedAt: now, kind, fromDays, toDays, fromLimit, toLimit \} \}\);/);
+  // The pages: the form and the history only for the MD; the terms as text for everyone who opens them.
+  assert.match(read('lib/actions/crm.ts'), /async function mayGrantCredit\(\): Promise<boolean> \{\s*return allows\('finance\.credit_terms\.set'\);/);
+  assert.match(read('lib/actions/fleet.ts'), /credit: await allows\('finance\.credit_terms\.set'\)/);
+  const fleet = read('app/(app)/fleet/[id]/page.tsx');
+  assert.doesNotMatch(fleet, /\{money \? <div><dt[^\n]*Credit limit/, 'the limit is shown whatever the money-totals setting');
+  assert.match(fleet, /data-testid="fleet-terms-awaiting"/);
+  assert.match(fleet, /<CreditTermsHistory rows=\{fleet\.creditHistory\} \/>/);
+  assert.match(read('app/(app)/crm/customers/[id]/page.tsx'), /<CreditTermsHistory rows=\{a\.creditHistory\} \/>/);
+});
+
+/** Every source file of the portal that runs on the server or in the browser (no tests, no build output). */
+function sourceFiles(dir = ROOT): string[] {
+  const out: string[] = [];
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (['node_modules', '.next', '.test-out', 'tests', 'e2e', 'test-results', 'public'].includes(e.name)) continue;
+    const p = join(dir, e.name);
+    if (e.isDirectory()) out.push(...sourceFiles(p));
+    else if (/\.(ts|tsx)$/.test(e.name)) out.push(p);
+  }
+  return out;
+}
+
+test('a company’s credit terms leave only through the MD’s save: every write to the company row, its delete, upsert, nested write or raw SQL is known', () => {
+  // Any way the customer_companies row (and with it the terms) is written or removed, in any form.
+  const WRITE = /customerCompany\??\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\s*\(|customerCompany\s*:\s*\{\s*(create|connectOrCreate|update|upsert|delete|disconnect|set)\b|customer_companies/g;
+  const found: string[] = [];
+  for (const file of sourceFiles()) {
+    const text = readFileSync(file, 'utf8');
+    for (const m of text.matchAll(WRITE)) found.push(`${file.slice(ROOT.length + 1)}: ${m[0].replace(/\s+/g, ' ')}`);
+  }
+  // Each one, and why it cannot take the terms away without the history.
+  const KNOWN: Record<string, string> = {
+    'lib/actions/crm.ts: customerCompany.update(': 'setCustomerCreditTerms itself, with its history row in the same transaction',
+    'lib/actions/crm.ts: customerCompany.upsert(': 'updateCustomer keeps the row (name and tax ID only; the terms are not in its data)',
+    'lib/actions/crm.ts: customerCompany.delete(': 'updateCustomer, refused while the row has any terms (checked below)',
+    'lib/actions/crm.ts: customer_companies': 'the row locks (FOR UPDATE) in updateCustomer and setCustomerCreditTerms',
+    'lib/actions/data-exchange.ts: customerCompany.createMany(': 'new customers only, with a name and tax ID (never terms)',
+    'lib/workshop/demo/load.ts: customerCompany.update(': 'the demo workshop loader (sample data, not a person’s edit)',
+    'lib/workshop/demo/load.ts: customerCompany.create(': 'the demo workshop loader (sample data, not a person’s edit)',
+    'lib/demo/people-load.ts: customerCompany: { create': 'demo customers created with a company name only',
+    'lib/workshop/demo/load.ts: customerCompany: { create': 'the demo workshop loader (sample data, not a person’s edit)',
+  };
+  const unknown = [...new Set(found)].filter((f) => !(f in KNOWN));
+  assert.deepEqual(unknown, [], 'a new way to write or remove the company row: make sure it keeps the terms, then list it here');
+  assert.doesNotMatch(read('lib/actions/data-exchange.ts'), /paymentTermsDays|creditLimit|creditApproved/);
+  // updateCustomer: no edit removes a company with credit terms or makes it an individual, checked on the locked row.
+  const edit = body(read('lib/actions/crm.ts'), 'updateCustomer');
+  assert.match(edit, /tx\.customerCompany\.upsert\(\{ where: \{ customerId: before\.id \}, create: \{ customerId: before\.id, companyName, taxId \}, update: \{ companyName, taxId \} \}\)/, 'the edit writes the name and tax ID only, never the terms');
+  assert.doesNotMatch(edit, /creditApproved/);
+  const guard = edit.indexOf('if (!companyName && company) {');
+  assert.ok(guard > 0 && guard < edit.indexOf('tx.customerCompany.delete('), 'the guard comes before the delete, in the same transaction');
+  assert.match(edit, /SELECT "paymentTermsDays", "creditLimit" FROM "customer_companies" WHERE "customerId" = \$\{before\.id\} FOR UPDATE`;\s*if \(held && keepsCreditTerms\(held\)\) throw new CrmError\(KEEPS_CREDIT_TERMS\);/);
+  assert.match(body(read('lib/actions/crm.ts'), 'setCustomerCreditTerms'), /SELECT "id" FROM "customer_companies" WHERE "customerId" = \$\{c\.id\} FOR UPDATE/);
+  // The Recycle bin: a company with terms is never binned; the history goes into the bin with the customer and comes back.
+  assert.deepEqual(customerEligibility({ jobCards: 0, vehicleServices: 0, warranties: 0, warrantyClaims: 0, gateExits: 0, roadTests: 0, signedIn: false, creditTerms: true }).eligible, false);
+  const bin = read('lib/recycle-bin/server.ts');
+  assert.match(bin, /NOT: \{ customerCompany: \{ is: \{ OR: \[\{ paymentTermsDays: \{ not: null \} \}, \{ creditLimit: \{ not: null \} \}\] \} \} \}/);
+  assert.equal((bin.match(/'creditTermsChange'\)/g) ?? []).length, 2, 'both snapshots keep the history');
+  assert.ok(SNAPSHOT_ORDER.Customer.includes('creditTermsChange'));
+});
+
+test('no terms, or days with no limit (rows from before), means no credit: pay in full before release', () => {
+  const approved = new Date();
+  assert.equal(isOnCredit('ORGANIZATION', null), false);
+  assert.equal(isOnCredit('ORGANIZATION', { paymentTermsDays: 30, creditLimit: 500000, creditApprovedAt: approved }), true);
+  assert.equal(isOnCredit('ORGANIZATION', { paymentTermsDays: 30, creditLimit: null, creditApprovedAt: approved }), false, 'days with no limit: no credit');
+  assert.equal(awaitingCreditLimit('ORGANIZATION', { paymentTermsDays: 30, creditLimit: null, creditApprovedAt: approved }), true);
+  assert.equal(awaitingCreditLimit('ORGANIZATION', { paymentTermsDays: 30, creditLimit: 0, creditApprovedAt: approved }), false);
+  assert.equal(withinCreditLimit(1, null), false, 'no limit never fits');
+  const notOnCredit = releasePayment({ ...company, total: 100_000, paid: 99_000, onCredit: false, withinLimit: true });
+  assert.equal(notOnCredit.met, false);
 });

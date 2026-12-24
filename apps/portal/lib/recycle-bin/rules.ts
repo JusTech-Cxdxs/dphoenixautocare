@@ -227,11 +227,14 @@ export function vehicleEligibility(f: VehicleFacts): Eligibility {
 export type CustomerFacts = VehicleFacts & {
   /** Has signed in to the customer portal at least once. */
   signedIn: boolean;
+  /** A company with credit terms (days or a limit): only the MD removes them, recorded in the history (Stage 5). */
+  creditTerms?: boolean;
 };
 
 export function customerEligibility(f: CustomerFacts): Eligibility {
   const b = vehicleBlockers(f);
   if (f.signedIn) b.push('has signed in to the customer portal');
+  if (f.creditTerms) b.push('has credit terms (the MD removes them first, on its fleet or customer page)');
   return verdict('customer', b, 'Their history must stay. Correct the details, or switch off their portal access, instead.');
 }
 
@@ -322,7 +325,7 @@ export function mayDeleteOther(r: DeleterRights): boolean {
 export const SNAPSHOT_ORDER: Record<BinEntity, string[]> = {
   JobCard: ['jobCard', 'jobCardComplaint', 'estimate', 'estimateLineItem', 'cancellationRequest', 'closeRequest', 'payment'],
   VehicleService: ['vehicleService', 'vehicleServiceComplaint', 'vehicleInspection', 'vehicleInspectionItem', 'serviceEstimate', 'serviceEstimateLineItem', 'vehicleServiceCancellationRequest', 'vehicleServiceCloseRequest'],
-  Customer: ['customer', 'customerCompany', 'customerAddress', 'customerContact', 'customerNote', 'customerNotificationRead', 'customerVehicle', 'serviceReminderLog'],
+  Customer: ['customer', 'customerCompany', 'creditTermsChange', 'customerAddress', 'customerContact', 'customerNote', 'customerNotificationRead', 'customerVehicle', 'serviceReminderLog'],
   CustomerVehicle: ['customerVehicle', 'serviceReminderLog'],
   Part: ['part', 'partUnitOfMeasure', 'partStock', 'partFitment'],
   Supplier: ['supplier'],

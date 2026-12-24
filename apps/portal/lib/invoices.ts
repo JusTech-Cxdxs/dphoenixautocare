@@ -69,7 +69,7 @@ export async function ensureInvoice(jobCardId: string, issuedById: string): Prom
         where: { id: jobCardId },
         select: {
           status: true, branchId: true, customerId: true,
-          customer: { select: { customerType: true, customerCompany: { select: { paymentTermsDays: true, creditApprovedAt: true } } } },
+          customer: { select: { customerType: true, customerCompany: { select: { paymentTermsDays: true, creditLimit: true, creditApprovedAt: true } } } },
           branch: { select: { businessUnit: { select: { organisationId: true, organisation: { select: { ...BILLING_SETTINGS_SELECT, invoiceWarrantyOn: true, invoiceWarrantyText: true } } } } } },
           payments: { select: { amount: true } },
           refunds: { select: { amount: true } },
@@ -144,7 +144,7 @@ export async function setInvoiceDueDate(invoiceId: string, paymentTermsDays: num
 
 /** An organisation customer on credit now, whose invoice has no due date yet: it gets one (issued date + its terms). */
 async function dueDateIfOnCredit(invoiceId: string): Promise<void> {
-  const inv = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { dueDate: true, customer: { select: { customerType: true, customerCompany: { select: { paymentTermsDays: true, creditApprovedAt: true } } } } } });
+  const inv = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { dueDate: true, customer: { select: { customerType: true, customerCompany: { select: { paymentTermsDays: true, creditLimit: true, creditApprovedAt: true } } } } } });
   if (!inv || inv.dueDate) return;
   const company = inv.customer.customerCompany;
   if (isOnCredit(String(inv.customer.customerType), company)) await setInvoiceDueDate(invoiceId, company!.paymentTermsDays!);
