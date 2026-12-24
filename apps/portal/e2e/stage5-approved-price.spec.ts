@@ -380,3 +380,47 @@ test('an ordinary job approved in the client portal: a line moved to the custome
   expect(await approvedNaira(job.id), 'the total at the time is kept from then on').toBe(agreed);
   expect(await whoPays(page, job, 'Brake service', 'Customer'), 'and back up to it').toBeNull();
 });
+
+// ── Approvals from before the price was kept (no price stored) ──
+
+test('an old free rework the customer approved before the price was kept: read as ₦0, so once started neither Charged nor a line moved to the customer gets through', async ({ page }) => {
+  const job = await jobAwaitingAnswer('OLDF', { customerEmail: CUSTOMER.email, rework: { charge: 'FREE' }, lines: freeLines });
+  const replayCharged = await captureDecision(page, job);
+  // As an approval recorded before this release left it: approved, no price kept, the work under way.
+  await db().estimate.update({ where: { jobCardId: job.id }, data: { customerApprovedAt: new Date(Date.now() - 86_400_000), customerApprovedVia: 'PHONE', customerApprovedTotal: null } });
+  await db().jobCard.update({ where: { id: job.id }, data: { status: 'IN_PROGRESS', workStartedAt: new Date(Date.now() - 3_600_000) } });
+
+  await as(page, SOLO_OWNER);
+  await open(page, job.url);
+  await expect(page.getByTestId('rework-charged')).toHaveCount(0);
+  await expect(page.getByTestId('rework-charge-refused')).toContainText('The work on this rework has started and the customer approved ₦0.00');
+  expect(await replayCharged(), 'Charged, replayed: refused').toContain('The work on this rework has started');
+  expect((await db().jobCard.findUniqueOrThrow({ where: { id: job.id }, select: { reworkCharge: true } })).reworkCharge).toBe('FREE');
+  expect(await replayToCustomer(page, job, 'Refit engine mount'), 'a line moved to the customer: refused').toContain('The work on this rework has started');
+  expect((await estimateOf(job.id)).lineItems.every((l) => l.billTo === 'INTERNAL'), 'every line still covered by us').toBe(true);
+  expect(await approvedNaira(job.id), 'nothing is stamped on a rework: it stays read as ₦0').toBeNull();
+});
+
+test('an old ordinary job whose line was moved to the customer after approval, before the price was kept: that price stands, and nothing goes above it', async ({ page }) => {
+  // Approved at ₦3,500 (brake service and inspection), then, before this release, the goodwill line was moved to the customer:
+  // ₦18,500 now, with no price kept. The first change from now on keeps ₦18,500, the total just before it.
+  const job = await jobAwaitingAnswer('OLDM', {
+    customerEmail: CUSTOMER.email,
+    lines: () => [{ description: 'Brake service', amount: 2500 }, { description: 'Inspection', amount: 1000 }, { description: 'Wheel alignment', amount: 15000 }, { description: 'Wiper blades', amount: 4000, billTo: 'GOODWILL', note: 'Goodwill for a regular' }],
+  });
+  await db().estimate.update({ where: { jobCardId: job.id }, data: { customerApprovedAt: new Date(Date.now() - 86_400_000), customerApprovedVia: 'PHONE', customerApprovedTotal: null } });
+  await db().jobCard.update({ where: { id: job.id }, data: { status: 'IN_PROGRESS', workStartedAt: new Date(Date.now() - 3_600_000) } });
+
+  await as(page, SOLO_OWNER);
+  // Above the total at the time: refused, and nothing is stamped by a refusal.
+  expect(await whoPays(page, job, 'Wiper blades', 'Customer'), 'above the total at the time: refused').toContain('Extra work found');
+  expect((await estimateOf(job.id)).lineItems.find((l) => l.description === 'Wiper blades')!.billTo).toBe('GOODWILL');
+  // Lower: allowed, and the price agreed is kept from now on as the total before this change.
+  expect(await whoPays(page, job, 'Inspection', 'Internal', 'Our check')).toBeNull();
+  const kept = (await approvedNaira(job.id))!;
+  expect(kept, 'the total just before the first change (with VAT where it applies), the wiper blades not in it').toBeGreaterThanOrEqual(18500);
+  expect(kept).toBeLessThan(22500);
+  // Back up to it: fine. Above it: refused.
+  expect(await whoPays(page, job, 'Inspection', 'Customer')).toBeNull();
+  expect(await whoPays(page, job, 'Wiper blades', 'Customer'), 'still not above it').toContain('Extra work found');
+});
