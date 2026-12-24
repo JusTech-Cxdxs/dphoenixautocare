@@ -1,6 +1,7 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createLiveStore, type LiveStore } from '@ejo/utils/live-store';
 
 type Theme = 'light' | 'dark';
 
@@ -9,7 +10,12 @@ interface ThemeContextValue {
   toggleTheme: () => void;
 }
 
-const ThemeContext = createContext<ThemeContextValue | null>(null);
+/**
+ * The context hands down a store that never changes (round 6): reading the theme back on mount used to hand down a
+ * new value, and React then threw away and redrew any part of the page not yet live, emptying what the customer had
+ * typed. Only the theme switches subscribe.
+ */
+const ThemeContext = createContext<LiveStore<ThemeContextValue> | null>(null);
 const STORAGE_KEY = 'ejo-theme';
 
 /**
@@ -37,20 +43,23 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => media.removeEventListener('change', follow);
   }, []);
 
-  function toggleTheme() {
+  const toggleTheme = useCallback(() => {
     setTheme((prev) => {
       const next = prev === 'dark' ? 'light' : 'dark';
       document.documentElement.classList.toggle('dark', next === 'dark');
       try { window.localStorage.setItem(STORAGE_KEY, next); } catch { /* storage blocked: the choice lasts this visit */ }
       return next;
     });
-  }
+  }, []);
 
-  return <ThemeContext.Provider value={{ theme, toggleTheme }}>{children}</ThemeContext.Provider>;
+  const value = useMemo(() => ({ theme, toggleTheme }), [theme, toggleTheme]);
+  const [store] = useState(() => createLiveStore<ThemeContextValue>(value));
+  useLayoutEffect(() => { store.set(value); }, [store, value]);
+  return <ThemeContext.Provider value={store}>{children}</ThemeContext.Provider>;
 }
 
-export function useTheme() {
-  const ctx = useContext(ThemeContext);
-  if (!ctx) throw new Error('useTheme must be used within ThemeProvider');
-  return ctx;
+export function useTheme(): ThemeContextValue {
+  const store = useContext(ThemeContext);
+  if (!store) throw new Error('useTheme must be used within ThemeProvider');
+  return useSyncExternalStore(store.subscribe, store.get, store.get);
 }

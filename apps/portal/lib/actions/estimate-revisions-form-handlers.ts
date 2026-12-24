@@ -1,6 +1,7 @@
 'use server';
 
 import { redirect } from 'next/navigation';
+import { throwIfRefused } from '@/lib/private-customers';
 import { friendlyError } from '@/lib/errors';
 import {
   addEstimateRevisionLine, approveEstimateRevision, askToRemoveApprovedLine, keepApprovedLine, recordEstimateRevisionAnswer, removeEstimateRevisionLine,
@@ -84,7 +85,7 @@ export type RevisionSendState = { ok: boolean; message: string; whatsAppUrl?: st
 
 export async function sendEstimateRevisionToCustomerAction(_prev: RevisionSendState, f: FormData): Promise<RevisionSendState> {
   try {
-    const r = await sendEstimateRevisionToCustomer(str(f, 'revisionId'));
+    const r = throwIfRefused(await sendEstimateRevisionToCustomer(str(f, 'revisionId')));
     const parts = [r.emailed ? 'Emailed to the customer.' : 'The customer has no email address, so nothing was emailed.'];
     parts.push(r.whatsAppUrl ? 'Now send it on WhatsApp from your phone.' : 'The customer has no phone number WhatsApp can use.');
     return { ok: true, message: parts.join(' '), whatsAppUrl: r.whatsAppUrl, at: Date.now() };

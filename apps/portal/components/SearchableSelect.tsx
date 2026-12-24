@@ -64,11 +64,27 @@ export function SearchableSelect({
   const listboxId = useId();
   const debouncedQuery = useDebouncedValue(query, debounceMs);
 
+  // The latest search functions, read when a search runs: a parent that passes new functions on every
+  // render (inline closures) must not start a new search, or replace the list, each time it renders.
+  const searchRef = useRef(search);
+  const loadDefaultsRef = useRef(loadDefaultOptions);
+  searchRef.current = search;
+  loadDefaultsRef.current = loadDefaultOptions;
+  const hasDefaults = Boolean(loadDefaultOptions);
+  // The label of the option just picked: the field now shows it, and searching for it would only
+  // replace the list under the person's finger. A pick survives the list changing (Phase 4).
+  const pickedLabelRef = useRef<string | null>(null);
+  // The option the pointer went down on: the one chosen, even if the list changes before the click lands.
+  const pressedRef = useRef<SearchableOption | null>(null);
+
   // Search when the debounced query changes. The request counter discards
   // a slower, older response so it can't overwrite newer results.
   useEffect(() => {
     const trimmed = debouncedQuery.trim();
+    if (pickedLabelRef.current !== null && trimmed === pickedLabelRef.current.trim()) return;
     const requestId = ++requestIdRef.current;
+    const search = searchRef.current;
+    const loadDefaultOptions = loadDefaultsRef.current;
 
     if (trimmed.length < minQueryLength) {
       if (!loadDefaultOptions) {
@@ -108,7 +124,7 @@ export function SearchableSelect({
         setResults([]);
         setState('error');
       });
-  }, [debouncedQuery, minQueryLength, search, loadDefaultOptions]);
+  }, [debouncedQuery, minQueryLength]);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -121,6 +137,10 @@ export function SearchableSelect({
   }, []);
 
   function selectOption(option: SearchableOption) {
+    // Any answer still on its way is for the text typed before the pick: it is dropped.
+    requestIdRef.current += 1;
+    pickedLabelRef.current = option.label;
+    pressedRef.current = null;
     setSelectedValue(option.value);
     setQuery(option.label);
     setOpen(false);
@@ -148,7 +168,7 @@ export function SearchableSelect({
     }
   }
 
-  const showDropdown = open && (query.trim().length >= minQueryLength || Boolean(loadDefaultOptions));
+  const showDropdown = open && (query.trim().length >= minQueryLength || hasDefaults);
 
   return (
     <div ref={containerRef} className="relative">
@@ -166,6 +186,7 @@ export function SearchableSelect({
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
+          pickedLabelRef.current = null;
           setSelectedValue(''); // typing invalidates a previous selection until a real option is chosen again
           setOpen(true);
         }}
@@ -175,7 +196,7 @@ export function SearchableSelect({
       />
 
       <Floating anchor={fieldRef} open={showDropdown} panelRef={panelRef} id={listboxId} role="listbox" maxHeight={300}>
-          {state === 'loading' ? (
+          {state === 'loading' && results.length === 0 ? (
             <p className="flex items-center gap-2 px-3 py-2 text-xs text-[var(--ejo-text-muted)]">
               <span className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
               {showingDefaults ? 'Loading…' : 'Searching…'}
@@ -202,8 +223,9 @@ export function SearchableSelect({
                   role="option"
                   aria-selected={i === highlightIndex}
                   type="button"
+                  onPointerDown={() => { pressedRef.current = option; }}
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => selectOption(option)}
+                  onClick={() => selectOption(pressedRef.current ?? option)}
                   onMouseEnter={() => setHighlightIndex(i)}
                   className={`block min-h-10 w-full px-3 py-2 text-left text-sm ${
                     i === highlightIndex ? 'bg-[var(--ejo-primary)]/10' : ''

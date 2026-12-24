@@ -89,7 +89,7 @@ test('wired in: the layout and search use the branch in view; the branch bar off
   assert.match(bar, /const here = options\.branches\.filter\(\(b\) => branchHostsModule\(area, b\.type\)\)/);
   assert.match(bar, /data-testid="branch-lens-elsewhere"/);
   const srv = read('lib/authz/server.ts');
-  assert.match(srv, /export const getBranchView = cache\(/);
+  assert.match(srv, /export const getBranchView = perRequest\('getBranchView', /);
 });
 
 test('dashboard tiles and shortcuts never lead into an area the branch in view does not have; Headquarters is for the whole organisation', () => {

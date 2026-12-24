@@ -13,7 +13,8 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { EVERYONE, RECORD_PAGES, ruleFor } from '../lib/authz/page-areas';
-import { opensFor, renderPageTable, TABLE_ROLES } from '../lib/authz/page-table';
+import { opensFor, opensForRoles, renderPageTable, TABLE_ROLES } from '../lib/authz/page-table';
+import { decide, PERMISSIONS, withheldFor, type PermissionKey } from '../lib/authz/catalogue';
 
 const portal = join(__dirname, '..', '..');
 const root = join(portal, 'app', '(app)');
@@ -153,4 +154,33 @@ test('every printed page and PDF checks what it shows: money and contact details
   const pdf = readFileSync(join(portal, 'app', 'api', 'documents', 'pdf', 'route.ts'), 'utf8');
   assert.match(pdf, /workshop\.job_card\.money/);
   assert.match(pdf, /workshop\.customer\.contact/);
+});
+
+test('a person with several roles gets what their roles allow together (the union): every permission, every page, release still the MD’s', () => {
+  const slugs = TABLE_ROLES.map((r) => r.slug);
+  const principal = (roles: string[]) => ({ userId: 'x', isSuperAdmin: false, roleSlugs: roles, branchId: 'b', departmentId: null, withheld: withheldFor(roles, { frontDeskSeesMoney: true }, []) });
+  const keys = Object.keys(PERMISSIONS) as PermissionKey[];
+  const offKeys: string[] = [];
+  const lostPages: string[] = [];
+  const opensAlone = (slug: string, url: string) => !['no', 'off'].includes(opensFor(slug, url));
+  for (let i = 0; i < slugs.length; i++) for (let j = i + 1; j < slugs.length; j++) {
+    const [a, b] = [slugs[i]!, slugs[j]!];
+    // Every permission either role allows, the pair allows; nothing neither allows.
+    for (const k of keys) {
+      const either = decide(principal([a]), k).allowed || decide(principal([b]), k).allowed;
+      if (decide(principal([a, b]), k).allowed !== either) offKeys.push(`${a} + ${b}: ${k}`);
+    }
+    // Every page either role opens, the pair opens. (A page needing two permissions opens for a pair holding one each: that is the union too.)
+    for (const url of PAGES) {
+      if (!(opensAlone(a, url) || opensAlone(b, url)) || opensForRoles([a, b], url)) continue;
+      // Known, and narrower rather than wider: "own jobs" pages for a role that sees only its own jobs, paired with a role that
+      // sees every job card but not the page (Accounts): the pair sees no vehicle page rather than every vehicle's.
+      if (url === '/vehicles/[vin]' && [a, b].some((r) => opensFor(r, url) === 'own jobs')) continue;
+      lostPages.push(`${a} + ${b}: ${url}`);
+    }
+  }
+  assert.deepEqual(offKeys.slice(0, 20), [], `${offKeys.length} permissions disagree with the union of the two roles`);
+  assert.deepEqual(lostPages.slice(0, 20), [], `${lostPages.length} pages a role opens are lost when it is paired`);
+  // Release stays the MD's: no pair of roles without the MD opens it.
+  for (const a of slugs) for (const b of slugs) if (a !== 'owner' && b !== 'owner') assert.equal(opensForRoles([a, b], '/workshop/job-cards/[id]/release'), false, `${a} + ${b} must not release`);
 });

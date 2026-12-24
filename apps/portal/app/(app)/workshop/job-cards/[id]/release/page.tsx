@@ -48,7 +48,8 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
   const v = await getReleaseView(id);
   if (!v) notFound();
   // The free one-tap WhatsApp: the feedback request from the MD's own phone, until the customer has answered.
-  const askFeedback = v.released && !v.released.feedbackRating ? await feedbackWhatsApp(id) : null;
+  const feedback = v.released && !v.released.feedbackRating ? await feedbackWhatsApp(id) : null;
+  const askFeedback = typeof feedback === 'string' ? feedback : null;
   const finalYes = (code: string) => (v.qc.final[code] === 'YES' ? 'Yes' : v.qc.final[code] === 'NO' ? 'No' : v.qc.final[code] === 'NA' ? 'N/A' : 'Not answered');
 
   return (

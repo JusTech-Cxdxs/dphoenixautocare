@@ -1,6 +1,6 @@
 'use server';
 
-import { assertMayContactCustomer } from '@/lib/private-customers';
+import { privateContactRefusal, type ContactRefused } from '@/lib/private-customers';
 import { addressee } from '@/lib/addressee';
 import { randomBytes } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
@@ -222,7 +222,7 @@ export async function signRelease(jobCardId: string, input: { customerSignature:
  * the link (with its token) is built here for the release holder alone and
  * never put in the release view the print page reads.
  */
-export async function feedbackWhatsApp(jobCardId: string): Promise<string | null> {
+export async function feedbackWhatsApp(jobCardId: string): Promise<string | null | ContactRefused> {
   await requireUser();
   await seeJobCard(jobCardId, 'feedbackWhatsApp');
   const j = await prisma.jobCard.findUnique({
@@ -231,7 +231,8 @@ export async function feedbackWhatsApp(jobCardId: string): Promise<string | null
   });
   if (!j?.release?.feedbackToken || j.release.feedbackAt) return null;
   if (!(await allows('workshop.vehicle.release', { branchId: j.branchId }))) return null;
-  await assertMayContactCustomer(j.customer);
+  const refused = await privateContactRefusal(j.customer);
+  if (refused) return refused;
   return customerWhatsAppUrl(j.customer, feedbackRequestMessage({
     ...(await addressee(j.customer)), organisation: j.customer.customerType === 'ORGANIZATION', vehicle: j.vehicle, jobNumber: j.jobNumber,
     feedbackUrl: feedbackUrl(websiteBaseUrl(), j.release.feedbackToken), workshop: await workshopContactFor(j.branchId),

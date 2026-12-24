@@ -1,5 +1,6 @@
 'use server';
 
+import { organisationOfBranchId } from '@/lib/branch-org';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import type { CustomerNameFields } from '@ejo/utils/customer-name';
 import { actorLabel } from '@/lib/assist/rules';
@@ -1155,7 +1156,7 @@ export async function listPartsPage(branchId: string, search: string | undefined
   const q = search?.trim();
   // Where each part came from (created here or imported from the SAP material master) and when it entered EJO.
   const sf = parseSourceFilter(origin);
-  const org = (await prisma.branch.findUnique({ where: { id: branchId }, select: { businessUnit: { select: { organisationId: true } } } }))?.businessUnit.organisationId ?? null;
+  const org = await organisationOfBranchId(branchId);
   const where: Prisma.PartWhereInput = {
     branchId,
     isActive: true,

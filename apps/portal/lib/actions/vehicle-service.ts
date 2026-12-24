@@ -2,7 +2,7 @@
 
 import { addressee } from '@/lib/addressee';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
-import { assertMayContactCustomer, assertMayContactVehicleService, canRevealPrivate, presentPrivate } from '@/lib/private-customers';
+import { canRevealPrivate, presentPrivate, privateContactRefusal, privateContactRefusalVehicleService, type ContactRefused, privateSearchFence, privateNumberMatch } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { NO_CUSTOMER_EMAIL } from '@/lib/customer-email';
@@ -18,7 +18,9 @@ import { allows, authorize, canSeeRecord, jobReach, reachWhere, serviceVisible, 
 
 import { notifyGateOfRelease } from '@/lib/security-notify';
 import { billingOf, jobCardTotals, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT } from '@/lib/estimate-billing';
-import { prisma, type VehicleServiceStatus } from '@ejo/database';
+import { prisma, type Prisma, type VehicleServiceStatus } from '@ejo/database';
+import { clampPaging, type Paging } from '@/lib/list-paging';
+import { OUTCOME_FILTERS, vehicleServiceOutcomeWhere, type OutcomeFilter } from '@/lib/visit-outcome';
 import { featureOn } from '@/lib/modules';
 import { requireUser, createJobCard, currentUserIsMasterAdmin, requireJobCardApprover, listEligibleManagersForBranch, requireEligibleManager } from './workshop';
 import { writeAuditLog, getWorkshopBranchId, getWorkshopDepartmentForVehicleType, isEligibleSupervisor, getWorkshopOrgContext } from '@/lib/workshop-core';
@@ -954,8 +956,8 @@ async function listCancelledAwaitingHandBack(branchId: string, search?: string):
         ? {
             OR: [
               { serviceNumber: { contains: q, mode: 'insensitive' } },
-              { customer: { fullName: { contains: q, mode: 'insensitive' } } },
-              { vehicle: { plateNumber: { contains: q, mode: 'insensitive' } } },
+              { customer: { fullName: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).customer } },
+              { vehicle: { plateNumber: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).vehicle } },
             ],
           }
         : {}),
@@ -1032,8 +1034,8 @@ async function listVehicleServicesByStatuses(branchId: string, statuses: string[
         ? {
             OR: [
               { serviceNumber: { contains: q, mode: 'insensitive' } },
-              { customer: { fullName: { contains: q, mode: 'insensitive' } } },
-              { vehicle: { plateNumber: { contains: q, mode: 'insensitive' } } },
+              { customer: { fullName: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).customer } },
+              { vehicle: { plateNumber: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).vehicle } },
             ],
           }
         : {}),
@@ -1101,12 +1103,13 @@ async function listVehicleServicesByStatuses(branchId: string, statuses: string[
   }));
 }
 
-export async function listVehicleServices(branchId: string, search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', status?: string) {
-  await requireUser();
+async function vehicleServiceListWhere(branchId: string, search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', status?: string): Promise<{ branchId: string; where: Prisma.VehicleServiceWhereInput }> {
   branchId = await branchWithinReach('workshop.job_card.view', branchId);
   const q = search?.trim();
   const reach = await jobReach();
-  return prisma.vehicleService.findMany({
+  const fence = await privateSearchFence();
+  return {
+    branchId,
     where: {
       // Both must hold: the requested branch, within this person's reach.
       AND: [reach, { branchId }],
@@ -1116,9 +1119,11 @@ export async function listVehicleServices(branchId: string, search?: string, veh
         ? {
             OR: [
               { serviceNumber: { contains: q, mode: 'insensitive' } },
-              { customer: { fullName: { contains: q, mode: 'insensitive' } } },
-              { vehicle: { plateNumber: { contains: q, mode: 'insensitive' } } },
-              { vehicle: { chassisNumber: { contains: q, mode: 'insensitive' } } },
+              { customer: { fullName: { contains: q, mode: 'insensitive' }, ...fence.customer } },
+              { vehicle: { plateNumber: { contains: q, mode: 'insensitive' }, ...fence.vehicle } },
+              { vehicle: { chassisNumber: { contains: q, mode: 'insensitive' }, ...fence.vehicle } },
+              { vehicle: { workshopNumber: { contains: q, mode: 'insensitive' } } },
+              { customer: { OR: privateNumberMatch(q) } },
               { assignedTechnician: { fullName: { contains: q, mode: 'insensitive' } } },
               // Brought in at the cut-over (P6b): the old booking or service number finds it too.
               { externalId: { equals: q, mode: 'insensitive' } },
@@ -1126,20 +1131,36 @@ export async function listVehicleServices(branchId: string, search?: string, veh
           }
         : {}),
     },
-    orderBy: { createdAt: 'desc' },
-    take: 100,
-    select: {
-      id: true,
-      serviceNumber: true,
-      status: true,
-      createdAt: true,
-      bookedFor: true,
-      escalatedToJobCard: { select: { id: true, jobNumber: true } },
-      customerId: true,
-      customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
-      vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
-    },
-  });
+  };
+}
+
+const VEHICLE_SERVICE_ROW = {
+  id: true,
+  serviceNumber: true,
+  status: true,
+  createdAt: true,
+  bookedFor: true,
+  escalatedToJobCard: { select: { id: true, jobNumber: true } },
+  customerId: true,
+  customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } },
+  vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, vehicleType: true } },
+} satisfies Prisma.VehicleServiceSelect;
+
+/**
+ * The Vehicle Service list, one page read from the database (Phase 4, round 2), with the real total and the
+ * count behind each outcome tab, all within this person's reach and the search.
+ */
+export async function listVehicleServicePage(o: { branchId: string; search?: string; vehicleType?: 'PASSENGER' | 'COMMERCIAL'; outcome?: OutcomeFilter; paging: Paging }) {
+  await requireUser();
+  const { where } = await vehicleServiceListWhere(o.branchId, o.search, o.vehicleType);
+  const filtered: Prisma.VehicleServiceWhereInput = o.outcome ? { AND: [where, vehicleServiceOutcomeWhere(o.outcome) as Prisma.VehicleServiceWhereInput] } : where;
+  const [total, ...counts] = await Promise.all([
+    prisma.vehicleService.count({ where: filtered }),
+    ...OUTCOME_FILTERS.map((f) => prisma.vehicleService.count({ where: { AND: [where, vehicleServiceOutcomeWhere(f.key) as Prisma.VehicleServiceWhereInput] } })),
+  ]);
+  const paging = clampPaging(o.paging, total);
+  const rows = await prisma.vehicleService.findMany({ where: filtered, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: paging.skip, take: paging.take, select: VEHICLE_SERVICE_ROW });
+  return { rows, total, paging, outcomeCounts: Object.fromEntries(OUTCOME_FILTERS.map((f, i) => [f.key, counts[i] ?? 0])) as Record<OutcomeFilter, number> };
 }
 
 async function getVehicleServiceUnscoped(serviceId: string) {
@@ -1430,11 +1451,12 @@ async function vehicleServiceStaffRecipients(service: { createdById: string; sup
  * version of sendReadyForCollectionReminder). Repeatable, audited
  * (`vehicle_service.collection_reminder_sent`) and numbered; reuses the
  * original notice email and collection date. */
-export async function sendVehicleServiceCollectionReminder(serviceId: string): Promise<void> {
+export async function sendVehicleServiceCollectionReminder(serviceId: string): Promise<void | ContactRefused> {
   const user = await requireUser();
   // Telling the customer is front-desk work, on a service within reach.
   await authorizeOnService('workshop.customer.notify', serviceId, 'sendVehicleServiceCollectionReminder');
-  await assertMayContactVehicleService(serviceId);
+  const refused = await privateContactRefusalVehicleService(serviceId);
+  if (refused) return refused;
   const service = await prisma.vehicleService.findUnique({
     where: { id: serviceId },
     select: {
@@ -1833,7 +1855,7 @@ export async function handBackCancelledVehicleService(serviceId: string, collect
  * Manager only; staged per lib/custody-reminders CANCELLED_COLLECTION
  * (first after the 7-working-day grace, then every 2 working days);
  * refused until due; audited. */
-export async function sendVehicleServiceCancelledCollectionNotice(serviceId: string, notes?: string): Promise<void> {
+export async function sendVehicleServiceCancelledCollectionNotice(serviceId: string, notes?: string): Promise<void | ContactRefused> {
   const service = await prisma.vehicleService.findUnique({
     where: { id: serviceId },
     select: { status: true, branchId: true, serviceNumber: true, cancelledAt: true, collectedAt: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } }, vehicle: { select: { make: true, model: true } } },
@@ -1843,7 +1865,8 @@ export async function sendVehicleServiceCancelledCollectionNotice(serviceId: str
   }
   if (service.collectedAt) throw new VehicleServiceActionError('This vehicle has already been handed back.');
   const user = await requireEligibleManager(service.branchId, 'workshop.close.approve');
-  await assertMayContactCustomer(service.customer);
+  const refused = await privateContactRefusal(service.customer);
+  if (refused) return refused;
   const priorSends = await prisma.auditLog.findMany({ where: { entityId: serviceId, action: 'vehicle_service.cancelled_collection_notice_sent' }, select: { createdAt: true } });
   const reminderState = custodyReminderState('CANCELLED_COLLECTION', service.cancelledAt, priorSends.map((r: { createdAt: Date }) => r.createdAt));
   if (!reminderState.dueNow) {

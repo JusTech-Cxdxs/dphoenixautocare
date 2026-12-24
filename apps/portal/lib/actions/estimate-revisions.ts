@@ -1,6 +1,6 @@
 'use server';
 
-import { assertMayContactCustomer } from '@/lib/private-customers';
+import { privateContactRefusal, type ContactRefused } from '@/lib/private-customers';
 import { addressee } from '@/lib/addressee';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { revalidatePath } from 'next/cache';
@@ -373,11 +373,12 @@ export type RevisionSent = { emailed: boolean; whatsAppUrl: string | null; expir
  * message for Front Desk to send from their own phone. The link is never
  * stored or written to the history.
  */
-export async function sendEstimateRevisionToCustomer(revisionId: string): Promise<RevisionSent> {
+export async function sendEstimateRevisionToCustomer(revisionId: string): Promise<RevisionSent | ContactRefused> {
   await refuseDuringAssist('sendEstimateRevisionToCustomer');
   const { rev, job } = await revisionWithJob(revisionId);
   const user = await revisionDesk(job, 'sendEstimateRevisionToCustomer');
-  await assertMayContactCustomer(job.customerId);
+  const refused = await privateContactRefusal(job.customerId);
+  if (refused) return refused;
   if (rev.status !== 'MD_APPROVED') throw new RevisionError(rev.status === 'SUBMITTED' ? 'The MD approves the extra work before the customer sees it.' : 'This revision is not waiting for the customer.');
   const { token, tokenHash } = newApprovalToken();
   const now = new Date();

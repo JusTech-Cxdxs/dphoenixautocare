@@ -1,5 +1,6 @@
 'use server';
 
+import { organisationOfBranchId } from '@/lib/branch-org';
 import { randomBytes } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@ejo/database';
@@ -31,9 +32,10 @@ const PHOTOS_OFF = 'Photo storage is not set up yet. Photos can be added once it
 async function photoRecord(jobCardId: string) {
   const j = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
-    select: { branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true, branch: { select: { businessUnit: { select: { organisationId: true } } } } },
+    select: { branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true },
   });
-  return j ? { rec: { branchId: j.branchId, assigneeIds: [j.supervisorId, j.assignedTechnicianId], ownerIds: [j.createdById] }, organisationId: j.branch.businessUnit.organisationId } : null;
+  const organisationId = j ? await organisationOfBranchId(j.branchId) : null;
+  return j && organisationId ? { rec: { branchId: j.branchId, assigneeIds: [j.supervisorId, j.assignedTechnicianId], ownerIds: [j.createdById] }, organisationId } : null;
 }
 
 async function mayAdd(jobCardId: string): Promise<boolean> {

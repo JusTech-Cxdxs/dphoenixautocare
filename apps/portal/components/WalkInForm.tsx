@@ -1,5 +1,6 @@
 'use client';
 
+import { staffOptionLabel } from '@/lib/staff-label';
 import { useActionState, useEffect, useRef, useState, type ReactNode } from 'react';
 import { findWalkInCustomers, walkInAction } from '@/lib/actions/walk-in';
 import { WALK_IN_EMPTY, type WalkInCustomerHit, type WalkInFormState } from '@/lib/walk-in-state';
@@ -22,7 +23,7 @@ const PILL = 'relative flex min-h-11 cursor-pointer items-center justify-center 
  * colour, plate or "no plate") and the complaints on one screen. If a step after the customer fails, the
  * earlier steps stay saved (the ids ride along in hidden fields) and the message says so.
  */
-export function WalkInForm({ canPrivate, runsAlone, staff, colour, ticks = [] }: { canPrivate: boolean; runsAlone: boolean; staff: { id: string; fullName: string; department: string | null; jobTitle: string | null }[]; colour: ReactNode;
+export function WalkInForm({ canPrivate, runsAlone, staff, colour, ticks = [] }: { canPrivate: boolean; runsAlone: boolean; staff: { id: string; fullName: string; department: string | null; jobTitle: string | null; employeeId?: string | null }[]; colour: ReactNode;
   /** Phase 3: the check-in tick boxes (Organisation → Documents), ticked with the customer present. */
   ticks?: { position: number; text: string; required: boolean }[] }) {
   const [ticked, setTicked] = useState<number[]>([]);
@@ -176,7 +177,7 @@ export function WalkInForm({ canPrivate, runsAlone, staff, colour, ticks = [] }:
               <label htmlFor="walkin-technician" className={labelCls}>Technician <span className="font-normal">(optional, can be chosen later)</span></label>
               <select data-search="person" id="walkin-technician" name="technicianId" defaultValue={v.technicianId ?? ''} className={field}>
                 <option value="">Choose later</option>
-                {staff.map((t) => <option key={t.id} value={t.id}>{t.fullName}{t.jobTitle || t.department ? ` (${[t.jobTitle, t.department].filter(Boolean).join(', ')})` : ''}</option>)}
+                {staff.map((t) => <option key={t.id} value={t.id}>{staffOptionLabel(t)}</option>)}
               </select>
             </div>
           ) : null
@@ -188,7 +189,7 @@ export function WalkInForm({ canPrivate, runsAlone, staff, colour, ticks = [] }:
             ) : (
               <select data-search="person" id="walkin-supervisor" name="supervisorId" required defaultValue={v.supervisorId ?? ''} className={field}>
                 <option value="" disabled>Select a supervisor…</option>
-                {supervisors.map((s) => <option key={s.id} value={s.id}>{s.fullName}</option>)}
+                {supervisors.map((s) => <option key={s.id} value={s.id}>{staffOptionLabel(s)}</option>)}
               </select>
             )}
           </div>

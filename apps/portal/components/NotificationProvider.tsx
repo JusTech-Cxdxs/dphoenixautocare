@@ -1,10 +1,12 @@
 'use client';
 
-import { createContext, useMemo, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useMemo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createLiveStore, type LiveStore } from '@ejo/utils/live-store';
 import { useRouter } from 'next/navigation';
 import { useChangePings } from '@/lib/hooks/use-change-pings';
 import { getMailUnreadNow, getNotificationSummary, markNotificationsRead, setNotificationsMuted, type NotificationSummary } from '@/lib/actions/notifications';
 import { PLATFORM } from '@/lib/brand';
+import { pageIsLeaving, watchPageLeaving, whenPageStays } from '@ejo/utils/page-leaving';
 
 /** How often an open, visible tab asks "has anything changed?" (a tiny GET). */
 const PULSE_MS = 10000;
@@ -55,8 +57,17 @@ export type LiveMode = 'push' | 'polling' | 'offline';
 /** Loading → Ready (with or without items) · Error (retrying) — never a false "caught up". */
 export type LoadState = 'loading' | 'ready' | 'error';
 type Ctx = { summary: NotificationSummary; loaded: boolean; state: LoadState; muted: boolean; toggleMute: () => void; markRead: (key: string) => Promise<void>; markManyRead: (keys: string[]) => Promise<void>; mode: LiveMode; lastSync: number };
-const NotificationContext = createContext<Ctx>({ summary: EMPTY, loaded: false, state: 'loading', muted: false, toggleMute: () => undefined, markRead: async () => undefined, markManyRead: async () => undefined, mode: 'polling', lastSync: 0 });
-export const useNotifications = () => useContext(NotificationContext);
+const STARTING: Ctx = { summary: EMPTY, loaded: false, state: 'loading', muted: false, toggleMute: () => undefined, markRead: async () => undefined, markManyRead: async () => undefined, mode: 'polling', lastSync: 0 };
+/**
+ * The context hands down a store that never changes, not the counts themselves (round 6): a new context value
+ * on every count change made React throw away and redraw any part of the page not yet live, emptying what the
+ * person had typed. Only the components that show the counts subscribe, and only they are redrawn.
+ */
+const NotificationContext = createContext<LiveStore<Ctx>>(createLiveStore(STARTING));
+export function useNotifications(): Ctx {
+  const store = useContext(NotificationContext);
+  return useSyncExternalStore(store.subscribe, store.get, store.get);
+}
 
 /**
  * Notification sounds, made in the browser (no sound files to load):
@@ -148,10 +159,26 @@ export function NotificationProvider({ children, userId }: { children: ReactNode
     router.refresh();
   }, [router]);
   const signedOut = useRef<string | null>(null);
+  // Set below to the live check, so a sign-out that waited for a leave to finish can ask again.
+  const checkAgain = useRef<() => void>(() => undefined);
+  /**
+   * To the sign-out page, unless the page is being left: then the person's own navigation wins (round 4: a page
+   * being left used to send them to "Your session ended" instead of where they were going). If the page stays after
+   * all (a cancelled leave, a download, back from the back/forward cache), the live check runs again and decides.
+   */
+  const goSignedOut = useCallback((to: string) => {
+    if (pageIsLeaving()) {
+      signedOut.current = null;
+      whenPageStays(() => checkAgain.current());
+      return;
+    }
+    if (!typing()) window.location.assign(to);
+  }, []);
   const signOutSoon = useCallback((inactive: boolean) => {
     signedOut.current = inactive ? '/signed-out?reason=inactive' : '/signed-out';
-    if (!typing()) window.location.assign(signedOut.current);
-  }, []);
+    goSignedOut(signedOut.current);
+  }, [goSignedOut]);
+  useEffect(() => watchPageLeaving(), []);
   // Live pages: whenever anything changes, the page you are looking at updates
   // itself (at most every 10 s, analytics once a minute; the last change is always applied; never while
   // you are typing — refreshPage waits for you to leave the field).
@@ -171,12 +198,12 @@ export function NotificationProvider({ children, userId }: { children: ReactNode
 
   useEffect(() => {
     const onLeaveField = () => {
-      if (signedOut.current) { const to = signedOut.current; setTimeout(() => { if (!typing()) window.location.assign(to); }, 300); return; }
+      if (signedOut.current) { const to = signedOut.current; setTimeout(() => goSignedOut(to), 300); return; }
       if (refreshWaiting.current) setTimeout(() => { if (!typing()) refreshPage(); }, 300);
     };
     document.addEventListener('focusout', onLeaveField);
     return () => document.removeEventListener('focusout', onLeaveField);
-  }, [refreshPage]);
+  }, [refreshPage, goSignedOut]);
 
   useEffect(() => { mutedRef.current = muted; }, [muted]);
 
@@ -227,6 +254,7 @@ export function NotificationProvider({ children, userId }: { children: ReactNode
       busy.current = false;
     }
   }, [load, refreshPageSoon, signOutSoon]);
+  useEffect(() => { checkAgain.current = () => { void check(); }; }, [check]);
 
   // Instant push: a ping means "something changed" — refresh now (coalesced).
   const pingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -415,5 +443,8 @@ export function NotificationProvider({ children, userId }: { children: ReactNode
   }, []);
 
   const merged = useMemo(() => (mailUnread === null ? summary : { ...summary, mailUnread }), [summary, mailUnread]);
-  return <NotificationContext.Provider value={{ summary: merged, loaded, state, muted, toggleMute, markRead, markManyRead, mode, lastSync }}>{children}</NotificationContext.Provider>;
+  const value = useMemo<Ctx>(() => ({ summary: merged, loaded, state, muted, toggleMute, markRead, markManyRead, mode, lastSync }), [merged, loaded, state, muted, toggleMute, markRead, markManyRead, mode, lastSync]);
+  const [store] = useState(() => createLiveStore(value));
+  useLayoutEffect(() => { store.set(value); }, [store, value]);
+  return <NotificationContext.Provider value={store}>{children}</NotificationContext.Provider>;
 }

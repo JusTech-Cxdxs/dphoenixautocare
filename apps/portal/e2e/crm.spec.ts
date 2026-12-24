@@ -4,7 +4,7 @@ import { as, bellText, signIn, signOut, latestMail, linkIn, uniq, urlOrExplain }
 import { WEB, customerSignedIn, portal, submitSignIn, websiteUp } from './customer';
 import { db, resetCustomerAccount } from './db';
 import { publishBroadcast } from './workflows';
-import { fillCustomer } from './customer-form';
+import { fillCustomer, settled } from './customer-form';
 
 /**
  * Customers (CRM): the hub, the customer 360 page, registering (primary
@@ -44,6 +44,7 @@ test('register: a phone is the one thing needed; email and address are optional 
   await as(page, 'receptionist');
   await page.goto('/crm?register=1');
   const form = page.locator('#register');
+  await settled(form);
   await form.locator('input[name="fullName"]').fill('Nkem Nophone');
   await form.getByRole('button', { name: 'Register customer' }).click();
   // The browser refuses first…

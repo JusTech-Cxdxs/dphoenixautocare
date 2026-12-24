@@ -11,7 +11,9 @@ import { LoadingLink } from '@/components/LoadingLink';
 import { getJobCardOutcomes } from '@/lib/actions/visit-outcomes';
 import { OutcomeFilterTabs } from '@/components/OutcomeFilterTabs';
 import { matchesOutcomeFilter, outcomeBadge, parseOutcomeFilter, OUTCOME_FILTERS } from '@/lib/visit-outcome';
-import { actsForAnyRole, listJobCards, listStaffForNewJobCard } from '@/lib/actions/workshop';
+import { actsForAnyRole, listFinishedJobCardIds, listJobCardPage, listStaffForNewJobCard } from '@/lib/actions/workshop';
+import { ListPager } from '@/components/ListPager';
+import { readPaging } from '@/lib/list-paging';
 import { getWorkshopBranchId } from '@/lib/workshop-core';
 import { JOB_STATES, isJobState } from '@/lib/job-card-states';
 import { createJobCardFormAction } from '@/lib/actions/workshop-form-handlers';
@@ -52,7 +54,7 @@ const VISIT_DOT = 'h-4 w-4 shrink-0 rounded-full border-2 border-[var(--ejo-bord
 export default async function WorkshopJobCardsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; type?: string; state?: string; status?: string; error?: string; outcome?: string; binned?: string; prefill?: string; customerId?: string; vehicleId?: string; complaint?: string | string[]; mileage?: string; service?: string; vehicle?: string }>;
+  searchParams: Promise<{ page?: string; size?: string; q?: string; type?: string; state?: string; status?: string; error?: string; outcome?: string; binned?: string; prefill?: string; customerId?: string; vehicleId?: string; complaint?: string | string[]; mileage?: string; service?: string; vehicle?: string }>;
 }) {
   const refused = await layoutGuardRoute('/workshop/job-cards');
   if (refused) return refused;
@@ -75,14 +77,22 @@ export default async function WorkshopJobCardsPage({
   const vehicleType = type === 'PASSENGER' || type === 'COMMERCIAL' ? type : undefined;
   // A figure's list (the dashboard's workshop boxes): exactly the Job Cards it counts.
   const state = isJobState(sp.state) ? sp.state : null;
-  const jobCards = await listJobCards(undefined, q, vehicleType, state ? JOB_STATES[state].statuses : undefined);
-  // How each Job Card ended — completed normally, or cancelled (refunded or
-  // not). Works alongside the Passenger / Commercial filter above.
-  const outcomes = await getJobCardOutcomes(jobCards.map((jc: (typeof jobCards)[number]) => jc.id));
+  const statuses = state ? JOB_STATES[state].statuses : undefined;
+  // How each finished Job Card ended — completed, or cancelled (refunded or
+  // not): the counts on the outcome tabs cover every Job Card the search
+  // matches, not only this page.
+  const finishedIds = await listFinishedJobCardIds({ search: q, vehicleType, statuses });
+  const outcomes = await getJobCardOutcomes(finishedIds);
   const outcomeCounts = Object.fromEntries(
-    OUTCOME_FILTERS.map((f) => [f.key, jobCards.filter((jc: (typeof jobCards)[number]) => outcomes[jc.id] && matchesOutcomeFilter(f.key, outcomes[jc.id]!.outcome, outcomes[jc.id]!.refund)).length]),
+    OUTCOME_FILTERS.map((f) => [f.key, finishedIds.filter((id) => outcomes[id] && matchesOutcomeFilter(f.key, outcomes[id]!.outcome, outcomes[id]!.refund)).length]),
   );
-  const shown = outcomeFilter ? jobCards.filter((jc: (typeof jobCards)[number]) => outcomes[jc.id] && matchesOutcomeFilter(outcomeFilter, outcomes[jc.id]!.outcome, outcomes[jc.id]!.refund)) : jobCards;
+  const onlyIds = outcomeFilter ? finishedIds.filter((id) => outcomes[id] && matchesOutcomeFilter(outcomeFilter, outcomes[id]!.outcome, outcomes[id]!.refund)) : undefined;
+  // One page at a time (25 or 50 rows); the page and the search stay in the address.
+  const paging = readPaging(sp);
+  const list = await listJobCardPage({ search: q, vehicleType, statuses, onlyIds, page: paging.page, size: paging.size });
+  const jobCards = list.rows;
+  const shown = jobCards;
+  const shownPaging = { page: list.page, size: list.size, skip: (list.page - 1) * list.size, take: list.size };
 
   return (
     <div className="p-8">
@@ -90,7 +100,7 @@ export default async function WorkshopJobCardsPage({
       <BinnedNotice reference={binned} />
       {state ? (
         <p data-testid="job-list-filter" className="mb-4 flex flex-wrap items-center gap-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-primary)]/30 bg-[var(--ejo-primary)]/5 px-3 py-2 text-sm">
-          <span>Showing <strong>{JOB_STATES[state].label}</strong>: <span data-testid="job-list-count">{shown.length}</span> {shown.length === 1 ? 'Job Card' : 'Job Cards'}.</span>
+          <span>Showing <strong>{JOB_STATES[state].label}</strong>: <span data-testid="job-list-count">{list.total}</span> {list.total === 1 ? 'Job Card' : 'Job Cards'}.</span>
           <LoadingLink href="/workshop/job-cards" className="font-medium text-[var(--ejo-primary)] hover:underline">Show all</LoadingLink>
         </p>
       ) : null}
@@ -124,6 +134,7 @@ export default async function WorkshopJobCardsPage({
 
       {canCreateJobCard ? <FormJumpLink target="open-job-card" startOpen={Boolean(error || prefill)}>Open a new Job Card</FormJumpLink> : null}
       <div className={canCreateJobCard ? "grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]" : "grid gap-6"}>
+        <div className="min-w-0">
         <ResponsiveTable className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]">
           {shown.length === 0 ? (
             <div className="p-8 text-center text-sm text-[var(--ejo-text-muted)]">
@@ -188,6 +199,8 @@ export default async function WorkshopJobCardsPage({
             </table>
           )}
         </ResponsiveTable>
+        <ListPager basePath="/workshop/job-cards" params={sp as Record<string, string | undefined>} paging={shownPaging} total={list.total} noun="Job Cards" testId="job-cards-pager" />
+        </div>
 
         {canCreateJobCard ? (
         <div id="open-job-card" data-panel=""{...(error || prefill ? { "data-open": "" } : {})} className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">

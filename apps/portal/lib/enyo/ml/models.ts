@@ -10,6 +10,7 @@ import 'server-only';
  *
  * Server-only, NOT a server action: callers check the person first.
  */
+import { organisationOfBranchId } from '@/lib/branch-org';
 import { after } from 'next/server';
 import { prisma } from '@ejo/database';
 import { getEnyoSettings } from '@/lib/enyo/settings';
@@ -31,8 +32,7 @@ export function mlLineKey(l: { type: string; description: string; partTypeName?:
 
 /** The organisation a branch belongs to (a record's own organisation, never the viewer's). */
 export async function organisationOfBranch(branchId: string): Promise<string | null> {
-  const b = await prisma.branch.findUnique({ where: { id: branchId }, select: { businessUnit: { select: { organisationId: true } } } });
-  return b?.businessUnit.organisationId ?? null;
+  return organisationOfBranchId(branchId);
 }
 const cache = new Map<string, { at: number; value: { id: string; version: string; artifact: Artifact } | null }>();
 
