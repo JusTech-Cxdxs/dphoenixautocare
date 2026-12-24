@@ -570,10 +570,11 @@ test('a company’s credit terms leave only through the MD’s save: every write
   // updateCustomer: no edit removes a company with credit terms or makes it an individual, checked on the locked row.
   const edit = body(read('lib/actions/crm.ts'), 'updateCustomer');
   assert.match(edit, /tx\.customerCompany\.upsert\(\{ where: \{ customerId: before\.id \}, create: \{ customerId: before\.id, companyName, taxId \}, update: \{ companyName, taxId \} \}\)/, 'the edit writes the name and tax ID only, never the terms');
-  assert.doesNotMatch(edit, /creditApproved/);
+  assert.doesNotMatch(edit, /creditApproved(At|ById)\s*:(?!\s*Date \| null)/, 'never writes the approval (it only reads it, typed)');
   const guard = edit.indexOf('if (!companyName && company) {');
   assert.ok(guard > 0 && guard < edit.indexOf('tx.customerCompany.delete('), 'the guard comes before the delete, in the same transaction');
-  assert.match(edit, /SELECT "paymentTermsDays", "creditLimit" FROM "customer_companies" WHERE "customerId" = \$\{before\.id\} FOR UPDATE`;\s*if \(held && keepsCreditTerms\(held\)\) throw new CrmError\(KEEPS_CREDIT_TERMS\);/);
+  // Terms that give credit hold it; terms that give none leave with the company, with a REMOVED history row (LOW 6).
+  assert.match(edit, /SELECT "paymentTermsDays", "creditLimit", "creditApprovedAt" FROM "customer_companies" WHERE "customerId" = \$\{before\.id\} FOR UPDATE`;\s*if \(held && isOnCredit\('ORGANIZATION', held\)\) throw new CrmError\(KEEPS_CREDIT_TERMS\);/);
   assert.match(body(read('lib/actions/crm.ts'), 'setCustomerCreditTerms'), /SELECT "id" FROM "customer_companies" WHERE "customerId" = \$\{c\.id\} FOR UPDATE/);
   // The Recycle bin: a company with terms is never binned; the history goes into the bin with the customer and comes back.
   assert.deepEqual(customerEligibility({ jobCards: 0, vehicleServices: 0, warranties: 0, warrantyClaims: 0, gateExits: 0, roadTests: 0, signedIn: false, creditTerms: true }).eligible, false);
@@ -595,42 +596,101 @@ test('no terms, or days with no limit (rows from before), means no credit: pay i
   assert.equal(notOnCredit.met, false);
 });
 
-// ── A free rework started without the customer's approval stays free ──
+// ── Never charge more than the customer agreed to (one shared rule) ──
 
-test('a free rework started without approval is never charged: decideRework refuses Charged under the job card and estimate locks', () => {
-  const rw = read('lib/actions/rework.ts');
-  const decide = body(rw, 'decideRework');
-  const tx = decide.slice(decide.indexOf('await prisma.$transaction('));
-  assert.match(tx, /await lockExisting\(tx, 'jobCard', \[j\.id\][^)]*\);\s*const \[est\] = await tx\.\$queryRaw<[^>]+>`SELECT "customerApprovedVia" FROM "estimates" WHERE "jobCardId" = \$\{j\.id\} FOR UPDATE`;/);
-  assert.match(tx, /if \(charge === 'CHARGED' && est\?\.customerApprovedVia === FREE_REWORK_VIA\) throw new ReworkError\(STARTED_FREE_STAYS_FREE\);/);
-  assert.ok(tx.indexOf('STARTED_FREE_STAYS_FREE') < tx.indexOf('tx.jobCard.updateMany('), 'refused before anything is written');
-  // startFreeRework takes the job card lock first too, so the two queue.
-  assert.match(body(rw, 'startFreeRework'), /await prisma\.\$transaction\(async \(tx\) => \{\s*await lockExisting\(tx, 'jobCard', \[j\.id\]/);
-  assert.match(rw, /mayCharge: j\.estimate\?\.customerApprovedVia !== FREE_REWORK_VIA/);
-  const panel = read('components/workshop/ReworkPanel.tsx');
-  assert.match(panel, /\{v\.mayDecide && v\.mayCharge \? \(/, 'no Charged choice once the free work started');
-  assert.match(panel, /so this rework stays free and cannot be charged\. Open a new job card for work the customer should pay for\./);
+test('the price agreed: a table of the shared rule (lib/approved-price-core priceVerdict)', async () => {
+  const { priceVerdict, agreedKobo, workHasStarted } = await import('../lib/approved-price-core');
+  const at = new Date('2026-03-01T09:00:00Z');
+  const base = { rework: true, status: 'IN_PROGRESS', workStartedAt: at as Date | null, approvedAt: null as Date | null, approvedVia: null as string | null, approvedTotal: null as unknown };
+  const K = (n: number) => n * 100;
+  type Row = [string, Partial<typeof base>, number, number, 'charge' | 'line' | 'invoice', 'ok' | 'refused' | 'asks-again'];
+  const rows: Row[] = [
+    // Reworks: no approval, an approval while free, or one with no price kept count as ₦0.
+    ['rework, started by a skipped step, undecided, no approval: Charged', {}, 0, 17_500, 'charge', 'refused'],
+    ['rework, started free (no approval needed): Charged', { approvedAt: at, approvedVia: 'FREE_REWORK', approvedTotal: 0 }, 0, 17_500, 'charge', 'refused'],
+    ['rework, approved ₦0 by phone while free, started: Charged', { approvedAt: at, approvedVia: 'PHONE', approvedTotal: 0 }, 0, 17_500, 'charge', 'refused'],
+    ['rework, approved ₦0 by the emailed link, started: Charged', { approvedAt: at, approvedVia: 'LINK', approvedTotal: '0.00' }, 0, 17_500, 'charge', 'refused'],
+    ['rework, approved ₦0 in the client portal, started: Charged', { approvedAt: at, approvedVia: 'PORTAL', approvedTotal: 0 }, 0, 17_500, 'charge', 'refused'],
+    ['rework, approved before the price was kept, started: Charged', { approvedAt: at, approvedVia: 'PHONE', approvedTotal: null }, 0, 17_500, 'charge', 'refused'],
+    ['rework, approved ₦17,500, then Free, then Charged again, started', { approvedAt: at, approvedVia: 'PHONE', approvedTotal: 17_500 }, 0, 17_500, 'charge', 'ok'],
+    ['rework, approved ₦17,500, Charged to ₦17,500.01', { approvedAt: at, approvedVia: 'PHONE', approvedTotal: 17_500 }, 0, 17_500.01, 'charge', 'refused'],
+    ['rework, not started, approved ₦0: Charged asks the customer again', { status: 'AWAITING_CUSTOMER_APPROVAL', workStartedAt: null, approvedAt: at, approvedVia: 'PHONE', approvedTotal: 0 }, 0, 17_500, 'charge', 'asks-again'],
+    ['rework, not started, no approval: Charged', { status: 'CHECKED_IN', workStartedAt: null }, 0, 17_500, 'charge', 'ok'],
+    ['rework, status before the work but workStartedAt set (a step skipped back): started', { status: 'AWAITING_CUSTOMER_APPROVAL', approvedAt: null }, 0, 17_500, 'charge', 'refused'],
+    ['rework, a line moved to the customer after a ₦0 approval, started', { approvedAt: at, approvedVia: 'LINK', approvedTotal: 0 }, 0, 15_000, 'line', 'refused'],
+    ['rework invoice above the approved ₦0', { approvedAt: at, approvedVia: 'PHONE', approvedTotal: 0 }, 17_500, 17_500, 'invoice', 'refused'],
+    ['rework invoice at ₦0', { approvedAt: at, approvedVia: 'FREE_REWORK', approvedTotal: 0 }, 0, 0, 'invoice', 'ok'],
+    ['rework invoice within the approved ₦17,500', { approvedAt: at, approvedVia: 'PORTAL', approvedTotal: 17_500 }, 17_500, 17_500, 'invoice', 'ok'],
+    // Ordinary jobs.
+    ['job, approved ₦2,500 in the portal: goodwill ₦15,000 moved to the customer', { rework: false, approvedAt: at, approvedVia: 'PORTAL', approvedTotal: 2_500 }, 2_500, 17_500, 'line', 'refused'],
+    ['job, approved ₦17,500: a line made goodwill (lower)', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: 17_500 }, 17_500, 2_500, 'line', 'ok'],
+    ['job, approved ₦17,500, lowered, then moved back up to ₦17,500', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: 17_500 }, 2_500, 17_500, 'line', 'ok'],
+    ['job, not approved yet: any change', { rework: false, status: 'AWAITING_CUSTOMER_APPROVAL', workStartedAt: null }, 2_500, 17_500, 'line', 'ok'],
+    ['job, approval step skipped (no approval), started: any change (the owner’s decision)', { rework: false }, 2_500, 17_500, 'line', 'ok'],
+    ['job, approved before the price was kept: reads as the total before the change; up refused', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: null }, 2_500, 17_500, 'line', 'refused'],
+    ['job, approved before the price was kept: the same total is fine', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: null }, 17_500, 17_500, 'line', 'ok'],
+    ['job invoice: never capped here (the line rule guards it)', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: 2_500 }, 17_500, 17_500, 'invoice', 'ok'],
+  ];
+  for (const [name, over, before, after, change, want] of rows) {
+    const v = priceVerdict({ ...base, ...over }, { beforeKobo: K(before), afterKobo: K(after), change });
+    const got = !v.ok ? 'refused' : v.clearApproval ? 'asks-again' : 'ok';
+    assert.equal(got, want, name);
+    if (!v.ok) assert.ok(v.reason.length > 20, `${name}: says why`);
+  }
+  assert.equal(agreedKobo({ ...base, approvedAt: at, approvedVia: 'PHONE', approvedTotal: '17500.00' }, 0), 1_750_000);
+  assert.equal(workHasStarted({ status: 'CHECKED_IN', workStartedAt: null }), false);
+  assert.equal(workHasStarted({ status: 'QUALITY_CHECK', workStartedAt: null }), true, 'a later status counts, however it got there');
+  const ordinary = priceVerdict({ ...base, rework: false, approvedAt: at, approvedVia: 'PORTAL', approvedTotal: 2_500 }, { beforeKobo: K(2_500), afterKobo: K(17_500), change: 'line' });
+  assert.ok(!ordinary.ok && ordinary.reason.includes('Extra work found'), 'the way to a higher price is named');
 });
 
-test('where money leaves: no invoice charges anything while the only approval is a free rework’s start', () => {
-  const inv = body(read('lib/invoices.ts'), 'ensureInvoice');
-  assert.match(inv, /customerApprovedVia: true/);
-  assert.match(inv, /if \(jc\.estimate\.customerApprovedVia === FREE_REWORK_VIA && toKobo\(t\.total\) > 0\) throw new Error\(NO_CHARGE_WITHOUT_APPROVAL\);/);
-  assert.ok(inv.indexOf('NO_CHARGE_WITHOUT_APPROVAL') < inv.indexOf('tx.invoice.create('), 'checked before the invoice is made');
-  // The related ways in: a line set back to the customer, and extra work by revision.
+test('every approval keeps the price agreed, in its own transaction; a revision adds only what it changed', () => {
+  assert.match(read('lib/actions/customer-approval.ts'), /claimed\(won, [^;]+;\s*\/\/ Stage 5[^\n]*\n\s*await keepApprovedPrice\(tx, estimateId, estimatePrice\);/);
+  assert.match(read('lib/actions/workshop.ts'), /customerApprovedVia: 'DEPOSIT'[\s\S]{0,300}await keepApprovedPrice\(tx, now\.estimate!\.id, estimatePrice\);/);
+  assert.match(readRepo('apps/website/lib/estimate-approval-core.ts'), /if \(set\.count !== 1\) throw new Refused\('answered'\);\s*\/\/ Stage 5[^\n]*\n\s*await keepApprovedPrice\(tx, estimateId, estimatePrice\);/);
+  assert.match(readRepo('apps/website/lib/estimate-revision-core.ts'), /answerEstimateRevision\(tx, \{[^}]*priceOf: estimatePrice \}\)/);
+  assert.match(read('lib/actions/estimate-revisions.ts'), /answerEstimateRevision\(tx, \{[^}]*priceOf: estimatePrice \}\)/);
+  const rev = readRepo('packages/database/src/estimate-revision.ts');
+  assert.match(rev, /const agreed = Math\.max\(0, Math\.round\(\(agreedBefore \+ change\) \* 100\) \/ 100\);/);
+  assert.match(rev, /data: \{ version: rev\.number, customerApprovedTotal: agreed \}/);
+  assert.match(read('lib/actions/rework.ts'), /customerApprovedVia: FREE_REWORK_VIA, customerApprovedTotal: 0,/);
+  // Sending the estimate back clears the price with the approval.
+  assert.match(read('lib/customer-approval.ts'), /customerApprovedTotal: null,\n\} as const;/);
+  assert.match(readRepo('packages/database/prisma/schema.prisma'), /customerApprovedTotal     Decimal\?  @db\.Decimal\(12, 2\)/);
+});
+
+test('the decision, the line change and the invoice all ask the shared rule, inside the Job Card lock', () => {
+  const rw = read('lib/actions/rework.ts');
+  const decide = body(rw, 'decideRework');
+  assert.match(decide, /await lockExisting\(tx, 'jobCard', \[j\.id\][^;]*;\s*await tx\.\$queryRaw`SELECT "id" FROM "estimates" WHERE "jobCardId" = \$\{j\.id\} FOR UPDATE`;/);
+  assert.match(decide, /return withinApprovedPrice\(tx, j\.id, 'charge', async \(\) => \{/);
+  assert.match(decide, /if \(setAside\) await writeAuditLog\(\{[^}]*action: 'estimate\.customer_approval_set_aside'/);
+  assert.doesNotMatch(rw, /mayCharge: j\.estimate\?\.customerApprovedVia/, 'no marker test left');
+  assert.match(rw, /mayCharge: charged\.ok,/);
   const bill = body(read('lib/actions/estimate-billing.ts'), 'setEstimateLineBillTo');
-  assert.match(bill, /if \(billTo === 'CUSTOMER'\) \{[\s\S]{0,300}customerApprovedVia === FREE_REWORK_VIA\) throw new BillingError/);
-  assert.match(body(read('lib/actions/estimate-revisions.ts'), 'startEstimateRevision'), /if \(j\.estimate\.customerApprovedVia === FREE_REWORK_VIA\) throw new RevisionError/);
-  // Never "the customer approved".
+  assert.match(bill, /await lockExisting\(tx, 'jobCard', \[jc\.id\]\);[\s\S]{0,200}return withinApprovedPrice\(tx, jc\.id, 'line', async \(\) => \{/);
+  assert.doesNotMatch(bill, /FREE_REWORK_VIA/);
+  const inv = body(read('lib/invoices.ts'), 'ensureInvoice');
+  assert.match(inv, /const verdict = priceVerdict\([\s\S]{0,400}change: 'invoice' \}/);
+  assert.ok(inv.indexOf('priceVerdict(') < inv.indexOf('tx.invoice.create('), 'checked before the invoice is made');
+  const shared = read('lib/approved-price.ts');
+  assert.match(shared, /const beforeKobo = await priceKoboOf\(tx, s\.estimateId\);[\s\S]*await apply\(\);\s*const afterKobo = await priceKoboOf\(tx, s\.estimateId\);/);
+  assert.match(shared, /if \(!verdict\.ok\) throw new PriceAboveApproved\(verdict\.reason\);/);
+  assert.match(shared, /await revokeApprovalLinks\(tx, s\.estimateId\);/, 'an open link is withdrawn when the approval is set aside');
+  const panel = read('components/workshop/ReworkPanel.tsx');
+  assert.match(panel, /\{v\.mayCharge \? <label className=\{pill\}><input type="radio" name="charge" value="CHARGED"/, 'Charged offered only when the server would accept it');
+  assert.match(panel, /data-testid="rework-charge-refused">\{v\.chargeRefusal\}/);
+  // A free rework takes no extra work; a covered line asked off in a revision counts at what the customer paid for it (₦0).
+  const revs = read('lib/actions/estimate-revisions.ts');
+  assert.match(body(revs, 'startEstimateRevision'), /if \(j\.reworkOfId && j\.reworkCharge === 'FREE'\) throw new RevisionError/);
+  assert.match(body(revs, 'askToRemoveApprovedLine'), /const customerPays = isCustomerLine\(line\) \?/);
+  // Never "the customer approved" on a free start; overpaid money stays visible.
   const flow = jobFlowSteps({
     status: 'IN_PROGRESS', createdAt: new Date(), inspectedAt: null, inspectionSkippedReason: null, inspectedByName: null, needsSignOff: false, supervisorSignedAt: null, supervisorName: null,
     technicianSignedAt: null, technicianName: null, workStartedAt: new Date(), readyForCollectionAt: null, checkedOutAt: null, closedAt: null, collectedByName: null,
     estimate: { status: 'MANAGER_APPROVED', managerApprovedAt: new Date(), customerNotifiedAt: null, customerApprovedAt: new Date(), customerApprovedVia: 'FREE_REWORK' },
   } as unknown as Parameters<typeof jobFlowSteps>[0]);
-  const approved = flow.find((x) => x.key === 'approved')!;
-  assert.equal(approved.detail, 'Not needed: a free rework (nothing is charged)');
-  assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /estimate\.customerApprovedAt && estimate\.customerApprovedVia === 'FREE_REWORK' \? \(/);
-  // Money taken before the change to free stays visible as money to refund or credit.
+  assert.equal(flow.find((x) => x.key === 'approved')!.detail, 'Not needed: a free rework (nothing is charged)');
   assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /OVERPAID: 'Paid more than owed — refund or credit due'/);
 });
 
@@ -694,7 +754,8 @@ test('M1: the MD’s release with less paid, and over the limit, are in the job�
     { action: 'job_card.released', metadata: { collectedBy: 'Ada', paymentRule: 'MD_OVERRIDE', paid: 1, owed: 2, percentPaid: 50 } },
   ]);
   assert.deepEqual(out.map((e) => e.action), ['job_card.released']);
-  assert.deepEqual(out[0]!.metadata, { collectedBy: 'Ada', paymentRule: 'MD_OVERRIDE' });
+  // How it was paid leaves too: "Released by the MD with less paid" is the money rule, not the release.
+  assert.deepEqual(out[0]!.metadata, { collectedBy: 'Ada' });
 });
 
 test('M2: every "paid" is payments less refunds, from one function; a refund matched by a credit note is no debt', async () => {
@@ -763,10 +824,164 @@ test('LOW: the share paid before release is the MD’s alone; invisible reasons 
   assert.match(org, /if \(releaseMinPaidPercent !== before\.releaseMinPaidPercent && !\(await allows\('finance\.release_rule\.set'\)\)\) \{\s*throw new OrganisationActionError\('Only the MD changes the share/);
   assert.match(read('app/(app)/organisation/page.tsx'), /\{maySetReleaseShare \? \([\s\S]{0,1500}data-testid="release-share-text"/);
   const rel = read('lib/actions/release.ts');
-  assert.match(rel, /replace\(\/\[\\p\{Cf\}\\p\{Cc\}\]\/gu, ' '\)/);
-  const clean = (x: string) => x.replace(/[\p{Cf}\p{Cc}]/gu, ' ').replace(/\s+/g, ' ').trim();
-  assert.equal(clean('\u200B\u200C\u200D\u2060\uFEFF\u00AD'), '');
-  assert.match(rel, /`Payment: \$\{moneyText\.replace\(\/\\\.\+\$\/, ''\)\}\. Record the payment first\.`/);
+  assert.match(rel, /const overrideReason = visibleText\(input\.paymentOverrideReason, 300\);/);
+  assert.match(rel, /`Payment: \$\{moneyText\.replace\(\/\\\.\+\$\/, ''\)\}\. \$\{overLimit \? 'Record a payment first, or tick “Let it go over the credit limit”\.' : 'Record the payment first\.'\}`/);
   assert.match(read('app/(app)/crm/customers/[id]/page.tsx'), /Service and payment reminders: \{c\.privateReminders \? 'on' : 'off'\}/);
   assert.match(read('../../.gitignore'), /^\/test-results\/$/m);
+});
+
+// ── A refund is owed again on a Vehicle Service too: paid less refunds everywhere ──
+
+test('the Vehicle Service page, payment check (also under its lock), check-out, close, cancellation and prints use paid less refunds', () => {
+  const page = read('app/(app)/workshop/vehicle-service/[id]/page.tsx');
+  assert.match(page, /const paidTotal = paidNet\(payments, refunds\);/);
+  assert.match(page, /const isPaidInFull = paidInFull\(paidTotal, estimateTotal\);/);
+  assert.doesNotMatch(page, /estimateTotal - paymentsTotal/, 'no balance from gross payments');
+  assert.match(page, /key: 'REMAINING', label: `Remaining balance \(\$\{formatNaira\(balanceLeft\)\}\)`/);
+  const vs = read('lib/actions/vehicle-service.ts');
+  assert.match(vs, /function servicePaymentPosition[\s\S]{0,700}const paid = paidNet\(service\.payments, service\.refunds\);/);
+  const pay = read('lib/actions/vehicle-service-payment.ts');
+  assert.match(pay, /const alreadyPaid = paidNet\(service\.payments, service\.refunds\);/);
+  assert.match(pay, /const paidNow = paidNet\(now\.payments, now\.refunds\);/, 'decided again under the lock with refunds');
+  assert.match(read('lib/actions/sourcing.ts'), /const paid = paidNet\(service\.payments, service\.refunds\);/);
+  assert.match(read('components/print/EstimatePrintDocument.tsx'), /const totalPaid = paidNet\(payments, refunded > 0 \? \[\{ amount: refunded \}\] : \[\]\);/);
+  for (const f of ['app/print/job-cards/[id]/estimate/page.tsx', 'app/print/vehicle-service/[id]/estimate/page.tsx']) assert.match(read(f), /refunded=\{refunded\}/, f);
+  assert.match(read('app/print/vehicle-service/[id]/page.tsx'), /const netPaid = paidNet\(payments, refunds\);/);
+  // The cancellation texts and the refund it authorises: what is still held.
+  assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /The customer has paid \{formatNaira\(paidTotal\)\}/);
+  assert.match(page, /The customer has paid \{formatNaira\(paidTotal\)\}/);
+});
+
+// ── One balance rule for every "owed" figure: credit notes count everywhere ──
+
+test('Owed, the fleet page, the dashboard and Analytics, the CRM customer, the export and the invoice agree: a credit note, a refund, a part payment and an overpaid job', async () => {
+  const { invoiceFigures } = await import('@ejo/utils/billing');
+  const { owedOnJob, jobsBehind, jobsTotal } = await import('../lib/fleet');
+  const { computeMasterAnalytics, jobMoney } = await import('../lib/master-analytics');
+  const { customerMoney, crmJobOwed } = await import('../lib/crm');
+  const at = new Date('2026-11-02T10:00:00Z');
+  const done = new Date('2026-11-03T10:00:00Z');
+  const now = new Date('2026-11-20T10:00:00Z');
+  const m = (amount: number) => ({ at, amount });
+  // ₦40,000 with a ₦15,000 credit note and ₦5,000 paid (₦20,000 owed); ₦30,000 paid in full then ₦10,000 refunded
+  // (₦10,000 owed); ₦20,000 with ₦25,000 paid (overpaid: nothing owed, ₦5,000 to give back).
+  const cases = [
+    { id: 'a', total: 40000, credited: 15000, payments: [m(5000)], refunds: [], owed: 20000 },
+    { id: 'b', total: 30000, credited: 0, payments: [m(30000)], refunds: [m(10000)], owed: 10000 },
+    { id: 'c', total: 20000, credited: 0, payments: [m(25000)], refunds: [], owed: 0 },
+  ];
+  for (const c of cases) {
+    const invoice = { total: c.total, credited: c.credited };
+    const owedSql = invoiceFigures({ total: c.total, creditNotes: [{ amount: c.credited }], payments: c.payments, refunds: c.refunds }).balance;
+    assert.equal(owedSql, c.owed, `${c.id}: the invoice / Owed / export rule`);
+    const fleet = owedOnJob({ id: c.id, number: c.id, source: 'JOB_CARD', vehicleId: null, openedAt: at, finishedAt: done, status: 'CHECKED_OUT', open: false, cancelled: false, service: false, mileage: null, summary: '', billed: c.total, payments: c.payments, refunds: c.refunds, invoice });
+    assert.equal(fleet, c.owed, `${c.id}: the fleet page`);
+    const job = { kind: 'JC' as const, id: c.id, number: c.id, customer: 'Co', status: 'CHECKED_OUT', openedAt: at, finishedAt: done, cancelled: false, lines: [{ type: 'LABOUR', amount: c.total, billTo: 'CUSTOMER' }], partsCost: 0, partsIssuedWithoutCost: 0, subletCost: 0, payments: c.payments, refunds: c.refunds, invoice };
+    assert.equal(Math.max(0, jobMoney(job).owed), c.owed, `${c.id}: the dashboard and Analytics`);
+    assert.equal(crmJobOwed({ kind: 'JC', id: c.id, receivedAt: at, finishedAt: done, cancelled: false, customerBilled: c.total, payments: c.payments, refunds: c.refunds, invoice }), c.owed, `${c.id}: the CRM customer`);
+  }
+  const fleetJobs = cases.map((c) => ({ id: c.id, number: c.id, source: 'JOB_CARD' as const, vehicleId: null, openedAt: at, finishedAt: done, status: 'CHECKED_OUT', open: false, cancelled: false, service: false, mileage: null, summary: '', billed: c.total, payments: c.payments, refunds: c.refunds, invoice: { total: c.total, credited: c.credited } }));
+  assert.equal(jobsTotal(jobsBehind(fleetJobs, [], 'owed', now)), 30000, 'fleet: Still owed');
+  const jobs = cases.map((c) => ({ kind: 'JC' as const, id: c.id, number: c.id, customer: 'Co', status: 'CHECKED_OUT', openedAt: at, finishedAt: done, cancelled: false, lines: [{ type: 'LABOUR', amount: c.total, billTo: 'CUSTOMER' }], partsCost: 0, partsIssuedWithoutCost: 0, subletCost: 0, payments: c.payments, refunds: c.refunds, invoice: { total: c.total, credited: c.credited } }));
+  const a = computeMasterAnalytics({ jobs, purchases: [], settlements: [], from: new Date('2026-11-01T00:00:00Z'), to: now, now });
+  assert.equal(a.position.receivables, 30000, '"Owed on finished jobs" and Receivables');
+  assert.equal(a.position.receivableJobs, 2);
+  const crm = customerMoney(cases.map((c) => ({ kind: 'JC' as const, id: c.id, receivedAt: at, finishedAt: done, cancelled: false, customerBilled: c.total, payments: c.payments, refunds: c.refunds, invoice: { total: c.total, credited: c.credited } })), now);
+  assert.equal(crm.outstanding, 30000, 'the CRM customer page');
+  // The export reads its balance (and its Owing / Overdue state and filters) from the same rule.
+  const exp = read('lib/exports/kinds.ts');
+  assert.match(exp, /const f = invoiceFigures\(\{ total: r\.total, creditNotes: r\.creditNotes, payments: r\.jobCard\.payments, refunds: r\.jobCard\.refunds \}\);/);
+  assert.match(exp, /creditNotes: \{ where: \{ status: 'APPROVED' \}, select: \{ amount: true \} \},/);
+  assert.match(exp, /\{ header: 'Due date', type: 'date', width: 12, get: \(r\) => r\.dueDate \}/, 'the Lagos day');
+  // The printed estimate (the organisation's copy) too: credit notes, then paid less refunds.
+  assert.match(read('components/print/EstimatePrintDocument.tsx'), /const balance = invoiceFigures\(\{ total, creditNotes: credited > 0 \? \[\{ amount: credited \}\] : \[\], payments: \[\{ amount: totalPaid \}\] \}\)\.balance;/);
+  assert.match(read('app/print/job-cards/[id]/estimate/page.tsx'), /credited=\{await creditedOnJobCard\(id\)\}/);
+});
+
+// ── The MD's release with less paid, or over a credit limit, reaches no one without the money right ──
+
+test('one shared rule hides money-only history from anyone without workshop.job_card.money, on every surface that reads it', async () => {
+  const { isMoneyOnlyAction, moneyOnlyActionsWhere, historyWithoutMoney, withoutMoneyKeys, MONEY_ACTION_PREFIXES } = await import('../lib/authz/redact');
+  for (const a of ['job_card.release_payment_override', 'job_card.release_over_credit_limit', 'payment.recorded', 'refund.recorded', 'credit.closed_over_limit', 'credit_note.approved', 'invoice.issued']) assert.ok(isMoneyOnlyAction(a), a);
+  for (const a of ['job_card.released', 'job_card.status_changed', 'job_card.rework_requested', 'estimate.submitted']) assert.equal(isMoneyOnlyAction(a), false, a);
+  // The database filter is the same list.
+  assert.deepEqual(moneyOnlyActionsWhere().OR.map((o) => ('action' in o ? o.action.startsWith : null)), [...MONEY_ACTION_PREFIXES]);
+  assert.ok(moneyOnlyActionsWhere({ journal: true }).OR.some((o) => 'entityType' in o && o.entityType.in.includes('db:Payment') && o.entityType.in.includes('db:Refund') && o.entityType.in.includes('db:Invoice') && o.entityType.in.includes('db:CreditNote')));
+  // The release stays in the job's history, without how it was paid: "Released by the MD with less paid" is never shown.
+  const history = historyWithoutMoney([
+    { action: 'job_card.released', metadata: { collectedBy: 'Driver', paymentRule: 'MD_OVERRIDE', paid: 10000, owed: 40000 } },
+    { action: 'job_card.release_payment_override', metadata: { reason: 'Known customer', paid: 10000, owed: 40000, percentPaid: 20, minPercent: 70 } },
+    { action: 'job_card.release_over_credit_limit', metadata: { company: 'Co', owedIncludingThis: 900000, limit: 500000 } },
+  ]);
+  assert.deepEqual(history, [{ action: 'job_card.released', metadata: { collectedBy: 'Driver' } }]);
+  assert.deepEqual(withoutMoneyKeys({ after: { paymentRule: 'CREDIT_OVER_LIMIT', overrideReason: 'x', paidAtRelease: '1', owedAtRelease: '2', collectedByName: 'D' } }), { after: { collectedByName: 'D' } });
+  // Every surface reads it: the job and service history, the activity feed (bell, Latest ticker, morning brief, notifications
+  // page), the audit trail and its export, a customer's activity; and the release record is the MD's alone.
+  const feed = read('lib/actions/notifications.ts');
+  assert.match(feed, /const seesMoney = m\.isMaster \|\| \(await allows\('workshop\.job_card\.money'\)/);
+  assert.match(feed, /\.\.\.\(seesMoney \? \[\] : \[moneyOnlyActionsWhere\(\)\]\)\]/);
+  assert.match(feed, /seesMoney \? r\.metadata : withoutMoneyKeys\(r\.metadata\)/);
+  const audit = read('lib/actions/audit-logs.ts');
+  assert.match(audit, /\.\.\.\(seesMoney \? \[\] : \[\{ NOT: moneyOnlyActionsWhere\(\{ journal: true \}\) \}\]\)/);
+  assert.match(audit, /metadata: withoutMoneyKeys\(r\.metadata\)/);
+  assert.match(read('lib/exports/kinds.ts'), /getAuditLogPage/, 'the audit export reads the audit page');
+  const crm = read('lib/actions/crm.ts');
+  assert.match(crm, /\.\.\.\(seesMoney \? \{\} : \{ NOT: moneyOnlyActionsWhere\(\) \}\)/);
+  assert.match(read('lib/actions/workshop.ts'), /return \(await allows\('workshop\.job_card\.money'\)\) \? trail : historyWithoutMoney\(trail\);/);
+  assert.match(read('lib/actions/vehicle-service.ts'), /return \(await allows\('workshop\.job_card\.money'\)\) \? trail : historyWithoutMoney\(trail\);/);
+  assert.match(read('lib/actions/release.ts'), /if \(!\(await allows\('workshop\.vehicle\.release', rec\)\)\) return null;/);
+  // Search reads no history; the bell, the ticker and the brief all read the activity feed.
+  assert.doesNotMatch(read('lib/actions/search.ts'), /auditLog\.findMany/);
+  assert.match(read('lib/brief/collect.ts'), /getActivityFeed\(/);
+  assert.match(feed, /getActivityFeed\(\{ unreadOnly: true, take: 100 \}\)/, 'the summary behind the bell and the ticker');
+});
+
+// ── LOW 4 to 9: reasons and names that only look written, leftover credit rows, wordless refusals, the over-limit message ──
+
+test('a reason or a company name that only looks written is refused: at least one letter or digit', async () => {
+  const { visibleText } = await import('@ejo/utils/customer-name');
+  for (const blank of ['\u3164\u3164\u3164\u3164\u3164', '\u2800\u2800\u2800\u2800\u2800', '\uFE0F\uFE0F\uFE0F\uFE0F\uFE0F', '\u115F\u1160\u115F\u1160\u115F', '\uFFA0\uFFA0\uFFA0\uFFA0\uFFA0', '\u034F\u034F\u034F\u034F\u034F', '\u200B\u200C\u200D\u2060\uFEFF\u00AD', ' \u3164 \u2800 \uFE0F ', '..., !!']) {
+    assert.equal(visibleText(blank), '', JSON.stringify(blank));
+  }
+  assert.equal(visibleText('  Long-standing\u200B customer\u3164 '), 'Long-standing customer');
+  assert.equal(visibleText('Ọlá Motors Ltd'), 'Ọlá Motors Ltd');
+  assert.equal(visibleText('12'), '12');
+  assert.equal(visibleText('abcdef', 3), 'abc');
+  // The same rule everywhere a reason or a name is read.
+  const { cleanName, cleanOptional } = await import('../lib/crm');
+  assert.throws(() => cleanName('\u3164\u3164\u200B', 'Company name'), /Company name is required/);
+  assert.equal(cleanOptional('\u2800\u2800', 160, 'Company name'), null);
+  const { skipReasonProblem, skipsAStep, SKIP_REASON_NEEDED } = await import('../lib/job-card-status-rules');
+  assert.ok(skipsAStep('CHECKED_IN' as never, 'READY_FOR_COLLECTION' as never));
+  assert.equal(skipReasonProblem('CHECKED_IN' as never, 'READY_FOR_COLLECTION' as never, '\u3164\u3164\u3164\u3164'), SKIP_REASON_NEEDED);
+  assert.equal(skipReasonProblem('CHECKED_IN' as never, 'READY_FOR_COLLECTION' as never, 'Customer waiting'), null);
+  assert.match(read('lib/job-card-status-rules.ts'), /return visibleText\(reason\)\.length < SKIP_REASON_MIN \? SKIP_REASON_NEEDED : null;/);
+  assert.match(read('lib/actions/estimate-revisions.ts'), /const clean = \(s: unknown, max: number\) => visibleText\(s, max\);/);
+  assert.match(read('lib/actions/credit-notes.ts'), /const reason = visibleText\(reasonRaw, 300\);/);
+  assert.match(read('lib/actions/workshop.ts'), /if \(isReworkTransition && !visibleText\(reworkReason\)\) \{/);
+  assert.match(read('lib/crm.ts'), /const squash = \(s: string\) => visibleText\(s\);/);
+});
+
+test('leftover credit rows: the MD is shown Remove credit for any terms, and terms that give no credit never hold a company back', () => {
+  const form = read('components/crm/CreditTermsForm.tsx');
+  assert.match(form, /\{days !== null \|\| limit !== null \? \(/);
+  const crm = read('lib/actions/crm.ts');
+  assert.match(crm, /if \(held && isOnCredit\('ORGANIZATION', held\)\) throw new CrmError\(KEEPS_CREDIT_TERMS\);/);
+  assert.match(crm, /kind: 'REMOVED', fromDays: held\.paymentTermsDays, toDays: null/);
+  assert.match(crm, /audit\(me\.id, before, 'credit_terms_removed', \{[^}]*\}[^}]*\}[^}]*\}, unusable: true \}\)/);
+});
+
+test('a forged check-out by someone who may not release is refused before any money rule, in words without money', () => {
+  const w = read('lib/actions/workshop.ts');
+  const refusal = w.indexOf("return refuse('workshop.vehicle.release', 'workshop.updateJobCardStatus', 'Releasing the vehicle is the MD’s.');");
+  const money = w.indexOf("refusal: 'The balance must be paid in full before the vehicle is released.");
+  assert.ok(refusal > 0 && money > 0 && refusal < money, 'the release right is checked first');
+});
+
+test('over the credit limit, the release says by how much, against what, and what the MD can do', () => {
+  const rel = read('lib/actions/release.ts');
+  assert.match(rel, /would owe \$\{naira\(credit!\.owedIncludingThis\)\} on its unpaid invoices, over its credit limit of \$\{naira\(credit!\.limit \?\? 0\)\}/);
+  assert.match(rel, /Record a payment first, or tick “Let it go over the credit limit”\./);
+  // Two of the company's vehicles at once: each counts the other's unpaid invoice and its own balance once (lib/credit).
+  assert.match(read('lib/credit.ts'), /const others = invoices\.filter\(\(i\) => i\.jobCardId !== jobCardId\)/);
 });

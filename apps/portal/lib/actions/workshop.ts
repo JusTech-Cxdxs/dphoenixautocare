@@ -5,7 +5,7 @@ import { vehicleWithPlate, customerIdsByPhone, vehicleIdsByPlate } from '@/lib/m
 import { perRequest } from '@/lib/request-memo';
 import { looksLikePhone, plateKey } from '@ejo/utils/match-keys';
 import { addressee } from '@/lib/addressee';
-import { customerName } from '@ejo/utils/customer-name';
+import { customerName, visibleText } from '@ejo/utils/customer-name';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import type { CustomerNameFields } from '@ejo/utils/customer-name';
 import { completionBlockedByRevision } from '@/lib/workshop/revisions';
@@ -54,11 +54,11 @@ import { creditStanding } from '@/lib/credit';
 import { syncJobPartsStatusQuietly } from '@/lib/job-parts-status';
 import { CLEARED_CUSTOMER_ANSWER, issueApprovalLink, revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
 import { approvalLinkUrl } from '@ejo/utils/approval-link';
-import { lineQuantity, paidNet, wholeQuantity } from '@ejo/utils/billing';
+import { estimatePrice, lineQuantity, paidNet, wholeQuantity } from '@ejo/utils/billing';
 import { moduleIsOn } from '@/lib/modules';
 import { cleanEntry, diffLines, entryTotals, lineTotal, placementChanges, EstimateEntryError, ENTRY_TYPE_LABEL, type EntryType, type SavedLine } from '@/lib/estimate-entry';
 import { estimateLineOrder, pastLineSuggestions, MAX_SUGGESTIONS, type LineSuggestion } from '@/lib/estimate-sections';
-import { prisma, JobCardStatus, setAuditActor, setAuditActorResolver, type Prisma } from '@ejo/database';
+import { prisma, JobCardStatus, keepApprovedPrice, setAuditActor, setAuditActorResolver, type Prisma } from '@ejo/database';
 import { clampPaging, type Paging } from '@/lib/list-paging';
 import { claimed, lockExisting } from '@/lib/integrity';
 import { exceedsBalance, NUMBER_CLASH_TRIES, numberClashPause, retryOnNumberClash } from '@/lib/integrity-core';
@@ -1399,6 +1399,13 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
       throw new WorkshopActionError(`₦${owed.toLocaleString('en-NG', { minimumFractionDigits: 2 })} paid on this Job Card must be refunded (recorded under Refunds) before the vehicle can be handed back.`);
     }
   }
+  // Releasing the vehicle is the MD's alone: anyone else is refused before any money rule is read, so a forged status
+  // change tells a technician nothing about what is paid or owed.
+  if (status === JobCardStatus.CHECKED_OUT && jobCard.status !== JobCardStatus.CANCELLED) {
+    if (!(await allows('workshop.vehicle.release', { branchId: jobCard.branchId, assigneeIds: [jobCard.supervisorId, jobCard.assignedTechnicianId], ownerIds: [jobCard.createdById] }))) {
+      return refuse('workshop.vehicle.release', 'workshop.updateJobCardStatus', 'Releasing the vehicle is the MD’s.');
+    }
+  }
   // No checkout while money is owed. Cancelled Job Cards are exempt: nothing
   // is being paid for, the vehicle is only waiting to be collected. An
   // organisation on credit may leave with a balance once invoiced, within
@@ -1431,9 +1438,6 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
   // Releasing the vehicle is the MD's alone, from the release page (it keeps
   // who and when). Handing back a cancelled job is not a release.
   if (status === JobCardStatus.CHECKED_OUT && priorStatus !== JobCardStatus.CANCELLED) {
-    if (!(await allows('workshop.vehicle.release', { branchId: jobCard.branchId, assigneeIds: [jobCard.supervisorId, jobCard.assignedTechnicianId], ownerIds: [jobCard.createdById] }))) {
-      return refuse('workshop.vehicle.release', 'workshop.updateJobCardStatus', 'Releasing the vehicle is the MD’s.');
-    }
     const released = releasing ? await prisma.jobCardRelease.findUnique({ where: { jobCardId: id }, select: { id: true } }) : null;
     // Stage 5: the release record must exist (releaseVehicle writes it after its payment rule), so a direct
     // status change, even one claiming to be the release, never skips the 80% rule.
@@ -1475,7 +1479,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
   // Rework is the one allowed backward move (see job-card-status-rules.ts).
   // It needs a reason and is logged as its own action.
   const isReworkTransition = isReworkMove(priorStatus, status);
-  if (isReworkTransition && !reworkReason?.trim()) {
+  if (isReworkTransition && !visibleText(reworkReason)) {
     throw new WorkshopActionError('A reason is required to send this Job Card back for rework.');
   }
   // Reworking a vehicle whose close is already being decided would leave
@@ -1763,7 +1767,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
     entityId: id,
     metadata: isReworkTransition
       ? { from: priorStatus, to: status, reason: reworkReason?.trim() }
-      : skippedStep ? { from: priorStatus, to: status, reason: skipReason!.trim().slice(0, 300) } : { from: priorStatus, to: status },
+      : skippedStep ? { from: priorStatus, to: status, reason: visibleText(skipReason, 300) } : { from: priorStatus, to: status },
   });
 
   return result;
@@ -3957,6 +3961,8 @@ async function recordPaymentNow(
         where: { id: now.estimate!.id, customerApprovedAt: null },
         data: { customerApprovedAt: new Date(), customerApprovedVia: 'DEPOSIT', customerDeclinedAt: null, customerDeclineNote: null, customerApprovedTermsVersion: agreed },
       }));
+      // Stage 5: paying the deposit agrees to the estimate's price as it stands.
+      await keepApprovedPrice(tx, now.estimate!.id, estimatePrice);
       await revokeApprovalLinks(tx, now.estimate!.id);
     }
     // Approved (now or earlier) and any deposit paid: work starts — the same

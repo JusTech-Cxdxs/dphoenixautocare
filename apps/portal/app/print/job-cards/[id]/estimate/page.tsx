@@ -1,3 +1,4 @@
+import { prisma } from '@ejo/database';
 import { allows } from '@/lib/authz/server';
 import { printGuard } from '@/lib/authz/print-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
@@ -10,6 +11,7 @@ import { getJobCard, getJobCardEstimate, getJobCardPayments, getJobCardAuditTrai
 import { getOrganisation } from '@/lib/actions/organisation';
 import { termsOfEstimate } from '@/lib/document-terms';
 import { getJobCardInvoice } from '@/lib/actions/invoices';
+import { creditedOnJobCard } from '@/lib/invoices';
 import { EstimatePrintDocument, isEstimateAuditAction } from '@/components/print/EstimatePrintDocument';
 import { bankDetailsFor } from '@/lib/workshop-core';
 import { billingOf, depositFractionFor, jobCardTotals } from '@/lib/estimate-billing';
@@ -59,6 +61,8 @@ export default async function PrintJobCardEstimatePage({
   // The proforma is drawn from the approved estimate: only once the customer approved it, and until the tax invoice is issued.
   if (proforma && (jobCard.customer.customerType !== 'ORGANIZATION' || !estimate.customerApprovedAt || (await getJobCardInvoice(id).catch(() => null)))) notFound();
 
+  // Money returned on this job: the printed paid figure and balance are payments less refunds.
+  const refunded = (await prisma.refund.findMany({ where: { jobCardId: id }, select: { amount: true } })).reduce((sum: number, r: { amount: unknown }) => sum + Number(r.amount), 0);
   const vehicleDescription = [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle';
   const portalUrl = portalBaseUrl();
   // The same figures as the estimate email, its PDF and every payment check.
@@ -115,6 +119,8 @@ export default async function PrintJobCardEstimatePage({
       billing={{ lineDiscounts: totals.lineDiscounts, discountAmount: totals.discountAmount, discountReason: estimate.discountReason, vatRate: totals.vatRate, vatAmount: totals.vatAmount, total: totals.total }}
       typeOrder={TYPE_ORDER}
       typeLabels={TYPE_LABEL}
+      refunded={refunded}
+      credited={await creditedOnJobCard(id)}
       payments={payments.map((p: (typeof payments)[number]) => ({
         id: p.id,
         recordedAt: new Date(p.recordedAt),

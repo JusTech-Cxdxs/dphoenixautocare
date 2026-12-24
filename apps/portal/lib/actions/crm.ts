@@ -7,6 +7,7 @@ import { isFiltered, parseSourceFilter, type SOURCE_PARAMS } from '@/lib/source-
 import { importIdsFor } from '@/lib/source-filter-server';
 import { requireUser } from './workshop';
 import { allows, authorize, getPrincipal, orgWhere, reachWhere, myOrganisationId, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
+import { moneyOnlyActionsWhere, withoutMoneyKeys } from '@/lib/authz/redact';
 import { owedOnInvoices } from '@/lib/credit';
 import { awaitingCreditLimit, creditLimitOf, isOnCredit } from '@/lib/credit-core';
 import { writeAuditLog } from '@/lib/workshop-core';
@@ -16,7 +17,7 @@ import { vehicleRef } from '@ejo/utils/vehicle-ref';
 import { billingOf, jobCardTotals, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT } from '@/lib/estimate-billing';
 import { prepareCustomerAccessWhatsApp, sendCustomerAccessEmail, withdrawCustomerSetPasswordLinks, type CustomerWhatsAppResult } from '@/lib/customer-access';
 import {
-  cleanEmail, cleanName, cleanOptional, cleanOptionalEmail, cleanPhone, cleanPrimaryAddress, customerMoney, diffChanges, isOpenJob, lagosMonthStart,
+  cleanEmail, cleanName, cleanOptional, cleanOptionalEmail, cleanPhone, cleanPrimaryAddress, crmJobOwed, customerMoney, diffChanges, isOpenJob, lagosMonthStart,
   lagosYearStart, monthlySpend, normaliseTags, profileGaps, CRM_PAGE_SIZE, CRM_SORTS, type CrmJob, type CrmRow,
 } from '@/lib/crm';
 
@@ -336,6 +337,7 @@ export async function getCustomer360(customerId: string) {
         cancellationRequests: { where: { status: 'APPROVED' }, orderBy: { decidedAt: 'desc' }, take: 1, select: { decidedAt: true } },
         estimate: { select: ESTIMATE_TOTALS_SELECT },
         payments: pay, refunds: ref,
+        invoice: { select: { total: true, creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } } } },
       },
     }),
     prisma.vehicleService.findMany({
@@ -381,6 +383,7 @@ export async function getCustomer360(customerId: string) {
       kind: 'JC' as const, id: j.id, number: j.jobNumber, status: j.status, vehicleId: j.vehicleId, vehicleLabel: plate.get(j.vehicleId) ?? 'Vehicle', branchName: j.branch?.name ?? '',
       openedAt: j.createdAt, receivedAt: j.createdAt, finishedAt: jcCancelled(j) ? null : j.completedAt ?? j.checkedOutAt ?? j.closedAt ?? null, cancelled: jcCancelled(j),
       customerBilled: jobCardTotals(j.estimate, billingOf(j)).total,
+      invoice: j.invoice ? { total: num(j.invoice.total), credited: j.invoice.creditNotes.reduce((s: number, c: { amount: unknown }) => s + num(c.amount), 0) } : null,
       payments: moneyRows(j.payments), refunds: moneyRows(j.refunds), href: `/workshop/job-cards/${j.id}`, open: isOpenJob('JC', j.status),
     })),
     ...svs.map((v: (typeof svs)[number]) => ({
@@ -461,7 +464,7 @@ export async function getCustomer360(customerId: string) {
     contacts: customer.contacts,
     notes: customer.notes.map((n: (typeof customer.notes)[number]) => ({ id: n.id, body: n.body, pinned: n.pinned, createdAt: n.createdAt, author: n.author?.fullName ?? 'Former staff member', mine: n.authorId === me.userId })),
     vehicles: vehicleStats,
-    jobs: jobs.map((j) => ({ kind: j.kind, id: j.id, number: j.number, status: j.status, vehicleId: j.vehicleId, vehicleLabel: j.vehicleLabel, branchName: j.branchName, openedAt: j.openedAt, finishedAt: j.finishedAt, cancelled: j.cancelled, open: j.open, href: j.href, customerBilled: Math.round(j.customerBilled * 100) / 100, paid: Math.round(jobPaid(j) * 100) / 100 })),
+    jobs: jobs.map((j) => ({ kind: j.kind, id: j.id, number: j.number, status: j.status, vehicleId: j.vehicleId, vehicleLabel: j.vehicleLabel, branchName: j.branchName, openedAt: j.openedAt, finishedAt: j.finishedAt, cancelled: j.cancelled, open: j.open, href: j.href, customerBilled: Math.round(j.customerBilled * 100) / 100, paid: Math.round(jobPaid(j) * 100) / 100, owed: !j.cancelled && j.finishedAt ? crmJobOwed(j) : 0 })),
     ledger,
     /** Job cards from before EJO 100 (P4) — read-only history; a job card whose work was a service is marked so. */
     pastJobs: pastRows.map((j: (typeof pastRows)[number]) => ({ id: j.id, number: j.jobNumber, service: j.kind === 'SERVICE', openedAt: j.openedAt.toISOString().slice(0, 10), completedAt: j.completedAt ? j.completedAt.toISOString().slice(0, 10) : null, mileage: j.mileage, vehicleLabel: j.vehicleId ? plate.get(j.vehicleId) ?? j.vin ?? j.plateNumber : j.vin ?? j.plateNumber, description: j.description, workDone: j.workDone, total: j.totalAmount === null ? null : num(j.totalAmount), invoiceNumber: j.invoiceNumber, technician: j.technician })),
@@ -490,9 +493,12 @@ export async function getCustomerActivity(customerId: string, take = 150): Promi
     prisma.jobCard.findMany({ where: { customerId: customer.id, ...reach }, select: { id: true }, take: 300 }),
     prisma.vehicleService.findMany({ where: { customerId: customer.id, ...reach }, select: { id: true }, take: 300 }),
   ]);
-  const rows = await prisma.auditLog.findMany({
+  // Without the money right: no money-only entry and no figure (the shared rule of lib/authz/redact).
+  const seesMoney = await allows('workshop.job_card.money');
+  const found = await prisma.auditLog.findMany({
     where: {
       action: { not: 'access.denied' },
+      ...(seesMoney ? {} : { NOT: moneyOnlyActionsWhere() }),
       OR: [
         { entityType: 'Customer', entityId: customer.id },
         ...(jcIds.length ? [{ entityType: 'JobCard', entityId: { in: jcIds.map((j: { id: string }) => j.id) } }] : []),
@@ -502,6 +508,7 @@ export async function getCustomerActivity(customerId: string, take = 150): Promi
     orderBy: { createdAt: 'desc' },
     take: Math.min(Math.max(take, 10), 400),
   });
+  const rows = seesMoney ? found : found.map((r: (typeof found)[number]) => ({ ...r, metadata: withoutMoneyKeys(r.metadata) as typeof r.metadata }));
   const userIds = [...new Set(rows.map((r: (typeof rows)[number]) => r.userId).filter((x: string | null): x is string => Boolean(x)))];
   const users = userIds.length ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } }) : [];
   const name = new Map(users.map((u: (typeof users)[number]) => [u.id, u.fullName]));
@@ -618,7 +625,7 @@ export async function creditTermsHistory(customerId: string, take = 20): Promise
   return rows.map((r) => ({ id: r.id, kind: r.kind, by: r.changedByName, at: r.changedAt, fromDays: r.fromDays, toDays: r.toDays, fromLimit: n(r.fromLimit), toLimit: n(r.toLimit) }));
 }
 
-/** Any credit terms at all (days or a limit, even one left from before the MD-only rule). */
+/** Any credit terms at all (days or a limit, even one left from before the MD-only rule, or 0 days). */
 function keepsCreditTerms(t: { paymentTermsDays: number | null; creditLimit: unknown }): boolean {
   return t.paymentTermsDays !== null || (t.creditLimit !== null && t.creditLimit !== undefined);
 }
@@ -663,13 +670,21 @@ export async function updateCustomer(input: UpdateCustomerInput): Promise<{ chan
   };
   if (Object.keys(changes).length === 0) return { changed: 0 };
 
+  let leftoverTerms: { fromDays: number | null; fromLimit: number | null } | null = null;
   await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     // Credit terms go only through the MD's setCustomerCreditTerms (so every removal is in the history): while the
     // company has any, no edit removes its company record or makes it an individual. Checked on the row, locked
     // (setCustomerCreditTerms takes the same lock), so this edit and the MD's save never cross.
+    // Terms that give no credit (a limit with no days, 0 days, days with no limit, or never approved by the MD) do not
+    // hold the company back: they leave with it, and the removal is kept in the credit terms history under this person.
     if (!companyName && company) {
-      const [held] = await tx.$queryRaw<{ paymentTermsDays: number | null; creditLimit: unknown }[]>`SELECT "paymentTermsDays", "creditLimit" FROM "customer_companies" WHERE "customerId" = ${before.id} FOR UPDATE`;
-      if (held && keepsCreditTerms(held)) throw new CrmError(KEEPS_CREDIT_TERMS);
+      const [held] = await tx.$queryRaw<{ paymentTermsDays: number | null; creditLimit: unknown; creditApprovedAt: Date | null }[]>`SELECT "paymentTermsDays", "creditLimit", "creditApprovedAt" FROM "customer_companies" WHERE "customerId" = ${before.id} FOR UPDATE`;
+      if (held && isOnCredit('ORGANIZATION', held)) throw new CrmError(KEEPS_CREDIT_TERMS);
+      if (held && keepsCreditTerms(held)) {
+        const by = (await tx.user.findUnique({ where: { id: me.id }, select: { fullName: true } }))?.fullName ?? 'Staff member';
+        await tx.creditTermsChange.create({ data: { customerId: before.id, changedById: me.id, changedByName: by, changedAt: new Date(), kind: 'REMOVED', fromDays: held.paymentTermsDays, toDays: null, fromLimit: held.creditLimit === null ? null : Number(held.creditLimit), toLimit: null } });
+        leftoverTerms = { fromDays: held.paymentTermsDays, fromLimit: held.creditLimit === null ? null : Number(held.creditLimit) };
+      }
     }
     // A change to the WhatsApp agreement is stamped with who recorded it and when (the change itself is audited below).
     await tx.customer.update({ where: { id: before.id }, data: { ...next, ...('whatsappOptIn' in changes ? { whatsappOptInAt: new Date(), whatsappOptInById: me.id } : {}) } });
@@ -677,6 +692,8 @@ export async function updateCustomer(input: UpdateCustomerInput): Promise<{ chan
     else if (company) await tx.customerCompany.delete({ where: { customerId: before.id } });
   });
   await audit(me.id, before, 'updated', { changes });
+  const left = leftoverTerms as { fromDays: number | null; fromLimit: number | null } | null;
+  if (left) await audit(me.id, before, 'credit_terms_removed', { changes: { paymentTermsDays: { from: left.fromDays, to: null }, creditLimit: { from: left.fromLimit, to: null } }, unusable: true });
   return { changed: Object.keys(changes).length };
 }
 

@@ -10,6 +10,7 @@ import { allows, authorize, seeService } from '@/lib/authz/server';
 import { prisma } from '@ejo/database';
 import { claimed, lockExisting } from '@/lib/integrity';
 import { exceedsBalance } from '@/lib/integrity-core';
+import { paidNet } from '@ejo/utils/billing';
 import { requireUser, requireEligibleFinanceOfficer, listEligibleManagersForBranch, listEligibleFinanceOfficersForBranch } from './workshop';
 import { writeAuditLog, getWorkshopOrgContext } from '@/lib/workshop-core';
 import type { PaymentMethod } from './workshop';
@@ -71,6 +72,7 @@ export async function recordServicePayment(
       department: { select: { name: true } },
       serviceEstimate: { select: { status: true, customerNotifiedAt: true, lineItems: { select: { amount: true } } } },
       payments: { select: { amount: true } },
+      refunds: { select: { amount: true } },
     },
   });
   if (!service) {
@@ -105,7 +107,8 @@ export async function recordServicePayment(
   const total = service.serviceEstimate.lineItems.reduce((sum: number, li: { amount: unknown }) => sum + Number(li.amount ?? 0), 0);
   // The deposit share for this customer: the one rule (none when switched off, never for an organisation).
   const depositFraction = depositFractionFor(await depositSettingsOfBranch(service.branchId), String(service.customer.customerType));
-  const alreadyPaid = service.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount ?? 0), 0);
+  // Paid: payments less refunds (the one rule, @ejo/utils/billing paidNet): a refunded amount is owed again.
+  const alreadyPaid = paidNet(service.payments, service.refunds);
   const formatNaira = (value: number) => `₦${value.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   if (total > 0 && alreadyPaid >= total) {
@@ -131,13 +134,13 @@ export async function recordServicePayment(
     if (idempotencyKey && (await tx.payment.findUnique({ where: { idempotencyKey }, select: { id: true } }))) return null;
     const now = await tx.vehicleService.findUnique({
       where: { id: vehicleServiceId },
-      select: { status: true, workStartedAt: true, serviceEstimate: { select: { lineItems: { select: { amount: true } } } }, payments: { select: { amount: true } } },
+      select: { status: true, workStartedAt: true, serviceEstimate: { select: { lineItems: { select: { amount: true } } } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } } },
     });
     if (!now || !PAYABLE.includes(now.status)) {
       throw new ServicePaymentActionError('This Vehicle Service changed while you were recording the payment — refresh the page.');
     }
     const totalNow = Math.round((now.serviceEstimate?.lineItems ?? []).reduce((sum: number, li: { amount: unknown }) => sum + Number(li.amount ?? 0), 0) * 100) / 100;
-    const paidNow = now.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount ?? 0), 0);
+    const paidNow = paidNet(now.payments, now.refunds);
     if (exceedsBalance(paidNow, roundedAmount, totalNow)) {
       const remaining = Math.max(0, Math.round((totalNow - paidNow) * 100) / 100);
       throw new ServicePaymentActionError(

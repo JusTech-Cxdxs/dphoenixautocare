@@ -248,7 +248,24 @@ test('an individual with 50% paid: blocked; the MD releases with a reason, writt
   await expect(page.locator('li', { hasText: 'Released with less paid than the rule asks' })).toHaveCount(0);
   await expect(page.locator('main')).not.toContainText(`₦${owedText}`);
   await expect(page.locator('main')).not.toContainText('balance promised by Friday');
+  // The release itself stays in the history, without how it was paid.
+  await expect(page.locator('li', { hasText: 'Collected by Ada Customer' }).first()).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('Released by the MD with less paid');
+  // Nor anywhere else: the Latest ticker, the bell's list, the notifications page and the release record.
+  const OVERRIDE = /less paid|payment override|over (the )?(company’s )?credit limit|balance promised by Friday/i;
+  await open(page, '/notifications');
+  await expect(page.locator('main')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(OVERRIDE);
+  await expect(page.locator('section[aria-label="Latest updates"]')).not.toContainText(OVERRIDE);
+  await page.goto(`${J.url}/release`);
+  await expect(page.locator('body')).not.toContainText(OVERRIDE);
   await db().jobCard.update({ where: { id: J.id }, data: { assignedTechnicianId: before.assignedTechnicianId } });
+  // The IT Administrator reads the audit trail but not money: the override, its figures and the payments are not in it.
+  await as(page, 'it-administrator');
+  await open(page, `/audit-logs?q=${encodeURIComponent(J.number)}`);
+  await expect(page.locator('main')).toContainText(/Job card released/i);
+  await expect(page.locator('main')).not.toContainText(OVERRIDE);
+  await expect(page.locator('main')).not.toContainText(`₦${owedText}`);
   await as(page, SOLO_OWNER);
   const rel = await db().jobCardRelease.findUniqueOrThrow({ where: { jobCardId: J.id } });
   expect(rel.paymentRule).toBe('MD_OVERRIDE');
@@ -605,24 +622,25 @@ test('rework: opened from the finished job, linked both ways, the unpaid origina
     await open(page, R.url);
     await expect(page.getByTestId('rework-decide'), stage).toHaveCount(0);
     await expect(page.getByTestId('rework-charged'), stage).toHaveCount(0);
-    await expect(page.getByTestId('rework-started-free'), stage).toContainText('so this rework stays free and cannot be charged. Open a new job card for work the customer should pay for.');
+    await expect(page.getByTestId('rework-started-free'), stage).toContainText('The work started as a free rework, without asking the customer: they have approved no price.');
+    await expect(page.getByTestId('rework-charge-refused'), stage).toContainText('the customer never approved a price, so it cannot be charged now. Open a new job card for work the customer should pay for.');
     // Replayed as Charged: refused on the server, with the same words.
     const res = await replayCharged();
     expect(res.status(), stage).toBeLessThan(500);
     const back = decodeURIComponent(res.headers()['x-action-redirect'] ?? res.headers()['location'] ?? '');
-    expect(back, `${stage}: refused in plain words`).toContain('stays free and cannot be charged');
+    expect(back, `${stage}: refused in plain words`).toContain('the customer never approved a price, so it cannot be charged now');
     await stillFree(`${stage}, replayed`);
   }
   expect(await db().auditLog.count({ where: { entityId: R.id, action: 'job_card.rework_decided' } }), 'no second decision recorded').toBe(1);
 
   // The guard where money leaves: even if a line were billed to the customer behind the panel's back (here straight in
-  // the database), the invoice of work started without approval charges nothing: it is refused.
+  // the database), the invoice of work started without approval charges nothing above the ₦0 agreed: it is refused.
   await db().jobCard.update({ where: { id: R.id }, data: { reworkCharge: 'CHARGED' } });
   await db().estimateLineItem.updateMany({ where: { estimate: { jobCardId: R.id } }, data: { billTo: 'CUSTOMER' } });
   await open(page, R.url);
   await page.getByRole('button', { name: 'Issue invoice' }).click();
   await page.waitForURL(/error=/);
-  expect(urlError(page)).toContain('started as a free rework, without the customer’s approval, so its invoice cannot charge anything');
+  expect(urlError(page)).toContain('Nothing is invoiced above what the customer agreed to');
   expect(await db().invoice.count({ where: { jobCardId: R.id } })).toBe(0);
   await db().jobCard.update({ where: { id: R.id }, data: { reworkCharge: 'FREE' } });
 

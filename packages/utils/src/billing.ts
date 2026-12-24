@@ -107,6 +107,15 @@ export function vatIsFixed(estimate: { vatRate?: unknown } | null | undefined): 
   return estimate?.vatRate !== null && estimate?.vatRate !== undefined;
 }
 
+/**
+ * An estimate's total now, in naira: the invoice's figure (the customer's
+ * lines, the discount, the VAT fixed on it or else the organisation's).
+ * What the customer agrees to when they approve (Stage 5).
+ */
+export function estimatePrice(e: { discountAmount?: unknown; vatRate?: unknown; lineItems: readonly BillingLine[]; jobCard: { branch: { businessUnit: { organisation: VatSetting } } } }): number {
+  return billingTotals({ lines: e.lineItems, discountAmount: e.discountAmount, vat: vatSettingFor(e, e.jobCard.branch.businessUnit.organisation) }).total;
+}
+
 /** The whole-estimate discount as a percentage of the customer subtotal (two decimals). */
 export function discountPercent(t: Pick<BillingTotals, 'subtotal' | 'discountAmount'>): number {
   const sub = toKobo(t.subtotal);

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@ejo/database';
+import { visibleText } from '@ejo/utils/customer-name';
 import { allows, authorize, refuse, refuseDuringAssist, seeJobCard, NOT_AVAILABLE } from '@/lib/authz/server';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { emailColleaguesLater } from '@/lib/workflow-notify';
@@ -72,7 +73,7 @@ export async function requestCreditNote(invoiceId: string, amountRaw: number, re
   await seeJobCard(inv.jobCardId, 'requestCreditNote');
   const user = await creditNoteAsker(inv.branchId, 'requestCreditNote');
   const amount = r2(Number(amountRaw));
-  const reason = String(reasonRaw ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const reason = visibleText(reasonRaw, 300);
   if (!Number.isFinite(amount) || amount <= 0) throw new CreditNoteError('Enter the amount to credit (more than ₦0).');
   if (reason.length < 3) throw new CreditNoteError('Say why the invoice needs correcting.');
   const already = net(inv.creditNotes.filter((c) => c.status !== 'DECLINED'));

@@ -332,7 +332,8 @@ test('every way to release checks the release permission on the server, not only
   assert.match(rel, /if \(!\(await allows\('workshop\.vehicle\.release', rec\)\)\) await refuse\('workshop\.vehicle\.release'/);
   const w = read('lib/actions/workshop.ts');
   // The plain status change to Checked Out.
-  assert.match(w, /status === JobCardStatus\.CHECKED_OUT && priorStatus !== JobCardStatus\.CANCELLED\) \{\s*if \(!\(await allows\('workshop\.vehicle\.release'/);
+  // Checked first (Stage 5), before any money rule, so the refusal says nothing about money.
+  assert.match(w, /status === JobCardStatus\.CHECKED_OUT && jobCard\.status !== JobCardStatus\.CANCELLED\) \{\s*if \(!\(await allows\('workshop\.vehicle\.release'/);
   // Closing at release: authorised on the release permission itself, and the self-approval bypass only with it.
   assert.match(w, /await authorize\(opts\?\.byRelease \? 'workshop\.vehicle\.release' : 'workshop\.job\.run_alone'/);
   assert.match(w, /opts\?\.byRelease && \(await allows\('workshop\.vehicle\.release', \{ branchId: jobCard\.branchId \}\)\) \? await requireUser\(\) : await requireJobCardCreatorOrSupervisor/);

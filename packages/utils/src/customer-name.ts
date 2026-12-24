@@ -102,3 +102,19 @@ export function salutation(c: { title?: string | null; fullName?: string | null;
   if (title) return `Dear ${title} ${lastWord(name)},`;
   return `Hello ${firstWord(name)},`;
 }
+
+/**
+ * Characters that show nothing: format and control characters, the default-ignorable ones (zero-width spaces and
+ * joiners, the soft hyphen, variation selectors, the combining grapheme joiner, the Hangul fillers U+115F, U+1160,
+ * U+3164 and U+FFA0) and the blank Braille pattern U+2800.
+ */
+const SHOWS_NOTHING = /[\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+
+/**
+ * Typed text as it reads: the characters that show nothing taken out, spaces collapsed, trimmed and capped. Blank
+ * ('') unless at least one letter or digit is left, so a reason or a name that only looks written is refused as empty.
+ */
+export function visibleText(raw: unknown, max = 10_000): string {
+  const v = String(raw ?? '').replace(SHOWS_NOTHING, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
+  return /[\p{L}\p{N}]/u.test(v) ? v : '';
+}

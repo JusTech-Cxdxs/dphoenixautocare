@@ -19,7 +19,7 @@ const field = 'w-full min-h-11 rounded-[var(--ejo-radius-md)] border border-[var
  * alone: tap a common number of days or type any other, and the limit in
  * naira, above ₦0 (needed for credit). Days are whole numbers from 1 to
  * 31, in digits. Taking the company off credit is its own button, shown
- * while it is on credit. Used on the customer page and the fleet page;
+ * while it has any terms at all. Used on the customer page and the fleet page;
  * `returnTo` says which page to come back to.
  */
 export function CreditTermsForm({ customerId, days, limit, returnTo }: { customerId: string; days: number | null; limit: number | null; returnTo?: 'fleet' }) {
@@ -60,8 +60,9 @@ export function CreditTermsForm({ customerId, days, limit, returnTo }: { custome
       <p className="text-[11px] text-[var(--ejo-text-muted)]">On credit, the company’s vehicles can leave once invoiced, while its unpaid invoices stay within the limit; going over it is your own tick at the release. The invoice shows the due date. Every change is kept in the history below, with your name.</p>
       <SubmitButton label="Save credit terms" pendingLabel="Saving…" className="min-h-11 rounded-full bg-[var(--ejo-primary)] px-4 text-sm font-semibold text-white" />
     </SaveForm>
-    {days ? (
-      // Taking the company off credit: its own clear choice, not a 0 typed in the days.
+    {days !== null || limit !== null ? (
+      // Taking the company off credit: its own clear choice, not a 0 typed in the days. Shown for any terms on the row,
+      // also those that give no credit (a limit with no days, or 0 days, left from before the MD-only rule).
       <SaveForm action={customerCreditTermsFormAction} className="relative mt-2" data-testid="credit-terms-remove">
         <FormPendingOverlay />
         <input type="hidden" name="customerId" value={customerId} />

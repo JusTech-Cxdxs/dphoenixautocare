@@ -5,6 +5,7 @@ import { addressee } from '@/lib/addressee';
 import { randomBytes } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import type { CustomerNameFields } from '@ejo/utils/customer-name';
+import { visibleText } from '@ejo/utils/customer-name';
 import { prisma, JobCardStatus } from '@ejo/database';
 import { allows, refuse, refuseDuringAssist, seeJobCard, NOT_AVAILABLE } from '@/lib/authz/server';
 import { workshopContactFor, writeAuditLog } from '@/lib/workshop-core';
@@ -94,6 +95,9 @@ export async function getReleaseView(jobCardId: string): Promise<ReleaseView | n
   });
   if (!j) return null;
   const rec = { branchId: j.branchId, assigneeIds: [j.supervisorId, j.assignedTechnicianId], ownerIds: [j.createdById] };
+  // The release and its record (how it was paid, the MD's override and its reason) are the MD's alone: the pages that
+  // show it check the same right, and a replayed call by anyone else is given nothing.
+  if (!(await allows('workshop.vehicle.release', rec))) return null;
   const q = j.qualityCheck;
   const answers = readQcAnswers(q?.answers);
   const notOk = Object.values(answers).filter((a) => a.answer === 'NOT_OK').length;
@@ -114,8 +118,13 @@ export async function getReleaseView(jobCardId: string): Promise<ReleaseView | n
     onCredit: Boolean(credit?.onCredit), withinLimit: credit?.withinLimit ?? true,
   });
   const ruleMet = rule.met;
-  const moneyText = releasePaymentText(rule, naira, credit?.companyName) + (rule.kind === 'BLOCKED' && credit?.onCredit && !credit.withinLimit ? ' (over its credit limit)' : '');
-  const blockers = releaseBlockers({ status: j.status, qcPassed, qcNotOk: notOk, paymentRuleMet: ruleMet, paymentDetail: ruleMet ? null : `Payment: ${moneyText.replace(/\.+$/, '')}. Record the payment first.`, alreadyReleased: Boolean(j.release) });
+  // Over the limit, the page says by how much and what is counted: every unpaid invoice of the company (another of its
+  // vehicles released a moment ago included) with this job's balance once, against the limit.
+  const overLimit = rule.kind === 'BLOCKED' && Boolean(credit?.onCredit) && !credit!.withinLimit;
+  const moneyText = overLimit
+    ? `${naira(rule.balance)} still to pay: with it, ${credit!.companyName ?? 'the company'} would owe ${naira(credit!.owedIncludingThis)} on its unpaid invoices, over its credit limit of ${naira(credit!.limit ?? 0)}`
+    : releasePaymentText(rule, naira, credit?.companyName);
+  const blockers = releaseBlockers({ status: j.status, qcPassed, qcNotOk: notOk, paymentRuleMet: ruleMet, paymentDetail: ruleMet ? null : `Payment: ${moneyText.replace(/\.+$/, '')}. ${overLimit ? 'Record a payment first, or tick “Let it go over the credit limit”.' : 'Record the payment first.'}`, alreadyReleased: Boolean(j.release) });
   const mileageOut = q?.mileageOut ?? null;
   const cycle = computeServiceCycle(mileageOut ?? j.mileageAtCheckIn, new Date(), j);
   const rel = j.release;
@@ -184,8 +193,8 @@ export async function releaseVehicle(jobCardId: string, input: ReleaseInput): Pr
   if (!view) throw new ReleaseError(NOT_AVAILABLE);
   // The payment rule: "over the credit limit" is the MD's tick for an organisation on credit; anything
   // else short of the rule needs the MD's reason. The close and the checkout check the money again.
-  // Invisible characters (zero-width spaces, joiners, soft hyphens, control characters) count as nothing: a reason made only of them is blank.
-  const overrideReason = String(input.paymentOverrideReason ?? '').replace(/[\p{Cf}\p{Cc}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+  // A reason that only looks written (zero-width, filler or blank-pattern characters) is no reason: at least one letter or digit.
+  const overrideReason = visibleText(input.paymentOverrideReason, 300);
   // Over the credit limit: only for an organisation on credit that is over it, and only the MD's own decision.
   const overLimitTick = Boolean(input.overCreditLimit && view.money.onCredit && !view.money.withinLimit && !view.money.ruleMet);
   if (overLimitTick && !(await allows('finance.credit_terms.set'))) throw new ReleaseError('Only the MD can let a release go over the credit limit.');

@@ -5,6 +5,7 @@ import { actorLabel } from '@/lib/assist/rules';
 import { prisma } from '@ejo/database';
 import { requireUser } from './workshop';
 import { allows, getPrincipal, lensPeopleWhere, myOrganisationId, orgWhere } from '@/lib/authz/server';
+import { moneyOnlyActionsWhere, withoutMoneyKeys } from '@/lib/authz/redact';
 import { nameWithRole } from '@/lib/authz/catalogue';
 import { JOBS } from '@/lib/job-runs';
 import { securityActionLabel, securityActionDetail } from '@/lib/security-labels';
@@ -52,6 +53,9 @@ export async function getAuditLogPage(f: { kind?: string; q?: string; userId?: s
     : notJob;
   // Integrity alerts and Speak up concerns: integrity reviewers only, and never the alerts about the viewer.
   const integrityFence = await integrityAuditFence();
+  // The audit trail without money for someone who may not see it (the IT Administrator): no money-only entry, no data
+  // journal row for a payment, refund, invoice or credit note, and no figure in what is left (lib/authz/redact).
+  const seesMoney = await allows('workshop.job_card.money');
   const rows = await prisma.auditLog.findMany({
     where: {
       // Each organisation sees only its own history; the platform team sees all.
@@ -64,6 +68,7 @@ export async function getAuditLogPage(f: { kind?: string; q?: string; userId?: s
         { entityType: { notIn: ['db:NotificationRead', 'db:NotificationPreference', 'db:CustomerNotificationRead'] } },
         integrityFence,
         await privateAuditFence(await myOrganisationId()),
+        ...(seesMoney ? [] : [{ NOT: moneyOnlyActionsWhere({ journal: true }) }]),
       ],
       ...(f.userId ? { userId: f.userId } : await lensPeopleWhere()),
       ...(createdAt.gte || createdAt.lt ? { createdAt } : {}),
@@ -74,7 +79,7 @@ export async function getAuditLogPage(f: { kind?: string; q?: string; userId?: s
     ...(f.cursor ? { cursor: { id: f.cursor }, skip: 1 } : {}),
     select: { id: true, action: true, entityType: true, entityId: true, metadata: true, userId: true, ipAddress: true, createdAt: true },
   });
-  const page = rows.slice(0, PAGE);
+  const page = (seesMoney ? rows : rows.map((r: (typeof rows)[number]) => ({ ...r, metadata: withoutMoneyKeys(r.metadata) as typeof r.metadata }))).slice(0, PAGE);
   const ids = [...new Set(page.map((r: { userId: string | null }) => r.userId).filter((v: string | null): v is string => Boolean(v)))];
   const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, roles: { select: { role: { select: { isSuperAdmin: true, slug: true } } } } } }) : [];
   const viewerPlatform = await prisma.userRole.findFirst({ where: { userId: (await requireUser()).id, role: { isSuperAdmin: true } }, select: { id: true } });
