@@ -850,3 +850,46 @@ test('the Vehicle Service page, payment check (also under its lock), check-out, 
   assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /The customer has paid \{formatNaira\(paidTotal\)\}/);
   assert.match(page, /The customer has paid \{formatNaira\(paidTotal\)\}/);
 });
+
+// ── One balance rule for every "owed" figure: credit notes count everywhere ──
+
+test('Owed, the fleet page, the dashboard and Analytics, the CRM customer, the export and the invoice agree: a credit note, a refund, a part payment and an overpaid job', async () => {
+  const { invoiceFigures } = await import('@ejo/utils/billing');
+  const { owedOnJob, jobsBehind, jobsTotal } = await import('../lib/fleet');
+  const { computeMasterAnalytics, jobMoney } = await import('../lib/master-analytics');
+  const { customerMoney, crmJobOwed } = await import('../lib/crm');
+  const at = new Date('2026-11-02T10:00:00Z');
+  const done = new Date('2026-11-03T10:00:00Z');
+  const now = new Date('2026-11-20T10:00:00Z');
+  const m = (amount: number) => ({ at, amount });
+  // ₦40,000 with a ₦15,000 credit note and ₦5,000 paid (₦20,000 owed); ₦30,000 paid in full then ₦10,000 refunded
+  // (₦10,000 owed); ₦20,000 with ₦25,000 paid (overpaid: nothing owed, ₦5,000 to give back).
+  const cases = [
+    { id: 'a', total: 40000, credited: 15000, payments: [m(5000)], refunds: [], owed: 20000 },
+    { id: 'b', total: 30000, credited: 0, payments: [m(30000)], refunds: [m(10000)], owed: 10000 },
+    { id: 'c', total: 20000, credited: 0, payments: [m(25000)], refunds: [], owed: 0 },
+  ];
+  for (const c of cases) {
+    const invoice = { total: c.total, credited: c.credited };
+    const owedSql = invoiceFigures({ total: c.total, creditNotes: [{ amount: c.credited }], payments: c.payments, refunds: c.refunds }).balance;
+    assert.equal(owedSql, c.owed, `${c.id}: the invoice / Owed / export rule`);
+    const fleet = owedOnJob({ id: c.id, number: c.id, source: 'JOB_CARD', vehicleId: null, openedAt: at, finishedAt: done, status: 'CHECKED_OUT', open: false, cancelled: false, service: false, mileage: null, summary: '', billed: c.total, payments: c.payments, refunds: c.refunds, invoice });
+    assert.equal(fleet, c.owed, `${c.id}: the fleet page`);
+    const job = { kind: 'JC' as const, id: c.id, number: c.id, customer: 'Co', status: 'CHECKED_OUT', openedAt: at, finishedAt: done, cancelled: false, lines: [{ type: 'LABOUR', amount: c.total, billTo: 'CUSTOMER' }], partsCost: 0, partsIssuedWithoutCost: 0, subletCost: 0, payments: c.payments, refunds: c.refunds, invoice };
+    assert.equal(Math.max(0, jobMoney(job).owed), c.owed, `${c.id}: the dashboard and Analytics`);
+    assert.equal(crmJobOwed({ kind: 'JC', id: c.id, receivedAt: at, finishedAt: done, cancelled: false, customerBilled: c.total, payments: c.payments, refunds: c.refunds, invoice }), c.owed, `${c.id}: the CRM customer`);
+  }
+  const fleetJobs = cases.map((c) => ({ id: c.id, number: c.id, source: 'JOB_CARD' as const, vehicleId: null, openedAt: at, finishedAt: done, status: 'CHECKED_OUT', open: false, cancelled: false, service: false, mileage: null, summary: '', billed: c.total, payments: c.payments, refunds: c.refunds, invoice: { total: c.total, credited: c.credited } }));
+  assert.equal(jobsTotal(jobsBehind(fleetJobs, [], 'owed', now)), 30000, 'fleet: Still owed');
+  const jobs = cases.map((c) => ({ kind: 'JC' as const, id: c.id, number: c.id, customer: 'Co', status: 'CHECKED_OUT', openedAt: at, finishedAt: done, cancelled: false, lines: [{ type: 'LABOUR', amount: c.total, billTo: 'CUSTOMER' }], partsCost: 0, partsIssuedWithoutCost: 0, subletCost: 0, payments: c.payments, refunds: c.refunds, invoice: { total: c.total, credited: c.credited } }));
+  const a = computeMasterAnalytics({ jobs, purchases: [], settlements: [], from: new Date('2026-11-01T00:00:00Z'), to: now, now });
+  assert.equal(a.position.receivables, 30000, '"Owed on finished jobs" and Receivables');
+  assert.equal(a.position.receivableJobs, 2);
+  const crm = customerMoney(cases.map((c) => ({ kind: 'JC' as const, id: c.id, receivedAt: at, finishedAt: done, cancelled: false, customerBilled: c.total, payments: c.payments, refunds: c.refunds, invoice: { total: c.total, credited: c.credited } })), now);
+  assert.equal(crm.outstanding, 30000, 'the CRM customer page');
+  // The export reads its balance (and its Owing / Overdue state and filters) from the same rule.
+  const exp = read('lib/exports/kinds.ts');
+  assert.match(exp, /const f = invoiceFigures\(\{ total: r\.total, creditNotes: r\.creditNotes, payments: r\.jobCard\.payments, refunds: r\.jobCard\.refunds \}\);/);
+  assert.match(exp, /creditNotes: \{ where: \{ status: 'APPROVED' \}, select: \{ amount: true \} \},/);
+  assert.match(exp, /\{ header: 'Due date', type: 'date', width: 12, get: \(r\) => r\.dueDate \}/, 'the Lagos day');
+});

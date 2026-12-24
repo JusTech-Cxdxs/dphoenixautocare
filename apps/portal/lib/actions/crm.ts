@@ -16,7 +16,7 @@ import { vehicleRef } from '@ejo/utils/vehicle-ref';
 import { billingOf, jobCardTotals, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT } from '@/lib/estimate-billing';
 import { prepareCustomerAccessWhatsApp, sendCustomerAccessEmail, withdrawCustomerSetPasswordLinks, type CustomerWhatsAppResult } from '@/lib/customer-access';
 import {
-  cleanEmail, cleanName, cleanOptional, cleanOptionalEmail, cleanPhone, cleanPrimaryAddress, customerMoney, diffChanges, isOpenJob, lagosMonthStart,
+  cleanEmail, cleanName, cleanOptional, cleanOptionalEmail, cleanPhone, cleanPrimaryAddress, crmJobOwed, customerMoney, diffChanges, isOpenJob, lagosMonthStart,
   lagosYearStart, monthlySpend, normaliseTags, profileGaps, CRM_PAGE_SIZE, CRM_SORTS, type CrmJob, type CrmRow,
 } from '@/lib/crm';
 
@@ -336,6 +336,7 @@ export async function getCustomer360(customerId: string) {
         cancellationRequests: { where: { status: 'APPROVED' }, orderBy: { decidedAt: 'desc' }, take: 1, select: { decidedAt: true } },
         estimate: { select: ESTIMATE_TOTALS_SELECT },
         payments: pay, refunds: ref,
+        invoice: { select: { total: true, creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } } } },
       },
     }),
     prisma.vehicleService.findMany({
@@ -381,6 +382,7 @@ export async function getCustomer360(customerId: string) {
       kind: 'JC' as const, id: j.id, number: j.jobNumber, status: j.status, vehicleId: j.vehicleId, vehicleLabel: plate.get(j.vehicleId) ?? 'Vehicle', branchName: j.branch?.name ?? '',
       openedAt: j.createdAt, receivedAt: j.createdAt, finishedAt: jcCancelled(j) ? null : j.completedAt ?? j.checkedOutAt ?? j.closedAt ?? null, cancelled: jcCancelled(j),
       customerBilled: jobCardTotals(j.estimate, billingOf(j)).total,
+      invoice: j.invoice ? { total: num(j.invoice.total), credited: j.invoice.creditNotes.reduce((s: number, c: { amount: unknown }) => s + num(c.amount), 0) } : null,
       payments: moneyRows(j.payments), refunds: moneyRows(j.refunds), href: `/workshop/job-cards/${j.id}`, open: isOpenJob('JC', j.status),
     })),
     ...svs.map((v: (typeof svs)[number]) => ({
@@ -461,7 +463,7 @@ export async function getCustomer360(customerId: string) {
     contacts: customer.contacts,
     notes: customer.notes.map((n: (typeof customer.notes)[number]) => ({ id: n.id, body: n.body, pinned: n.pinned, createdAt: n.createdAt, author: n.author?.fullName ?? 'Former staff member', mine: n.authorId === me.userId })),
     vehicles: vehicleStats,
-    jobs: jobs.map((j) => ({ kind: j.kind, id: j.id, number: j.number, status: j.status, vehicleId: j.vehicleId, vehicleLabel: j.vehicleLabel, branchName: j.branchName, openedAt: j.openedAt, finishedAt: j.finishedAt, cancelled: j.cancelled, open: j.open, href: j.href, customerBilled: Math.round(j.customerBilled * 100) / 100, paid: Math.round(jobPaid(j) * 100) / 100 })),
+    jobs: jobs.map((j) => ({ kind: j.kind, id: j.id, number: j.number, status: j.status, vehicleId: j.vehicleId, vehicleLabel: j.vehicleLabel, branchName: j.branchName, openedAt: j.openedAt, finishedAt: j.finishedAt, cancelled: j.cancelled, open: j.open, href: j.href, customerBilled: Math.round(j.customerBilled * 100) / 100, paid: Math.round(jobPaid(j) * 100) / 100, owed: !j.cancelled && j.finishedAt ? crmJobOwed(j) : 0 })),
     ledger,
     /** Job cards from before EJO 100 (P4) — read-only history; a job card whose work was a service is marked so. */
     pastJobs: pastRows.map((j: (typeof pastRows)[number]) => ({ id: j.id, number: j.jobNumber, service: j.kind === 'SERVICE', openedAt: j.openedAt.toISOString().slice(0, 10), completedAt: j.completedAt ? j.completedAt.toISOString().slice(0, 10) : null, mileage: j.mileage, vehicleLabel: j.vehicleId ? plate.get(j.vehicleId) ?? j.vin ?? j.plateNumber : j.vin ?? j.plateNumber, description: j.description, workDone: j.workDone, total: j.totalAmount === null ? null : num(j.totalAmount), invoiceNumber: j.invoiceNumber, technician: j.technician })),

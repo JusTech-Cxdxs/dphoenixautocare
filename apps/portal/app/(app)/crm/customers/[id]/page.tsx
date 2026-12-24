@@ -443,7 +443,8 @@ function JobList({ jobs }: { jobs: Data['jobs'] }) {
   return (
     <ul className="divide-y divide-[var(--ejo-border)]">
       {jobs.map((j) => {
-        const owed = !j.cancelled && j.finishedAt ? Math.max(0, j.customerBilled - j.paid) : 0;
+        // The same balance as Owed (credit notes included), worked out once on the server (lib/crm crmJobOwed).
+        const owed = j.owed;
         return (
           <li key={`${j.kind}-${j.id}`}>
             <Link href={j.href} prefetch={false} className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--ejo-radius-md)] px-2 py-3 transition hover:bg-[var(--ejo-bg)]">
