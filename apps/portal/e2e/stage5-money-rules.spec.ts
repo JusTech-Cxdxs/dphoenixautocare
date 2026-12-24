@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { CUSTOMER, SOLO_DESK, SOLO_OWNER, ORGANISATION_SLUG } from './people';
+import { CUSTOMER, SOLO_DESK, SOLO_OWNER, ORGANISATION_SLUG, who } from './people';
 const REFUSED = "You don't have access to this page";
 import { as, open, waitOutcome, latestMail, urlError } from './helpers';
 import { db, freshVehicle } from './db';
@@ -215,13 +215,17 @@ test('an individual with 50% paid: blocked; the MD releases with a reason, writt
   await expect(entry).toContainText(SOLO_OWNER.name);
   await open(page, `${J.url}/release`);
   await expect(page.getByTestId('release-record-money')).toContainText(`paid ₦${paidText}, owed ₦${owedText}. Reason: Long-standing customer; balance promised by Friday`);
-  // Someone who may not see money never sees the entry or its figures.
-  await db().organisation.update({ where: { slug: ORGANISATION_SLUG }, data: { frontDeskSeesMoney: false } });
-  await as(page, SOLO_DESK);
+  // Someone who may not see money (a technician, here put on the job) never sees the entry or its figures.
+  const tech = await db().user.findUniqueOrThrow({ where: { email: who('technician').email }, select: { id: true } });
+  const before = await db().jobCard.findUniqueOrThrow({ where: { id: J.id }, select: { assignedTechnicianId: true } });
+  await db().jobCard.update({ where: { id: J.id }, data: { assignedTechnicianId: tech.id } });
+  await as(page, 'technician');
   await open(page, J.url);
+  await expect(page.getByText('Engine knocking').first()).toBeVisible();
   await expect(page.locator('li', { hasText: 'Released with less paid than the rule asks' })).toHaveCount(0);
   await expect(page.locator('main')).not.toContainText(`₦${owedText}`);
-  await db().organisation.update({ where: { slug: ORGANISATION_SLUG }, data: { frontDeskSeesMoney: true } });
+  await expect(page.locator('main')).not.toContainText('balance promised by Friday');
+  await db().jobCard.update({ where: { id: J.id }, data: { assignedTechnicianId: before.assignedTechnicianId } });
   await as(page, SOLO_OWNER);
   const rel = await db().jobCardRelease.findUniqueOrThrow({ where: { jobCardId: J.id } });
   expect(rel.paymentRule).toBe('MD_OVERRIDE');
