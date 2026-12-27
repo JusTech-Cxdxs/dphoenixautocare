@@ -426,7 +426,7 @@ test('only the MD lets a fleet job go over its credit limit (on the server and o
   assert.match(w, /export async function approveCloseRequest[\s\S]{0,4000}if \(overCreditLimit && !\(await allows\('finance\.credit_terms\.set'\)\)\) \{\s*throw new WorkshopActionError\('Only the MD can let a job go over the credit limit\.'\);/);
   const page = read('app/(app)/workshop/job-cards/[id]/page.tsx');
   assert.match(page, /mayGoOverCreditLimit \? \(\s*<label[^>]*>\s*<input type="checkbox" name="overCreditLimit" required \/>/);
-  assert.match(page, /allows\('finance\.credit_terms\.set'\),\s*\]\);/);
+  assert.match(page, /allows\('finance\.credit_terms\.set'\),\s*(\/\/[^\n]*\s*)*allows\(CONTINUE_WITHOUT_APPROVAL[^)]*\),\s*\]\);/);
   assert.match(page, /Over the credit limit: only the MD can let it go over, at the release\./);
 });
 

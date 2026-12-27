@@ -14,6 +14,8 @@ import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { BackLink, PageTitle } from '@/components/ui';
 import { nextServiceText, RELEASE_STATEMENT } from '@/lib/workshop/examination';
 import { SaveForm } from '@/components/SaveForm';
+import { issuePreparedInvoiceFormAction } from '@/lib/actions/prepare-invoice-form-handlers';
+import { shownKobo } from '@ejo/utils/billing';
 const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const input = 'min-h-11 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
@@ -115,6 +117,15 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
             {v.blockers.map((b) => <li key={b}>{b}</li>)}
           </ul>
           {v.qc.notOk || !v.qc.passed ? <a href={`/workshop/job-cards/${id}/qc`} className="mt-3 inline-block text-sm font-medium text-[var(--ejo-primary)] underline">Open the QC checklist</a> : null}
+          {v.invoiceFirst ? <a href={`/workshop/job-cards/${id}/invoice`} className="ml-0 mt-3 inline-flex min-h-11 items-center rounded-full bg-[var(--ejo-primary)] px-4 text-sm font-semibold text-white sm:ml-3" data-testid="release-prepare-invoice">Prepare the invoice</a> : null}
+          {v.invoiceFirst && v.money.total > 0 ? (
+            <SaveForm action={issuePreparedInvoiceFormAction} className="mt-3">
+              <input type="hidden" name="jobCardId" value={id} />
+              <input type="hidden" name="back" value="job" />
+              <input type="hidden" name="shownTotalKobo" value={shownKobo(v.money.total)} />
+              <SubmitButton label={`Use the estimate as it is (${naira(v.money.total)})`} pendingLabel="Issuing…" className="min-h-11 rounded-full border border-[var(--ejo-border)] px-4 text-sm font-medium" />
+            </SaveForm>
+          ) : null}
         </section>
       ) : null}
 

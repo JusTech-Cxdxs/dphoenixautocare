@@ -1,6 +1,6 @@
 import { layoutGuard } from '@/lib/authz/layout-guard';
-import { listRolesForEditor } from '@/lib/actions/roles';
-import { setRoleInUseFormAction } from '@/lib/actions/roles-form-handlers';
+import { listContinueWithoutApprovalRoles, listRolesForEditor } from '@/lib/actions/roles';
+import { setContinueWithoutApprovalFormAction, setRoleInUseFormAction } from '@/lib/actions/roles-form-handlers';
 import { SubmitButton } from '@/components/SubmitButton';
 import { APPROVAL_PERMISSIONS, ROLE_DESCRIPTIONS } from '@/lib/authz/catalogue';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -32,7 +32,7 @@ export default async function RolesPage({ searchParams }: { searchParams: Promis
   const refused = await layoutGuard('admin.roles.manage', '/roles');
   if (refused) return refused;
   const { error, status } = await searchParams;
-  const all = await listRolesForEditor();
+  const [all, continueRoles] = await Promise.all([listRolesForEditor(), listContinueWithoutApprovalRoles()]);
   // The roles this organisation uses; the rest are switched off and listed at the foot of the page.
   const roles = all.filter((r) => r.inUse);
   const switchedOff = all.filter((r) => !r.inUse);
@@ -54,6 +54,8 @@ export default async function RolesPage({ searchParams }: { searchParams: Promis
       {error ? <FormFeedbackBanner kind="error" message={error} /> : null}
       {status === 'role-on' ? <FormFeedbackBanner kind="success" message="Role switched on. You can now give it to people on the Users page." /> : null}
       {status === 'role-off' ? <FormFeedbackBanner kind="success" message="Role switched off. It is hidden until you switch it on again; nothing was deleted." /> : null}
+      {status === 'continue-on' ? <FormFeedbackBanner kind="success" message="Switched on: people with this role can now continue a job without waiting for the customer." /> : null}
+      {status === 'continue-off' ? <FormFeedbackBanner kind="success" message="Switched off: people with this role now wait for the customer's answer. Nothing already recorded has changed." /> : null}
 
       <dl className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
@@ -103,6 +105,34 @@ export default async function RolesPage({ searchParams }: { searchParams: Promis
           </section>
         ))}
       </div>
+
+      {continueRoles.length ? (
+        <section id="continue-without-approval" className="mt-10 scroll-mt-24" aria-labelledby="continue-title" data-testid="continue-without-approval-roles">
+          <h2 id="continue-title" className="text-base font-semibold text-[var(--ejo-text)]">Continue a job without the customer</h2>
+          <p className="mb-3 mt-1 max-w-3xl text-sm text-[var(--ejo-text-muted)]">
+            One tap past the customer&apos;s answer: &ldquo;Customer agreed by phone or in person&rdquo; or &ldquo;MD&apos;s instruction&rdquo;. The MD can always do it.
+            Switch it on or off for each role here; every change is recorded, and nothing already recorded on a job changes. A role that works on the vehicle never has it.
+          </p>
+          <ul className="divide-y divide-[var(--ejo-border)] rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]">
+            {continueRoles.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3" data-testid="continue-role" data-role={r.slug}>
+                <p className="min-w-0 flex-1 basis-56 text-sm font-semibold text-[var(--ejo-text)]">{r.name}</p>
+                <StatusChip tone={r.on ? 'success' : 'neutral'} label={r.on ? 'On' : 'Off'} />
+                <form action={setContinueWithoutApprovalFormAction}>
+                  <input type="hidden" name="roleId" value={r.id} />
+                  <input type="hidden" name="on" value={r.on ? 'false' : 'true'} />
+                  <SubmitButton
+                    label={r.on ? 'Switch off' : 'Switch on'}
+                    ariaLabel={`${r.on ? 'Switch off' : 'Switch on'} continuing without the customer for ${r.name}`}
+                    pendingLabel="Saving…"
+                    className="min-h-11 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 text-sm font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]"
+                  />
+                </form>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {switchedOff.length || extraOn.length ? (
         <section id="other-roles" className="mt-10 scroll-mt-24" aria-labelledby="other-roles-title">

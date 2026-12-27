@@ -26,6 +26,8 @@ export const APPROVED_VIA_LABEL: Record<string, string> = {
   IMPORT: 'before EJO',
   // Stage 5: a free rework (the MD's decision) needs no approval: nothing is charged.
   FREE_REWORK: 'not needed: a free rework',
+  // Stage 5: "Customer agreed by phone or in person", recorded by a colleague (Continue without the customer).
+  IN_PERSON: 'by phone or in person',
 };
 
 /**

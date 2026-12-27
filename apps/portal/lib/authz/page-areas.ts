@@ -114,6 +114,8 @@ export const RECORD_PAGES: RecordPage[] = [
   { url: '/workshop/job-cards/[id]/qc', needs: ['workshop.qc.perform', 'workshop.job.run_alone'] },
   // Releasing the vehicle is the MD's alone.
   { url: '/workshop/job-cards/[id]/release', needs: ['workshop.vehicle.release'] },
+  // Stage 5: preparing the invoice of a job that went ahead without a price agreed: whoever issues invoices, with money.
+  { url: '/workshop/job-cards/[id]/invoice', needs: ['workshop.payment.record', 'workshop.close.approve'], both: ['workshop.job_card.money'] },
   { url: '/workshop/job-cards/[id]/request-parts', needs: ['sourcing.request'] },
   { url: '/workshop/job-cards/[id]/request-procurement', needs: ['sourcing.request'] },
   // Estimate versions are all prices: only the people who see money.

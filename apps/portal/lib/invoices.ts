@@ -85,7 +85,7 @@ const net = (rows: { amount: unknown }[]) => rows.reduce((s, r) => s + Number(r.
  * the same invoice (`created: false`). Null when there is nothing to invoice
  * yet (no Manager-approved estimate, or the work is not finished).
  */
-export async function ensureInvoice(jobCardId: string, issuedById: string): Promise<{ invoice: { id: string; invoiceNumber: string }; created: boolean } | null> {
+export async function ensureInvoice(jobCardId: string, issuedById: string, expect?: { totalKobo: number; changed: string }): Promise<{ invoice: { id: string; invoiceNumber: string }; created: boolean } | null> {
   const existing = await prisma.invoice.findUnique({ where: { jobCardId }, select: { id: true, invoiceNumber: true } });
   if (existing) return { invoice: existing, created: false };
   try {
@@ -103,7 +103,7 @@ export async function ensureInvoice(jobCardId: string, issuedById: string): Prom
       const jc = await tx.jobCard.findUnique({
         where: { id: jobCardId },
         select: {
-          status: true, workStartedAt: true, branchId: true, customerId: true,
+          status: true, workStartedAt: true, branchId: true, customerId: true, continuedWithoutCustomerHow: true,
           customer: { select: { customerType: true, customerCompany: { select: { paymentTermsDays: true, creditLimit: true, creditApprovedAt: true } } } },
           branch: { select: { businessUnit: { select: { organisationId: true, organisation: { select: { ...BILLING_SETTINGS_SELECT, invoiceWarrantyOn: true, invoiceWarrantyText: true } } } } } },
           payments: { select: { amount: true } },
@@ -122,10 +122,12 @@ export async function ensureInvoice(jobCardId: string, issuedById: string): Prom
       // Where money leaves: a rework's invoice never charges more than the customer agreed to (lib/approved-price-core),
       // however its work started: no approval, or one given while it was free, counts as ₦0.
       const verdict = priceVerdict(
-        { rework: Boolean(rw?.reworkOfId), status: jc.status, workStartedAt: jc.workStartedAt, approvedAt: jc.estimate.customerApprovedAt, approvedVia: jc.estimate.customerApprovedVia, approvedTotal: jc.estimate.customerApprovedTotal },
+        { rework: Boolean(rw?.reworkOfId), mdInstruction: jc.continuedWithoutCustomerHow === 'MD_INSTRUCTION', status: jc.status, workStartedAt: jc.workStartedAt, approvedAt: jc.estimate.customerApprovedAt, approvedVia: jc.estimate.customerApprovedVia, approvedTotal: jc.estimate.customerApprovedTotal },
         { beforeKobo: toKobo(t.total), afterKobo: toKobo(t.total), change: 'invoice' },
       );
       if (!verdict.ok) throw new Error(verdict.reason);
+      // Stage 5: "Prepare the invoice" issues exactly the figures on the colleague's screen (checked under the same lock).
+      if (expect && toKobo(t.total) !== expect.totalKobo) throw new Error(expect.changed);
       // An organisation on credit pays by the due date (its payment terms); otherwise before collection.
       const issuedAt = new Date();
       const company = jc.customer.customerCompany;

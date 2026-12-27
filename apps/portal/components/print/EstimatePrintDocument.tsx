@@ -212,6 +212,7 @@ export function EstimatePrintDocument({
   refunded = 0,
   credited = 0,
   proforma = false,
+  original = false,
   terms = null,
 }: {
   isOrgCopy: boolean;
@@ -249,6 +250,8 @@ export function EstimatePrintDocument({
   credited?: number;
   /** Stage 4: the fleet customer's proforma invoice, from the approved estimate (customer copy only). */
   proforma?: boolean;
+  /** Stage 5: the estimate as it stood before "Prepare the invoice" changed it: "Original estimate", not what is charged. */
+  original?: boolean;
   /** Phase 3: the Terms of the version the estimate was issued with (none: nothing prints). */
   terms?: DocumentTerms | null;
 }) {
@@ -304,12 +307,17 @@ export function EstimatePrintDocument({
         organisation={organisation}
         branch={branch}
         logoUrl={logoUrl}
-        documentTitle={proforma ? 'Proforma Invoice' : isOrgCopy ? `${kindLabel} Estimate — Organisation Copy` : 'Customer Estimate'}
+        documentTitle={original ? 'Original estimate' : proforma ? 'Proforma Invoice' : isOrgCopy ? `${kindLabel} Estimate — Organisation Copy` : 'Customer Estimate'}
         referenceNumber={referenceNumber}
-        statusLabel={proforma ? 'Not a tax invoice' : 'Approved'}
+        statusLabel={original ? 'Kept as it was' : proforma ? 'Not a tax invoice' : 'Approved'}
         accentColor="#D6890B"
       />
 
+      {original ? (
+        <div data-testid="original-notice" style={{ marginTop: '14px', border: '1.5px solid #475569', borderRadius: '8px', padding: '8px 12px', fontSize: '12px', fontWeight: 700, color: '#334155' }}>
+          Original estimate: as it stood before the invoice was prepared from the work done. It is not what is charged: see the invoice.
+        </div>
+      ) : null}
       {proforma ? (
         <div data-testid="proforma-notice" style={{ marginTop: '14px', border: '1.5px solid #B45309', borderRadius: '8px', padding: '8px 12px', fontSize: '12px', fontWeight: 700, color: '#B45309' }}>
           Proforma: not a tax invoice. It is drawn from the approved estimate; the tax invoice is issued when the work is complete.
@@ -450,7 +458,7 @@ export function EstimatePrintDocument({
         </tbody>
       </table>
 
-      {proforma ? null : minimumDeposit > 0 ? (
+      {proforma || original ? null : minimumDeposit > 0 ? (
         <div style={{ marginTop: '16px', backgroundColor: '#FEF3C7', border: '1px solid #FDE68A', borderRadius: '8px', padding: '12px 16px' }}>
           <div style={{ fontSize: '10px', fontWeight: 700, color: '#B45309', letterSpacing: '0.04em' }}>
             DEPOSIT BEFORE WORK STARTS ({Math.round(minimumDepositFraction * 100)}%)

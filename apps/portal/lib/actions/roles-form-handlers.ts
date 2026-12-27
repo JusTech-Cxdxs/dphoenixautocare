@@ -2,7 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import { friendlyError } from '@/lib/errors';
-import { grantRolePermission, revokeRolePermission, setRoleInUse } from './roles';
+import { grantRolePermission, revokeRolePermission, setContinueWithoutApproval, setRoleInUse } from './roles';
 
 /** Back to the role's own page (a role id is a cuid; anything else goes to the list). */
 function back(formData: FormData, error: string): string {
@@ -28,4 +28,12 @@ export async function setRoleInUseFormAction(formData: FormData): Promise<void> 
   let error = '';
   try { await setRoleInUse(String(formData.get('roleId') ?? ''), on); } catch (err) { error = friendlyError(err, on ? 'Could not switch the role on.' : 'Could not switch the role off.', 'roles-form-handlers'); }
   redirect(error ? `/roles?error=${encodeURIComponent(error)}#other-roles` : `/roles?status=${on ? 'role-on' : 'role-off'}#other-roles`);
+}
+
+/** Stage 5: "Continue a job without the customer" switched for one role. */
+export async function setContinueWithoutApprovalFormAction(formData: FormData): Promise<void> {
+  const on = String(formData.get('on') ?? '') === 'true';
+  let error = '';
+  try { await setContinueWithoutApproval(String(formData.get('roleId') ?? ''), on); } catch (err) { error = friendlyError(err, 'Could not change it for this role.', 'roles-form-handlers'); }
+  redirect(error ? `/roles?error=${encodeURIComponent(error)}#continue-without-approval` : `/roles?status=${on ? 'continue-on' : 'continue-off'}#continue-without-approval`);
 }

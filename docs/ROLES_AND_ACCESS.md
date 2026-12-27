@@ -180,6 +180,7 @@ the table for any other page.
 | `/workshop/job-cards/[id]` | Opens | Opens | Opens | Opens | – | Opens | Opens | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/check-in` | Opens | Opens | – | – | – | Opens | – | – | – | Opens | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/examination` | Opens | Opens | – | – | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – |
+| `/workshop/job-cards/[id]/invoice` | Opens | Opens | – | – | – | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/qc` | Opens | Opens | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/release` | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/revisions` | Opens | Opens | – | – | – | – | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – |
@@ -354,6 +355,43 @@ client company with its vehicles in one view.
   starts the work with one press, nothing is charged and nothing is sent to
   the customer (`estimate.customer_approval_not_needed` in the history). Its
   invoice comes out at no charge.
+
+### Continuing a job without the customer's approval
+
+The MD and the Administrator can continue a job without waiting for the
+customer, in one tap ("Continue without the customer" on the job), while the
+job waits for the customer's answer (the estimate sent or not yet). They choose
+one of two; a note is optional:
+
+- **Customer agreed by phone or in person.** A staff-recorded approval of the
+  total on the screen (the shown-total check). It is shown as "Customer agreed
+  by phone or in person, recorded by" the colleague, and the job is never
+  charged above that total without a new approval.
+- **MD's instruction.** Not a customer approval: no approved price is stored,
+  so there is no price limit. Any approval link still open stops working. The
+  invoice is not issued by itself: **Prepare the invoice** (on the job, and
+  from the release page) starts from the estimate and lets them change the
+  lines, quantities and prices to the work done, with the discount and VAT by
+  the usual rules, or **Use the estimate as it is** in one tap. The number is
+  given only at issue; after it, a change is a credit note. The estimate as it
+  stood before the first change is kept and printable as "Original estimate".
+  A charged rework may continue this way before its work starts; a free or
+  undecided rework may not.
+
+Who, when and which choice are in the job's history. The MD sees a small
+**No customer approval** tag on such jobs (on the job page always, in the job
+list on open jobs only); it is information only, never a block, and the
+customer never sees it. It goes once the customer approves. Jobs whose
+customer step was skipped before this keep their history and show the tag.
+
+The permission is `workshop.job.continue_without_approval`: the MD always
+holds it, the Administrator by default, and the MD switches it on or off for
+each role on the Roles page ("Continue a job without the customer"), each
+change recorded. A role that works on the vehicle (Technician, QC, PDI,
+store) never holds it, on screen or by a forged request. Running a job alone
+(`workshop.job.run_alone`) no longer moves a job past the customer's answer:
+the status form sends people to this control. Others who take the customer's
+answer keep the "Customer approved by phone or WhatsApp" form.
 
 ### Bringing records in and taking them out
 

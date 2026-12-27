@@ -39,6 +39,8 @@ export type FlowJob = {
   /** When the quality check passed (Stage 3's checklist); without it, a job past QC counts it done. */
   qcPassedAt?: Date | null;
   estimate: { status: string; managerApprovedAt: Date | null; customerNotifiedAt: Date | null; customerApprovedAt: Date | null; customerApprovedVia?: string | null } | null;
+  /** Stage 5: continued without waiting for the customer (CUSTOMER_AGREED or MD_INSTRUCTION). */
+  continuedWithoutCustomerHow?: string | null;
 };
 
 export const FLOW_LABEL: Record<FlowStepKey, string> = {
@@ -82,7 +84,12 @@ export function jobFlowSteps(j: FlowJob): FlowStep[] {
     !e ? null : sent ? 'Sent to the customer' : internallyApproved ? 'Ready to send to the customer' : e.status === 'DRAFT' ? 'Being written' : 'Waiting for approval');
   if (j.needsSignOff) push('supervisor', Boolean(j.supervisorSignedAt), j.supervisorSignedAt, j.supervisorName ? `Supervisor: ${j.supervisorName}` : 'Choose the supervisor');
   // A free rework started without the customer's approval: never "the customer approved".
-  push('approved', approved, e?.customerApprovedAt ?? null, approved ? (e?.customerApprovedVia === 'FREE_REWORK' ? 'Not needed: a free rework (nothing is charged)' : 'The customer approved') : sent ? "Waiting for the customer's answer" : null);
+  // Stage 5: the MD's instruction is never shown as the customer's approval; it is a step gone past, with its reason.
+  const mdInstruction = !approved && j.continuedWithoutCustomerHow === 'MD_INSTRUCTION';
+  push('approved', approved || mdInstruction, e?.customerApprovedAt ?? null,
+    approved ? (e?.customerApprovedVia === 'FREE_REWORK' ? 'Not needed: a free rework (nothing is charged)' : e?.customerApprovedVia === 'IN_PERSON' ? 'Customer agreed by phone or in person' : 'The customer approved')
+      : mdInstruction ? 'Continued on the MD’s instruction (no customer approval)' : sent ? "Waiting for the customer's answer" : null,
+    mdInstruction);
   push('work', working, j.workStartedAt, j.technicianName ? `Technician: ${j.technicianName}` : null);
   if (j.needsSignOff) push('technician', Boolean(j.technicianSignedAt), j.technicianSignedAt, j.technicianName ? `Technician: ${j.technicianName}` : 'Choose the technician');
   push('qc', qc, j.qcPassedAt ?? j.completedAt ?? null, null);

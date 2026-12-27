@@ -21,7 +21,8 @@ import { emailColleaguesLater } from '@/lib/workflow-notify';
 
 import { historyWithoutMoney, withoutContact, withoutEstimatePrices } from '@/lib/authz/redact';
 import { allows, authorize, authorizeOnJobCard, getPrincipal, authorizeOnService, canSeeRecord, inMyOrganisation, jobReach, mayOpenJobCard, onMyJobsOnly, myOrganisationId, orgWhere, reachWhere, refuse, seeJobCard, seeVehicle, seePart, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
-import { givesFinalEstimateWord } from '@/lib/authz/catalogue';
+import { CONTINUE_WITHOUT_APPROVAL, givesFinalEstimateWord } from '@/lib/authz/catalogue';
+import { ASK_FOR_CONTINUE, USE_CONTINUE_CONTROL, skipsTheCustomersAnswer } from '@/lib/continue-without-approval-core';
 import { registerCustomerCore, registerVehicleCore, checkVehicleFields, normalizePlate } from '@/lib/register-customer';
 import { canFindPrivate, canRevealPrivate, isContactRefused, nextWorkshopNumber, presentPrivate, withoutPrivateCustomers, privateContactRefusal, privateContactRefusalJobCard, privateNumberMatch, privateSearchFence, type ContactRefused, type PrivateSearchFence } from '@/lib/private-customers';
 import { sendCustomerAccessEmail } from '@/lib/customer-access';
@@ -891,6 +892,8 @@ const JOB_CARD_LIST_INCLUDE = {
   vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, vehicleType: true, chassisNumber: true } },
   assignedTechnician: { select: { fullName: true } },
   escalatedFromVehicleService: { select: { id: true, serviceNumber: true } },
+  // Stage 5: the MD's "No customer approval" tag (no figures).
+  estimate: { select: { customerApprovedAt: true, customerApprovedVia: true } },
 } as const;
 
 export async function listJobCards(status?: JobCardStatus, search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', statuses?: readonly JobCardStatus[]) {
@@ -1392,6 +1395,14 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
   }
   if (status === JobCardStatus.CANCELLED) {
     throw new WorkshopActionError('A Job Card is cancelled by approving a cancellation request, not directly — see Request Cancellation.');
+  }
+  // Stage 5 (the owner's decision): past the customer's answer before they gave it only through "Continue without
+  // the customer" (the choice and who made it are recorded there); running the job alone is no longer enough.
+  if (jobCard.status !== status) {
+    const answer = await prisma.estimate.findUnique({ where: { jobCardId: id }, select: { customerApprovedAt: true } });
+    if (skipsTheCustomersAnswer(String(jobCard.status), String(status), Boolean(answer?.customerApprovedAt))) {
+      throw new WorkshopActionError((await allows(CONTINUE_WITHOUT_APPROVAL, { branchId: jobCard.branchId })) ? USE_CONTINUE_CONTROL : ASK_FOR_CONTINUE);
+    }
   }
   // A cancelled Job Card is terminal; the only remaining step is handing the
   // vehicle back (CHECKED_OUT).

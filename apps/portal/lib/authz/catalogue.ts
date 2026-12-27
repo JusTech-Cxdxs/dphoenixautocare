@@ -64,6 +64,8 @@ export const PERMISSIONS = {
   'workshop.job_card.create': { module: 'Workshop', label: 'Open Job Cards and Vehicle Services (front desk)' },
   'workshop.customer.manage': { module: 'Workshop', label: 'Register customers and vehicles (front desk)' },
   'workshop.job.run_alone': { module: 'Workshop', label: 'Run a job alone: do any step of a Job Card that normally waits for a supervisor, a technician or a manager, or skip it with a short reason (recorded in the job’s history)' },
+  // Stage 5 (the owner's decision): one tap past the customer's answer. The MD always; the Front Desk by default; the MD switches it for each role (Roles). Never a technician.
+  'workshop.job.continue_without_approval': { module: 'Workshop', label: 'Continue a job without waiting for the customer: "Customer agreed by phone or in person" or "MD’s instruction" (the MD; the Front Desk unless switched off; another role only if switched on here)' },
   'workshop.job.supervise': { module: 'Workshop', label: 'Accept or turn down supervising a job — as its assigned supervisor' },
   'workshop.estimate.approve': { module: 'Workshop', label: 'Approve estimates — as the assigned supervisor of the job' },
   'workshop.estimate.final_approve': { module: 'Workshop', label: 'Give final approval to estimates (Manager)' },
@@ -340,6 +342,9 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
   },
 };
 
+/** Stage 5: the one-tap way past the customer's answer (see continuesWithoutApproval below). */
+export const CONTINUE_WITHOUT_APPROVAL = 'workshop.job.continue_without_approval' as const;
+
 /**
  * The one-person workshop (the D'Phoenix Autocare edition): two people run
  * the business, the owner and one person at the front desk who is also the
@@ -355,7 +360,23 @@ const EVERYTHING: Partial<Record<PermissionKey, Scope>> = Object.fromEntries((Ob
 /** Owner / MD: everything. */
 ROLE_GRANTS.owner = { ...EVERYTHING };
 /** Front Desk (Admin): everything except reviewing integrity alerts about staff and finding private customers in search and lists, which are the owner's. */
-ROLE_GRANTS['front-desk-admin'] = Object.fromEntries(Object.entries(EVERYTHING).filter(([k]) => k !== 'integrity.review' && k !== 'customer.private.find' && !isOwnerOnlyKey(k)));
+ROLE_GRANTS['front-desk-admin'] = Object.fromEntries(Object.entries(EVERYTHING).filter(([k]) => k !== 'integrity.review' && k !== 'customer.private.find' && !isOwnerOnlyKey(k) && k !== CONTINUE_WITHOUT_APPROVAL));
+
+/**
+ * Stage 5: continuing a job without the customer's approval. The MD holds it always (everything above); every other
+ * role holds it only while the organisation lists it (Organisation.continueWithoutApprovalRoles, the Front Desk by
+ * default), which the MD switches on the Roles screen. A role that works on the vehicle never holds it.
+ */
+export const NEVER_CONTINUES_WITHOUT_APPROVAL: readonly string[] = ['technician', 'line-operator', 'qc-inspector', 'qa-auditor', 'kit-inspector', 'pdi-supervisor', 'pdi-inspector', 'store-manager', 'it-administrator'];
+/** May this role be switched on for it (Roles)? Not the MD's own (always on), never a technician's. */
+export function mayContinueWithoutApprovalBeSwitched(slug: string): boolean {
+  return slug !== 'owner' && !NEVER_CONTINUES_WITHOUT_APPROVAL.includes(slug);
+}
+/** The roles of a person that the organisation's list switches on for it. */
+export function continuesWithoutApproval(roleSlugs: readonly string[], listed: readonly string[] | null | undefined): boolean {
+  const on = listed ?? ['front-desk-admin'];
+  return roleSlugs.some((s) => on.includes(s) && mayContinueWithoutApprovalBeSwitched(s));
+}
 
 /** The roles this edition runs on; every other role is switched off until an organisation switches it on (Roles). */
 export const CORE_ROLES: readonly string[] = ['owner', 'front-desk-admin'];

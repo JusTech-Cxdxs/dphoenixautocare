@@ -36,6 +36,10 @@ import { humanizeAction } from '@/lib/humanize-action';
 import { listWarrantiesFor, getPartWarrantyBadges } from '@/lib/actions/warranty';
 import { WarrantyList } from '@/components/WarrantyList';
 import { JobCardStatusForm } from '@/components/JobCardStatusForm';
+import { ContinueWithoutCustomer } from '@/components/ContinueWithoutCustomer';
+import { CONTINUE_CHOICE_WORDS, IN_PERSON_VIA, mayContinue, noCustomerApproval, prepareRefusal, skipsTheCustomersAnswer } from '@/lib/continue-without-approval-core';
+import { issuePreparedInvoiceFormAction } from '@/lib/actions/prepare-invoice-form-handlers';
+import { CONTINUE_WITHOUT_APPROVAL } from '@/lib/authz/catalogue';
 import { AuditTrail } from '@/components/AuditTrail';
 import { getSelectableJobCardStatuses, isReworkTransition } from '@/lib/job-card-status-rules';
 import { visitDurations } from '@/lib/visit-durations';
@@ -162,6 +166,11 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
   'payment.recorded': 'Payment recorded',
   'payment.approved': 'Payment approved — work can proceed',
   'estimate.customer_approved': 'The customer approved the estimate',
+  'job_card.continued_without_customer': 'Continued without waiting for the customer',
+  'invoice.prepared': 'Invoice prepared from the work done',
+  'estimate.original_kept': 'Original estimate kept',
+  'estimate.approved_at_invoice': 'Estimate approved when the invoice was issued',
+  'invoice.issued_prepared': 'Prepared invoice issued',
   'estimate.customer_declined': 'The customer declined the estimate',
   'estimate.approval_link_sent': 'Approval link sent to the customer',
   'credit.closed_over_limit': 'Closed on credit over the credit limit (the MD)',
@@ -280,6 +289,11 @@ function formatAuditDetail(entry: { action: string; metadata: unknown }): string
     case 'job_card.run_alone':
     case 'estimate.approved_alone':
       return Array.isArray(meta.steps) ? `${(meta.steps as string[]).join(', ')}${typeof meta.total === 'number' ? ` · total ${formatNaira(meta.total)}` : ''}` : null;
+    case 'job_card.continued_without_customer':
+      return [typeof meta.words === 'string' ? meta.words : null, typeof meta.note === 'string' ? meta.note : null].filter(Boolean).join(' — ') || null;
+    case 'invoice.issued_prepared':
+      return typeof meta.invoiceNumber === 'string' ? meta.invoiceNumber : null;
+    case 'invoice.prepared':
     case 'estimate.saved': {
       // In words: what this save added, changed and removed, and the new total.
       const count = (v: unknown) => (Array.isArray(v) ? v.length : 0);
@@ -601,7 +615,7 @@ export default async function JobCardDetailPage({
   // The check-in page and its print are the front desk's (and the Manager's): the card is offered only to someone they open for.
   // Stage 3 (in the same round): the examination's findings, the repairs and old parts, QC and the MD's release.
   // Stage 5 (in the same round): rework (comeback) links and the MD's free-or-charged decision.
-  const [mayCreateHere, mayRemoveAnyPhoto, photoData, examination, repairData, qcView, mayReleaseHere, reworkView, mayGoOverCreditLimit] = await Promise.all([
+  const [mayCreateHere, mayRemoveAnyPhoto, photoData, examination, repairData, qcView, mayReleaseHere, reworkView, mayGoOverCreditLimit, mayContinueHere] = await Promise.all([
     allows('workshop.job_card.create'),
     allows('workshop.close.approve'),
     listJobCardPhotos(id).catch(() => ({ photos: [], canAdd: false, storageReady: false })),
@@ -612,6 +626,8 @@ export default async function JobCardDetailPage({
     getReworkView(id).catch(() => null),
     // Over a company's credit limit: the MD's own decision (finance.credit_terms.set, owner only).
     allows('finance.credit_terms.set'),
+    // Stage 5: continuing without the customer (the MD, the Front Desk, a role the MD switched on; never a technician).
+    allows(CONTINUE_WITHOUT_APPROVAL, { branchId: jobCard.branchId }),
   ]);
   const mayOpenCheckIn = mayCreateHere || mayRemoveAnyPhoto;
   const checkIn = mayOpenCheckIn ? await checkInStatus(id).catch(() => null) : null;
@@ -748,7 +764,19 @@ export default async function JobCardDetailPage({
         isSupervisor: isApprover,
         isAssignedTechnician,
         isEligibleManager,
-      }).filter((s) => s !== 'CHECKED_OUT');
+      }).filter((s) => s !== 'CHECKED_OUT')
+        // Stage 5: past the customer's answer only through "Continue without the customer".
+        .filter((s) => !skipsTheCustomersAnswer(jobCard.status, s, Boolean(estimate?.customerApprovedAt)));
+  // Stage 5: "Continue without the customer", while waiting for them (the estimate sent or not yet).
+  const continueOffered = mayContinueHere && !isCancelled && mayContinue({
+    status: jobCard.status, reworkOfId: jobCard.reworkOfId, reworkCharge: jobCard.reworkCharge ? String(jobCard.reworkCharge) : null,
+    estimate: estimate ? { status: estimate.status, approved: Boolean(estimate.customerApprovedAt), lines: estimate.lineItems.length } : null,
+  });
+  // Stage 5: a job that went ahead with no price agreed is invoiced through "Prepare the invoice".
+  const needsPrepare = mayMoney && mayInvoice && !invoice && prepareRefusal({ status: jobCard.status, workStartedAt: jobCard.workStartedAt, reworkOfId: jobCard.reworkOfId, reworkCharge: jobCard.reworkCharge ? String(jobCard.reworkCharge) : null, invoiced: false, approved: Boolean(estimate?.customerApprovedAt) }) === null;
+  const continueAgreedTotal = mayMoney && estimate?.status === 'MANAGER_APPROVED' && estimate.lineItems.length > 0 ? formatNaira(estimateTotal) : null;
+  // The MD's "No customer approval" tag: information only (the work went ahead without the customer's answer).
+  const showNoApprovalTag = mayReleaseHere && noCustomerApproval({ status: jobCard.status, workStartedAt: jobCard.workStartedAt, reworkCharge: jobCard.reworkCharge ? String(jobCard.reworkCharge) : null, estimate: estimate ? { customerApprovedAt: estimate.customerApprovedAt, customerApprovedVia: estimate.customerApprovedVia } : null });
 
   // Where a refused payment's message goes: beside the payment form when it is on the page, else at the top (never lost).
   const paymentsSectionShown = mayMoney && (payments.length > 0 || jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' || (credit?.onCredit && Boolean(invoice)) || (estimateTotal > 0 && estimate?.status === 'MANAGER_APPROVED' && ['IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status)));
@@ -778,6 +806,11 @@ export default async function JobCardDetailPage({
       {status === 'estimate_returned' ? (
         <div className="mb-6 mt-4 max-w-xl">
           <FormFeedbackBanner kind="success" message="Sent back to the supervisor. The estimate can be edited again and needs the supervisor's approval before it returns to you." />
+        </div>
+      ) : null}
+      {status === 'continued_md' || status === 'continued_agreed' || status === 'continued_agreed_started' ? (
+        <div className="mb-6 mt-4 max-w-xl">
+          <FormFeedbackBanner kind="success" message={status === 'continued_md' ? 'Recorded as the MD’s instruction, and the Job Card is In Progress: the work can start. Prepare the invoice from the work done before it is issued.' : status === 'continued_agreed_started' ? 'Recorded: the customer agreed by phone or in person. The Job Card is In Progress — the work can start.' : 'Recorded: the customer agreed by phone or in person. The work starts once the deposit is recorded.'} />
         </div>
       ) : null}
       {status === 'customer_approved' || status === 'customer_approved_started' ? (
@@ -843,6 +876,7 @@ export default async function JobCardDetailPage({
         <PageTitle icon="clipboard" className="relative mr-1">{jobCard.jobNumber}</PageTitle>
         {jobCard.isService ? <ServiceJobCardBadge className="relative text-xs" /> : null}
         <StatusChip status={jobCard.status} label={STATUS_LABEL[jobCard.status]} />
+        {showNoApprovalTag ? <span data-testid="no-customer-approval" title="For your information: the work went ahead without the customer’s approval."><StatusChip tone="neutral" label="No customer approval" /></span> : null}
         {jobCard.approvalStatus !== 'APPROVED' ? (
         <StatusChip tone={jobCard.approvalStatus === 'REJECTED' ? 'error' : 'warning'} className="max-w-full whitespace-normal">
           {jobCard.approvalStatus === 'REJECTED' ? `Rejected — ${jobCard.rejectionReason}` : 'Awaiting Supervisor Approval'}
@@ -1593,7 +1627,7 @@ export default async function JobCardDetailPage({
                   </p>
                 ) : estimate.customerApprovedAt ? (
                   <p className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-success)]/40 bg-[var(--ejo-success)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]">
-                    <span className="font-medium">Approved by the customer</span> — {APPROVED_VIA_LABEL[estimate.customerApprovedVia ?? ''] ?? 'recorded'}
+                    {estimate.customerApprovedVia === IN_PERSON_VIA ? <span className="font-medium">{CONTINUE_CHOICE_WORDS.CUSTOMER_AGREED}{estimate.customerApprovedByStaff ? `, recorded by ${estimate.customerApprovedByStaff.fullName}` : ''}</span> : <><span className="font-medium">Approved by the customer</span> — {APPROVED_VIA_LABEL[estimate.customerApprovedVia ?? ''] ?? 'recorded'}</>}
                     {(estimate.customerApprovedVia === 'PHONE' || estimate.customerApprovedVia === 'WHATSAPP') && estimate.customerApprovedByStaff ? ` (taken by ${estimate.customerApprovedByStaff.fullName})` : ''} on {formatDateTime(estimate.customerApprovedAt)}.
                     {estimate.customerApprovalNote ? ` ${estimate.customerApprovalNote}` : ''}
                     {jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' && minimumDeposit > 0 ? ` The work starts once the deposit (${formatNaira(minimumDeposit)}) is recorded.` : ''}
@@ -1615,7 +1649,7 @@ export default async function JobCardDetailPage({
                         <p className="text-[11px] text-[var(--ejo-text-muted)]">The estimate PDF and a fresh approval link, ready to send from your phone. The new approval link replaces the one we emailed.</p>
                       </div>
                     ) : null}
-                    <details className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2">
+                    {mayContinueHere ? null : <details className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2">
                       <summary className="cursor-pointer text-xs font-medium text-[var(--ejo-text)]">Customer approved by phone or WhatsApp</summary>
                       <SaveForm action={recordCustomerApprovalByPhoneFormAction} className="mt-2 space-y-2">
                         <FormPendingOverlay />
@@ -1633,12 +1667,14 @@ export default async function JobCardDetailPage({
                         <p className="text-[11px] text-[var(--ejo-text-muted)]">Recorded with your name. {minimumDeposit > 0 ? `The work starts once the deposit (${formatNaira(minimumDeposit)}) is paid.` : 'No deposit applies, so the Job Card moves to In Progress at once.'}</p>
                         <SubmitButton label="Record the approval" pendingLabel="Recording…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90" />
                       </SaveForm>
-                    </details>
+                    </details>}
                   </>
                 ) : null}
               </div>
             ) : null}
           </div>
+
+          {continueOffered ? <ContinueWithoutCustomer jobCardId={jobCard.id} agreedTotal={continueAgreedTotal} shownTotalKobo={continueAgreedTotal ? shownTotal : ''} shownTermsVersion={shownTerms} /> : null}
 
           {mayMoney && billing ? <JobCardBillingPanel jobCardId={jobCard.id} billing={billing} /> : null}
 
@@ -1646,7 +1682,7 @@ export default async function JobCardDetailPage({
 
           {WARRANTY_ON ? <WarrantyList warranties={warranties} title="Warranties issued" /> : null}
 
-          {mayMoney && (invoice || (invoiceable && mayInvoice)) ? (
+          {mayMoney && (invoice || (invoiceable && mayInvoice) || needsPrepare) ? (
             <div id="invoice" className="scroll-mt-20 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6" data-testid="invoice-panel">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Invoice</h2>
@@ -1678,6 +1714,22 @@ export default async function JobCardDetailPage({
                     />
                   ) : null}
                 </>
+              ) : needsPrepare ? (
+                <div className="mt-2 space-y-2" data-testid="prepare-invoice-panel">
+                  <p className="text-xs text-[var(--ejo-text-muted)]">No price was agreed with the customer for this job, so its invoice is prepared from the work done before it is issued. The vehicle cannot leave before its invoice is issued.</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <LoadingLink href={`/workshop/job-cards/${jobCard.id}/invoice`} className="inline-flex min-h-11 items-center rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 text-sm font-semibold text-white hover:opacity-90">Prepare the invoice</LoadingLink>
+                    {invoiceable && estimateLineItems.length > 0 ? (
+                      <SaveForm action={issuePreparedInvoiceFormAction}>
+                        <FormPendingOverlay />
+                        <input type="hidden" name="jobCardId" value={jobCard.id} />
+                        <input type="hidden" name="back" value="job" />
+                        <input type="hidden" name="shownTotalKobo" value={shownKobo(estimateTotal)} />
+                        <SubmitButton label={`Use the estimate as it is (${formatNaira(estimateTotal)})`} pendingLabel="Issuing…" className="min-h-11 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-4 text-sm font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]" />
+                      </SaveForm>
+                    ) : null}
+                  </div>
+                </div>
               ) : (
                 <SaveForm action={issueInvoiceFormAction} className="mt-2">
                   <FormPendingOverlay />

@@ -81,7 +81,7 @@ const COLUMNS_NO_MONEY = '@[38rem]:grid-cols-[minmax(0,1fr)_6.25rem_3.5rem_4.5re
 const COLUMNS = '@[38rem]:grid-cols-[minmax(0,1fr)_6.25rem_3.5rem_4.5rem_6rem_6.5rem_2rem] @[60rem]:grid-cols-[minmax(0,1fr)_8.5rem_4rem_5.5rem_6.5rem_6.75rem_2rem]';
 
 export function EstimateEditor({
-  jobCardId, lines, discountAmount, discountReason, vat, vatOn, mileage, canAdd, canPrice, discountNote, suggestions = [], hideMoney = false,
+  jobCardId, lines, discountAmount, discountReason, vat, vatOn, mileage, canAdd, canPrice, discountNote, suggestions = [], hideMoney = false, save: saveAction = saveEstimateAction, saveLabel,
 }: {
   jobCardId: string;
   lines: EditorLine[];
@@ -104,6 +104,10 @@ export function EstimateEditor({
    * saved line keeps its price (the server does that, saveEstimate, and refuses a price from them).
    */
   hideMoney?: boolean;
+  /** Stage 5: "Prepare the invoice" saves the same entry through its own server action (the job's lock, the original kept). */
+  save?: (jobCardId: string, entry: unknown) => Promise<{ ok: true; lines: number; total: number; ids: string[] } | { ok: false; error: string }>;
+  /** The save button's words (default: Save estimate). */
+  saveLabel?: string;
 }) {
   const router = useRouter();
   const [items, setItems] = useState<Item[]>(() => firstKeys(lines.length ? toItems(lines) : canAdd ? [blankRow()] : []));
@@ -281,7 +285,7 @@ export function EstimateEditor({
       mileage: km.trim() === '' ? null : Number(km.trim()),
     };
     startSave(async () => {
-      const result = await saveEstimateAction(jobCardId, entry);
+      const result = await saveAction(jobCardId, entry);
       if (!result.ok) { setError(result.error); return; }
       // The saved lines' ids, in order: the rows stay as typed, and the next save changes them rather than adding again.
       setItems((is) => {
@@ -303,10 +307,12 @@ export function EstimateEditor({
   return (
     <div className="@container mt-3" data-testid="estimate-editor">
       <div className="flex flex-wrap items-end justify-between gap-3">
+        {saveAction === saveEstimateAction ? (
         <div className="w-full sm:w-56">
           <label htmlFor="estimate-mileage" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Mileage at check-in (km)</label>
           <input id="estimate-mileage" inputMode="numeric" value={km} onChange={(e) => { setKm(e.target.value.replace(/[^\d]/g, '')); touch(); }} placeholder="e.g. 88500" className={FIELD} />
         </div>
+        ) : <span />}
         <button type="button" onClick={() => setMore((v) => !v)} aria-pressed={more} className="min-h-10 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 text-sm font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]">
           More
         </button>
@@ -480,7 +486,7 @@ export function EstimateEditor({
         <p className="hidden text-sm text-[var(--ejo-text-muted)] @[38rem]:block" role="status">{pending ? 'Saving…' : saved && !dirty ? 'Saved.' : dirty ? 'Not saved yet.' : ''}</p>
         <button type="button" onClick={save} disabled={pending || (!dirty && filledCount === 0)}
           className="mt-2 min-h-12 w-[calc(100%-4.5rem)] rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-5 text-sm font-semibold text-white shadow-sm hover:opacity-90 disabled:opacity-50 @[38rem]:mt-0 @[38rem]:min-h-10 @[38rem]:w-auto">
-          {pending ? 'Saving…' : saved && !dirty ? 'Saved' : 'Save estimate'}
+          {pending ? 'Saving…' : saved && !dirty ? 'Saved' : (saveLabel ?? 'Save estimate')}
         </button>
       </div>
     </div>

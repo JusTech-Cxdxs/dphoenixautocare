@@ -34,6 +34,12 @@ export type PriceState = {
   approvedTotal: unknown;
   /** A rework the MD made free (reworkCharge FREE): "Extra work found" is not offered on it. */
   free?: boolean;
+  /**
+   * Stage 5 (the owner's decision): the work went ahead on the MD's instruction (continuedWithoutCustomerHow
+   * MD_INSTRUCTION) and the customer has not approved since: no price was agreed, so there is no limit; the invoice
+   * is prepared from the work done ("Prepare the invoice"), a charged rework included.
+   */
+  mdInstruction?: boolean;
 };
 
 /** What the price agreed rests on, for the words: a real approval with its price, none, a free rework, or an approval whose price was not kept. */
@@ -67,7 +73,7 @@ export function priceNotKept(s: PriceState): boolean {
 
 /** The price agreed, in kobo; null: no limit (an ordinary job the customer has not approved). `beforeKobo`: the total just before this change. */
 export function agreedKobo(s: PriceState, beforeKobo: number): number | null {
-  if (!s.approvedAt) return s.rework ? 0 : null;
+  if (!s.approvedAt) return s.rework && !s.mdInstruction ? 0 : null;
   if (s.approvedVia === FREE_REWORK_VIA) return 0;
   if (priceNotKept(s)) return s.rework ? 0 : Math.max(0, beforeKobo);
   return Math.max(0, toKobo(s.approvedTotal));

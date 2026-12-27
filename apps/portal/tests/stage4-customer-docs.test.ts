@@ -430,7 +430,7 @@ test('the fleet proforma is marked "Proforma: not a tax invoice", for organisati
   assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /estimate\.status === 'MANAGER_APPROVED' && estimate\.customerApprovedAt && jobCard\.customer\.customerType === 'ORGANIZATION' && !invoice \? \(/);
   const doc = read('components/print/EstimatePrintDocument.tsx');
   assert.match(doc, /data-testid="proforma-notice"[\s\S]*?Proforma: not a tax invoice\./);
-  assert.match(doc, /\{proforma \? null : minimumDeposit > 0 \?/, 'no deposit box on the proforma');
+  assert.match(doc, /\{proforma( \|\| original)? \? null : minimumDeposit > 0 \?/, 'no deposit box on the proforma');
 });
 
 test('the warranty line on the invoice is a setting, off by default', () => {

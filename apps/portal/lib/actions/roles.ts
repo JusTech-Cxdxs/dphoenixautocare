@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { prisma } from '@ejo/database';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { authorize, getPrincipal, inMyOrganisation } from '@/lib/authz/server';
-import { CORE_ROLES, PERMISSIONS, ROLE_GRANTS, isPlatformOnlyKey, isOwnerOnlyKey, roleInUse, scopeFor, type PermissionKey } from '@/lib/authz/catalogue';
+import { CONTINUE_WITHOUT_APPROVAL, CORE_ROLES, PERMISSIONS, ROLE_GRANTS, isPlatformOnlyKey, isOwnerOnlyKey, mayContinueWithoutApprovalBeSwitched, roleInUse, scopeFor, type PermissionKey } from '@/lib/authz/catalogue';
 import { permissionShown, roleShown } from '@/lib/edition';
 
 export type RoleForEditor = { id: string; name: string; slug: string; isPlatform: boolean; users: number; defaults: PermissionKey[]; added: PermissionKey[];
@@ -55,6 +55,8 @@ export async function grantRolePermission(roleId: string, key: string): Promise<
   if (isPlatformOnlyKey(key)) throw new Error('That step belongs to the platform account and cannot be given to a role.');
   // The MD's own decisions (OWNER_ONLY_KEYS) are never handed to another role.
   if (isOwnerOnlyKey(key)) throw new Error('That decision is the MD’s alone and cannot be given to another role.');
+  // Stage 5: switched for each role in its own place on the Roles page (setContinueWithoutApproval), never added here.
+  if (key === CONTINUE_WITHOUT_APPROVAL) throw new Error('Switch this on or off under “Continue a job without the customer” on the Roles page.');
   const { p, role } = await editableRole(roleId);
   if (key in (ROLE_GRANTS[role.slug] ?? {})) throw new Error('This role already includes that permission by default.');
   // No one hands out more than they hold: outside the Organisation Administrator (and the platform team),
@@ -130,4 +132,39 @@ export async function setRoleInUse(roleId: string, on: boolean): Promise<void> {
   await writeAuditLog({ userId: p.userId, action: on ? 'role.switched_on' : 'role.switched_off', entityType: 'Role', entityId: role.id, organisationId: role.organisationId, metadata: { role: role.name } });
   revalidatePath('/roles');
   revalidatePath('/users');
+}
+
+export type ContinueRole = { id: string; slug: string; name: string; on: boolean };
+
+/** Stage 5: the roles the MD may switch for continuing a job without the customer's approval, and whether each is on. */
+export async function listContinueWithoutApprovalRoles(): Promise<ContinueRole[]> {
+  await authorize('admin.roles.manage', undefined, 'roles.continue_list');
+  const me = await prisma.user.findUnique({ where: { id: (await getPrincipal()).userId }, select: { organisationId: true, organisation: { select: { extraRoles: true, continueWithoutApprovalRoles: true } } } });
+  if (!me?.organisationId || !me.organisation) return [];
+  const roles = await prisma.role.findMany({ where: { organisationId: me.organisationId, isSuperAdmin: false }, orderBy: { name: 'asc' }, select: { id: true, slug: true, name: true } });
+  const on = me.organisation.continueWithoutApprovalRoles;
+  return roles
+    .filter((r: { slug: string }) => roleShown(r.slug) && roleInUse(r.slug, me.organisation!.extraRoles) && mayContinueWithoutApprovalBeSwitched(r.slug))
+    .map((r: { id: string; slug: string; name: string }) => ({ id: r.id, slug: r.slug, name: r.name, on: on.includes(r.slug) }));
+}
+
+/**
+ * Stage 5: the MD switches "continue a job without the customer" on or off for a role. Recorded; nothing already
+ * recorded on a job changes. The MD's own role always holds it; a role that works on the vehicle never can.
+ */
+export async function setContinueWithoutApproval(roleId: string, on: boolean): Promise<void> {
+  await authorize('admin.roles.manage', undefined, 'roles.continue_switch');
+  const p = await getPrincipal();
+  const role = await prisma.role.findUnique({ where: { id: String(roleId ?? '') }, select: { id: true, name: true, slug: true, isSuperAdmin: true, organisationId: true } });
+  if (!role || role.isSuperAdmin || !role.organisationId || !(await inMyOrganisation(role.organisationId))) throw new Error('That role no longer exists — refresh the page.');
+  if (role.slug === 'owner') throw new Error('The MD can always continue a job without the customer.');
+  if (!mayContinueWithoutApprovalBeSwitched(role.slug)) throw new Error('A role that works on the vehicle never continues a job without the customer’s approval.');
+  const org = await prisma.organisation.findUnique({ where: { id: role.organisationId }, select: { continueWithoutApprovalRoles: true } });
+  if (!org) throw new Error('That role no longer exists — refresh the page.');
+  const has = org.continueWithoutApprovalRoles.includes(role.slug);
+  if (has === on) return;
+  const next = on ? [...org.continueWithoutApprovalRoles, role.slug] : org.continueWithoutApprovalRoles.filter((s: string) => s !== role.slug);
+  await prisma.organisation.update({ where: { id: role.organisationId }, data: { continueWithoutApprovalRoles: next } });
+  await writeAuditLog({ userId: p.userId, action: on ? 'role.permission_granted' : 'role.permission_revoked', entityType: 'Role', entityId: role.id, organisationId: role.organisationId, metadata: { role: role.name, permission: PERMISSIONS[CONTINUE_WITHOUT_APPROVAL].label } });
+  revalidatePath('/roles');
 }
