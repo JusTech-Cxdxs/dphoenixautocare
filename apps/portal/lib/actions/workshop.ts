@@ -53,7 +53,8 @@ import { findReworkOriginal, mdPeopleOf, type ReworkOriginal } from '@/lib/works
 import { creditStanding } from '@/lib/credit';
 import { CLEARED_CUSTOMER_ANSWER, issueApprovalLink, revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
 import { approvalLinkUrl } from '@ejo/utils/approval-link';
-import { estimatePrice, lineQuantity, paidNet, wholeQuantity } from '@ejo/utils/billing';
+import { estimatePrice, lineQuantity, paidNet, shownMatches, wholeQuantity } from '@ejo/utils/billing';
+import { ESTIMATE_CHANGED_STAFF } from '@/lib/approved-price-core';
 import { moduleIsOn } from '@/lib/modules';
 import { cleanEntry, diffLines, entryTotals, lineTotal, placementChanges, EstimateEntryError, ENTRY_TYPE_LABEL, type EntryType, type SavedLine } from '@/lib/estimate-entry';
 import { estimateLineOrder, pastLineSuggestions, MAX_SUGGESTIONS, type LineSuggestion } from '@/lib/estimate-sections';
@@ -3786,11 +3787,13 @@ export async function recordPayment(
   method: PaymentMethod,
   notes?: string,
   idempotencyKey?: string,
+  /** Stage 5: the estimate total the page showed (whole kobo as digits). Needed only when this payment is the customer's go-ahead. */
+  shownTotalKobo?: string,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   // A refusal (an overpayment, a replayed form, the wrong moment) is a plain message for whoever called, never an
   // error page: the form shows it beside the payment form, and a direct caller reads it.
   try {
-    await recordPaymentNow(jobCardId, amount, method, notes, idempotencyKey);
+    await recordPaymentNow(jobCardId, amount, method, notes, idempotencyKey, shownTotalKobo);
     return { ok: true };
   } catch (err) {
     if (err instanceof WorkshopActionError) return { ok: false, message: err.message };
@@ -3804,6 +3807,7 @@ async function recordPaymentNow(
   method: PaymentMethod,
   notes?: string,
   idempotencyKey?: string,
+  shownTotalKobo?: string,
 ): Promise<void> {
   // Catalogue check first (who may attempt this); branch eligibility and
   // workflow state are checked below.
@@ -3925,6 +3929,9 @@ async function recordPaymentNow(
     // Paying at the counter while the estimate awaits the customer is their go-ahead.
     const approvesNow = now.status === JobCardStatus.AWAITING_CUSTOMER_APPROVAL && Boolean(now.estimate) && !now.estimate!.customerApprovedAt
       && paymentApproves({ total: totalNow, deposit: depositNow, paidBefore: paidNow, paidAfter: afterNow });
+    // Stage 5: a payment that is the customer's go-ahead counts only for the total on the colleague's screen, to the
+    // kobo (the estimate changed since the page opened, or a page from before this check: refused, nothing recorded).
+    if (approvesNow && !shownMatches(shownTotalKobo, jobCardTotals(now.estimate, billingOf(now)).total)) throw new WorkshopActionError(ESTIMATE_CHANGED_STAFF);
     const receiptNumber = await generateReceiptNumber(tx);
     const payment = await tx.payment.create({
       data: {

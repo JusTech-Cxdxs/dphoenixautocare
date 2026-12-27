@@ -92,3 +92,9 @@ export function priceVerdict(s: PriceState, o: { beforeKobo: number; afterKobo: 
 
 /** Said in the job's history when an approval at a lower price is set aside. */
 export const APPROVAL_SET_ASIDE = 'The customer approved a lower price (or no price), so their approval no longer counts: they are asked again at the new price.';
+
+/**
+ * Stage 5: an approval a colleague records (by phone, on WhatsApp, or a payment at the counter that counts as the
+ * go-ahead) counts only for the figures on their screen; the estimate changed since the page opened.
+ */
+export const ESTIMATE_CHANGED_STAFF = 'The estimate has changed since you opened this page. Please check the new total with the customer, then record their answer again.';

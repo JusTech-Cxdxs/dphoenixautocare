@@ -22,6 +22,13 @@ export type RevisionStatus = 'DRAFT' | 'SUBMITTED' | 'MD_APPROVED' | 'APPROVED' 
 export const OPEN_REVISION_STATUSES: readonly RevisionStatus[] = ['DRAFT', 'SUBMITTED', 'MD_APPROVED'];
 export const isOpenRevision = (status: string) => (OPEN_REVISION_STATUSES as readonly string[]).includes(status);
 
+/**
+ * Stage 5: while a revision is open, who pays for a line cannot change (on any line, kept or being taken off): the
+ * figures the customer is shown are worked out from them. Why, and how to change it anyway.
+ */
+export const revisionFreezesWhoPays = (n: number) =>
+  `${revisionName(n)} is open on this job, so who pays for a line cannot change until the customer answers it or it is withdrawn: the change and the new total the customer is shown are worked out from these lines. To change who pays now, withdraw the revision (Estimate versions, then Withdraw), change who pays, then open the extra work again.`;
+
 /** Staff words for each status. */
 export const REVISION_STATUS_LABEL: Record<RevisionStatus, string> = {
   DRAFT: 'Being written',

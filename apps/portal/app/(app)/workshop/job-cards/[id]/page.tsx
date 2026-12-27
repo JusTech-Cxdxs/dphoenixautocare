@@ -9,7 +9,8 @@ import { actorLabel } from '@/lib/assist/rules';
 import { readPaymentError } from '@/lib/payment-flash';
 import { getReworkView } from '@/lib/actions/rework';
 import { ReworkPanel } from '@/components/workshop/ReworkPanel';
-import { balanceDue, lineQuantity, paidNet } from '@ejo/utils/billing';
+import { balanceDue, lineQuantity, paidNet, shownKobo, shownTermsVersion } from '@ejo/utils/billing';
+import { agreedTermsVersion } from '@/lib/document-terms';
 import { canRequestRoadTestOn } from '@/lib/actions/security';
 import { jobCardVisible, can, allows, getPrincipal } from '@/lib/authz/server';
 import { organisationOfBranch, priceWarnings, shownDuration } from '@/lib/enyo/ml/models';
@@ -653,6 +654,10 @@ export default async function JobCardDetailPage({
   // calculation (@ejo/utils/billing), as in every document and payment check.
   const billingSettings = billing?.settings ?? null;
   const estimateTotal = jobCardTotals(estimate, billingSettings).total;
+  // Stage 5: what this page shows, sent back with an approval the colleague records (by phone, on WhatsApp, or a
+  // payment that is the go-ahead): the server counts it only for these figures, to the kobo.
+  const shownTotal = shownKobo(estimateTotal);
+  const shownTerms = estimate && estimate.status === 'MANAGER_APPROVED' && !estimate.customerApprovedAt ? shownTermsVersion(await agreedTermsVersion(estimate.id)) : '';
   // The deposit before work starts: the one rule (none when switched off, never for an organisation).
   const deposit = depositDueOn(estimateTotal, jobCard.branch.businessUnit.organisation, jobCard.customer.customerType);
   const minimumDeposit = deposit.amount;
@@ -1615,6 +1620,8 @@ export default async function JobCardDetailPage({
                       <SaveForm action={recordCustomerApprovalByPhoneFormAction} className="mt-2 space-y-2">
                         <FormPendingOverlay />
                         <input type="hidden" name="jobCardId" value={jobCard.id} />
+                        <input type="hidden" name="shownTotalKobo" value={shownTotal} />
+                        <input type="hidden" name="shownTermsVersion" value={shownTerms} />
                         <fieldset className="flex flex-wrap gap-3 text-xs text-[var(--ejo-text)]">
                           <legend className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">How did they approve?</legend>
                           <label className="inline-flex min-h-10 items-center gap-1.5"><input type="radio" name="via" value="PHONE" defaultChecked /> By phone</label>
@@ -1766,6 +1773,7 @@ export default async function JobCardDetailPage({
                   <SaveForm key={payments.length} action={recordPaymentFormAction} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <IdempotencyKey />
                     <input type="hidden" name="jobCardId" value={jobCard.id} />
+                    <input type="hidden" name="shownTotalKobo" value={shownTotal} />
                     <FormPendingOverlay />
                     <PaymentAmountField
                       options={

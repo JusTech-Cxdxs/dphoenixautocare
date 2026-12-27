@@ -4,7 +4,8 @@ import { privateContactRefusal, type ContactRefused } from '@/lib/private-custom
 import { addressee } from '@/lib/addressee';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import { prisma, JobCardStatus, keepApprovedPrice } from '@ejo/database';
-import { estimatePrice } from '@ejo/utils/billing';
+import { estimatePrice, shownMatches, shownTermsMatch } from '@ejo/utils/billing';
+import { ESTIMATE_CHANGED_STAFF } from '@/lib/approved-price-core';
 import { allows, authorizeOnJobCard, refuse, refuseDuringAssist } from '@/lib/authz/server';
 import { claimed, lockExisting } from '@/lib/integrity';
 import { writeAuditLog, getWorkshopOrgContext } from '@/lib/workshop-core';
@@ -82,7 +83,11 @@ function assertAwaitingAnswer(jc: WaitingJobCard): asserts jc is WaitingJobCard 
  * the person they spoke with. Work starts at once when no deposit applies
  * (or it is already paid); otherwise it waits for the deposit.
  */
-export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith: string, note?: string, viaRaw: 'PHONE' | 'WHATSAPP' = 'PHONE'): Promise<{ workStarted: boolean }> {
+export async function recordCustomerApprovalByPhone(
+  jobCardId: string, spokeWith: string, note?: string, viaRaw: 'PHONE' | 'WHATSAPP' = 'PHONE',
+  /** Stage 5: what the page showed when the colleague read the estimate to the customer (the total in whole kobo, the Terms version or ''). */
+  shown?: { totalKobo: unknown; termsVersion: unknown } | null,
+): Promise<{ workStarted: boolean }> {
   // Stage 4: the approval came by phone, or as a WhatsApp message to the workshop.
   const via = viaRaw === 'WHATSAPP' ? 'WHATSAPP' : 'PHONE';
   const how = via === 'WHATSAPP' ? 'on WhatsApp' : 'by phone';
@@ -124,8 +129,11 @@ export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith
       }
     }
     claimed(won, 'The customer has just approved this estimate another way — refresh the page.');
-    // Stage 5: the price they agreed to, as the invoice would read it now.
-    await keepApprovedPrice(tx, estimateId, estimatePrice);
+    // Stage 5: the approval counts only for the figures on the colleague's screen when the customer agreed: the
+    // total (to the kobo) and the Terms version. Anything else (the estimate changed since the page opened, or a
+    // page from before this check) is refused and nothing is stored: the page shows the new figures to read out again.
+    const kept = await keepApprovedPrice(tx, estimateId, estimatePrice);
+    if (!shown || !shownMatches(shown.totalKobo, kept) || !shownTermsMatch(shown.termsVersion, await agreedTermsVersion(estimateId, tx))) throw new CustomerApprovalError(ESTIMATE_CHANGED_STAFF);
     await revokeApprovalLinks(tx, estimateId);
     const started = await startWorkIfReady(tx, jobCardId);
     return { workStarted: started, firstStart: started && !before?.workStartedAt, repeat: false };

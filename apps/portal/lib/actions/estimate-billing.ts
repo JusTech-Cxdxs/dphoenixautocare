@@ -12,6 +12,7 @@ import { moduleIsOn } from '@/lib/modules';
 import { creditedOnJobCard } from '@/lib/invoices';
 import { PriceAboveApproved, withinApprovedPrice } from '@/lib/approved-price';
 import { APPROVAL_SET_ASIDE } from '@/lib/approved-price-core';
+import { OPEN_REVISION_STATUSES, revisionFreezesWhoPays } from '@/lib/workshop/revisions';
 
 class BillingError extends Error {}
 
@@ -128,6 +129,11 @@ export async function setEstimateLineBillTo(lineId: string, billTo: BillTo, warr
   // lock as recording a payment: the two are decided one after the other.
   const { setAside } = await prisma.$transaction(async (tx) => {
     await lockExisting(tx, 'jobCard', [jc.id]);
+    // Stage 5: while extra work found (a revision) is open, from its draft until the customer answers it or it is
+    // withdrawn, who pays for every line stays as it is: what the customer is shown (the change and the new total)
+    // is worked out from these lines, and an approval counts only for what they were shown.
+    const open = await tx.estimateRevision.findFirst({ where: { estimate: { jobCardId: jc.id }, status: { in: [...OPEN_REVISION_STATUSES] } }, orderBy: { number: 'desc' }, select: { number: true } });
+    if (open) throw new BillingError(revisionFreezesWhoPays(open.number));
     // Stage 5: never above what the customer agreed to (lib/approved-price-core), on any job: a rework, or an ordinary job once approved.
     return withinApprovedPrice(tx, jc.id, 'line', async () => {
       claimed(await tx.estimateLineItem.updateMany({ where: { id: lineId, billTo: line.billTo, coveringWarrantyId: line.coveringWarrantyId }, data: { billTo, coveringWarrantyId, billToNote: why || null } }), 'Who pays for this line was just changed by someone else — refresh the page.');

@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { OPEN_REVISION_STATUSES, revisionFreezesWhoPays } from '@/lib/workshop/revisions';
 import { redirect } from 'next/navigation';
 import { prisma, JobCardStatus, ESTIMATE_PRICE_SELECT } from '@ejo/database';
 import { claimed, lockExisting } from '@/lib/integrity';
@@ -132,6 +133,9 @@ export async function decideRework(jobCardId: string, charge: 'FREE' | 'CHARGED'
     // The job card and its estimate locked, the same order as startFreeRework (job card first): the two never cross.
     await lockExisting(tx, 'jobCard', [j.id], 'This Job Card no longer exists — refresh the page.');
     await tx.$queryRaw`SELECT "id" FROM "estimates" WHERE "jobCardId" = ${j.id} FOR UPDATE`;
+    // Stage 5: free or charged moves who pays for the lines, so not while extra work found (a revision) is open.
+    const openRevision = await tx.estimateRevision.findFirst({ where: { estimate: { jobCardId: j.id }, status: { in: [...OPEN_REVISION_STATUSES] } }, orderBy: { number: 'desc' }, select: { number: true } });
+    if (openRevision) throw new ReworkError(revisionFreezesWhoPays(openRevision.number));
     const moved = await tx.jobCard.updateMany({ where: { id: j.id, reworkCharge: j.reworkCharge }, data: { reworkCharge: charge, reworkDecidedById: user.id, reworkDecidedAt: new Date(), reworkNote: note } });
     if (moved.count !== 1) throw new ReworkError('This was decided by someone else just now. Refresh the page.');
     // Free: every line the customer would pay is covered by us (the price only goes down).

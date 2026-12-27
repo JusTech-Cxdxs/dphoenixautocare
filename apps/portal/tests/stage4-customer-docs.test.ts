@@ -274,7 +274,7 @@ test('"Approve and pay" for individual customers; fleet customers approve withou
   const form = readRepo('apps/website/components/EstimateAnswerForm.tsx');
   assert.match(form, /\{mayPay && !revisionId \? \([\s\S]*data-testid="estimate-approve-pay">Approve and pay<\/button>/);
   assert.match(readRepo('apps/website/app/customer-portal/dashboard/services/jc/[id]/page.tsx'), /mayPay=\{me\.customerType !== 'ORGANIZATION'\}/);
-  assert.match(readRepo('apps/website/app/estimate/approve/[token]/page.tsx'), /<EstimateAnswerForm token=\{token\} mayPay=\{view\.mayPay\} \/>/);
+  assert.match(readRepo('apps/website/app/estimate/approve/[token]/page.tsx'), /<EstimateAnswerForm token=\{token\} mayPay=\{view\.mayPay\} shown=\{\{ totalKobo: shownKobo\(t\.total\), termsVersion: shownTermsVersion\(view\.terms\?\.version\) \}\} \/>/);
 });
 
 // ── The invoice ──────────────────────────────────────────────────────

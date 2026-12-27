@@ -10,7 +10,7 @@ export type PayDetails = { amount: number; isDeposit: boolean; bankName: string;
  * pressed twice, or was looked up after a slow answer (app/api/estimate-answer).
  */
 
-export type AnswerState = { ok: boolean; message: string; answered?: EstimateAnswer; /** "Approve and pay": what to pay and where. */ pay?: PayDetails | null } | null;
+export type AnswerState = { ok: boolean; message: string; answered?: EstimateAnswer; /** "Approve and pay": what to pay and where. */ pay?: PayDetails | null; /** Stage 5: the estimate changed since the page opened: show it again with the new price. */ reload?: boolean } | null;
 
 /** ₦12,345.00: always two decimals, as every other amount the customer reads. */
 const nairaText = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

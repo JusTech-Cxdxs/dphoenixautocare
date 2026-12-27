@@ -13,11 +13,17 @@ function str(formData: FormData, key: string): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+/** Stage 5: what the page showed (the server counts the approval only for it); absent on a page from before the check. */
+function shownFrom(formData: FormData): { totalKobo: unknown; termsVersion: unknown } {
+  const raw = (k: string) => { const v = formData.get(k); return typeof v === 'string' ? v : undefined; };
+  return { totalKobo: raw('shownTotalKobo'), termsVersion: raw('shownTermsVersion') };
+}
+
 export async function recordCustomerApprovalByPhoneFormAction(formData: FormData) {
   const jobCardId = str(formData, 'jobCardId');
   let started = false;
   try {
-    started = (await recordCustomerApprovalByPhone(jobCardId, str(formData, 'spokeWith'), str(formData, 'note') || undefined, str(formData, 'via') === 'WHATSAPP' ? 'WHATSAPP' : 'PHONE')).workStarted;
+    started = (await recordCustomerApprovalByPhone(jobCardId, str(formData, 'spokeWith'), str(formData, 'note') || undefined, str(formData, 'via') === 'WHATSAPP' ? 'WHATSAPP' : 'PHONE', shownFrom(formData))).workStarted;
   } catch (err) {
     const message = friendlyError(err, 'Could not record the customer’s approval.', 'customer-approval-form-handlers');
     redirect(`/workshop/job-cards/${jobCardId}?error=${encodeURIComponent(message)}`);
