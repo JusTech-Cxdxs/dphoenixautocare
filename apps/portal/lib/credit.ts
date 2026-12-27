@@ -67,3 +67,19 @@ export async function creditStanding(jobCardId: string, balance: number): Promis
   const owedIncludingThis = r2(others + Math.max(0, balance));
   return { onCredit, companyName: company?.companyName ?? null, paymentTermsDays: company?.paymentTermsDays ?? null, limit, owedIncludingThis, withinLimit: withinCreditLimit(owedIncludingThis, limit) };
 }
+
+/**
+ * Phase 5: where a customer's unpaid invoices would stand with a new invoice of `adding` (the direct invoice). A
+ * direct invoice records a debt, so it is never refused for this: over the limit is a warning shown before it is
+ * issued, and it then counts in the limit at the next release.
+ */
+export async function creditStandingAdding(customerId: string, adding: number): Promise<CreditStanding> {
+  const c = await prisma.customer.findUnique({ where: { id: customerId }, select: { customerType: true, customerCompany: { select: { companyName: true, creditLimit: true, paymentTermsDays: true, creditApprovedAt: true } } } });
+  const company = c?.customerCompany ?? null;
+  const onCredit = Boolean(c) && isOnCredit(String(c!.customerType), company);
+  const limit = creditLimitOf(company);
+  if (!c || !onCredit) return { onCredit: false, companyName: company?.companyName ?? null, paymentTermsDays: company?.paymentTermsDays ?? null, limit, owedIncludingThis: r2(adding), withinLimit: true };
+  const { owed } = await owedOnInvoices(customerId);
+  const owedIncludingThis = r2(owed + Math.max(0, adding));
+  return { onCredit, companyName: company?.companyName ?? null, paymentTermsDays: company?.paymentTermsDays ?? null, limit, owedIncludingThis, withinLimit: withinCreditLimit(owedIncludingThis, limit) };
+}

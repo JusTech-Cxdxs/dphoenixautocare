@@ -63,7 +63,7 @@ export async function getHeadquarters(periodKey?: string, opts: { history?: bool
     prisma.user.count({ where: { organisationId: org ?? '__none__', ...(orgWide ? {} : inB), createdAt: range } }),
     // New to the business in the period: by when they became a customer (SAP ERDAT for imported customers), else when they were registered.
     orgWide && org ? prisma.customer.count({ where: { organisationId: org, OR: [{ customerSince: { gte: lagosDay(period.from), lt: lagosDay(period.to) } }, { customerSince: null, createdAt: range }] } }) : null,
-    prisma.jobCard.groupBy({ by: ['branchId'], where: { ...inB, createdAt: range }, _count: { _all: true } }),
+    prisma.jobCard.groupBy({ by: ['branchId'], where: { ...inB, createdAt: range, directInvoice: false }, _count: { _all: true } }),
     prisma.vehicleService.groupBy({ by: ['branchId'], where: { ...inB, createdAt: range }, _count: { _all: true } }),
     prisma.jobCard.groupBy({ by: ['branchId'], where: { ...inB, completedAt: range, status: { not: 'CANCELLED' } }, _count: { _all: true } }),
     prisma.vehicleService.groupBy({ by: ['branchId'], where: { ...inB, completedAt: range, status: { not: 'CANCELLED' } }, _count: { _all: true } }),

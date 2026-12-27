@@ -282,7 +282,8 @@ test('"Approve and pay" for individual customers; fleet customers approve withou
 test('the invoice is issued once, at completion, from the approved lines, and locked after issue', () => {
   const inv = read('lib/invoices.ts');
   assert.match(inv, /export const INVOICEABLE_STATUSES = \['COMPLETED', 'READY_FOR_COLLECTION', 'CHECKED_OUT', 'CLOSED'\] as const;/);
-  const ensure = body(inv, 'ensureInvoice');
+  // Phase 5: ensureInvoice issues through issueInvoiceIn (shared with the direct invoice).
+  const ensure = body(inv, 'ensureInvoice') + body(inv, 'issueInvoiceIn');
   assert.match(ensure, /const existing = await prisma\.invoice\.findUnique\(\{ where: \{ jobCardId \}/);
   assert.match(ensure, /if \(existing\) return \{ invoice: existing, created: false \};/);
   assert.match(ensure, /jc\.estimate\?\.status !== 'MANAGER_APPROVED'\) return null;/);

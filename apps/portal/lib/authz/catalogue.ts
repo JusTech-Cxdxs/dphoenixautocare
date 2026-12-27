@@ -66,6 +66,7 @@ export const PERMISSIONS = {
   'workshop.job.run_alone': { module: 'Workshop', label: 'Run a job alone: do any step of a Job Card that normally waits for a supervisor, a technician or a manager, or skip it with a short reason (recorded in the job’s history)' },
   // Stage 5 (the owner's decision): one tap past the customer's answer. The MD always; the Front Desk by default; the MD switches it for each role (Roles). Never a technician.
   'workshop.job.continue_without_approval': { module: 'Workshop', label: 'Continue a job without waiting for the customer: "Customer agreed by phone or in person" or "MD’s instruction" (the MD; the Front Desk unless switched off; another role only if switched on here)' },
+  'workshop.invoice.direct': { module: 'Workshop', label: 'Issue a direct invoice: a customer, a vehicle and the items, with no job card steps (the MD; the Front Desk unless switched off; another role only if switched on by the MD; never a technician)' },
   'workshop.job.supervise': { module: 'Workshop', label: 'Accept or turn down supervising a job — as its assigned supervisor' },
   'workshop.estimate.approve': { module: 'Workshop', label: 'Approve estimates — as the assigned supervisor of the job' },
   'workshop.estimate.final_approve': { module: 'Workshop', label: 'Give final approval to estimates (Manager)' },
@@ -86,6 +87,8 @@ export const PERMISSIONS = {
   'workshop.rework.decide': { module: 'Workshop', label: 'Decide whether a rework (comeback) is free or charged (the MD; another role only if switched on here)' },
   // Stage 5 (the owner's decision): a company's credit terms are the MD's alone (OWNER_ONLY_KEYS: no other role, no grant).
   'finance.release_rule.set': { module: 'Finance', label: 'Change the share an individual customer pays before the vehicle is released (the MD alone; never given to another role)' },
+  // Phase 5: who may continue a job without the customer, and who may issue a direct invoice, is the MD's to switch.
+  'admin.approval_switches.set': { module: 'Administration', label: 'Switch on or off, for each role, continuing a job without the customer and issuing a direct invoice (the MD alone; never given to another role)' },
   'finance.credit_terms.set': { module: 'Finance', label: 'Set, change or remove a company’s payment days and credit limit, and let a release go over the credit limit (the MD alone; never given to another role)' },
   // Customers (CRM)
   'crm.view': { module: 'Customers', label: 'See customers, their 360 pages, spend and history' },
@@ -138,7 +141,7 @@ export const PLATFORM_ONLY_KEYS: readonly PermissionKey[] = ['platform.owner.app
  * and never grantable on the Roles page. Stage 5: a company's credit terms, and the share an individual pays before
  * release, decide who drives away owing money.
  */
-export const OWNER_ONLY_KEYS: readonly PermissionKey[] = ['finance.credit_terms.set', 'finance.release_rule.set'];
+export const OWNER_ONLY_KEYS: readonly PermissionKey[] = ['finance.credit_terms.set', 'finance.release_rule.set', 'admin.approval_switches.set'];
 export function isOwnerOnlyKey(key: string): boolean {
   return (OWNER_ONLY_KEYS as readonly string[]).includes(key);
 }
@@ -344,6 +347,8 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
 
 /** Stage 5: the one-tap way past the customer's answer (see continuesWithoutApproval below). */
 export const CONTINUE_WITHOUT_APPROVAL = 'workshop.job.continue_without_approval' as const;
+/** Phase 5: the direct invoice (a customer, a vehicle and lines, issued at once), switched per role like the above. */
+export const DIRECT_INVOICE = 'workshop.invoice.direct' as const;
 
 /**
  * The one-person workshop (the D'Phoenix Autocare edition): two people run
@@ -360,7 +365,7 @@ const EVERYTHING: Partial<Record<PermissionKey, Scope>> = Object.fromEntries((Ob
 /** Owner / MD: everything. */
 ROLE_GRANTS.owner = { ...EVERYTHING };
 /** Front Desk (Admin): everything except reviewing integrity alerts about staff and finding private customers in search and lists, which are the owner's. */
-ROLE_GRANTS['front-desk-admin'] = Object.fromEntries(Object.entries(EVERYTHING).filter(([k]) => k !== 'integrity.review' && k !== 'customer.private.find' && !isOwnerOnlyKey(k) && k !== CONTINUE_WITHOUT_APPROVAL));
+ROLE_GRANTS['front-desk-admin'] = Object.fromEntries(Object.entries(EVERYTHING).filter(([k]) => k !== 'integrity.review' && k !== 'customer.private.find' && !isOwnerOnlyKey(k) && k !== CONTINUE_WITHOUT_APPROVAL && k !== DIRECT_INVOICE));
 
 /**
  * Stage 5: continuing a job without the customer's approval. The MD holds it always (everything above); every other
@@ -376,6 +381,10 @@ export function mayContinueWithoutApprovalBeSwitched(slug: string): boolean {
 export function continuesWithoutApproval(roleSlugs: readonly string[], listed: readonly string[] | null | undefined): boolean {
   const on = listed ?? ['front-desk-admin'];
   return roleSlugs.some((s) => on.includes(s) && mayContinueWithoutApprovalBeSwitched(s));
+}
+/** Phase 5: the direct invoice follows the same per-role switch and the same never-list (a separate list on the organisation). */
+export function issuesDirectInvoices(roleSlugs: readonly string[], listed: readonly string[] | null | undefined): boolean {
+  return continuesWithoutApproval(roleSlugs, listed);
 }
 
 /** The roles this edition runs on; every other role is switched off until an organisation switches it on (Roles). */

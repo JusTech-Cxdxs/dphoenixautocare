@@ -74,7 +74,7 @@ function hubStatsSql(organisationId: string | null, branchId: string | null, yea
       SELECT j."customerId" AS cid,
              COUNT(*) FILTER (WHERE j.status::text NOT IN ('CLOSED','CHECKED_OUT','CANCELLED'))::int AS open,
              MAX(j."createdAt") AS last
-      FROM job_cards j WHERE j."customerId" IN (SELECT id FROM cust) ${jb} GROUP BY 1
+      FROM job_cards j WHERE j."customerId" IN (SELECT id FROM cust) AND NOT j."directInvoice" ${jb} GROUP BY 1
     ),
     vs AS (
       SELECT v."customerId" AS cid,
@@ -332,7 +332,7 @@ export async function getCustomer360(customerId: string) {
       where: jobWhere,
       orderBy: { createdAt: 'desc' },
       select: {
-        id: true, jobNumber: true, status: true, vehicleId: true, createdAt: true, completedAt: true, checkedOutAt: true, closedAt: true,
+        id: true, jobNumber: true, status: true, vehicleId: true, createdAt: true, completedAt: true, checkedOutAt: true, closedAt: true, directInvoice: true,
         branch: { select: { name: true, ...JOB_CARD_BILLING_SELECT.branch.select } },
         cancellationRequests: { where: { status: 'APPROVED' }, orderBy: { decidedAt: 'desc' }, take: 1, select: { decidedAt: true } },
         estimate: { select: ESTIMATE_TOTALS_SELECT },
@@ -381,7 +381,8 @@ export async function getCustomer360(customerId: string) {
   const jobs: JobRow[] = [
     ...jcs.map((j: (typeof jcs)[number]) => ({
       kind: 'JC' as const, id: j.id, number: j.jobNumber, status: j.status, vehicleId: j.vehicleId, vehicleLabel: plate.get(j.vehicleId) ?? 'Vehicle', branchName: j.branch?.name ?? '',
-      openedAt: j.createdAt, receivedAt: j.createdAt, finishedAt: jcCancelled(j) ? null : j.completedAt ?? j.checkedOutAt ?? j.closedAt ?? null, cancelled: jcCancelled(j),
+      // Phase 5: a direct invoice is money (billed, owed, paid) but never a visit: no vehicle came in, no turnaround.
+      openedAt: j.createdAt, receivedAt: j.directInvoice ? null : j.createdAt, finishedAt: jcCancelled(j) ? null : j.completedAt ?? j.checkedOutAt ?? j.closedAt ?? null, cancelled: jcCancelled(j),
       customerBilled: jobCardTotals(j.estimate, billingOf(j)).total,
       invoice: j.invoice ? { total: num(j.invoice.total), credited: j.invoice.creditNotes.reduce((s: number, c: { amount: unknown }) => s + num(c.amount), 0) } : null,
       payments: moneyRows(j.payments), refunds: moneyRows(j.refunds), href: `/workshop/job-cards/${j.id}`, open: isOpenJob('JC', j.status),

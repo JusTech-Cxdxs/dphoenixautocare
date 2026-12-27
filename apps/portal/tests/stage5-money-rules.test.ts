@@ -266,7 +266,7 @@ test('rework: linked when opened, the MD told (and told plainly when the origina
   assert.match(decide, /'job_card\.rework_decided'/);
   assert.match(decide, /billTo: 'CUSTOMER' \}, data: \{ billTo: 'INTERNAL'/, 'free: every line covered by us');
   assert.match(decide, /if \(j\.invoice\) throw/, 'not after the invoice');
-  const inv = body(read('lib/invoices.ts'), 'ensureInvoice');
+  const inv = body(read('lib/invoices.ts'), 'issueInvoiceIn');
   assert.match(inv, /if \(rw\?\.reworkOfId && !rw\.reworkCharge\) return null;/, 'the invoice waits for the decision');
   const panel = read('components/workshop/ReworkPanel.tsx');
   assert.ok(panel.includes('The original job is not fully paid'));
@@ -672,7 +672,7 @@ test('the decision, the line change and the invoice all ask the shared rule, ins
   const bill = body(read('lib/actions/estimate-billing.ts'), 'setEstimateLineBillTo');
   assert.match(bill, /await lockExisting\(tx, 'jobCard', \[jc\.id\]\);[\s\S]{0,1200}return withinApprovedPrice\(tx, jc\.id, 'line', async \(\) => \{/);
   assert.doesNotMatch(bill, /FREE_REWORK_VIA/);
-  const inv = body(read('lib/invoices.ts'), 'ensureInvoice');
+  const inv = body(read('lib/invoices.ts'), 'issueInvoiceIn');
   assert.match(inv, /const verdict = priceVerdict\([\s\S]{0,400}change: 'invoice' \}/);
   assert.ok(inv.indexOf('priceVerdict(') < inv.indexOf('tx.invoice.create('), 'checked before the invoice is made');
   const shared = read('lib/approved-price.ts');

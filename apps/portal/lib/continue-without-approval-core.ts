@@ -48,8 +48,10 @@ export function mayContinue(s: ContinueState): boolean {
  * customer has not approved. Information only, never a block; the customer never sees it. It goes once they approve.
  * A free rework needs no approval, and a cancelled job did no chargeable work.
  */
-export function noCustomerApproval(j: { status: string; workStartedAt: Date | null; reworkCharge: string | null; estimate: { customerApprovedAt: Date | null; customerApprovedVia: string | null } | null }): boolean {
+export function noCustomerApproval(j: { status: string; workStartedAt: Date | null; reworkCharge: string | null; directInvoice?: boolean; estimate: { customerApprovedAt: Date | null; customerApprovedVia: string | null } | null }): boolean {
   if (j.status === 'CANCELLED') return false;
+  // Phase 5: a direct invoice is billed by the MD or the Front Desk for work already agreed; there was no estimate to approve.
+  if (j.directInvoice) return false;
   const started = Boolean(j.workStartedAt) || !BEFORE_WORK.includes(j.status);
   if (!started) return false;
   if (j.reworkCharge === 'FREE' || j.estimate?.customerApprovedVia === FREE_REWORK_VIA) return false;

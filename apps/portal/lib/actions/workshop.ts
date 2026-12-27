@@ -14,7 +14,7 @@ import { NO_CUSTOMER_EMAIL } from '@/lib/customer-email';
 import { cleanColour, colourSuggestions } from '@/lib/vehicle-colours';
 import { parseSourceFilter, sourceWhere, type SOURCE_PARAMS } from '@/lib/source-filter';
 import { importIdsFor } from '@/lib/source-filter-server';
-import { highestBinnedReference, highestSequence } from '@/lib/recycle-bin/numbers';
+import { highestSequence } from '@/lib/recycle-bin/numbers';
 import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
 import { emailColleaguesLater } from '@/lib/workflow-notify';
@@ -113,6 +113,8 @@ import { renderCustomerJobCompletedEmail } from '@/lib/email-templates/customer-
 import { INTERNAL_STEP_STATUSES, customerStatusMessage } from '@/lib/workshop/customer-status-messages';
 import { renderCustomerReadyForCollectionEmail } from '@/lib/email-templates/customer-ready-for-collection';
 import { lagosYear } from '@/lib/utils/format-date';
+import { generateJobNumber } from '@/lib/job-number';
+import { DIRECT_NO_STEPS } from '@/lib/direct-invoice-core';
 import { schedulePrediction, scheduleResolution } from '@/lib/enyo/predict/lines';
 import { scheduleDuration } from '@/lib/enyo/ml/models';
 import { customerLinks } from '@/lib/customer-links-core';
@@ -831,14 +833,7 @@ export async function getVehicleAuditTrail(vehicleId: string): Promise<VehicleAu
 // JOB CARDS
 // ---------------------------------------------------------------------------
 
-/** JC-<year>-<sequence>, e.g. "JC-2026-000042".
- *
- * The next number comes from the highest jobNumber this year, not a row
- * count: a count undercounts once any Job Card is deleted and then repeats
- * the same number on every retry. The sequence is zero-padded to 6 digits,
- * so a descending string sort matches numeric order. Concurrent creates can
- * still collide; createJobCard retries on that.
- */
+// The Job Card number: lib/job-number.ts (generateJobNumber), shared with the direct invoice.
 /** What the customer owes on a Job Card right now: its estimate through the
  * one shared calculation (lib/estimate-billing → @ejo/utils/billing). */
 async function jobCardTotalsNow(jobCardId: string): Promise<BillingTotals> {
@@ -846,19 +841,6 @@ async function jobCardTotalsNow(jobCardId: string): Promise<BillingTotals> {
   return jobCardTotals(jc?.estimate, jc ? billingOf(jc) : null);
 }
 
-async function generateJobNumber(): Promise<string> {
-  const year = lagosYear();
-  const prefix = `JC-${year}-`;
-  const latest = await prisma.jobCard.findFirst({
-    where: { jobNumber: { startsWith: prefix } },
-    orderBy: { jobNumber: 'desc' },
-    select: { jobNumber: true },
-  });
-  // A binned number stays reserved (lib/recycle-bin/numbers.ts).
-  const binned = await highestBinnedReference('JobCard', prefix);
-  const nextSequence = highestSequence(prefix, [latest?.jobNumber, binned]) + 1;
-  return `${prefix}${String(nextSequence).padStart(6, '0')}`;
-}
 
 /**
  * The search of a job list (Job Cards, Custody): its number, the customer's name, the plate or VIN, the
@@ -882,6 +864,8 @@ function jobCardListWhere(reach: Prisma.JobCardWhereInput, f: PrivateSearchFence
   return {
     ...reach,
     ...(status ? { status } : statuses ? { status: { in: [...statuses] } } : {}),
+    // A figure's list (statuses: the vehicles in the workshop) never holds a direct invoice (Phase 5): it has no vehicle here.
+    ...(statuses ? { directInvoice: false } : {}),
     ...(vehicleType ? { vehicle: { vehicleType } } : {}),
     ...(q ? { OR: jobSearchOr(q, f) as Prisma.JobCardWhereInput[] } : {}),
   };
@@ -1351,6 +1335,7 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
     where: { id },
     select: {
       status: true,
+      directInvoice: true,
       jobNumber: true,
       departmentId: true,
       branchId: true,
@@ -1377,6 +1362,8 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
   // Only someone who may see this Job Card (its branch, their organisation)
   // can move it. A refusal is audited and reads as "not available".
   await authorizeOnJobCard('workshop.job_card.view', id, 'workshop.updateJobCardStatus');
+  // Phase 5: a direct invoice has no workshop steps (no vehicle here): its status never moves. A mistake is a credit note.
+  if (jobCard.directInvoice) throw new WorkshopActionError(DIRECT_NO_STEPS);
   // Re-saving the current status is a no-op: no reset of the collection
   // clock, no overwritten collector, no audit entry.
   if (jobCard.status === status) {

@@ -30,6 +30,8 @@ export type Job = {
   customerId?: string;
   status: string;
   openedAt: Date;
+  /** Phase 5: a direct invoice: its sales, profit and money count; it is never a job opened (no vehicle came in). */
+  direct?: boolean;
   finishedAt: Date | null;
   cancelled: boolean;
   lines: Line[];
@@ -116,7 +118,7 @@ function periodTotals(jobs: Job[], purchases: Purchase[], settlements: Settlemen
     jobsCompleted: done.length,
     jobCardsCompleted: done.filter((j) => j.kind === 'JC').length,
     servicesCompleted: done.filter((j) => j.kind === 'SV').length,
-    jobsOpened: jobs.filter((j) => inRange(j.openedAt, from, to)).length,
+    jobsOpened: jobs.filter((j) => !j.direct && inRange(j.openedAt, from, to)).length,
     cancelled: jobs.filter((j) => j.cancelled && inRange(j.openedAt, from, to)).length,
     labour: t('labour'), parts: t('parts'), sublet: t('sublet'), sundry: t('sundry'),
     customerSales: t('customer'), warrantySales: t('warranty'), givenAway: t('givenAway'),

@@ -37,6 +37,8 @@ export const AREAS: { url: string; needs: PermissionKey[] }[] = [
   { url: '/workshop/staff', needs: ['staff.records.manage'] },
   // Stage 5: what customers owe and what is overdue, with the reminders (the MD's).
   { url: '/workshop/owed', needs: ['finance.receivables.view'] },
+  // Phase 5: the direct invoice (an invoice without the job card steps): the MD, the Front Desk, or a role the MD switches on.
+  { url: '/workshop/invoices/new', needs: ['workshop.invoice.direct'] },
   { url: '/inventory', needs: ['store.view'] },
   { url: '/inventory/parts', needs: ['store.view'] },
   // Delivery costs and margins: the Store, Finance, management and Warranty — not the workshop floor.
@@ -213,6 +215,13 @@ export function pageOpens(href: string, allowed: (k: PermissionKey) => boolean, 
  * The page itself answers "Page not found" otherwise, and the hub card follows (workshop/page.tsx). The table names it.
  */
 export const FRONT_DESK_BY_SETTING: readonly string[] = ['/workshop/qc'];
+/**
+ * Phase 5: pages behind a permission the MD switches on or off for each role (Roles), not part of a role's grants:
+ * the permission, and the roles that hold it by default (the organisation's list starts with them).
+ */
+export const SWITCHED_BY_MD: Record<string, { key: PermissionKey; onByDefault: readonly string[] }> = {
+  '/workshop/invoices/new': { key: 'workshop.invoice.direct', onByDefault: ['front-desk-admin'] },
+};
 
 /** Everyone signed in may open these (the roadmap only in editions that have one, lib/modules.ts). */
 export const EVERYONE = ['/dashboard', '/approvals', '/profile', '/notifications', ...(moduleIsOn('security') ? ['/security/exit-passes'] : []), '/reminders', '/support/help', ...(featureOn('roadmap') ? ['/roadmap'] : [])];

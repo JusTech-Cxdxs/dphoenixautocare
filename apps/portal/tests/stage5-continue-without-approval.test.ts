@@ -35,11 +35,16 @@ test('the permission: the MD always, the Front Desk by default, a role the MD sw
   assert.match(server, /continueWithoutApprovalRoles: true/);
   assert.match(server, /continuesWithoutApproval\(roles\.map[\s\S]{0,120}u\.organisation\.continueWithoutApprovalRoles\)\) \{\s*granted\[CONTINUE_WITHOUT_APPROVAL\] = 'ALL';/);
   const roles = read('portal/lib/actions/roles.ts');
-  assert.match(roles, /export async function setContinueWithoutApproval[\s\S]{0,300}authorize\('admin\.roles\.manage'/);
-  assert.match(roles, /setContinueWithoutApproval[\s\S]*?mayContinueWithoutApprovalBeSwitched\(role\.slug\)[\s\S]*?writeAuditLog\(\{ userId: p\.userId, action: on \? 'role\.permission_granted' : 'role\.permission_revoked'/);
+  // Phase 5: one switch for both (continuing without the customer, the direct invoice), the MD's alone: the Front
+  // Desk holds admin.roles.manage, so it cannot be that permission.
+  assert.match(roles, /export async function setContinueWithoutApproval\(roleId: string, on: boolean\): Promise<void> \{ return setSwitch\('continue', roleId, on\); \}/);
+  assert.match(roles, /async function setSwitch[\s\S]{0,300}authorize\('admin\.approval_switches\.set'/);
+  assert.match(roles, /async function setSwitch[\s\S]*?mayContinueWithoutApprovalBeSwitched\(role\.slug\)[\s\S]*?writeAuditLog\(\{ userId: p\.userId, action: on \? 'role\.permission_granted' : 'role\.permission_revoked'/);
   assert.match(roles, /if \(key === CONTINUE_WITHOUT_APPROVAL\) throw new Error/);
   const page = read('portal/app/(app)/roles/page.tsx');
-  assert.match(page, /data-testid="continue-without-approval-roles"/);
+  // Phase 5: one component (RoleSwitches) for both switches.
+  assert.match(page, /testId="continue-without-approval-roles"/);
+  assert.match(page, /data-testid=\{testId\}/);
   assert.match(page, /min-h-11/);
   // Additive only: a new column with the Front Desk as its default.
   const schema = read('../packages/database/prisma/schema.prisma');

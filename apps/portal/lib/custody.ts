@@ -11,7 +11,8 @@ import type { Prisma } from '@ejo/database';
  *    whose vehicle has not been handed back yet.
  */
 export function jobCardInside(): Prisma.JobCardWhereInput {
-  return { status: { not: 'CHECKED_OUT' } };
+  // A direct invoice (Phase 5) never had a vehicle in the workshop.
+  return { status: { not: 'CHECKED_OUT' }, directInvoice: false };
 }
 
 export function serviceInside(): Prisma.VehicleServiceWhereInput {
@@ -25,5 +26,5 @@ export function serviceInside(): Prisma.VehicleServiceWhereInput {
 
 /** Active work (being worked on — not cancelled, not yet out). */
 export function jobCardActive(): Prisma.JobCardWhereInput {
-  return { status: { notIn: ['CHECKED_OUT', 'CANCELLED'] } };
+  return { status: { notIn: ['CHECKED_OUT', 'CANCELLED'] }, directInvoice: false };
 }

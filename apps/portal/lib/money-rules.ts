@@ -117,8 +117,10 @@ export function ageBand(days: number): 'Not yet due' | '1–30 days' | '31–60 
 }
 
 /** Rework: may this earlier job be the original of a comeback? Only a finished, collected job on the same vehicle. */
-export function mayBeReworkOf(original: { vehicleId: string; status: string } | null, vehicleId: string): string | null {
+export function mayBeReworkOf(original: { vehicleId: string; status: string; directInvoice?: boolean } | null, vehicleId: string): string | null {
   if (!original) return 'No job card with that number was found.';
+  // Phase 5: a direct invoice had no work in the workshop to come back for.
+  if (original.directInvoice) return 'That number is a direct invoice, not work done in the workshop: open a new job card for the vehicle.';
   if (original.vehicleId !== vehicleId) return 'That job card is for another vehicle. Rework is opened on the same vehicle.';
   if (!['CHECKED_OUT', 'CLOSED'].includes(original.status)) return 'That job is still open. Send it back for rework on the job itself instead of opening a new one.';
   return null;

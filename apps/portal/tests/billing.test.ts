@@ -205,7 +205,9 @@ test('completing a Job Card issues its invoice in the same step, once', () => {
   const inv = read('lib/invoices.ts');
   const ensure = inv.slice(inv.indexOf('export async function ensureInvoice'), inv.indexOf('/** Everything a printed'));
   assert.match(ensure, /const existing = await prisma\.invoice\.findUnique\(\{ where: \{ jobCardId \}[\s\S]*if \(existing\) return \{ invoice: existing, created: false \}/, 'a second call returns the invoice already issued');
-  assert.match(ensure, /retryOnNumberClash\('invoiceNumber', \(\) => prisma\.\$transaction\(async \(tx\) => \{\s*\/\/[^\n]*\n\s*await lockExisting\(tx, 'jobCard', \[jobCardId\]/, 'numbered and frozen under the Job Card lock');
+  // Phase 5: the body is issueInvoiceIn (the direct invoice issues through it inside its own transaction).
+  assert.match(ensure, /retryOnNumberClash\('invoiceNumber', \(\) => prisma\.\$transaction\(async \(tx\) => issueInvoiceIn\(tx, jobCardId, issuedById, expect\)\)\)/);
+  assert.match(ensure, /export async function issueInvoiceIn\(tx: Prisma\.TransactionClient, [^\n]+\{\s*\/\/[^\n]*\n\s*await lockExisting\(tx, 'jobCard', \[jobCardId\]/, 'numbered and frozen under the Job Card lock');
   assert.match(ensure, /const already = await tx\.invoice\.findUnique\(\{ where: \{ jobCardId \}/, 'checked again under the lock');
   assert.match(ensure, /isUniqueClashOn\(err, 'jobCardId'\)/, 'two at once: the loser hands back the winner');
   assert.match(inv, /`INV-\$\{lagosYear\(\)\}-`/);

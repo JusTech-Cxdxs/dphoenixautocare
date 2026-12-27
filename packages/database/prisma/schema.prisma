@@ -158,6 +158,9 @@ model Organisation {
   // phone or in person" or "MD's instruction"). The MD always may; the Front Desk by default; the MD switches it
   // on or off for each role on the Roles screen. A technician role never holds it.
   continueWithoutApprovalRoles String[] @default(["front-desk-admin"])
+  // Phase 5: the roles (besides the MD) that may issue a direct invoice: a customer, a vehicle and lines, with no
+  // workshop steps. The MD switches it per role on the Roles screen; never a role that works on the vehicle.
+  directInvoiceRoles String[] @default(["front-desk-admin"])
   // Phase 2: private (VIP) customers are numbered per organisation, gapless
   // (P-0001, P-0002 ...): privateClientSeq is the last number given out.
   privateClientSeq Int @default(0)
@@ -1147,6 +1150,9 @@ model JobCard {
   continuedWithoutCustomerAt   DateTime?
   continuedWithoutCustomerHow  String?
   continuedWithoutCustomerById String?
+  // Phase 5: a direct invoice (a customer, a vehicle and lines, issued at once): no vehicle in the workshop, no
+  // workshop steps; CLOSED with its invoice. Never counted as a visit, in custody, QC, turnaround or technician work.
+  directInvoice Boolean @default(false)
   reworkDecidedById String?
   reworkDecidedAt   DateTime?
   reworkNote        String?

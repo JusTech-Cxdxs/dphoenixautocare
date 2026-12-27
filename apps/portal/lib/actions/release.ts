@@ -1,5 +1,6 @@
 'use server';
 
+import { DIRECT_NO_STEPS } from '@/lib/direct-invoice-core';
 import { privateContactRefusal, type ContactRefused } from '@/lib/private-customers';
 import { addressee } from '@/lib/addressee';
 import { randomBytes } from 'node:crypto';
@@ -40,8 +41,10 @@ class ReleaseError extends Error {}
 async function releasing(jobCardId: string, where: string) {
   await refuseDuringAssist(where);
   const user = await requireUser();
-  const j = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { id: true, jobNumber: true, status: true, branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true } });
+  const j = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { id: true, jobNumber: true, status: true, branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true, directInvoice: true } });
   if (!j) throw new ReleaseError(NOT_AVAILABLE);
+  // Phase 5: a direct invoice has no vehicle in the workshop, so nothing to release.
+  if (j.directInvoice) throw new ReleaseError(DIRECT_NO_STEPS);
   const rec = { branchId: j.branchId, assigneeIds: [j.supervisorId, j.assignedTechnicianId], ownerIds: [j.createdById] };
   if (!(await allows('workshop.vehicle.release', rec))) await refuse('workshop.vehicle.release', where, 'Releasing the vehicle is the MD’s.');
   return { job: j, user };
