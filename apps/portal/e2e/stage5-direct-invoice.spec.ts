@@ -1,8 +1,9 @@
 import { test, expect, type Page, type Request } from '@playwright/test';
-import { CUSTOMER, SOLO_DESK, SOLO_OWNER, ORGANISATION_SLUG, who } from './people';
+import { CUSTOMER, PORTAL_CUSTOMER, SOLO_DESK, SOLO_OWNER, ORGANISATION_SLUG, who } from './people';
 import { as, open, waitOutcome } from './helpers';
 import { db, freshVehicle } from './db';
 import { recordPayment } from './workflows';
+import { WEB, customerSignedIn, websiteUp } from './customer';
 
 /**
  * Phase 5, Part 2 (the owner's decision of 27 December): the direct invoice.
@@ -72,7 +73,7 @@ const directOf = (id: string) => db().jobCard.findUniqueOrThrow({
 let CAPTURED: Request | null = null;
 let FIRST: { id: string; invoiceNumber: string } | null = null;
 
-test('the Front Desk issues a direct invoice on a phone from the dashboard: four taps, the invoice number first, due on the day', async ({ page }) => {
+test('the Front Desk issues a direct invoice on a phone from the dashboard: five taps for two items, the invoice number first, due on the day', async ({ page }) => {
   const vehicle = await freshVehicle('DIA');
   await page.setViewportSize(PHONE);
   await as(page, SOLO_DESK);
@@ -94,7 +95,7 @@ test('the Front Desk issues a direct invoice on a phone from the dashboard: four
   CAPTURED = await pressIssue(page); taps++;
   await waitOutcome(page, /\/workshop\/job-cards\/[^/?]+\?status=invoice-issued/);
   // Dashboard → Direct invoice → the customer → the vehicle → (another item) → Issue: typing aside.
-  expect(taps, 'taps from the dashboard to an issued invoice, with a second item').toBeLessThanOrEqual(5);
+  expect(taps, 'taps from the dashboard to an issued invoice, with a second item').toBe(5);
   const id = new URL(page.url()).pathname.split('/').pop()!;
   const j = await directOf(id);
   expect(j.directInvoice).toBe(true);
@@ -249,4 +250,30 @@ test('a fleet on credit: its terms set the due date; over its limit is warned, t
   const inv = (await directOf(id)).invoice!;
   expect(Math.round((+inv.dueDate! - +inv.issuedAt) / 86_400_000), 'due on its 30-day terms').toBe(30);
   expect(await prisma.auditLog.count({ where: { entityId: c.id, action: 'credit.direct_invoice_over_limit' } })).toBe(1);
+});
+
+test('the Client Portal shows it as an invoice, not a visit: its number, its items and total, the vehicle not with us', async ({ page, request }) => {
+  test.skip(!(await websiteUp(request)), 'the client portal (apps/website) is not running');
+  const vehicle = await freshVehicle('DIP', { customerEmail: PORTAL_CUSTOMER.email });
+  await as(page, SOLO_DESK);
+  await open(page, '/workshop/invoices/new');
+  const pick = await chooseCustomer(page, PORTAL_CUSTOMER.name, vehicle.plate);
+  await pick.selectOption((await pick.locator('option', { hasText: vehicle.plate }).getAttribute('value'))!);
+  await fillLine(page, 1, 'Part', 'Floor mats, set', '12000');
+  await page.getByTestId('direct-issue').click();
+  await waitOutcome(page, /status=invoice-issued/);
+  const id = new URL(page.url()).pathname.split('/').pop()!;
+  const number = (await directOf(id)).invoice!.invoiceNumber;
+  await customerSignedIn(page, PORTAL_CUSTOMER);
+  await page.goto(`${WEB}/customer-portal/dashboard/services`);
+  const card = page.getByTestId(`service-card-${number}`);
+  await expect(card).toContainText('Direct invoice');
+  await page.goto(`${WEB}/customer-portal/dashboard/services/jc/${id}`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(number);
+  await expect(page.getByText('Floor mats, set').first()).toBeVisible();
+  await expect(page.getByText('Your vehicle arrived at the workshop.')).toHaveCount(0);
+  await page.goto(`${WEB}/customer-portal/dashboard/vehicles`);
+  const mine = page.getByRole('link').filter({ hasText: vehicle.plate });
+  await expect(mine).toContainText('With you');
+  await expect(mine.locator('dt', { hasText: 'Visits' }).locator('xpath=following-sibling::dd')).toHaveText('0');
 });
