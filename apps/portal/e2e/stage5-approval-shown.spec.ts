@@ -360,3 +360,53 @@ test('the normal approval on a phone: the page fits, Approve agrees to the total
   await expect(page.getByTestId('estimate-answer-done')).toBeVisible({ timeout: 30_000 });
   expect((await db().estimate.findUniqueOrThrow({ where: { jobCardId: other.id }, select: { customerDeclinedAt: true } })).customerDeclinedAt).not.toBeNull();
 });
+
+test('a discount and VAT inside the approved price: the customer agrees to the total after both, and the invoice is that total', async ({ page, request }) => {
+  test.skip(!(await websiteUp(request)), 'the client portal (apps/website) is not running');
+  const job = await jobAwaitingAnswer('DV', { customerEmail: CUSTOMER.email, lines: [{ description: 'Full service', amount: 20_000 }] });
+  // ₦20,000 less a ₦2,000 discount, plus 7.5% VAT on the rest: ₦19,350 (as approved by the MD).
+  await db().estimate.update({ where: { jobCardId: job.id }, data: { discountAmount: 2_000, discountReason: 'Loyal customer', discountApprovedAt: new Date(), discountApprovedById: S.ownerId, vatRate: 7.5 } });
+  const link = await approvalLink(job.id);
+  await page.goto(`${WEB}/estimate/approve/${link.token}`);
+  await expect(amount(page, '₦19,350.00')).toBeVisible();
+  await approveButton(page).click();
+  await expect(page.getByTestId('estimate-answer-done')).toBeVisible({ timeout: 30_000 });
+  expect(await approvedNaira(job.id), 'the price agreed is after the discount and VAT').toBe(19_350);
+  // The work is finished; the invoice comes out at exactly what was agreed (inside the price: nothing refused).
+  await db().jobCard.update({ where: { id: job.id }, data: { status: 'READY_FOR_COLLECTION', completedAt: new Date(), workStartedAt: new Date() } });
+  await as(page, SOLO_DESK);
+  await open(page, job.url);
+  await page.getByTestId('invoice-panel').getByRole('button', { name: 'Issue invoice' }).click();
+  await waitOutcome(page, /status=invoice-issued/);
+  const inv = await db().invoice.findUniqueOrThrow({ where: { jobCardId: job.id }, select: { total: true, discountAmount: true, vatAmount: true } });
+  expect(Number(inv.total)).toBe(19_350);
+  expect(Number(inv.discountAmount)).toBe(2_000);
+  expect(Number(inv.vatAmount)).toBe(1_350);
+});
+
+test('a revision sent back and approved again: the customer\u2019s old page is refused and shows the new figure; Yes agrees to it', async ({ page, request }) => {
+  test.skip(!(await websiteUp(request)), 'the client portal (apps/website) is not running');
+  const job = await jobAwaitingAnswer('SB', { customerEmail: PORTAL_CUSTOMER.email, lines: [{ description: 'Full service', amount: 10_000 }], approved: 10_000 });
+  const est = await estimateOf(job.id);
+  const now = new Date();
+  const rev = await db().estimateRevision.create({
+    data: {
+      estimateId: est.id, number: est.version + 1, reason: 'Timing belt worn', status: 'MD_APPROVED', createdById: S.deskId, submittedAt: now, submittedById: S.deskId, mdApprovedAt: now, mdApprovedById: S.ownerId, customerNotifiedAt: now,
+      lines: { create: [{ type: 'LABOUR', description: 'Timing belt', exactQuantity: 1, unitPrice: 12_000, amount: 12_000, enteredById: S.deskId }] },
+    },
+    select: { id: true, lines: { select: { id: true } } },
+  });
+  await customerSignedIn(page, PORTAL_CUSTOMER);
+  await page.goto(`${WEB}/customer-portal/dashboard/services/jc/${job.id}`);
+  await expect(amount(page, '₦12,000.00')).toBeVisible();
+  // The MD sends it back, the price is corrected to ₦13,000, and the MD approves it again (written straight in, as the
+  // revision screen does: back to a draft, then approved and sent again).
+  await db().estimateRevision.update({ where: { id: rev.id }, data: { status: 'DRAFT', submittedAt: null, mdApprovedAt: null, mdApprovedById: null, mdReturnReason: 'Use the dealer price' } });
+  await db().estimateRevisionLine.update({ where: { id: rev.lines[0]!.id }, data: { unitPrice: 13_000, amount: 13_000 } });
+  await db().estimateRevision.update({ where: { id: rev.id }, data: { status: 'MD_APPROVED', submittedAt: new Date(), submittedById: S.deskId, mdApprovedAt: new Date(), mdApprovedById: S.ownerId, mdReturnReason: null, customerNotifiedAt: new Date() } });
+  await refusedThenShown(page, () => approveExtra(page).click(), '₦13,000.00');
+  expect((await db().estimateRevision.findUniqueOrThrow({ where: { id: rev.id }, select: { customerApprovedAt: true } })).customerApprovedAt, 'nothing stored').toBeNull();
+  await approveExtra(page).click();
+  await expect(page.getByTestId('estimate-answer-done')).toBeVisible({ timeout: 30_000 });
+  expect(await approvedNaira(job.id), 'the approved price grows by the figure the customer saw').toBe(23_000);
+});

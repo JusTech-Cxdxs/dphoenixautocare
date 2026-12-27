@@ -210,15 +210,21 @@ const freeLines = (orig: string): Line[] => [
 
 test('an undecided rework whose approval step was skipped: the work started with no price agreed, so Charged is refused; Free goes through', async ({ page }) => {
   const job = await jobAwaitingAnswer('SKP', { customerEmail: CUSTOMER.email, rework: { charge: null }, lines: () => [{ description: 'Refit engine mount', amount: 17500 }] });
-  // The front desk runs the job alone and skips the wait for the customer's answer, with a reason.
+  // Today an undecided rework cannot get past the customer's answer: no step past it on the status form, and no
+  // "Continue without the customer" (the MD decides free or charged first).
   await as(page, SOLO_DESK);
   await open(page, job.url);
-  await page.getByRole('link', { name: 'Move to another step, or skip one' }).click();
-  await page.waitForURL(/editStatus=true/);
-  const form = statusPanel(page).locator('form').filter({ has: page.getByLabel('New status') });
-  await form.getByLabel('New status').selectOption('IN_PROGRESS');
-  await form.getByLabel('Reason, if this skips a step').fill('Customer is a regular; we will sort the charge later');
-  await form.getByRole('button', { name: 'Update status' }).click();
+  await expect(page.getByTestId('continue-without-customer')).toHaveCount(0);
+  const move = page.getByRole('link', { name: 'Move to another step, or skip one' });
+  if (await move.count()) {
+    await move.click();
+    await page.waitForURL(/editStatus=true/);
+    const form = statusPanel(page).locator('form').filter({ has: page.getByLabel('New status') });
+    if (await form.count()) await expect(form.getByLabel('New status').locator('option[value="IN_PROGRESS"]')).toHaveCount(0);
+  }
+  // A job skipped that way before this change (its history kept): the work started, nobody approved.
+  await db().jobCard.update({ where: { id: job.id }, data: { status: 'IN_PROGRESS', workStartedAt: new Date() } });
+  await open(page, job.url);
   await expectStatus(page, 'In Progress');
   expect((await estimateOf(job.id)).customerApprovedAt, 'nobody approved').toBeNull();
 
