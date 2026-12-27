@@ -4,8 +4,9 @@ import { createContext, useMemo, useCallback, useContext, useEffect, useLayoutEf
 import { createLiveStore, type LiveStore } from '@ejo/utils/live-store';
 import { useRouter } from 'next/navigation';
 import { useChangePings } from '@/lib/hooks/use-change-pings';
-import { getMailUnreadNow, getNotificationSummary, markNotificationsRead, setNotificationsMuted, type NotificationSummary } from '@/lib/actions/notifications';
+import { markNotificationsRead, setNotificationsMuted, type NotificationSummary } from '@/lib/actions/notifications';
 import { PLATFORM } from '@/lib/brand';
+import { afterPageLoad } from '@/lib/after-page-load';
 import { pageIsLeaving, watchPageLeaving, whenPageStays } from '@ejo/utils/page-leaving';
 
 /** How often an open, visible tab asks "has anything changed?" (a tiny GET). */
@@ -47,6 +48,30 @@ async function fetchPulse(): Promise<Pulse> {
     return typeof body.pulse === 'string' ? body.pulse : '';
   } catch {
     return '';
+  }
+}
+
+/**
+ * The background checks are plain GET routes, not server actions (round 7): a server action goes through the
+ * page's router, and nothing in the background may touch the router while a page is opening.
+ */
+async function fetchSummary(): Promise<NotificationSummary | null> {
+  try {
+    const r = await fetch('/api/live/summary', { cache: 'no-store', credentials: 'same-origin', redirect: 'manual', signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return null;
+    return (await r.json()) as NotificationSummary;
+  } catch {
+    return null;
+  }
+}
+async function fetchMailUnread(): Promise<number | null> {
+  try {
+    const r = await fetch('/api/live/mail-unread', { cache: 'no-store', credentials: 'same-origin', redirect: 'manual', signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return null;
+    const body = (await r.json()) as { unread?: unknown };
+    return typeof body.unread === 'number' ? body.unread : null;
+  } catch {
+    return null;
   }
 }
 
@@ -156,7 +181,8 @@ export function NotificationProvider({ children, userId }: { children: ReactNode
   const refreshPage = useCallback(() => {
     if (typing()) { refreshWaiting.current = true; return; }
     refreshWaiting.current = false;
-    router.refresh();
+    // Never while the page is still opening (round 7): its router is not ready for a second answer yet.
+    afterPageLoad(() => router.refresh());
   }, [router]);
   const signedOut = useRef<string | null>(null);
   // Set below to the live check, so a sign-out that waited for a leave to finish can ask again.
@@ -226,7 +252,7 @@ export function NotificationProvider({ children, userId }: { children: ReactNode
 
   const load = useCallback(async () => {
     lastLoad.current = Date.now();
-    const next = await getNotificationSummary().catch(() => null);
+    const next = await fetchSummary();
     if (!next) { if (sig.current === null) setState('error'); return; }
     apply(next);
   }, [apply]);
@@ -276,7 +302,7 @@ export function NotificationProvider({ children, userId }: { children: ReactNode
     const refresh = async (force = false) => {
       if (document.visibilityState === 'hidden' || (!force && Date.now() - last < 20_000)) return;
       last = Date.now();
-      const n = await getMailUnreadNow().catch(() => null);
+      const n = await fetchMailUnread();
       if (alive && typeof n === 'number') setMailUnread(n);
     };
     const onChanged = () => { void refresh(true); };
