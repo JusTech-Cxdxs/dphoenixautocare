@@ -558,6 +558,7 @@ test('a company’s credit terms leave only through the MD’s save: every write
     'lib/actions/crm.ts: customerCompany.upsert(': 'updateCustomer keeps the row (name and tax ID only; the terms are not in its data)',
     'lib/actions/crm.ts: customerCompany.delete(': 'updateCustomer, refused while the row has any terms (checked below)',
     'lib/actions/crm.ts: customer_companies': 'the row locks (FOR UPDATE) in updateCustomer and setCustomerCreditTerms',
+    'lib/credit-lock.ts: customer_companies': 'the company credit lock (FOR UPDATE NOWAIT): reads and locks the row, never writes it',
     'lib/actions/data-exchange.ts: customerCompany.createMany(': 'new customers only, with a name and tax ID (never terms)',
     'lib/workshop/demo/load.ts: customerCompany.update(': 'the demo workshop loader (sample data, not a person’s edit)',
     'lib/workshop/demo/load.ts: customerCompany.create(': 'the demo workshop loader (sample data, not a person’s edit)',
@@ -1077,4 +1078,27 @@ test('while a revision is open, who pays for a line cannot change (a line, or th
   assert.ok(bill.indexOf("status: { in: [...OPEN_REVISION_STATUSES] }") > bill.indexOf("lockExisting(tx, 'jobCard', [jc.id])"), 'read under the Job Card lock');
   assert.ok(bill.indexOf('revisionFreezesWhoPays(open.number)') < bill.indexOf('withinApprovedPrice('), 'before the line moves');
   assert.match(body(read('lib/actions/rework.ts'), 'decideRework'), /if \(openRevision\) throw new ReworkError\(revisionFreezesWhoPays\(openRevision\.number\)\);\s*const moved/);
+});
+
+// ── One company's credit, one release at a time ──
+
+test('release, close and check-out hold the company credit lock (company first, then the Job Card) until the step is saved', () => {
+  const lock = read('lib/credit-lock.ts');
+  assert.match(lock, /SELECT "id" FROM "customer_companies" WHERE "id" = \$\{company\.id\} FOR UPDATE NOWAIT/, 'the company row, without holding a connection while waiting');
+  assert.match(lock, /if \(mine\?\.has\(customerId\)\) return fn\(\);/, 'taken once per step: a nested close or check-out finds it held');
+  assert.match(lock, /if \(locked \|\| !lockNotAvailable\(err\)\) throw err;/, 'only a lock that was not available is tried again, never the step itself');
+  const rel = read('lib/actions/release.ts');
+  assert.match(body(rel, 'releaseVehicle'), /await withJobCreditLock\(job\.id, \(\) => releaseVehicleNow\(job, user, input\)\);/);
+  const ws = read('lib/actions/workshop.ts');
+  assert.match(body(ws, 'updateJobCardStatus'), /return status === JobCardStatus\.CHECKED_OUT \? withJobCreditLock\(id, go\) : go\(\);/);
+  assert.match(body(ws, 'closeJobAlone'), /return withJobCreditLock\(jobCardId, \(\) => closeJobAloneNow\(/);
+  assert.match(body(ws, 'requestJobCardClose'), /return withJobCreditLock\(jobCardId, \(\) => requestJobCardCloseNow\(/);
+  assert.match(body(ws, 'approveCloseRequest'), /return withCompanyCreditLock\(r\?\.jobCard\.customerId, \(\) => approveCloseRequestNow\(/);
+  assert.match(body(ws, 'leaveOnCredit'), /return withJobCreditLock\(jobCardId, \(\) => leaveOnCreditNow\(/);
+  // Never taken inside a transaction that already holds a Job Card lock (that would be the other order).
+  for (const [src, name] of [[ws, 'workshop.ts'], [rel, 'release.ts']] as const) {
+    for (const m of src.matchAll(/\$transaction\(async \(tx[^)]*\) => \{([\s\S]*?)\n  \}\)/g)) assert.doesNotMatch(m[1]!, /with(Job|Company)CreditLock\(/, `${name}: no credit lock inside a transaction`);
+  }
+  // The MD's change of terms locks the same row, so it waits for a release in progress (and a release waits for it).
+  assert.match(body(read('lib/actions/crm.ts'), 'setCustomerCreditTerms'), /SELECT "id" FROM "customer_companies" WHERE "customerId" = \$\{c\.id\} FOR UPDATE/);
 });

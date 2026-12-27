@@ -11,6 +11,7 @@ import { allows, refuse, refuseDuringAssist, seeJobCard, NOT_AVAILABLE } from '@
 import { workshopContactFor, writeAuditLog } from '@/lib/workshop-core';
 import { closeJobAlone, requireUser, updateJobCardStatus } from './workshop';
 import { creditStanding } from '@/lib/credit';
+import { withJobCreditLock } from '@/lib/credit-lock';
 import { creditedOnJobCard } from '@/lib/invoices';
 import { releasePayment, releasePaymentText, type ReleasePaymentKind } from '@/lib/money-rules';
 import { BILLING_SETTINGS_SELECT, ESTIMATE_TOTALS_SELECT, billingOf, jobCardTotals } from '@/lib/estimate-billing';
@@ -187,6 +188,13 @@ export type ReleaseInput = {
 export async function releaseVehicle(jobCardId: string, input: ReleaseInput): Promise<void> {
   await refuseDuringAssist('release.releaseVehicle');
   const { job, user } = await releasing(jobCardId, 'release.releaseVehicle');
+  // Stage 5: what the company owes is read, the invoice issued and the release saved under one hold of the
+  // company's credit lock (lib/credit-lock: the company first, then the Job Card), so two vehicles of one company
+  // released at the same moment are decided one after the other and the second reads the first one's invoice.
+  await withJobCreditLock(job.id, () => releaseVehicleNow(job, user, input));
+}
+
+async function releaseVehicleNow(job: Awaited<ReturnType<typeof releasing>>['job'], user: Awaited<ReturnType<typeof releasing>>['user'], input: ReleaseInput): Promise<void> {
   const who = (input.collectedByName ?? '').trim().replace(/\s+/g, ' ').slice(0, 120);
   if (who.length < 2) throw new ReleaseError('Write the name of the person collecting the vehicle.');
   const view = await getReleaseView(job.id);

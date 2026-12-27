@@ -1,6 +1,7 @@
 'use server';
 
 import { organisationOfBranchId } from '@/lib/branch-org';
+import { withCompanyCreditLock, withJobCreditLock } from '@/lib/credit-lock';
 import { vehicleWithPlate, customerIdsByPhone, vehicleIdsByPlate } from '@/lib/match-keys-server';
 import { perRequest } from '@/lib/request-memo';
 import { looksLikePhone, plateKey } from '@ejo/utils/match-keys';
@@ -1328,7 +1329,16 @@ async function qcPassedNow(jobCardId: string): Promise<boolean> {
  * `releasing`: called from the MD's release (lib/actions/release.ts), which
  * keeps the release record. A plain move to CHECKED_OUT is refused.
  */
+/**
+ * Stage 5: a check-out may leave the vehicle on credit, so it holds the company's credit lock (lib/credit-lock:
+ * the company first, then the Job Card) from before what is owed is read until the check-out is saved.
+ */
 export async function updateJobCardStatus(id: string, status: JobCardStatus, collectedByName?: string, reworkReason?: string, skipReason?: string, releasing = false) {
+  const go = () => updateJobCardStatusNow(id, status, collectedByName, reworkReason, skipReason, releasing);
+  return status === JobCardStatus.CHECKED_OUT ? withJobCreditLock(id, go) : go();
+}
+
+async function updateJobCardStatusNow(id: string, status: JobCardStatus, collectedByName?: string, reworkReason?: string, skipReason?: string, releasing = false) {
   const user = await requireUser();
   const jobCard = await prisma.jobCard.findUnique({
     where: { id },
@@ -3011,6 +3021,11 @@ export async function approveEstimateAlone(jobCardId: string): Promise<{ waiting
  * its invoice (over its credit limit only with overCreditLimit).
  */
 export async function closeJobAlone(jobCardId: string, overCreditLimit = false, opts?: { byRelease?: boolean }): Promise<void> {
+  // Stage 5: the request and the decision under one hold of the company's credit lock (lib/credit-lock).
+  return withJobCreditLock(jobCardId, () => closeJobAloneNow(jobCardId, overCreditLimit, opts));
+}
+
+async function closeJobAloneNow(jobCardId: string, overCreditLimit = false, opts?: { byRelease?: boolean }): Promise<void> {
   await refuseDuringAssist('closeJobAlone');
   const jobCard = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true } });
   if (!jobCard) throw new WorkshopActionError('Job Card not found.');
@@ -4195,6 +4210,12 @@ async function requireJobCardCreatorOrSupervisor(jobCard: {
  * stay within its credit limit. Anyone else must pay in full (`refusal`).
  */
 async function leaveOnCredit(jobCardId: string, balance: number, userId: string, o: { checkLimit: boolean; refusal: string }): Promise<{ balance: number; owedIncludingThis: number; limit: number | null; withinLimit: boolean }> {
+  // Stage 5: the company's credit lock (lib/credit-lock) is held from before what it owes is read until this job's
+  // invoice exists. Its callers (release, close, check-out) already hold it for the whole step; here it is found held.
+  return withJobCreditLock(jobCardId, () => leaveOnCreditNow(jobCardId, balance, userId, o));
+}
+
+async function leaveOnCreditNow(jobCardId: string, balance: number, userId: string, o: { checkLimit: boolean; refusal: string }): Promise<{ balance: number; owedIncludingThis: number; limit: number | null; withinLimit: boolean }> {
   const standing = await creditStanding(jobCardId, balance);
   // Stage 5: the MD has already released the vehicle with this balance (an
   // individual with the set share paid, or the MD's override with a reason).
@@ -4550,6 +4571,11 @@ export async function getCloseRequests(jobCardId: string) {
 /** Logs a close request and notifies the branch's Managers. Status is
  * unchanged until a Manager approves. */
 export async function requestJobCardClose(jobCardId: string, opts?: { alone?: boolean; byRelease?: boolean }): Promise<void> {
+  // Stage 5: may issue the invoice to leave on credit, so under the company's credit lock (lib/credit-lock).
+  return withJobCreditLock(jobCardId, () => requestJobCardCloseNow(jobCardId, opts));
+}
+
+async function requestJobCardCloseNow(jobCardId: string, opts?: { alone?: boolean; byRelease?: boolean }): Promise<void> {
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
     select: {
@@ -4650,6 +4676,14 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
 /** The Manager approves: the Job Card becomes CLOSED (set here, since
  * updateJobCardStatus refuses CLOSED) and staff and the customer are emailed. */
 export async function approveCloseRequest(requestId: string, decisionNotes?: string, overCreditLimit = false, opts?: { byRelease?: boolean }): Promise<void> {
+  await refuseDuringAssist('approveCloseRequest');
+  // Stage 5: the credit limit is checked and the invoice issued under the company's credit lock (lib/credit-lock),
+  // held until the close is saved, so a second release of the same company reads this one's invoice.
+  const r = await prisma.closeRequest.findUnique({ where: { id: requestId }, select: { jobCard: { select: { customerId: true } } } });
+  return withCompanyCreditLock(r?.jobCard.customerId, () => approveCloseRequestNow(requestId, decisionNotes, overCreditLimit, opts));
+}
+
+async function approveCloseRequestNow(requestId: string, decisionNotes?: string, overCreditLimit = false, opts?: { byRelease?: boolean }): Promise<void> {
   // Decisions are never taken during an assisted session (the assistant approves nothing).
   await refuseDuringAssist('approveCloseRequest');
   // Catalogue check first (who may attempt this); branch eligibility and
