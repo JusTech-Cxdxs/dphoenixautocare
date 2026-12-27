@@ -1208,12 +1208,13 @@ async function requireVehicleServiceStepRole(
   const allowed =
     step === 'COMPLETE' ? isSupervisor || isTechnician || isManager
       : step === 'SIGN_OFF' ? isSupervisor || isManager
-        : isSupervisor || isTechnician || isManager;
+        // Stage 5: whoever releases vehicles (the MD) checks a Vehicle Service out too.
+        : isSupervisor || isTechnician || isManager || (await allows('workshop.vehicle.release', { branchId: service.branchId }));
   if (!allowed) {
     const who =
       step === 'SIGN_OFF'
         ? "this Vehicle Service's supervisor or a Manager"
-        : "this Vehicle Service's supervisor, its assigned technician, or a Manager";
+        : step === 'CHECK_OUT' ? "this Vehicle Service's supervisor, its assigned technician, a Manager or the MD" : "this Vehicle Service's supervisor, its assigned technician, or a Manager";
     return refuse('workshop.job.work', 'requireVehicleServiceStepRole', `Only ${who} can take this step.`);
   }
 }

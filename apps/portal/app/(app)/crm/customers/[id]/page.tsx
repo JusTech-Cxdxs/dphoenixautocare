@@ -486,7 +486,7 @@ function AccountCard({ data }: { data: Data }) {
         <ul className="mt-3 space-y-1 border-t border-[var(--ejo-border)] pt-3 text-xs">
           {a.invoices.slice(0, 8).map((i) => (
             <li key={i.id} className="flex items-center justify-between gap-2">
-              <span className="min-w-0 truncate"><a href={`/print/invoices/${i.id}`} target="_blank" rel="noopener" className="font-medium text-[var(--ejo-primary)] hover:underline">{i.invoiceNumber}</a> <Link href={`/workshop/job-cards/${i.jobCardId}`} prefetch={false} className="text-[var(--ejo-text-muted)] hover:underline">{i.jobNumber}</Link></span>
+              <span className="min-w-0 truncate"><a href={`/print/invoices/${i.id}`} target="_blank" rel="noopener" className="inline-flex min-h-11 items-center font-medium text-[var(--ejo-primary)] hover:underline">{i.invoiceNumber}</a> <Link href={`/workshop/job-cards/${i.jobCardId}`} prefetch={false} className="inline-flex min-h-11 items-center text-[var(--ejo-text-muted)] hover:underline">{i.jobNumber}</Link></span>
               <span className={`shrink-0 tabular-nums ${i.overdue ? 'text-[var(--ejo-error)]' : 'text-[var(--ejo-text)]'}`}>{naira(i.balance)}{i.dueDate ? ` · due ${formatDateOnly(i.dueDate)}` : ''}</span>
             </li>
           ))}

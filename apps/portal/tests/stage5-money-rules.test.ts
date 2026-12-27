@@ -825,7 +825,7 @@ test('LOW: the share paid before release is the MD’s alone; invisible reasons 
   assert.match(org, /if \(releaseMinPaidPercent !== before\.releaseMinPaidPercent && !\(await allows\('finance\.release_rule\.set'\)\)\) \{\s*throw new OrganisationActionError\('Only the MD changes the share/);
   assert.match(read('app/(app)/organisation/page.tsx'), /\{maySetReleaseShare \? \([\s\S]{0,1500}data-testid="release-share-text"/);
   const rel = read('lib/actions/release.ts');
-  assert.match(rel, /const overrideReason = visibleText\(input\.paymentOverrideReason, 300\);/);
+  assert.match(rel, /const overrideReason = typedText\(input\.paymentOverrideReason, 300\);/, 'blank by visibleText, saved as typed');
   assert.match(rel, /`Payment: \$\{moneyText\.replace\(\/\\\.\+\$\/, ''\)\}\. \$\{overLimit \? 'Record a payment first, or tick “Let it go over the credit limit”\.' : 'Record the payment first\.'\}`/);
   assert.match(read('app/(app)/crm/customers/[id]/page.tsx'), /Service and payment reminders: \{c\.privateReminders \? 'on' : 'off'\}/);
   assert.match(read('../../.gitignore'), /^\/test-results\/$/m);
@@ -957,10 +957,11 @@ test('a reason or a company name that only looks written is refused: at least on
   assert.equal(skipReasonProblem('CHECKED_IN' as never, 'READY_FOR_COLLECTION' as never, '\u3164\u3164\u3164\u3164'), SKIP_REASON_NEEDED);
   assert.equal(skipReasonProblem('CHECKED_IN' as never, 'READY_FOR_COLLECTION' as never, 'Customer waiting'), null);
   assert.match(read('lib/job-card-status-rules.ts'), /return visibleText\(reason\)\.length < SKIP_REASON_MIN \? SKIP_REASON_NEEDED : null;/);
-  assert.match(read('lib/actions/estimate-revisions.ts'), /const clean = \(s: unknown, max: number\) => visibleText\(s, max\);/);
-  assert.match(read('lib/actions/credit-notes.ts'), /const reason = visibleText\(reasonRaw, 300\);/);
+  // Saved as typed (typedText), blank by the same check (tests/stage5-tester-r3).
+  assert.match(read('lib/actions/estimate-revisions.ts'), /const clean = \(s: unknown, max: number\) => typedText\(s, max\);/);
+  assert.match(read('lib/actions/credit-notes.ts'), /const reason = typedText\(reasonRaw, 300\);/);
   assert.match(read('lib/actions/workshop.ts'), /if \(isReworkTransition && !visibleText\(reworkReason\)\) \{/);
-  assert.match(read('lib/crm.ts'), /const squash = \(s: string\) => visibleText\(s\);/);
+  assert.match(read('lib/crm.ts'), /const squash = \(s: string\) => typedText\(s\);/);
 });
 
 test('leftover credit rows: the MD is shown Remove credit for any terms, and terms that give no credit never hold a company back', () => {
@@ -975,7 +976,7 @@ test('leftover credit rows: the MD is shown Remove credit for any terms, and ter
 test('a forged check-out by someone who may not release is refused before any money rule, in words without money', () => {
   const w = read('lib/actions/workshop.ts');
   const refusal = w.indexOf("return refuse('workshop.vehicle.release', 'workshop.updateJobCardStatus', 'Releasing the vehicle is the MD’s.');");
-  const money = w.indexOf("refusal: 'The balance must be paid in full before the vehicle is released.");
+  const money = w.indexOf('refusal: PAY_BEFORE_LEAVING,');
   assert.ok(refusal > 0 && money > 0 && refusal < money, 'the release right is checked first');
 });
 
@@ -1054,7 +1055,8 @@ test('every approval route compares what was shown under the Job Card lock, befo
   const actions = readRepo('apps/website/lib/estimate-approval.ts');
   assert.match(actions, /const changed = \(message: string\): AnswerState => \(\{ ok: false, message, reload: true \}\);/);
   const form = readRepo('apps/website/components/EstimateAnswerForm.tsx');
-  assert.match(form, /useEffect\(\(\) => \{ if \(reload\) router\.refresh\(\); \}/, 'the page is read again with the new price');
+  assert.match(form, /useEffect\(\(\) => \{ if \(reload\) \{ router\.refresh\(\); setRound\(\(n\) => n \+ 1\); \} \}/, 'the page is read again with the new price, and the figures drawn afresh');
+  assert.match(form, /<Fragment key=\{round\}><input type="hidden" name="shownTotalKobo"/);
   assert.match(form, /\{hidden\}\{shownFields\}<input type="hidden" name="answer" value="approve" \/>\s*<button/);
   assert.doesNotMatch(form, /\{hidden\}\{shownFields\}<input type="hidden" name="answer" value="decline"/, 'a decline carries no figure');
   // The revision: checked inside answerEstimateRevision, before the new lines go on.
