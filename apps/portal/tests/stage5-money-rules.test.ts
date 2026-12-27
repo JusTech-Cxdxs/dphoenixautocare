@@ -1074,6 +1074,10 @@ test('while a revision is open, who pays for a line cannot change (a line, or th
   const words = revisionFreezesWhoPays(2);
   assert.match(words, /^Revision 1 is open on this job, so who pays for a line cannot change until the customer answers it or it is withdrawn/);
   assert.match(words, /withdraw the revision \(Estimate versions, then Withdraw\)/);
+  const { isPlainMessage } = await import('../lib/errors');
+  assert.ok(isPlainMessage(revisionFreezesWhoPays(99)), 'shown as it is, not as an error with a reference');
+  const { ESTIMATE_CHANGED_STAFF } = await import('../lib/approved-price-core');
+  assert.ok(isPlainMessage(ESTIMATE_CHANGED_STAFF));
   const bill = body(read('lib/actions/estimate-billing.ts'), 'setEstimateLineBillTo');
   assert.ok(bill.indexOf("status: { in: [...OPEN_REVISION_STATUSES] }") > bill.indexOf("lockExisting(tx, 'jobCard', [jc.id])"), 'read under the Job Card lock');
   assert.ok(bill.indexOf('revisionFreezesWhoPays(open.number)') < bill.indexOf('withinApprovedPrice('), 'before the line moves');
@@ -1123,4 +1127,22 @@ test('Enyo tells staff what is owed by the one balance rule: credit notes and re
   assert.match(tool, /const credited = await creditedOnJobCard\(jc\.id\);\s*const m = jobMoneyFigures\(/);
   assert.match(tool, /total: m\.owed, paid: netPaid/, 'the next step reads the same figure');
   assert.doesNotMatch(tool, /paymentPosition\(owes, netPaid/);
+});
+
+test('Analytics and the dashboard: a finished job not invoiced yet owes its real total, discount and VAT included', async () => {
+  const { computeMasterAnalytics, jobMoney } = await import('../lib/master-analytics');
+  const { jobCardTotals } = await import('../lib/estimate-billing');
+  const at = new Date('2026-11-02T10:00:00Z');
+  const done = new Date('2026-11-03T10:00:00Z');
+  // ₦20,000 of work, a ₦2,000 discount, VAT at 7.5%: ₦19,350 billed; ₦5,000 paid, so ₦14,350 owed (not ₦15,000).
+  const estimate = { discountAmount: 2_000, vatRate: 7.5, lineItems: [{ amount: 20_000, billTo: 'CUSTOMER', discountAmount: 0 }] };
+  const billed = jobCardTotals(estimate, { vatEnabled: true, vatRate: 7.5 }).total;
+  assert.equal(billed, 19_350);
+  const job = { kind: 'JC' as const, id: 'd', number: 'd', customer: 'Co', status: 'COMPLETED', openedAt: at, finishedAt: done, cancelled: false, lines: [{ type: 'LABOUR', amount: 20_000, billTo: 'CUSTOMER' }], partsCost: 0, partsIssuedWithoutCost: 0, subletCost: 0, payments: [{ at, amount: 5_000 }], refunds: [], invoice: null, billed };
+  assert.equal(jobMoney(job).owed, 14_350);
+  const a = computeMasterAnalytics({ jobs: [job], purchases: [], settlements: [], from: new Date('2026-11-01T00:00:00Z'), to: new Date('2026-12-01T00:00:00Z'), now: new Date('2026-11-20T10:00:00Z') });
+  assert.equal(a.position.receivables, 14_350, 'the receivables (Analytics, the dashboard) read the same figure');
+  const src = read('lib/actions/master-analytics.ts');
+  assert.match(src, /billed: jobCardTotals\(j\.estimate, billingOf\(j\)\)\.total,/);
+  assert.match(src, /estimate: \{ select: \{ discountAmount: true, vatRate: true, lineItems: \{ select: \{ type: true, amount: true, billTo: true, discountAmount: true \} \} \} \}, \.\.\.JOB_CARD_BILLING_SELECT,/);
 });

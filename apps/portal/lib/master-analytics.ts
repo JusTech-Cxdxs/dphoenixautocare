@@ -44,6 +44,8 @@ export type Job = {
   dueDate?: Date | null;
   /** Its invoice, once issued: what is owed is then read by the one balance rule (@ejo/utils/billing invoiceFigures). */
   invoice?: { total: number; credited: number } | null;
+  /** Stage 5: what the customer is billed before an invoice exists: the job's real total (jobCardTotals: discounts and VAT included). */
+  billed?: number;
 };
 export type Purchase = { at: Date; cost: number };
 export type Settlement = { at: Date; amount: number };
@@ -76,10 +78,11 @@ export function jobMoney(j: Job) {
 /**
  * What the customer still owes on a job (negative: paid more than owed). Invoiced: the one balance rule Owed,
  * the invoice and the receipts use (its total, less the approved credit notes never above it, less payments less
- * refunds), so a credit note is never owed. Not invoiced yet: the customer's lines less what was paid.
+ * refunds), so a credit note is never owed. Not invoiced yet: the job's real total (discounts and VAT, as the
+ * invoice will read it) less what was paid; the customer's lines only where no total was read.
  */
 function owedOn(j: Job, customerLines: number, paid: number): number {
-  if (!j.invoice) return r2(customerLines - paid);
+  if (!j.invoice) return r2((j.billed ?? customerLines) - paid);
   const f = invoiceFigures({ total: j.invoice.total, creditNotes: [{ amount: j.invoice.credited }], payments: j.payments, refunds: j.refunds });
   return f.balance > 0 ? f.balance : r2(f.owed - paid);
 }
