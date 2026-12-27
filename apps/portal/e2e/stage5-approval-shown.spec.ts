@@ -262,29 +262,59 @@ test('route 2 in the client portal: the same', async ({ page, browser, request }
   await route2(page, browser, job, revisionId, () => page.goto(`${WEB}/customer-portal/dashboard/services/jc/${job.id}`).then(() => undefined));
 });
 
-test('a colleague records the approval by phone from an old page: refused, nothing stored; the page shows the new total to read out', async ({ page }) => {
+test('a colleague records the customer\u2019s word from an old page: refused, nothing stored; the page shows the new total to read out', async ({ page }) => {
+  // The one control ("Continue without the customer"), for the Front Desk who holds the permission.
   const job = await jobAwaitingAnswer('PH', { customerEmail: CUSTOMER.email, lines: route1Lines });
   await as(page, SOLO_DESK);
   await open(page, job.url);
-  const form = page.locator('form').filter({ has: page.getByLabel('Who approved? (name)') });
-  await page.getByText('Customer approved by phone or WhatsApp').click();
-  await form.getByLabel('Who approved? (name)').fill('Customer on the phone');
+  const panel = page.getByTestId('continue-without-customer');
+  await expect(panel).toContainText('₦2,500.00');
+  await panel.getByLabel(/Customer agreed by phone or in person/).check();
   // Meanwhile the goodwill line goes to the customer (here written straight in: the colleague's page is not reloaded).
   const pads = await lineOf(job.id, 'Brake pads');
   await db().estimateLineItem.update({ where: { id: pads.id }, data: { billTo: 'CUSTOMER', billToNote: null } });
-  await form.getByRole('button', { name: 'Record the approval' }).click();
+  await panel.getByRole('button', { name: 'Continue the job' }).click();
   await page.waitForURL(/error=/, { timeout: 45_000 });
   expect(urlError(page)).toContain(CHANGED_STAFF);
   expect((await estimateOf(job.id)).customerApprovedAt, 'nothing stored').toBeNull();
+  expect(await db().auditLog.count({ where: { entityId: job.id, action: 'job_card.continued_without_customer' } }), 'nothing recorded').toBe(0);
   // The page as it is now: read out ₦17,500, then record it.
   await open(page, job.url);
-  await expect(page.getByRole('option', { name: 'Full payment (₦17,500.00)' }), 'the page shows the new total').toBeAttached();
-  await expect(form.locator('input[name="shownTotalKobo"]'), 'and its approval form carries it').toHaveValue('1750000');
-  await page.getByText('Customer approved by phone or WhatsApp').click();
-  await form.getByLabel('Who approved? (name)').fill('Customer on the phone');
-  await form.getByRole('button', { name: 'Record the approval' }).click();
-  await waitOutcome(page, /status=customer_approved/);
+  await expect(panel, 'the page shows the new total').toContainText('₦17,500.00');
+  await expect(panel.locator('input[name="shownTotalKobo"]'), 'and its form carries it').toHaveValue('1750000');
+  await panel.getByLabel(/Customer agreed by phone or in person/).check();
+  await panel.getByRole('button', { name: 'Continue the job' }).click();
+  await waitOutcome(page, /status=continued_agreed/);
   expect(await approvedNaira(job.id)).toBe(17_500);
+});
+
+test('the phone form, for someone the MD has not given the new control: the same check on an old page', async ({ page }) => {
+  // The MD switched the Front Desk off: they keep the older phone form, with the same shown-total check.
+  await db().organisation.update({ where: { slug: ORGANISATION_SLUG }, data: { continueWithoutApprovalRoles: [] } });
+  try {
+    const job = await jobAwaitingAnswer('PF', { customerEmail: CUSTOMER.email, lines: route1Lines });
+    await as(page, SOLO_DESK);
+    await open(page, job.url);
+    await expect(page.getByTestId('continue-without-customer')).toHaveCount(0);
+    const form = page.locator('form').filter({ has: page.getByLabel('Who approved? (name)') });
+    await page.getByText('Customer approved by phone or WhatsApp').click();
+    await form.getByLabel('Who approved? (name)').fill('Customer on the phone');
+    const pads = await lineOf(job.id, 'Brake pads');
+    await db().estimateLineItem.update({ where: { id: pads.id }, data: { billTo: 'CUSTOMER', billToNote: null } });
+    await form.getByRole('button', { name: 'Record the approval' }).click();
+    await page.waitForURL(/error=/, { timeout: 45_000 });
+    expect(urlError(page)).toContain(CHANGED_STAFF);
+    expect((await estimateOf(job.id)).customerApprovedAt, 'nothing stored').toBeNull();
+    await open(page, job.url);
+    await expect(form.locator('input[name="shownTotalKobo"]'), 'the form carries the new total').toHaveValue('1750000');
+    await page.getByText('Customer approved by phone or WhatsApp').click();
+    await form.getByLabel('Who approved? (name)').fill('Customer on the phone');
+    await form.getByRole('button', { name: 'Record the approval' }).click();
+    await waitOutcome(page, /status=customer_approved/);
+    expect(await approvedNaira(job.id)).toBe(17_500);
+  } finally {
+    await db().organisation.update({ where: { slug: ORGANISATION_SLUG }, data: { continueWithoutApprovalRoles: ['front-desk-admin'] } });
+  }
 });
 
 test('a discount changed after the page opened (sent back and approved again): the old page is refused', async ({ page, request }) => {

@@ -156,7 +156,11 @@ async function readyForCollection(jobCardId: string) {
 
 async function issueInvoice(page: Page, x: { url: string; id: string; invoiceId: string; total: number }) {
   await open(page, x.url);
-  await page.getByRole('button', { name: 'Issue invoice' }).click();
+  // These jobs jump to Ready from the sent estimate (written straight in), with no answer from the customer: the
+  // invoice is then prepared, here from the estimate as it is (one tap); an approved job has the plain Issue button.
+  const plain = page.getByRole('button', { name: 'Issue invoice', exact: true });
+  const asIs = page.getByTestId('prepare-invoice-panel').getByRole('button', { name: /^Use the estimate as it is/ });
+  await plain.or(asIs).first().click();
   await waitOutcome(page, /status=invoice-issued/);
   const inv = await db().invoice.findFirstOrThrow({ where: { jobCardId: x.id }, select: { id: true, total: true } });
   x.invoiceId = inv.id;

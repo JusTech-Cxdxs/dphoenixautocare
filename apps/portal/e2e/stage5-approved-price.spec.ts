@@ -275,7 +275,8 @@ test('a free rework approved at ₦0 by the emailed link: once started, neither 
   expect((await db().jobCard.findUniqueOrThrow({ where: { id: job.id }, select: { reworkCharge: true } })).reworkCharge).toBe('FREE');
   // A line moved to the customer: the screen offers no change (nothing is owed), and a forged one is refused.
   await expect(page.locator('#who-pays').getByLabel('Who pays')).toHaveCount(0);
-  expect(await replayToCustomer(page, job, 'Refit engine mount'), 'a line moved to the customer is refused').toContain('The work on this rework has started and the customer approved ₦0.00');
+  // A free rework: the refusal says so, and does not offer "Extra work found" (refused on a free rework).
+  expect(await replayToCustomer(page, job, 'Refit engine mount'), 'a line moved to the customer is refused').toContain('This rework is free and its work has started, so it cannot be charged ₦15,000.00');
   expect((await estimateOf(job.id)).lineItems.every((l) => l.billTo === 'INTERNAL'), 'every line still covered by us').toBe(true);
 });
 

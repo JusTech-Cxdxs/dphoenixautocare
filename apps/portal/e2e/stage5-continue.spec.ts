@@ -279,7 +279,7 @@ test('the MD\u2019s instruction on a phone: no approval, the tag for the MD, the
   await editor.getByLabel('Line 3 description').fill('Brake fluid');
   await editor.getByLabel('Line 3 unit price').fill('3000');
   await editor.getByRole('button', { name: 'Save the lines' }).click();
-  await expect(editor.getByRole('button', { name: 'Saved' })).toBeVisible({ timeout: 30_000 });
+  await expect(editor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('prepare-total')).toHaveText('₦22,500.00');
   await expect(page.getByTestId('original-estimate')).toContainText('₦17,500.00');
   await page.getByTestId('prepare-issue').getByRole('button', { name: 'Issue the invoice' }).click();
@@ -319,7 +319,7 @@ test('the invoice edited down below what was paid (the overpayment shown), and l
   const editor = page.getByTestId('estimate-editor');
   await editor.getByRole('button', { name: 'Remove line 2' }).click();
   await editor.getByRole('button', { name: 'Save the lines' }).click();
-  await expect(editor.getByRole('button', { name: 'Saved' })).toBeVisible({ timeout: 30_000 });
+  await expect(editor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('prepare-total')).toHaveText('₦12,000.00');
   await expect(page.getByTestId('prepare-overpaid')).toContainText('₦5,500.00');
   // Someone saves again from another screen before the issue: the old page is refused, nothing issued.

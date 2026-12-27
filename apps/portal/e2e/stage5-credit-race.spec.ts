@@ -103,9 +103,12 @@ test('two ₦60,000 releases at once against a ₦100,000 limit, no invoices yet
   const left = jobs.find((j) => j !== released[0]!.jobCardId)!;
   expect((await db().jobCard.findUniqueOrThrow({ where: { id: left }, select: { status: true } })).status, 'the other vehicle stays').toBe('READY_FOR_COLLECTION');
   expect((await db().jobCard.findUniqueOrThrow({ where: { id: released[0]!.jobCardId }, select: { status: true } })).status).toBe('CHECKED_OUT');
-  // What the company owes stays within its limit.
-  const owed = await db().invoice.findMany({ where: { customerId }, select: { total: true } });
-  expect(owed.reduce((s, i) => s + Number(i.total), 0)).toBeLessThanOrEqual(100000);
+  // Each finished job has its invoice (the invoice comes first, as at completion: a debt for work done), but only one
+  // vehicle left on credit; the other stays until the company pays or the MD lets it go over the limit.
+  const owed = await db().invoice.findMany({ where: { customerId }, select: { jobCardId: true, total: true } });
+  expect(owed.map((i) => i.jobCardId).sort()).toEqual([...jobs].sort());
+  expect(owed.reduce((s, i) => s + Number(i.total), 0)).toBe(120000);
+  expect(await db().jobCardRelease.count({ where: { jobCardId: left } }), 'the second vehicle never left').toBe(0);
 });
 
 test('both invoices already issued at completion (₦120,000 owed against ₦100,000): both releases are refused', async ({ page }) => {

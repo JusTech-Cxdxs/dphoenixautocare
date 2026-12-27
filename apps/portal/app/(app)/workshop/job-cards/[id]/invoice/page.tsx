@@ -60,7 +60,7 @@ export default async function PrepareInvoicePage({ params, searchParams }: { par
           <section className={`${card} mb-5`}>
             <h2 className="text-base font-semibold text-[var(--ejo-text)]">The invoice lines</h2>
             <EstimateEditor
-              key={`${lines.length}-${estimate?.status ?? 'none'}`}
+              key={estimate?.status ?? 'DRAFT'}
               jobCardId={id}
               lines={lines.filter((li) => isEntryType(li.type)).map((li) => ({
                 id: li.id, type: li.type as EntryType, description: li.description, quantity: lineQuantity(li),

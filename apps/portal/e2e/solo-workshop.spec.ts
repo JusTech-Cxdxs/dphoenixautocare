@@ -18,7 +18,7 @@ import { INVENTORY_ENABLED } from './edition';
 test.describe.configure({ mode: 'serial' });
 test.skip(INVENTORY_ENABLED, 'The one-screen estimate entry is used when the Store is switched off.');
 
-const S = { plate: '', url: '', id: '', techId: '' };
+const S = { plate: '', url: '', id: '', techId: '', depositWas: true };
 /** A technician with a staff record only (no login): Not verified, chosen from the staff list. */
 const TECH_NAME = 'Bayo Bench';
 const people = [SOLO_DESK.email, SOLO_OWNER.email];
@@ -38,9 +38,13 @@ test.beforeAll(async () => {
   const techRole = await db().role.findUniqueOrThrow({ where: { organisationId_slug: { organisationId: org.id, slug: 'technician' } }, select: { id: true } });
   await db().userRole.upsert({ where: { userId_roleId: { userId: S.techId, roleId: techRole.id } }, create: { userId: S.techId, roleId: techRole.id }, update: {} });
   await setRules({ estimateNeedsMdApproval: false, frontDeskSeesMoney: true });
+  // The deposit before work stays off at this workshop (the owner's decision): the customer's word starts the work.
+  S.depositWas = (await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { depositRequired: true } })).depositRequired;
+  await db().organisation.update({ where: { slug: ORGANISATION_SLUG }, data: { depositRequired: false } });
 });
 test.afterAll(async () => {
   await setRules({ estimateNeedsMdApproval: false, frontDeskSeesMoney: true });
+  await db().organisation.update({ where: { slug: ORGANISATION_SLUG }, data: { depositRequired: S.depositWas } });
   await db().user.updateMany({ where: { email: { in: people } }, data: { isActive: false } });
 });
 
@@ -216,7 +220,7 @@ test('the wait for the customer\'s answer: the status form no longer skips it; "
   await panel.getByLabel(/Customer agreed by phone or in person/).check();
   await panel.getByLabel('Note (optional)').fill('Customer said yes on the phone; deposit to follow');
   await panel.getByRole('button', { name: 'Continue the job' }).click();
-  await waitOutcome(page, /status=continued_agreed/);
+  await waitOutcome(page, /status=continued_agreed_started/);
   await expectStatus(page, 'In Progress');
   expectNoUrlError(page);
   const row = await db().auditLog.findFirst({ where: { entityId: S.id, action: 'job_card.continued_without_customer' }, select: { metadata: true } });
