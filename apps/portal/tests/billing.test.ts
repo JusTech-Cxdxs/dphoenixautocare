@@ -199,7 +199,8 @@ test('completing a Job Card issues its invoice in the same step, once', () => {
   const claim = status.indexOf('claimed(await prisma.jobCard.updateMany');
   const issue = status.indexOf('await ensureInvoice(id, user.id)');
   assert.ok(claim > 0 && issue > claim, 'issued after the move to COMPLETED is claimed');
-  assert.match(status, /if \(status === JobCardStatus\.COMPLETED && priorStatus !== JobCardStatus\.COMPLETED\) \{\s*try \{/);
+  // Stage 5: only where the invoice issues itself (lib/invoice-gate-core); otherwise "Prepare the invoice".
+  assert.match(status, /const issuesItself = status === JobCardStatus\.COMPLETED && priorStatus !== JobCardStatus\.COMPLETED \? [^\n]+\n\s*if \(issuesItself\) \{\s*try \{/);
   assert.match(status, /if \(issued\?\.created\) await sendInvoiceEmail\(issued\.invoice\.id\)/, 'the email goes once, with the new invoice');
   const inv = read('lib/invoices.ts');
   const ensure = inv.slice(inv.indexOf('export async function ensureInvoice'), inv.indexOf('/** Everything a printed'));

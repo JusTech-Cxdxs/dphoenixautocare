@@ -289,7 +289,8 @@ test('the invoice is issued once, at completion, from the approved lines, and lo
   assert.match(ensure, /lines: invoiceLinesFrom\(jc\.estimate\.lineItems\)/, 'the lines are frozen on the invoice');
   assert.match(readRepo('packages/database/prisma/schema.prisma'), /model Invoice \{[\s\S]*?jobCardId\s+String\s+@unique/);
   // Issued when the work is marked complete.
-  assert.match(read('lib/actions/workshop.ts'), /if \(status === JobCardStatus\.COMPLETED && priorStatus !== JobCardStatus\.COMPLETED\) \{\s*try \{\s*const issued = await ensureInvoice\(id, user\.id\);/);
+  // Stage 5: once, at completion, where it issues itself (the customer approved, or a free rework).
+  assert.match(read('lib/actions/workshop.ts'), /if \(issuesItself\) \{\s*try \{\s*const issued = await ensureInvoice\(id, user\.id\);/);
   // Locked: nothing rewrites an issued invoice (only a missing due date is filled in).
   const writes: string[] = [];
   for (const d of ['lib', 'app']) {

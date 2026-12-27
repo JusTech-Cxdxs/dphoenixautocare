@@ -6,7 +6,7 @@ import { vehicleWithPlate, customerIdsByPhone, vehicleIdsByPlate } from '@/lib/m
 import { perRequest } from '@/lib/request-memo';
 import { looksLikePhone, plateKey } from '@ejo/utils/match-keys';
 import { addressee } from '@/lib/addressee';
-import { customerName, visibleText } from '@ejo/utils/customer-name';
+import { customerName, typedText, visibleText } from '@ejo/utils/customer-name';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import type { CustomerNameFields } from '@ejo/utils/customer-name';
 import { completionBlockedByRevision } from '@/lib/workshop/revisions';
@@ -48,7 +48,8 @@ import { unstable_cache } from 'next/cache';
 import { notifyGateOfRelease } from '@/lib/security-notify';
 import { readQcAnswers } from '@/lib/workshop/qc-checklist';
 import { isCustomerLine, coveredLabel, vatSettingFor, BILLING_SETTINGS_SELECT, jobCardTotals, billingOf, paidInFull, balanceDue, depositDueOn, depositFractionFor, paymentApproves, discountNeedsManager, discountPercent, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT, type BillingTotals } from '@/lib/estimate-billing';
-import { creditedOnJobCard, ensureInvoice, sendInvoiceEmail, setInvoiceDueDate, setInvoiceDueNow } from '@/lib/invoices';
+import { creditedOnJobCard, ensureInvoice, gateJobOf, invoiceBeforeLeaving, sendInvoiceEmail, setInvoiceDueDate, setInvoiceDueNow } from '@/lib/invoices';
+import { invoiceIssuesItself } from '@/lib/invoice-gate-core';
 import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT, receiptMoney } from '@/lib/receipt-money';
 import { findReworkOriginal, mdPeopleOf, type ReworkOriginal } from '@/lib/workshop/rework';
 import { creditStanding } from '@/lib/credit';
@@ -117,6 +118,9 @@ import { customerLinks } from '@/lib/customer-links-core';
 import { isVerifiedStaff } from '@/lib/staff-status';
 import { technicianPickerWhere } from '@/lib/staff-roles';
 import { answerLine, REASON_MAX, type AssignmentAnswer } from '@/lib/workshop/on-behalf';
+
+/** Stage 5: in the words of the rule: paid in full, or released by the MD once the set share is paid. */
+const PAY_BEFORE_LEAVING = 'The balance must be paid before the vehicle leaves: record the payment under Payments first. The MD can release it with part paid once the share set for release is paid (Release), and the job closes with the release.';
 
 class WorkshopActionError extends Error {}
 
@@ -1422,6 +1426,9 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
     status === JobCardStatus.CHECKED_OUT
     && jobCard.status !== JobCardStatus.CANCELLED
   ) {
+    // Stage 5: never out without its invoice (lib/invoice-gate-core); issued here only where it issues itself.
+    const noInvoice = await invoiceBeforeLeaving(id, user.id);
+    if (noInvoice) throw new WorkshopActionError(noInvoice);
     // Stage 4: approved credit notes lower what is owed.
     const totalEstimate = Math.max(0, Math.round((jobCardTotals(jobCard.estimate, billingOf(jobCard)).total - (await creditedOnJobCard(id))) * 100) / 100);
     const totalPaid = paidNet(jobCard.payments, jobCard.refunds);
@@ -1429,7 +1436,7 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
       await leaveOnCredit(id, balanceDue(totalEstimate, totalPaid), user.id, {
         // Always checked (Stage 5): over the limit only after the MD's own tick at release (CREDIT_OVER_LIMIT), never because a Manager closed it.
         checkLimit: true,
-        refusal: 'The balance must be paid in full before the vehicle is released. Record the payment under Payments first.',
+        refusal: PAY_BEFORE_LEAVING,
       });
     }
   }
@@ -1525,7 +1532,10 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
   // (once: a second completion, e.g. after rework, finds the one already
   // issued). A failure never undoes the completion; "Issue invoice" on the
   // Job Card page catches up.
-  if (status === JobCardStatus.COMPLETED && priorStatus !== JobCardStatus.COMPLETED) {
+  // Stage 5: only where the price is settled (the customer approved, or a free rework). Work that went ahead
+  // without the customer's approval is invoiced from "Prepare the invoice", after the real work and price.
+  const issuesItself = status === JobCardStatus.COMPLETED && priorStatus !== JobCardStatus.COMPLETED ? await gateJobOf(id).then((g) => Boolean(g && invoiceIssuesItself(g))) : false;
+  if (issuesItself) {
     try {
       const issued = await ensureInvoice(id, user.id);
       if (issued?.created) await sendInvoiceEmail(issued.invoice.id);
@@ -1775,7 +1785,7 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
     entityId: id,
     metadata: isReworkTransition
       ? { from: priorStatus, to: status, reason: reworkReason?.trim() }
-      : skippedStep ? { from: priorStatus, to: status, reason: visibleText(skipReason, 300) } : { from: priorStatus, to: status },
+      : skippedStep ? { from: priorStatus, to: status, reason: typedText(skipReason, 300) } : { from: priorStatus, to: status },
   });
 
   return result;
@@ -4227,6 +4237,9 @@ async function leaveOnCreditNow(jobCardId: string, balance: number, userId: stri
     const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     throw new WorkshopActionError(`This would take ${standing.companyName ?? 'the organisation'} to ${naira(standing.owedIncludingThis)} unpaid, over its credit limit of ${naira(standing.limit ?? 0)}. Record a payment first; only the MD can let it go over the limit, at the release.`);
   }
+  // Stage 5: the gate issues it only where it issues itself; otherwise "Issue the invoice first".
+  const noInvoice = await invoiceBeforeLeaving(jobCardId, userId);
+  if (noInvoice) throw new WorkshopActionError(noInvoice);
   const issued = await ensureInvoice(jobCardId, userId);
   if (!issued) throw new WorkshopActionError('The invoice could not be issued for this Job Card, so it cannot leave on credit — check that its estimate is approved and the work is finished.');
   if (standing.onCredit) await setInvoiceDueDate(issued.invoice.id, standing.paymentTermsDays ?? 0);
@@ -4605,6 +4618,9 @@ async function requestJobCardCloseNow(jobCardId: string, opts?: { alone?: boolea
   }
   // The person releasing the vehicle closes it as part of the release, whoever opened or supervised the job.
   const user = opts?.byRelease && (await allows('workshop.vehicle.release', { branchId: jobCard.branchId })) ? await requireUser() : await requireJobCardCreatorOrSupervisor(jobCard);
+  // Stage 5: never closed without its invoice (lib/invoice-gate-core).
+  const noInvoice = await invoiceBeforeLeaving(jobCardId, user.id);
+  if (noInvoice) throw new WorkshopActionError(noInvoice);
   // Same full-payment rule as checkout, checked now so a request that could
   // never be approved isn't sent to a Manager. An organisation on credit:
   // its invoice is issued now, and the Manager deciding sees whether it fits
@@ -4615,7 +4631,7 @@ async function requestJobCardCloseNow(jobCardId: string, opts?: { alone?: boolea
   if (!paidInFull(totalPaid, totalEstimate)) {
     await leaveOnCredit(jobCardId, balanceDue(totalEstimate, totalPaid), user.id, {
       checkLimit: false,
-      refusal: 'The balance must be paid in full before the vehicle is released. Record the payment under Payments first.',
+      refusal: PAY_BEFORE_LEAVING,
     });
   }
 
@@ -4735,6 +4751,9 @@ async function approveCloseRequestNow(requestId: string, decisionNotes?: string,
   if (overCreditLimit && !(await allows('finance.credit_terms.set'))) {
     throw new WorkshopActionError('Only the MD can let a job go over the credit limit.');
   }
+  // Stage 5: never closed without its invoice (lib/invoice-gate-core), checked again at the decision.
+  const noInvoice = await invoiceBeforeLeaving(request.jobCardId, user.id);
+  if (noInvoice) throw new WorkshopActionError(noInvoice);
   const money = await prisma.jobCard.findUnique({ where: { id: request.jobCardId }, select: { estimate: { select: ESTIMATE_TOTALS_SELECT }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } });
   // Stage 4: approved credit notes lower what is owed.
   const owedTotal = money ? Math.max(0, Math.round((jobCardTotals(money.estimate, billingOf(money)).total - (await creditedOnJobCard(request.jobCardId))) * 100) / 100) : 0;

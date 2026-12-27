@@ -22,6 +22,8 @@ import { invoiceMoney } from '@/lib/receipt-money';
 import { currentTermsVersion, termsForVersion } from '@/lib/document-terms';
 import { priceVerdict } from '@/lib/approved-price-core';
 import { toKobo } from '@ejo/utils/billing';
+import { INVOICE_FIRST, invoiceIssuesItself, invoiceMissing, type GateJob } from '@/lib/invoice-gate-core';
+import { isPlainMessage } from '@/lib/errors';
 
 /**
  * Invoices (server only, not a server action: the guarded actions are in
@@ -32,6 +34,36 @@ import { toKobo } from '@ejo/utils/billing';
 
 /** A Job Card whose work is finished can carry an invoice. */
 export const INVOICEABLE_STATUSES = ['COMPLETED', 'READY_FOR_COLLECTION', 'CHECKED_OUT', 'CLOSED'] as const;
+
+const GATE_SELECT = { status: true, reworkOfId: true, reworkCharge: true, invoice: { select: { id: true } }, estimate: { select: { customerApprovedAt: true, customerApprovedVia: true } } } as const;
+
+/** The job as the invoice gate reads it (lib/invoice-gate-core). */
+export async function gateJobOf(jobCardId: string, db: Pick<Prisma.TransactionClient, 'jobCard'> = prisma): Promise<GateJob | null> {
+  const j = await db.jobCard.findUnique({ where: { id: jobCardId }, select: GATE_SELECT });
+  return j ? { status: String(j.status), reworkOfId: j.reworkOfId, reworkCharge: j.reworkCharge ? String(j.reworkCharge) : null, invoiced: Boolean(j.invoice), estimate: j.estimate } : null;
+}
+
+/**
+ * Stage 5: before a release, close or check-out. Issues the invoice where it issues itself (lib/invoice-gate-core)
+ * and says what stops the vehicle leaving otherwise (null: nothing). Never lets a charged job leave with no invoice.
+ */
+export async function invoiceBeforeLeaving(jobCardId: string, issuedById: string): Promise<string | null> {
+  const j = await gateJobOf(jobCardId);
+  if (!j) return null;
+  const missing = invoiceMissing(j);
+  if (!missing || missing !== INVOICE_FIRST || !invoiceIssuesItself(j)) return missing;
+  try {
+    const issued = await ensureInvoice(jobCardId, issuedById);
+    if (issued?.created) await sendInvoiceEmail(issued.invoice.id);
+    return issued ? null : INVOICE_FIRST;
+  } catch (err) {
+    const m = err instanceof Error ? err.message : '';
+    // A price refusal is said in plain words (lib/approved-price-core); anything else is logged, and the vehicle waits.
+    if (m && isPlainMessage(m)) return m;
+    logFailure('The invoice could not be issued before the vehicle left', jobCardId, err);
+    return INVOICE_FIRST;
+  }
+}
 
 
 /** INV-2026-000001 */

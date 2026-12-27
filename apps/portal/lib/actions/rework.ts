@@ -12,7 +12,8 @@ import { allows, authorize, refuseDuringAssist, seeJobCard } from '@/lib/authz/s
 import { writeAuditLog } from '@/lib/workshop-core';
 import { friendlyError } from '@/lib/errors';
 import { logFailure } from '@/lib/log';
-import { ensureInvoice, reworkFreeNote, sendInvoiceEmail, INVOICEABLE_STATUSES } from '@/lib/invoices';
+import { ensureInvoice, gateJobOf, reworkFreeNote, sendInvoiceEmail, INVOICEABLE_STATUSES } from '@/lib/invoices';
+import { invoiceIssuesItself } from '@/lib/invoice-gate-core';
 import { owedOnJob } from '@/lib/workshop/rework';
 import { FREE_REWORK_VIA, REWORK_CHARGE_LABEL } from '@/lib/money-rules';
 import { PriceAboveApproved, withinApprovedPrice } from '@/lib/approved-price';
@@ -153,7 +154,9 @@ export async function decideRework(jobCardId: string, charge: 'FREE' | 'CHARGED'
   // Charged before the work started, above what the customer had approved: their approval was set aside, and they are asked again.
   if (setAside) await writeAuditLog({ userId: user.id, action: 'estimate.customer_approval_set_aside', entityType: 'JobCard', entityId: j.id, metadata: { jobNumber: j.jobNumber, reason: APPROVAL_SET_ASIDE } });
   // The work already finished: its invoice was waiting for this decision.
-  if ((INVOICEABLE_STATUSES as readonly string[]).includes(String(j.status))) {
+  // Stage 5: issued here only where it issues itself (lib/invoice-gate-core): free, or charged with the customer's approval.
+  const gate = await gateJobOf(j.id);
+  if ((INVOICEABLE_STATUSES as readonly string[]).includes(String(j.status)) && gate && invoiceIssuesItself(gate)) {
     try {
       const issued = await ensureInvoice(j.id, user.id);
       if (issued?.created) await sendInvoiceEmail(issued.invoice.id);

@@ -5,14 +5,15 @@ import { addressee } from '@/lib/addressee';
 import { randomBytes } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import type { CustomerNameFields } from '@ejo/utils/customer-name';
-import { visibleText } from '@ejo/utils/customer-name';
+import { typedText } from '@ejo/utils/customer-name';
 import { prisma, JobCardStatus } from '@ejo/database';
 import { allows, refuse, refuseDuringAssist, seeJobCard, NOT_AVAILABLE } from '@/lib/authz/server';
 import { workshopContactFor, writeAuditLog } from '@/lib/workshop-core';
 import { closeJobAlone, requireUser, updateJobCardStatus } from './workshop';
 import { creditStanding } from '@/lib/credit';
 import { withJobCreditLock } from '@/lib/credit-lock';
-import { creditedOnJobCard } from '@/lib/invoices';
+import { creditedOnJobCard, gateJobOf, invoiceBeforeLeaving } from '@/lib/invoices';
+import { INVOICE_FIRST, invoiceIssuesItself, invoiceMissing } from '@/lib/invoice-gate-core';
 import { releasePayment, releasePaymentText, type ReleasePaymentKind } from '@/lib/money-rules';
 import { BILLING_SETTINGS_SELECT, ESTIMATE_TOTALS_SELECT, billingOf, jobCardTotals } from '@/lib/estimate-billing';
 import { computeServiceCycle } from '@/lib/vehicle-service-cycle';
@@ -63,6 +64,7 @@ export type ReleaseView = {
   /** Only the payment rule stands in the way: the MD may release anyway, with a reason. */
   mayOverridePayment: boolean;
   blockers: string[];
+  invoiceFirst: boolean;
   mayRelease: boolean;
   suggestedNextService: { date: Date | null; km: number | null };
   released: null | { by: string; at: Date; collectedByName: string; paymentRule: string | null; paidAtRelease: number | null; owedAtRelease: number | null; overrideReason: string | null; customerSignature: string | null; customerSignedName: string | null; customerSignedAt: Date | null; nextServiceDate: Date | null; nextServiceKm: number | null; feedbackRating: number | null; feedbackComment: string | null };
@@ -125,7 +127,11 @@ export async function getReleaseView(jobCardId: string): Promise<ReleaseView | n
   const moneyText = overLimit
     ? `${naira(rule.balance)} still to pay: with it, ${credit!.companyName ?? 'the company'} would owe ${naira(credit!.owedIncludingThis)} on its unpaid invoices, over its credit limit of ${naira(credit!.limit ?? 0)}`
     : releasePaymentText(rule, naira, credit?.companyName);
-  const blockers = releaseBlockers({ status: j.status, qcPassed, qcNotOk: notOk, paymentRuleMet: ruleMet, paymentDetail: ruleMet ? null : `Payment: ${moneyText.replace(/\.+$/, '')}. ${overLimit ? 'Record a payment first, or tick “Let it go over the credit limit”.' : 'Record the payment first.'}`, alreadyReleased: Boolean(j.release) });
+  // Stage 5: never out without its invoice. One that issues itself is issued at the release; a job that went ahead
+  // without the customer's approval waits for "Prepare the invoice" (lib/invoice-gate-core).
+  const gate = await gateJobOf(j.id);
+  const invoiceFirst = gate && !invoiceIssuesItself(gate) ? invoiceMissing(gate) : null;
+  const blockers = (invoiceFirst ? [invoiceFirst] : []).concat(releaseBlockers({ status: j.status, qcPassed, qcNotOk: notOk, paymentRuleMet: ruleMet, paymentDetail: ruleMet ? null : `Payment: ${moneyText.replace(/\.+$/, '')}. ${overLimit ? 'Record a payment first, or tick “Let it go over the credit limit”.' : 'Record the payment first.'}`, alreadyReleased: Boolean(j.release) }));
   const mileageOut = q?.mileageOut ?? null;
   const cycle = computeServiceCycle(mileageOut ?? j.mileageAtCheckIn, new Date(), j);
   const rel = j.release;
@@ -147,6 +153,8 @@ export async function getReleaseView(jobCardId: string): Promise<ReleaseView | n
     newDamage: { found: q?.newDamage ?? null, note: q?.newDamageNote ?? null },
     money: { total, credited, paid, balance: rule.balance, onCredit: Boolean(credit?.onCredit), withinLimit: credit?.withinLimit ?? true, companyName: credit?.companyName ?? null, ruleMet, text: moneyText, kind: rule.kind, percentPaid: rule.percentPaid, minPercent: rule.minPercent, needed: rule.needed },
     blockers,
+    /** "Prepare the invoice" is what stands between this vehicle and its release. */
+    invoiceFirst: invoiceFirst === INVOICE_FIRST,
     mayRelease: blockers.length === 0 && (await allows('workshop.vehicle.release', rec)),
     mayOverridePayment: !ruleMet && blockers.length === 1 && blockers[0]!.startsWith('Payment') && (await allows('workshop.vehicle.release', rec)),
     suggestedNextService: { date: cycle.nextServiceDueDate ?? null, km: cycle.nextServiceDueOdometer ?? null },
@@ -197,12 +205,15 @@ export async function releaseVehicle(jobCardId: string, input: ReleaseInput): Pr
 async function releaseVehicleNow(job: Awaited<ReturnType<typeof releasing>>['job'], user: Awaited<ReturnType<typeof releasing>>['user'], input: ReleaseInput): Promise<void> {
   const who = (input.collectedByName ?? '').trim().replace(/\s+/g, ' ').slice(0, 120);
   if (who.length < 2) throw new ReleaseError('Write the name of the person collecting the vehicle.');
+  // Stage 5: the invoice first (issued now where it issues itself), so a charged job never leaves without one.
+  const noInvoice = await invoiceBeforeLeaving(job.id, user.id);
+  if (noInvoice) throw new ReleaseError(noInvoice);
   const view = await getReleaseView(job.id);
   if (!view) throw new ReleaseError(NOT_AVAILABLE);
   // The payment rule: "over the credit limit" is the MD's tick for an organisation on credit; anything
   // else short of the rule needs the MD's reason. The close and the checkout check the money again.
   // A reason that only looks written (zero-width, filler or blank-pattern characters) is no reason: at least one letter or digit.
-  const overrideReason = visibleText(input.paymentOverrideReason, 300);
+  const overrideReason = typedText(input.paymentOverrideReason, 300);
   // Over the credit limit: only for an organisation on credit that is over it, and only the MD's own decision.
   const overLimitTick = Boolean(input.overCreditLimit && view.money.onCredit && !view.money.withinLimit && !view.money.ruleMet);
   if (overLimitTick && !(await allows('finance.credit_terms.set'))) throw new ReleaseError('Only the MD can let a release go over the credit limit.');

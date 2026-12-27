@@ -72,7 +72,9 @@ test('release refusals in workshop words, and the invitation names the company',
   const ws = read('lib/actions/workshop.ts');
   assert.ok(!ws.includes('before a close can be requested'));
   assert.ok(!ws.includes('before this Job Card can be checked out'));
-  assert.ok(ws.includes('The balance must be paid in full before the vehicle is released.'));
+  // Stage 5: the words match the rule: in full, or the MD's release from the set share.
+  assert.ok(ws.includes("const PAY_BEFORE_LEAVING = 'The balance must be paid before the vehicle leaves: record the payment under Payments first. The MD can release it with part paid once the share set for release is paid (Release)"));
+  assert.ok(!ws.includes('must be paid in full before the vehicle is released'));
   const mail = read('lib/email-templates/staff-access.ts');
   assert.ok(mail.includes('`Welcome to ${o.companyName}: your staff account`'));
   assert.ok(!/Welcome to EJO 100/.test(mail));
