@@ -401,7 +401,8 @@ test('an old free rework the customer approved before the price was kept: read a
   await as(page, SOLO_OWNER);
   await open(page, job.url);
   await expect(page.getByTestId('rework-charged')).toHaveCount(0);
-  await expect(page.getByTestId('rework-charge-refused')).toContainText('The work on this rework has started and the customer approved ₦0.00');
+  // No price is on record for that old approval: the refusal says so rather than naming a figure the customer never saw.
+  await expect(page.getByTestId('rework-charge-refused')).toContainText('The work on this rework has started and no price the customer agreed to is on record, so it cannot be charged now');
   expect(await replayCharged(), 'Charged, replayed: refused').toContain('The work on this rework has started');
   expect((await db().jobCard.findUniqueOrThrow({ where: { id: job.id }, select: { reworkCharge: true } })).reworkCharge).toBe('FREE');
   expect(await replayToCustomer(page, job, 'Refit engine mount'), 'a line moved to the customer: refused').toContain('The work on this rework has started');

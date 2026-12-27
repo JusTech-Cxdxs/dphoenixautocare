@@ -365,8 +365,12 @@ test('other roles are switched off until switched on; a role people hold cannot 
     // Not offered when adding a person.
     await page.goto('/users/new');
     const firstRole = page.getByRole('textbox', { name: 'First role' });
-    await firstRole.fill('Front Desk');
-    await expect(suggestion(page, 'Front Desk (Admin)')).toBeVisible();
+    // Typing while the page is still starting up shows no suggestions: type again until the list answers.
+    await expect(async () => {
+      await firstRole.fill('');
+      await firstRole.fill('Front Desk');
+      await expect(suggestion(page, 'Front Desk (Admin)')).toBeVisible({ timeout: 3_000 });
+    }).toPass({ timeout: 30_000 });
     await firstRole.fill('Calendar');
     await expect(suggestion(page, 'Calendar User')).toHaveCount(0);
     await open(page, '/roles');

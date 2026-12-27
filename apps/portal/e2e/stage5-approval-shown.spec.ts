@@ -393,6 +393,10 @@ test('the normal approval on a phone: the page fits, Approve agrees to the total
 
 test('a discount and VAT inside the approved price: the customer agrees to the total after both, and the invoice is that total', async ({ page, request }) => {
   test.skip(!(await websiteUp(request)), 'the client portal (apps/website) is not running');
+  test.setTimeout(180_000);
+  // The answers by link before this one are many from one address: the link page allows ten a minute from one
+  // address ("Please wait a moment, then try again."), so this one waits out that minute first.
+  await new Promise((r) => setTimeout(r, 61_000));
   const job = await jobAwaitingAnswer('DV', { customerEmail: CUSTOMER.email, lines: [{ description: 'Full service', amount: 20_000 }] });
   // ₦20,000 less a ₦2,000 discount, plus 7.5% VAT on the rest: ₦19,350 (as approved by the MD).
   await db().estimate.update({ where: { jobCardId: job.id }, data: { discountAmount: 2_000, discountReason: 'Loyal customer', discountApprovedAt: new Date(), discountApprovedById: S.ownerId, vatRate: 7.5 } });
