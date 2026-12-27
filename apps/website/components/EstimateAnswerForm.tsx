@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { answerByLink, answerInPortal, answerRevisionInPortal, type AnswerState } from '@/lib/estimate-approval';
 import { naira } from '@/lib/customer-portal/format';
@@ -60,7 +60,9 @@ export function EstimateAnswerForm({ token, jobCardId, revisionId, declined, ans
   // The estimate changed since the page opened: nothing was recorded; the page is read again with the new price
   // (and the new figures for this form), and the message stays above the buttons.
   const reload = Boolean(state && !state.ok && state.reload);
-  useEffect(() => { if (reload) router.refresh(); }, [reload, state, router]);
+  // Each refusal draws the figures afresh (a new key), so the form always carries what the page now shows.
+  const [round, setRound] = useState(0);
+  useEffect(() => { if (reload) { router.refresh(); setRound((n) => n + 1); } }, [reload, state, router]);
   if (state?.ok) {
     return (
       <div className={`space-y-3 ${note === undefined ? className : ''}`}>
@@ -84,8 +86,8 @@ export function EstimateAnswerForm({ token, jobCardId, revisionId, declined, ans
   if (answered && !state) return note ? <>{note}</> : null;
   const shownFields = shown
     ? 'totalKobo' in shown
-      ? <><input type="hidden" name="shownTotalKobo" value={shown.totalKobo} /><input type="hidden" name="shownTermsVersion" value={shown.termsVersion} /></>
-      : <><input type="hidden" name="shownChangeKobo" value={shown.changeKobo} /><input type="hidden" name="shownNewTotalKobo" value={shown.newTotalKobo} /></>
+      ? <Fragment key={round}><input type="hidden" name="shownTotalKobo" value={shown.totalKobo} /><input type="hidden" name="shownTermsVersion" value={shown.termsVersion} /></Fragment>
+      : <Fragment key={round}><input type="hidden" name="shownChangeKobo" value={shown.changeKobo} /><input type="hidden" name="shownNewTotalKobo" value={shown.newTotalKobo} /></Fragment>
     : null;
   const hidden = token ? <input type="hidden" name="token" value={token} /> : revisionId ? <input type="hidden" name="revisionId" value={revisionId} /> : <input type="hidden" name="jobCardId" value={jobCardId} />;
   return (

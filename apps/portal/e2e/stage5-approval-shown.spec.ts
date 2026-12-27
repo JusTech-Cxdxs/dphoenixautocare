@@ -142,6 +142,8 @@ async function whoPays(page: Page, job: Job, description: string, billTo: 'Custo
   return urlError(page);
 }
 
+/** An amount as the customer sees it (a phone and a wide screen each show their own copy: the one on screen). */
+const amount = (page: Page, text: string) => page.getByText(text).locator('visible=true').first();
 const approveButton = (page: Page) => page.getByTestId('estimate-answer').getByRole('button', { name: 'Approve the estimate', exact: true });
 const approveExtra = (page: Page) => page.getByTestId('estimate-answer').getByRole('button', { name: 'Approve the extra work' });
 
@@ -150,7 +152,7 @@ async function refusedThenShown(page: Page, press: () => Promise<void>, newTotal
   await press();
   await expect(page.getByTestId('estimate-changed')).toHaveText(CHANGED, { timeout: 30_000 });
   await expect(page.getByTestId('estimate-answer-done')).toHaveCount(0);
-  await expect(page.getByText(newTotal).first(), 'the page shows the new price').toBeVisible({ timeout: 30_000 });
+  await expect(amount(page, newTotal), 'the page shows the new price').toBeVisible({ timeout: 30_000 });
 }
 
 const route1Lines: Line[] = [
@@ -163,7 +165,7 @@ test('route 1 by the emailed link: the ₦2,500 page cannot approve ₦17,500; t
   const job = await jobAwaitingAnswer('L1', { customerEmail: CUSTOMER.email, lines: route1Lines });
   const link = await approvalLink(job.id);
   await page.goto(`${WEB}/estimate/approve/${link.token}`);
-  await expect(page.getByText('₦2,500.00').first()).toBeVisible();
+  await expect(amount(page, '₦2,500.00')).toBeVisible();
 
   // The Administrator moves the goodwill line to the customer (nothing is approved yet, so it is allowed).
   const staff = await colleague(browser);
@@ -189,7 +191,7 @@ test('route 1 in the client portal: the old page is refused and shows the new to
   const job = await jobAwaitingAnswer('P1', { customerEmail: PORTAL_CUSTOMER.email, lines: route1Lines });
   await customerSignedIn(page, PORTAL_CUSTOMER);
   await page.goto(`${WEB}/customer-portal/dashboard/services/jc/${job.id}`);
-  await expect(page.getByText('₦2,500.00').first()).toBeVisible();
+  await expect(amount(page, '₦2,500.00')).toBeVisible();
   const staff = await colleague(browser);
   expect(await whoPays(staff, job, 'Brake pads', 'Customer')).toBeNull();
   await staff.context().close();
@@ -276,7 +278,8 @@ test('a colleague records the approval by phone from an old page: refused, nothi
   expect((await estimateOf(job.id)).customerApprovedAt, 'nothing stored').toBeNull();
   // The page as it is now: read out ₦17,500, then record it.
   await open(page, job.url);
-  await expect(page.getByText('₦17,500.00').first()).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Full payment (₦17,500.00)' }), 'the page shows the new total').toBeAttached();
+  await expect(form.locator('input[name="shownTotalKobo"]'), 'and its approval form carries it').toHaveValue('1750000');
   await page.getByText('Customer approved by phone or WhatsApp').click();
   await form.getByLabel('Who approved? (name)').fill('Customer on the phone');
   await form.getByRole('button', { name: 'Record the approval' }).click();
@@ -289,7 +292,7 @@ test('a discount changed after the page opened (sent back and approved again): t
   const job = await jobAwaitingAnswer('DS', { customerEmail: PORTAL_CUSTOMER.email, lines: [{ description: 'Full service', amount: 20_000 }] });
   await customerSignedIn(page, PORTAL_CUSTOMER);
   await page.goto(`${WEB}/customer-portal/dashboard/services/jc/${job.id}`);
-  await expect(page.getByText('₦20,000.00').first()).toBeVisible();
+  await expect(amount(page, '₦20,000.00')).toBeVisible();
   // The estimate went back, the discount came off ₦1,000 less, and the MD approved it again (written straight in).
   await db().estimate.update({ where: { jobCardId: job.id }, data: { discountAmount: 1_000, discountReason: 'Loyal customer' } });
   await refusedThenShown(page, () => approveButton(page).click(), '₦19,000.00');
@@ -304,7 +307,7 @@ test('a rework made free after the link page opened: the old page is refused, th
   const job = await jobAwaitingAnswer('RW', { customerEmail: CUSTOMER.email, rework: 'CHARGED', lines: [{ description: 'Refit engine mount', amount: 17_500 }] });
   const link = await approvalLink(job.id);
   await page.goto(`${WEB}/estimate/approve/${link.token}`);
-  await expect(page.getByText('₦17,500.00').first()).toBeVisible();
+  await expect(amount(page, '₦17,500.00')).toBeVisible();
   // The MD decides it is our workmanship: free.
   const md = await colleague(browser);
   await open(md, job.url);
@@ -341,7 +344,7 @@ test('the normal approval on a phone: the page fits, Approve agrees to the total
   const link = await approvalLink(job.id);
   await page.goto(`${WEB}/estimate/approve/${link.token}`);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 'fits a phone').toBeLessThanOrEqual(1);
-  await expect(page.getByText('₦64,000.00').first()).toBeVisible();
+  await expect(amount(page, '₦64,000.00')).toBeVisible();
   const box = await approveButton(page).boundingBox();
   expect(box!.height, 'a thumb-sized button').toBeGreaterThanOrEqual(44);
   await approveButton(page).click();

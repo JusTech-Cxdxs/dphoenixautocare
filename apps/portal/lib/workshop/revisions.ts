@@ -27,7 +27,7 @@ export const isOpenRevision = (status: string) => (OPEN_REVISION_STATUSES as rea
  * figures the customer is shown are worked out from them. Why, and how to change it anyway.
  */
 export const revisionFreezesWhoPays = (n: number) =>
-  `${revisionName(n)} is open on this job, so who pays for a line cannot change until the customer answers it or it is withdrawn: the change and the new total the customer is shown are worked out from these lines. To change who pays now, withdraw the revision (Estimate versions, then Withdraw), change who pays, then open the extra work again.`;
+  `${revisionName(n)} is open on this job, so who pays for a line cannot change until the customer answers it or it is withdrawn: the customer is shown figures from these lines. To change it now, withdraw the revision (Estimate versions, then Withdraw).`;
 
 /** Staff words for each status. */
 export const REVISION_STATUS_LABEL: Record<RevisionStatus, string> = {
