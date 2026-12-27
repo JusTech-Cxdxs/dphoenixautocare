@@ -22,7 +22,8 @@ import { BILL_TO_LABEL, billingOf, billingSplit, jobCardTotals, type BillTo } fr
 import { depositFractionFor } from '@/lib/estimate-billing';
 import { depositSettingsOfBranch } from '@/lib/customer-approval';
 import { estimateLineOrder } from '@/lib/estimate-sections';
-import { nextStep, paymentPosition } from '../next-step';
+import { jobMoneyFigures, nextStep, paymentPosition } from '../next-step';
+import { creditedOnJobCard } from '@/lib/invoices';
 import { day, money, nothing, ok, r2, refused, STATUS_WORDS, text } from '../tool-helpers';
 import type { StaffTool } from '../types';
 
@@ -97,12 +98,13 @@ export const recordTools: StaffTool[] = [
       const split = billingSplit(lines);
       // What the customer owes after discounts and VAT (the shared calculation).
       const owes = jobCardTotals(jc.estimate, billingOf(jc)).total;
-      const paidIn = r2(jc.payments.reduce((s: number, p: { amount: unknown }) => s + Number(p.amount), 0));
-      const refunded = r2(jc.refunds.reduce((s: number, x: { amount: unknown }) => s + Number(x.amount), 0));
-      const netPaid = r2(paidIn - refunded);
+      // Stage 5: the one balance rule, credit notes included, for the words and the numbers alike.
+      const credited = await creditedOnJobCard(jc.id);
+      const m = jobMoneyFigures({ total: owes, creditNotes: credited > 0 ? [{ amount: credited }] : [], payments: jc.payments, refunds: jc.refunds });
+      const { paidIn, refunded, netPaid } = m;
       // The deposit share for this customer: the one rule (none when switched off, never for an organisation).
       const depositFraction = depositFractionFor(billingOf(jc), jc.customer.customerType);
-      const pos = paymentPosition(owes, netPaid, depositFraction);
+      const pos = paymentPosition(m.owed, netPaid, depositFraction);
       const complaints = jc.complaints.length ? jc.complaints.map((c: { description: string }) => c.description) : jc.complaint ? [jc.complaint] : [];
       const href = `/workshop/job-cards/${jc.id}`;
       return ok({
@@ -132,10 +134,10 @@ export const recordTools: StaffTool[] = [
               notChargedToCustomer: split.covered,
             }
           : null,
-        payments: { paidIn, refunded, netPaid, balance: pos.balance, position: pos.label, minimumDeposit: r2(owes * depositFraction), customerApproved: Boolean(jc.estimate?.customerApprovedAt) },
+        payments: { paidIn, refunded, netPaid, ...(m.credited > 0 ? { creditNotes: m.credited, owedAfterCreditNotes: m.owed } : {}), balance: m.balance, position: pos.label, minimumDeposit: r2(owes * depositFraction), customerApproved: Boolean(jc.estimate?.customerApprovedAt) },
         nextStep: nextStep({
           kind: 'JC', status: jc.status, approvalStatus: jc.approvalStatus, hasTechnician: Boolean(jc.assignedTechnicianId), technicianAccepted: jc.technicianAcceptanceStatus ?? null,
-          estimateStatus: jc.estimate?.status ?? null, customerNotified: Boolean(jc.estimate?.customerNotifiedAt), total: owes, paid: netPaid, depositFraction, customerApproved: Boolean(jc.estimate?.customerApprovedAt),
+          estimateStatus: jc.estimate?.status ?? null, customerNotified: Boolean(jc.estimate?.customerNotifiedAt), total: m.owed, paid: netPaid, depositFraction, customerApproved: Boolean(jc.estimate?.customerApprovedAt),
         }),
         ...(jc.escalatedFromVehicleService ? { escalatedFrom: { number: jc.escalatedFromVehicleService.serviceNumber, href: `/workshop/vehicle-service/${jc.escalatedFromVehicleService.id}` } } : {}),
       }, [{ label: jc.jobNumber, href }]);

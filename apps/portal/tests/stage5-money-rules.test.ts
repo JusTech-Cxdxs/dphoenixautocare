@@ -1102,3 +1102,25 @@ test('release, close and check-out hold the company credit lock (company first, 
   // The MD's change of terms locks the same row, so it waits for a release in progress (and a release waits for it).
   assert.match(body(read('lib/actions/crm.ts'), 'setCustomerCreditTerms'), /SELECT "id" FROM "customer_companies" WHERE "customerId" = \$\{c\.id\} FOR UPDATE/);
 });
+
+test('Enyo tells staff what is owed by the one balance rule: credit notes and refunds count, in the words and the numbers', async () => {
+  const { jobMoneyFigures, nextStep, paymentPosition } = await import('../lib/enyo/next-step');
+  // ₦40,000 invoiced, a ₦15,000 credit note, ₦5,000 paid: ₦20,000 owed (Enyo said ₦35,000 before).
+  const a = jobMoneyFigures({ total: 40_000, creditNotes: [{ amount: 15_000 }], payments: [{ amount: 5_000 }], refunds: [] });
+  assert.deepEqual(a, { total: 40_000, credited: 15_000, owed: 25_000, paidIn: 5_000, refunded: 0, netPaid: 5_000, balance: 20_000 });
+  const ready = { kind: 'JC' as const, status: 'READY_FOR_COLLECTION', approvalStatus: 'APPROVED', hasTechnician: true, technicianAccepted: 'ACCEPTED', estimateStatus: 'MANAGER_APPROVED', customerNotified: true, depositFraction: 0, customerApproved: true };
+  assert.equal(nextStep({ ...ready, total: a.owed, paid: a.netPaid }), 'Ready for collection. ₦20,000 is still to be paid, then the close can be requested.');
+  assert.equal(paymentPosition(a.owed, a.netPaid, 0).balance, 20_000);
+  // Paid in full, then ₦10,000 refunded: ₦10,000 owed again.
+  const b = jobMoneyFigures({ total: 30_000, creditNotes: [], payments: [{ amount: 30_000 }], refunds: [{ amount: 10_000 }] });
+  assert.equal(b.balance, 10_000);
+  assert.equal(nextStep({ ...ready, total: b.owed, paid: b.netPaid }), 'Ready for collection. ₦10,000 is still to be paid, then the close can be requested.');
+  // A credit note larger than the total never makes the customer owe less than nothing.
+  const c = jobMoneyFigures({ total: 20_000, creditNotes: [{ amount: 25_000 }], payments: [], refunds: [] });
+  assert.equal(c.owed, 0);
+  assert.equal(c.balance, 0);
+  const tool = read('lib/enyo/tools/records.ts');
+  assert.match(tool, /const credited = await creditedOnJobCard\(jc\.id\);\s*const m = jobMoneyFigures\(/);
+  assert.match(tool, /total: m\.owed, paid: netPaid/, 'the next step reads the same figure');
+  assert.doesNotMatch(tool, /paymentPosition\(owes, netPaid/);
+});
