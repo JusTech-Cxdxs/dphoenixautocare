@@ -328,8 +328,8 @@ test('a page opened before this check (no figure on its form) is asked to look a
   const link = await approvalLink(job.id);
   await page.goto(`${WEB}/estimate/approve/${link.token}`);
   await expect(approveButton(page)).toBeEnabled();
-  // The form as an old page carried it: no figure.
-  await page.getByTestId('estimate-answer').evaluate((el) => el.querySelectorAll('input[name^="shown"]').forEach((i) => i.remove()));
+  // The form as an old page carried it: no figure. (Renamed, not removed: the page's own code still owns these nodes.)
+  await page.getByTestId('estimate-answer').evaluate((el) => el.querySelectorAll('input[name^="shown"]').forEach((i) => i.setAttribute('name', `old-${i.getAttribute('name')}`)));
   await refusedThenShown(page, () => approveButton(page).click(), '₦8,000.00');
   expect(await linkUsed(link.tokenHash)).toBe(false);
   await approveButton(page).click();
