@@ -1649,7 +1649,7 @@ export default async function JobCardDetailPage({
                         <p className="text-[11px] text-[var(--ejo-text-muted)]">The estimate PDF and a fresh approval link, ready to send from your phone. The new approval link replaces the one we emailed.</p>
                       </div>
                     ) : null}
-                    {mayContinueHere ? null : <details className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2">
+                    {continueOffered ? null : <details className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2">
                       <summary className="cursor-pointer text-xs font-medium text-[var(--ejo-text)]">Customer approved by phone or WhatsApp</summary>
                       <SaveForm action={recordCustomerApprovalByPhoneFormAction} className="mt-2 space-y-2">
                         <FormPendingOverlay />

@@ -133,9 +133,9 @@ test('the tag: the MD only, information only; in lists on open jobs only; gone o
   assert.match(read('website/lib/customer-portal/data.ts'), /jc\.estimate\.customerApprovedVia !== 'FREE_REWORK' && \(jc\.estimate\.customerApprovedAt \|\| jc\.estimate\.customerDeclinedAt\)/);
 });
 
-test('one control: people with the permission see only it; others keep the phone form', () => {
+test('one control: where the new control is offered it is the only one; anywhere else (no permission, an undecided rework) the phone form', () => {
   const page = read('portal/app/(app)/workshop/job-cards/[id]/page.tsx');
-  assert.match(page, /\{mayContinueHere \? null : <details[\s\S]{0,300}Customer approved by phone or WhatsApp/);
+  assert.match(page, /\{continueOffered \? null : <details[\s\S]{0,300}Customer approved by phone or WhatsApp/);
   assert.match(page, /\{continueOffered \? <ContinueWithoutCustomer /);
   assert.match(page, /\.filter\(\(s\) => !skipsTheCustomersAnswer\(jobCard\.status, s, Boolean\(estimate\?\.customerApprovedAt\)\)\)/);
   const form = read('portal/components/ContinueWithoutCustomer.tsx');

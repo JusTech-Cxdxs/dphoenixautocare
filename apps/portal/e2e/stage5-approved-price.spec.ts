@@ -296,7 +296,7 @@ test('a free rework approved at ₦0 in the client portal: once started, Charged
   await open(page, job.url);
   await expect(page.getByTestId('rework-charged')).toHaveCount(0);
   expect(await replayCharged()).toContain('The work on this rework has started');
-  expect(await replayToCustomer(page, job, 'Mount bolts')).toContain('The work on this rework has started and the customer approved ₦0.00');
+  expect(await replayToCustomer(page, job, 'Mount bolts')).toContain('This rework is free and its work has started, so it cannot be charged');
 
   // Where money leaves: even with every line put on the customer behind the screens' back (here straight in the
   // database), the rework's invoice is refused: nothing above the ₦0 the customer agreed to.

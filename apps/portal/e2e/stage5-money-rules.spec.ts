@@ -329,6 +329,11 @@ test('a refund is owed again: paid in full, ₦20,000 refunded; the job card ask
   // Released at 80% paid (the rule met): the balance leaves on an invoice with a due date, so it reaches Owed and the reminders.
   await as(page, SOLO_OWNER);
   await open(page, `${url}/release`);
+  // The job went to Ready with no answer from the customer (written straight in): the invoice comes first, one tap here.
+  await expect(page.getByTestId('release-blocked')).toContainText('Issue the invoice first');
+  await page.getByRole('button', { name: /^Use the estimate as it is/ }).click();
+  await waitOutcome(page, /status=invoice-issued/);
+  await open(page, `${url}/release`);
   const form = page.getByTestId('release-form');
   await form.getByLabel('Name of the person collecting the vehicle').fill('Ada Customer');
   await form.getByRole('button', { name: 'Release the vehicle' }).click();
@@ -644,7 +649,8 @@ test('rework: opened from the finished job, linked both ways, the unpaid origina
   await open(page, R.url);
   await page.getByRole('button', { name: 'Issue invoice' }).click();
   await page.waitForURL(/error=/);
-  expect(urlError(page)).toContain('Nothing is invoiced above what the customer agreed to');
+  // Never "the customer approved" when they did not: the refusal says no agreed price is on record.
+  expect(urlError(page)).toContain('no price the customer agreed to is on record for it, so nothing can be invoiced');
   expect(await db().invoice.count({ where: { jobCardId: R.id } })).toBe(0);
   await db().jobCard.update({ where: { id: R.id }, data: { reworkCharge: 'FREE' } });
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { answerByLink, answerInPortal, answerRevisionInPortal, type AnswerState } from '@/lib/estimate-approval';
 import { naira } from '@/lib/customer-portal/format';
@@ -62,7 +62,23 @@ export function EstimateAnswerForm({ token, jobCardId, revisionId, declined, ans
   const reload = Boolean(state && !state.ok && state.reload);
   // Each refusal draws the figures afresh (a new key), so the form always carries what the page now shows.
   const [round, setRound] = useState(0);
-  useEffect(() => { if (reload) { router.refresh(); setRound((n) => n + 1); } }, [reload, state, router]);
+  // The figures this page shows now. A refresh can be overtaken by another update of the page (the notification
+  // bell's, or the answer's own), and the page then still shows the refused figures: so the page is read again until
+  // it shows figures other than the ones refused (the server refused them, so the fresh page differs), a few times.
+  const shownNow = useRef(JSON.stringify(shown ?? null));
+  shownNow.current = JSON.stringify(shown ?? null);
+  useEffect(() => {
+    if (!reload) return;
+    const refused = shownNow.current;
+    router.refresh();
+    setRound((n) => n + 1);
+    let tries = 0;
+    const again = setInterval(() => {
+      if (shownNow.current !== refused || ++tries > 6) { clearInterval(again); return; }
+      router.refresh();
+    }, 1500);
+    return () => clearInterval(again);
+  }, [reload, state, router]);
   if (state?.ok) {
     return (
       <div className={`space-y-3 ${note === undefined ? className : ''}`}>

@@ -1055,7 +1055,9 @@ test('every approval route compares what was shown under the Job Card lock, befo
   const actions = readRepo('apps/website/lib/estimate-approval.ts');
   assert.match(actions, /const changed = \(message: string\): AnswerState => \(\{ ok: false, message, reload: true \}\);/);
   const form = readRepo('apps/website/components/EstimateAnswerForm.tsx');
-  assert.match(form, /useEffect\(\(\) => \{ if \(reload\) \{ router\.refresh\(\); setRound\(\(n\) => n \+ 1\); \} \}/, 'the page is read again with the new price, and the figures drawn afresh');
+  assert.match(form, /if \(!reload\) return;\s*const refused = shownNow\.current;\s*router\.refresh\(\);\s*setRound\(\(n\) => n \+ 1\);/, 'the page is read again with the new price, and the figures drawn afresh');
+  // A refresh overtaken by another update of the page is tried again until the refused figures are gone (a few times).
+  assert.match(form, /if \(shownNow\.current !== refused \|\| \+\+tries > 6\) \{ clearInterval\(again\); return; \}\s*router\.refresh\(\);/);
   assert.match(form, /<Fragment key=\{round\}><input type="hidden" name="shownTotalKobo"/);
   assert.match(form, /\{hidden\}\{shownFields\}<input type="hidden" name="answer" value="approve" \/>\s*<button/);
   assert.doesNotMatch(form, /\{hidden\}\{shownFields\}<input type="hidden" name="answer" value="decline"/, 'a decline carries no figure');
