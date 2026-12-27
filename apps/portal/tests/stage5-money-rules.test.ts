@@ -1146,3 +1146,16 @@ test('Analytics and the dashboard: a finished job not invoiced yet owes its real
   assert.match(src, /billed: jobCardTotals\(j\.estimate, billingOf\(j\)\)\.total,/);
   assert.match(src, /estimate: \{ select: \{ discountAmount: true, vatRate: true, lineItems: \{ select: \{ type: true, amount: true, billTo: true, discountAmount: true \} \} \} \}, \.\.\.JOB_CARD_BILLING_SELECT,/);
 });
+
+test('the money keys are exact: a close on credit loses its figures, a harmless "limit" stays', async () => {
+  const { withoutMoneyKeys } = await import('../lib/authz/redact');
+  const closed = { from: 'READY_FOR_COLLECTION', to: 'CLOSED', onCredit: { balance: 60_000, owedIncludingThis: 60_000, limit: 100_000 } };
+  assert.deepEqual(withoutMoneyKeys(closed), { from: 'READY_FOR_COLLECTION', to: 'CLOSED' });
+  assert.deepEqual(withoutMoneyKeys({ rows: 500, limit: 50, filters: { limit: 10 } }), { rows: 500, limit: 50, filters: { limit: 10 } });
+  assert.deepEqual(withoutMoneyKeys({ creditLimit: 100_000, paymentTermsDays: 30, company: 'Co' }), { company: 'Co' });
+  // Every place a credit limit is written to the history: inside onCredit, or on a money-only action.
+  const ws = read('lib/actions/workshop.ts');
+  assert.match(ws, /onCredit: \{ balance: credit\.balance, owedIncludingThis: credit\.owedIncludingThis, limit: credit\.limit \}/);
+  assert.match(ws, /action: 'credit\.closed_over_limit'[^\n]*limit: credit\.limit/);
+  assert.match(read('lib/actions/release.ts'), /action: 'job_card\.release_over_credit_limit'/);
+});
