@@ -22,6 +22,8 @@ import { invoiceMoney } from '@/lib/receipt-money';
 import { currentTermsVersion, termsForVersion } from '@/lib/document-terms';
 import { priceVerdict } from '@/lib/approved-price-core';
 import { toKobo } from '@ejo/utils/billing';
+import { INVOICE_FIRST, invoiceIssuesItself, invoiceMissing, type GateJob } from '@/lib/invoice-gate-core';
+import { isPlainMessage } from '@/lib/errors';
 
 /**
  * Invoices (server only, not a server action: the guarded actions are in
@@ -32,6 +34,36 @@ import { toKobo } from '@ejo/utils/billing';
 
 /** A Job Card whose work is finished can carry an invoice. */
 export const INVOICEABLE_STATUSES = ['COMPLETED', 'READY_FOR_COLLECTION', 'CHECKED_OUT', 'CLOSED'] as const;
+
+const GATE_SELECT = { status: true, reworkOfId: true, reworkCharge: true, invoice: { select: { id: true } }, estimate: { select: { customerApprovedAt: true, customerApprovedVia: true } } } as const;
+
+/** The job as the invoice gate reads it (lib/invoice-gate-core). */
+export async function gateJobOf(jobCardId: string, db: Pick<Prisma.TransactionClient, 'jobCard'> = prisma): Promise<GateJob | null> {
+  const j = await db.jobCard.findUnique({ where: { id: jobCardId }, select: GATE_SELECT });
+  return j ? { status: String(j.status), reworkOfId: j.reworkOfId, reworkCharge: j.reworkCharge ? String(j.reworkCharge) : null, invoiced: Boolean(j.invoice), estimate: j.estimate } : null;
+}
+
+/**
+ * Stage 5: before a release, close or check-out. Issues the invoice where it issues itself (lib/invoice-gate-core)
+ * and says what stops the vehicle leaving otherwise (null: nothing). Never lets a charged job leave with no invoice.
+ */
+export async function invoiceBeforeLeaving(jobCardId: string, issuedById: string): Promise<string | null> {
+  const j = await gateJobOf(jobCardId);
+  if (!j) return null;
+  const missing = invoiceMissing(j);
+  if (!missing || missing !== INVOICE_FIRST || !invoiceIssuesItself(j)) return missing;
+  try {
+    const issued = await ensureInvoice(jobCardId, issuedById);
+    if (issued?.created) await sendInvoiceEmail(issued.invoice.id);
+    return issued ? null : INVOICE_FIRST;
+  } catch (err) {
+    const m = err instanceof Error ? err.message : '';
+    // A price refusal is said in plain words (lib/approved-price-core); anything else is logged, and the vehicle waits.
+    if (m && isPlainMessage(m)) return m;
+    logFailure('The invoice could not be issued before the vehicle left', jobCardId, err);
+    return INVOICE_FIRST;
+  }
+}
 
 
 /** INV-2026-000001 */
@@ -53,80 +85,13 @@ const net = (rows: { amount: unknown }[]) => rows.reduce((s, r) => s + Number(r.
  * the same invoice (`created: false`). Null when there is nothing to invoice
  * yet (no Manager-approved estimate, or the work is not finished).
  */
-export async function ensureInvoice(jobCardId: string, issuedById: string): Promise<{ invoice: { id: string; invoiceNumber: string }; created: boolean } | null> {
+export type IssuedInvoice = { invoice: { id: string; invoiceNumber: string }; created: boolean };
+
+export async function ensureInvoice(jobCardId: string, issuedById: string, expect?: { totalKobo: number; changed: string }): Promise<IssuedInvoice | null> {
   const existing = await prisma.invoice.findUnique({ where: { jobCardId }, select: { id: true, invoiceNumber: true } });
   if (existing) return { invoice: existing, created: false };
   try {
-    const made = await retryOnNumberClash('invoiceNumber', () => prisma.$transaction(async (tx) => {
-      // Under the Job Card's lock, like a payment: the figures are read and frozen in one step.
-      await lockExisting(tx, 'jobCard', [jobCardId], 'This Job Card no longer exists — refresh the page.');
-      const already = await tx.invoice.findUnique({ where: { jobCardId }, select: { id: true, invoiceNumber: true } });
-      if (already) return { invoice: already, created: false };
-      // Stage 5: a rework is invoiced only once the MD has decided free or charged; free means every line is covered by us.
-      const rw = await tx.jobCard.findUnique({ where: { id: jobCardId }, select: { reworkOfId: true, reworkCharge: true, reworkOf: { select: { jobNumber: true } } } });
-      if (rw?.reworkOfId && !rw.reworkCharge) return null;
-      if (rw?.reworkOfId && rw.reworkCharge === 'FREE') {
-        await tx.estimateLineItem.updateMany({ where: { estimate: { jobCardId }, billTo: 'CUSTOMER' }, data: { billTo: 'INTERNAL', billToNote: reworkFreeNote(rw.reworkOf?.jobNumber) } });
-      }
-      const jc = await tx.jobCard.findUnique({
-        where: { id: jobCardId },
-        select: {
-          status: true, workStartedAt: true, branchId: true, customerId: true,
-          customer: { select: { customerType: true, customerCompany: { select: { paymentTermsDays: true, creditLimit: true, creditApprovedAt: true } } } },
-          branch: { select: { businessUnit: { select: { organisationId: true, organisation: { select: { ...BILLING_SETTINGS_SELECT, invoiceWarrantyOn: true, invoiceWarrantyText: true } } } } } },
-          payments: { select: { amount: true } },
-          refunds: { select: { amount: true } },
-          estimate: {
-            select: {
-              status: true, discountAmount: true, discountReason: true, vatRate: true, customerApprovedAt: true, customerApprovedVia: true, customerApprovedTotal: true,
-              lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true } },
-            },
-          },
-        },
-      });
-      if (!jc || !(INVOICEABLE_STATUSES as readonly string[]).includes(jc.status) || jc.estimate?.status !== 'MANAGER_APPROVED') return null;
-      const settings = jc.branch.businessUnit.organisation;
-      const t = jobCardTotals(jc.estimate, settings);
-      // Where money leaves: a rework's invoice never charges more than the customer agreed to (lib/approved-price-core),
-      // however its work started: no approval, or one given while it was free, counts as ₦0.
-      const verdict = priceVerdict(
-        { rework: Boolean(rw?.reworkOfId), status: jc.status, workStartedAt: jc.workStartedAt, approvedAt: jc.estimate.customerApprovedAt, approvedVia: jc.estimate.customerApprovedVia, approvedTotal: jc.estimate.customerApprovedTotal },
-        { beforeKobo: toKobo(t.total), afterKobo: toKobo(t.total), change: 'invoice' },
-      );
-      if (!verdict.ok) throw new Error(verdict.reason);
-      // An organisation on credit pays by the due date (its payment terms); otherwise before collection.
-      const issuedAt = new Date();
-      const company = jc.customer.customerCompany;
-      const dueDate = isOnCredit(String(jc.customer.customerType), company) ? invoiceDueDate(issuedAt, company!.paymentTermsDays!) : null;
-      const invoice = await tx.invoice.create({
-        data: {
-          invoiceNumber: await nextInvoiceNumber(tx),
-          organisationId: jc.branch.businessUnit.organisationId,
-          branchId: jc.branchId,
-          jobCardId,
-          customerId: jc.customerId,
-          subtotal: t.subtotal,
-          lineDiscounts: t.lineDiscounts,
-          discountAmount: t.discountAmount,
-          discountReason: t.discountAmount > 0 ? jc.estimate.discountReason : null,
-          vatRate: t.vatRate,
-          vatAmount: t.vatAmount,
-          vatNumber: t.vatRate > 0 ? settings.vatNumber : null,
-          total: t.total,
-          amountPaidAtIssue: Math.max(0, Math.round((net(jc.payments) - net(jc.refunds)) * 100) / 100),
-          lines: invoiceLinesFrom(jc.estimate.lineItems) as unknown as Prisma.InputJsonValue,
-          issuedAt,
-          dueDate,
-          // The warranty wording is frozen at issue: an issued invoice is locked.
-          warrantyText: warrantyLineOf(settings),
-          // Phase 3: the Terms in force now are the invoice's for good (a reprint shows this version).
-          termsVersion: await currentTermsVersion(jc.branch.businessUnit.organisationId, tx),
-          issuedById,
-        },
-        select: { id: true, invoiceNumber: true },
-      });
-      return { invoice, created: true };
-    }));
+    const made = await retryOnNumberClash('invoiceNumber', () => prisma.$transaction(async (tx) => issueInvoiceIn(tx, jobCardId, issuedById, expect)));
     if (made?.created) {
       await writeAuditLog({ userId: issuedById, action: 'invoice.issued', entityType: 'JobCard', entityId: jobCardId, metadata: { invoiceNumber: made.invoice.invoiceNumber, invoiceId: made.invoice.id } });
     }
@@ -139,6 +104,85 @@ export async function ensureInvoice(jobCardId: string, issuedById: string): Prom
     }
     throw err;
   }
+}
+
+/**
+ * The invoice issued inside the caller's transaction (the Job Card locked first). Phase 5: the direct invoice creates
+ * its Job Card and issues its invoice in one transaction through this.
+ */
+export async function issueInvoiceIn(tx: Prisma.TransactionClient, jobCardId: string, issuedById: string, expect?: { totalKobo: number; changed: string }): Promise<IssuedInvoice | null> {
+  // Under the Job Card's lock, like a payment: the figures are read and frozen in one step.
+  await lockExisting(tx, 'jobCard', [jobCardId], 'This Job Card no longer exists — refresh the page.');
+  const already = await tx.invoice.findUnique({ where: { jobCardId }, select: { id: true, invoiceNumber: true } });
+  if (already) return { invoice: already, created: false };
+  // Stage 5: a rework is invoiced only once the MD has decided free or charged; free means every line is covered by us.
+  const rw = await tx.jobCard.findUnique({ where: { id: jobCardId }, select: { reworkOfId: true, reworkCharge: true, reworkOf: { select: { jobNumber: true } } } });
+  if (rw?.reworkOfId && !rw.reworkCharge) return null;
+  if (rw?.reworkOfId && rw.reworkCharge === 'FREE') {
+    await tx.estimateLineItem.updateMany({ where: { estimate: { jobCardId }, billTo: 'CUSTOMER' }, data: { billTo: 'INTERNAL', billToNote: reworkFreeNote(rw.reworkOf?.jobNumber) } });
+  }
+  const jc = await tx.jobCard.findUnique({
+    where: { id: jobCardId },
+    select: {
+      status: true, workStartedAt: true, branchId: true, customerId: true, continuedWithoutCustomerHow: true, directInvoice: true,
+      customer: { select: { customerType: true, customerCompany: { select: { paymentTermsDays: true, creditLimit: true, creditApprovedAt: true } } } },
+      branch: { select: { businessUnit: { select: { organisationId: true, organisation: { select: { ...BILLING_SETTINGS_SELECT, invoiceWarrantyOn: true, invoiceWarrantyText: true } } } } } },
+      payments: { select: { amount: true } },
+      refunds: { select: { amount: true } },
+      estimate: {
+        select: {
+          status: true, discountAmount: true, discountReason: true, vatRate: true, customerApprovedAt: true, customerApprovedVia: true, customerApprovedTotal: true,
+          lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true } },
+        },
+      },
+    },
+  });
+  if (!jc || !(INVOICEABLE_STATUSES as readonly string[]).includes(jc.status) || jc.estimate?.status !== 'MANAGER_APPROVED') return null;
+  const settings = jc.branch.businessUnit.organisation;
+  const t = jobCardTotals(jc.estimate, settings);
+  // Where money leaves: a rework's invoice never charges more than the customer agreed to (lib/approved-price-core),
+  // however its work started: no approval, or one given while it was free, counts as ₦0.
+  const verdict = priceVerdict(
+    { rework: Boolean(rw?.reworkOfId), mdInstruction: jc.continuedWithoutCustomerHow === 'MD_INSTRUCTION', status: jc.status, workStartedAt: jc.workStartedAt, approvedAt: jc.estimate.customerApprovedAt, approvedVia: jc.estimate.customerApprovedVia, approvedTotal: jc.estimate.customerApprovedTotal },
+    { beforeKobo: toKobo(t.total), afterKobo: toKobo(t.total), change: 'invoice' },
+  );
+  if (!verdict.ok) throw new Error(verdict.reason);
+  // Stage 5: "Prepare the invoice" issues exactly the figures on the colleague's screen (checked under the same lock).
+  if (expect && toKobo(t.total) !== expect.totalKobo) throw new Error(expect.changed);
+  // An organisation on credit pays by the due date (its payment terms); otherwise before collection.
+  const issuedAt = new Date();
+  const company = jc.customer.customerCompany;
+  // Phase 5: a direct invoice has no collection to pay before: anyone not on credit is due on the day it is issued,
+  // so an unpaid one is on Owed and in the reminders with a date.
+  const dueDate = isOnCredit(String(jc.customer.customerType), company) ? invoiceDueDate(issuedAt, company!.paymentTermsDays!) : jc.directInvoice ? issuedAt : null;
+  const invoice = await tx.invoice.create({
+    data: {
+      invoiceNumber: await nextInvoiceNumber(tx),
+      organisationId: jc.branch.businessUnit.organisationId,
+      branchId: jc.branchId,
+      jobCardId,
+      customerId: jc.customerId,
+      subtotal: t.subtotal,
+      lineDiscounts: t.lineDiscounts,
+      discountAmount: t.discountAmount,
+      discountReason: t.discountAmount > 0 ? jc.estimate.discountReason : null,
+      vatRate: t.vatRate,
+      vatAmount: t.vatAmount,
+      vatNumber: t.vatRate > 0 ? settings.vatNumber : null,
+      total: t.total,
+      amountPaidAtIssue: Math.max(0, Math.round((net(jc.payments) - net(jc.refunds)) * 100) / 100),
+      lines: invoiceLinesFrom(jc.estimate.lineItems) as unknown as Prisma.InputJsonValue,
+      issuedAt,
+      dueDate,
+      // The warranty wording is frozen at issue: an issued invoice is locked.
+      warrantyText: warrantyLineOf(settings),
+      // Phase 3: the Terms in force now are the invoice's for good (a reprint shows this version).
+      termsVersion: await currentTermsVersion(jc.branch.businessUnit.organisationId, tx),
+      issuedById,
+    },
+    select: { id: true, invoiceNumber: true },
+  });
+  return { invoice, created: true };
 }
 
 /**

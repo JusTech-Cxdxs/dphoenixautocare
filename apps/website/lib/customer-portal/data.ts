@@ -4,7 +4,7 @@ import { prisma, type Prisma } from '@ejo/database';
 import { serviceCycleFrom } from '@ejo/utils';
 import { depositFractionFor, vatSettingFor } from '@ejo/utils';
 import {
-  jobCardPhase, jobCardStatusFor, jobCardStep, servicePhase, serviceStatus, serviceStep,
+  DIRECT_INVOICE_STATUS, jobCardPhase, jobCardStatusFor, jobCardStep, servicePhase, serviceStatus, serviceStep,
   JOB_CARD_STEPS, SERVICE_STEPS, warrantyState, type Phase, type StatusInfo, type WarrantyState,
 } from './status';
 import {
@@ -75,6 +75,8 @@ export type ServiceItem = {
   nextServiceFrom: Date | null;
   /** A Job Card opened as a routine service (shown to the customer as "Service"). */
   isServiceJobCard: boolean;
+  /** Phase 5: a direct invoice (billed without a visit): shown as an invoice, never as a visit or a vehicle with us. */
+  direct: boolean;
   invoice: InvoiceRow | null;
   /** The customer's own answer to a Job Card estimate (null on a Vehicle Service, or before they answer). */
   answer: { approvedAt: Date | null; via: string | null; declinedAt: Date | null; declineNote: string | null } | null;
@@ -89,7 +91,7 @@ const toRefund = (r: { id: string; amount: unknown; method: unknown; recordedAt:
 export const jobCardItemSelect = {
   id: true, jobNumber: true, status: true, createdAt: true, updatedAt: true,
   workStartedAt: true, completedAt: true, readyForCollectionAt: true, closedAt: true, checkedOutAt: true,
-  isService: true, mileageAtCheckIn: true,
+  isService: true, mileageAtCheckIn: true, directInvoice: true,
   // The service interval (the vehicle's own, else the organisation's), for a service Job Card's next-service point.
   vehicle: { select: { ...vehicleSelect, serviceIntervalKm: true, serviceIntervalDays: true } },
   // …and the organisation's VAT switch and rate, for the total.
@@ -171,11 +173,13 @@ export function jobCardItem(jc: JobCardRow, now = new Date(), sent: SentEstimate
   const cancelledAt = status === 'CANCELLED' ? (jc.cancellationRequests[0]?.decidedAt ?? jc.updatedAt) : null;
   const approvedAt = jc.estimate?.customerApprovedAt ?? null;
   const awaitingApproval = status === 'AWAITING_CUSTOMER_APPROVAL' && Boolean(notifiedAt);
-  const waitingForCollection = (status === 'READY_FOR_COLLECTION' || status === 'CLOSED') && !jc.checkedOutAt;
+  const direct = Boolean(jc.directInvoice);
+  const waitingForCollection = !direct && (status === 'READY_FOR_COLLECTION' || status === 'CLOSED') && !jc.checkedOutAt;
   const readyAt = jc.readyForCollectionAt;
   return {
-    kind: 'jc', id: jc.id, number: jc.jobNumber, status, info: jobCardStatusFor(status, Boolean(approvedAt)), phase: jobCardPhase(status),
-    step: jobCardStep(status), steps: JOB_CARD_STEPS,
+    kind: 'jc', id: jc.id, number: direct && jc.invoice ? jc.invoice.invoiceNumber : jc.jobNumber, status,
+    info: direct ? DIRECT_INVOICE_STATUS : jobCardStatusFor(status, Boolean(approvedAt)), phase: direct ? 'completed' : jobCardPhase(status),
+    step: jobCardStep(status), steps: JOB_CARD_STEPS, direct,
     vehicle: { id: jc.vehicle.id, label: vehicleLabel(jc.vehicle), plate: jc.vehicle.plateNumber ?? jc.vehicle.workshopNumber },
     branchName: jc.branch?.name ?? null,
     href: `/customer-portal/dashboard/services/jc/${jc.id}`,
@@ -193,7 +197,7 @@ export function jobCardItem(jc: JobCardRow, now = new Date(), sent: SentEstimate
     collectBy: waitingForCollection && readyAt ? addWorkingDays(readyAt, READY_FOR_COLLECTION_GRACE_WORKING_DAYS) : null,
     waitingDays: waitingForCollection && readyAt ? Math.max(0, daysBetween(readyAt, now)) : null,
     // A cancelled Job Card's vehicle stays with us until it is checked out.
-    inCustody: status !== 'CHECKED_OUT' && !jc.checkedOutAt,
+    inCustody: !direct && status !== 'CHECKED_OUT' && !jc.checkedOutAt,
     linked: jc.escalatedFromVehicleService ? { kind: 'vs', id: jc.escalatedFromVehicleService.id, number: jc.escalatedFromVehicleService.serviceNumber, relation: 'started-as' } : null,
     nextServiceDueDate: due?.date ?? null,
     nextServiceDueOdometer: due?.odometer ?? null,
@@ -239,6 +243,7 @@ export function serviceItem(vs: ServiceRow, now = new Date()): ServiceItem {
     nextServiceDueOdometer: vs.nextServiceDueOdometer,
     nextServiceFrom: vs.primaryServiceDate,
     isServiceJobCard: false,
+    direct: false,
     invoice: null,
     answer: null,
   };

@@ -13,7 +13,7 @@ type Tx = Prisma.TransactionClient;
 /** What the estimate's total is worked out from: its customer lines, discount and VAT. */
 export const ESTIMATE_PRICE_SELECT = {
   id: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerApprovedVia: true, customerApprovedTotal: true,
-  lineItems: { select: { amount: true, discountAmount: true, billTo: true } },
+  lineItems: { select: { id: true, amount: true, discountAmount: true, billTo: true } },
   jobCard: { select: { branch: { select: { businessUnit: { select: { organisation: { select: { vatEnabled: true, vatRate: true } } } } } } } },
 } satisfies Prisma.EstimateSelect;
 

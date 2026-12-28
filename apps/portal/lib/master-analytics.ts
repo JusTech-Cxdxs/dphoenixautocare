@@ -30,6 +30,8 @@ export type Job = {
   customerId?: string;
   status: string;
   openedAt: Date;
+  /** Phase 5: a direct invoice: its sales, profit and money count; it is never a job opened (no vehicle came in). */
+  direct?: boolean;
   finishedAt: Date | null;
   cancelled: boolean;
   lines: Line[];
@@ -44,6 +46,8 @@ export type Job = {
   dueDate?: Date | null;
   /** Its invoice, once issued: what is owed is then read by the one balance rule (@ejo/utils/billing invoiceFigures). */
   invoice?: { total: number; credited: number } | null;
+  /** Stage 5: what the customer is billed before an invoice exists: the job's real total (jobCardTotals: discounts and VAT included). */
+  billed?: number;
 };
 export type Purchase = { at: Date; cost: number };
 export type Settlement = { at: Date; amount: number };
@@ -76,10 +80,11 @@ export function jobMoney(j: Job) {
 /**
  * What the customer still owes on a job (negative: paid more than owed). Invoiced: the one balance rule Owed,
  * the invoice and the receipts use (its total, less the approved credit notes never above it, less payments less
- * refunds), so a credit note is never owed. Not invoiced yet: the customer's lines less what was paid.
+ * refunds), so a credit note is never owed. Not invoiced yet: the job's real total (discounts and VAT, as the
+ * invoice will read it) less what was paid; the customer's lines only where no total was read.
  */
 function owedOn(j: Job, customerLines: number, paid: number): number {
-  if (!j.invoice) return r2(customerLines - paid);
+  if (!j.invoice) return r2((j.billed ?? customerLines) - paid);
   const f = invoiceFigures({ total: j.invoice.total, creditNotes: [{ amount: j.invoice.credited }], payments: j.payments, refunds: j.refunds });
   return f.balance > 0 ? f.balance : r2(f.owed - paid);
 }
@@ -113,7 +118,7 @@ function periodTotals(jobs: Job[], purchases: Purchase[], settlements: Settlemen
     jobsCompleted: done.length,
     jobCardsCompleted: done.filter((j) => j.kind === 'JC').length,
     servicesCompleted: done.filter((j) => j.kind === 'SV').length,
-    jobsOpened: jobs.filter((j) => inRange(j.openedAt, from, to)).length,
+    jobsOpened: jobs.filter((j) => !j.direct && inRange(j.openedAt, from, to)).length,
     cancelled: jobs.filter((j) => j.cancelled && inRange(j.openedAt, from, to)).length,
     labour: t('labour'), parts: t('parts'), sublet: t('sublet'), sundry: t('sundry'),
     customerSales: t('customer'), warrantySales: t('warranty'), givenAway: t('givenAway'),

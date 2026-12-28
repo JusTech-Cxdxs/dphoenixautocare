@@ -347,3 +347,34 @@ export function invoiceFigures(o: {
   const sum = (rows: readonly { amount: unknown }[] | undefined) => (rows ?? []).reduce((s, r) => s + Math.max(0, toKobo(r.amount)), 0);
   return owedFigures(toKobo(o.total), sum(o.creditNotes), sum(o.payments) - sum(o.refunds));
 }
+
+/**
+ * Stage 5: an approval counts only for the figures on the screen of the person approving. Every approval form
+ * carries what it showed, in whole kobo as digits (`shownKobo`), and the server compares it, under the Job Card's
+ * lock, with the figure as it stands. A missing, malformed or different figure is refused: nothing is stored and
+ * the page is shown again with the new price (an old page from before this check carries no figure, so it is
+ * asked to look again too).
+ */
+export const ESTIMATE_CHANGED = 'The estimate has changed since you opened this page. Please check the new total.';
+
+/** The figure an approval form carries: whole kobo, as digits (a credit or a change may be negative). */
+export function shownKobo(naira: number): string {
+  return String(toKobo(naira));
+}
+
+/** Does the figure the form carried match this one, to the kobo? Anything but digits is no match. */
+export function shownMatches(shown: unknown, naira: number): boolean {
+  if (typeof shown !== 'string' || !/^-?\d{1,15}$/.test(shown)) return false;
+  return Number(shown) === toKobo(naira);
+}
+
+/** The Terms version an approval form carries: its number as digits, or '' when the page showed none. */
+export function shownTermsVersion(version: number | null | undefined): string {
+  return version == null ? '' : String(version);
+}
+
+/** Were the Terms on the page the version that applies now? A missing field is no match. */
+export function shownTermsMatch(shown: unknown, version: number | null | undefined): boolean {
+  if (typeof shown !== 'string') return false;
+  return shown === shownTermsVersion(version);
+}

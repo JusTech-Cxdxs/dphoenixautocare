@@ -5,6 +5,7 @@
  * wrong (no part number, no description, no quantity or no cost).
  */
 import { cleanEmail, cleanOptional, cleanPhone } from '../crm';
+import { typedText } from '@ejo/utils/customer-name';
 import { cellText, type Checked, type Issue } from './check';
 import { unitWord, type Mapping } from './fields';
 
@@ -42,7 +43,8 @@ export type SupplierValues = { externalId: string | null; name: string; contactN
 export function checkSupplierRow(cells: unknown[], mapping: Mapping): Checked<SupplierValues> {
   const issues: Issue[] = [];
   const warn = (field: string, message: string) => issues.push({ field, message, level: 'warning' });
-  const name = [get(cells, mapping, 'name'), get(cells, mapping, 'name2')].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  // Stage 5: the same blank check as a name typed in the app, kept as written.
+  const name = typedText([get(cells, mapping, 'name'), get(cells, mapping, 'name2')].filter(Boolean).join(' '));
   if (!name) issues.push({ field: 'name', level: 'error', message: 'Name is required.' });
   if (name.length > 160) issues.push({ field: 'name', level: 'error', message: 'Name must be 160 characters or fewer.' });
   const opt = (key: string, max: number, label: string) => { try { return cleanOptional(get(cells, mapping, key), max, label); } catch (e) { warn(key, `${msg(e)} It was left out.`); return null; } };

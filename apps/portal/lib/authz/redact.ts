@@ -72,9 +72,12 @@ export function moneyOnlyActionsWhere(opts: { journal?: boolean } = {}): { OR: (
 const MONEY_KEYS = new Set([
   'amount', 'total', 'totalPaid', 'unitPrice', 'price', 'estimatedAmount', 'disbursedAmount', 'balance', 'discount', 'discountAmount',
   'vat', 'vatAmount', 'subtotal', 'percentOfSubtotal', 'paid', 'owed', 'refunded', 'deposit', 'percentPaid', 'owedIncludingThis',
-  // How the payment rule was met at release (FULL, CREDIT, MIN_PAID, MD_OVERRIDE, CREDIT_OVER_LIMIT), and the rule's share and limit:
+  // How the payment rule was met at release (FULL, CREDIT, MIN_PAID, MD_OVERRIDE, CREDIT_OVER_LIMIT), and the rule's share:
   // the release itself stays in the history, without how it was paid.
-  'paymentRule', 'minPercent', 'limit', 'paidAtRelease', 'owedAtRelease', 'overrideReason',
+  'paymentRule', 'minPercent', 'paidAtRelease', 'owedAtRelease', 'overrideReason',
+  // A close on credit: the whole { balance, owedIncludingThis, limit } goes. Not a bare 'limit': that name is too
+  // general (a row limit, a rate limit) to hide from everyone without the money right.
+  'onCredit',
   // The price the customer approved, and a company's credit terms.
   'customerApprovedTotal', 'creditLimit', 'paymentTermsDays',
 ]);

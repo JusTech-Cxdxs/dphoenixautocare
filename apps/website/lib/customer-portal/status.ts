@@ -41,6 +41,9 @@ export function jobCardStatus(s: string): StatusInfo {
 export const APPROVED_AWAITING_DEPOSIT: StatusInfo = { label: 'Approved: waiting for the deposit', tone: 'attention', explain: 'Thank you for approving the estimate. Work starts as soon as the deposit is paid.' };
 
 /** The job's status for the customer, once they have answered: an approved estimate never reads "Waiting for your approval". */
+/** Phase 5: a direct invoice: billed without a visit (no vehicle came in), so it has no steps, only its invoice. */
+export const DIRECT_INVOICE_STATUS: StatusInfo = { label: 'Invoice', tone: 'neutral', explain: 'An invoice for work or parts agreed with you. It is not a visit: your vehicle did not need to come in for it.' };
+
 export function jobCardStatusFor(s: string, approved: boolean): StatusInfo {
   return s === 'AWAITING_CUSTOMER_APPROVAL' && approved ? APPROVED_AWAITING_DEPOSIT : jobCardStatus(s);
 }

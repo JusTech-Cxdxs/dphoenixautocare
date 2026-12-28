@@ -38,14 +38,14 @@ export default async function PrintJobCardEstimatePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ variant?: string }>;
+  searchParams: Promise<{ variant?: string; version?: string }>;
 }) {
   const refused = await printGuard({ all: ['workshop.job_card.money'] }, '/print/job-cards/estimate');
   if (refused) return refused;
   const mayContact = await allows('workshop.customer.contact');
   const reveal = await canRevealPrivate();
   const { id } = await params;
-  const { variant } = await searchParams;
+  const { variant, version } = await searchParams;
   // An id the viewer can't see is a 404.
   if (!(await jobCardVisible(id, 'estimate'))) notFound();
   const [jobCard, estimate, payments, auditTrail, organisation] = await orNotFound(Promise.all([
@@ -56,8 +56,13 @@ export default async function PrintJobCardEstimatePage({
     getOrganisation(),
   ]));
   if (!jobCard || !estimate || !organisation) notFound();
-  if (estimate.status !== 'MANAGER_APPROVED') notFound();
-  const proforma = variant === 'proforma';
+  // Stage 5: the estimate as it stood before "Prepare the invoice" first changed it, marked "Original estimate".
+  const original = version === 'original'
+    ? await prisma.estimateSnapshot.findUnique({ where: { estimateId_kind: { estimateId: estimate.id, kind: 'ORIGINAL' } } })
+    : null;
+  if (version === 'original' && !original) notFound();
+  if (!original && estimate.status !== 'MANAGER_APPROVED') notFound();
+  const proforma = !original && variant === 'proforma';
   // The proforma is drawn from the approved estimate: only once the customer approved it, and until the tax invoice is issued.
   if (proforma && (jobCard.customer.customerType !== 'ORGANIZATION' || !estimate.customerApprovedAt || (await getJobCardInvoice(id).catch(() => null)))) notFound();
 
@@ -66,7 +71,11 @@ export default async function PrintJobCardEstimatePage({
   const vehicleDescription = [jobCard.vehicle.make, jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle';
   const portalUrl = portalBaseUrl();
   // The same figures as the estimate email, its PDF and every payment check.
-  const totals = jobCardTotals(estimate, billingOf(jobCard));
+  const totals = original
+    ? { lineDiscounts: 0, discountAmount: Number(original.discountAmount ?? 0), vatRate: Number(original.vatRate), vatAmount: Number(original.vatAmount), total: Number(original.total) }
+    : jobCardTotals(estimate, billingOf(jobCard));
+  type Kept = { type: string; description: string; quantity: number; unitOfMeasure: string | null; unitPrice: number | null; amount: number | null; billTo: string; section: string | null };
+  const keptLines = original ? (original.lines as unknown as Kept[]) : null;
   // Phase 3: the Terms of the version the estimate was sent with.
   const terms = await termsOfEstimate(estimate.id);
 
@@ -74,6 +83,7 @@ export default async function PrintJobCardEstimatePage({
     <EstimatePrintDocument
       isOrgCopy={variant !== 'client' && !proforma}
       proforma={proforma}
+      original={Boolean(original)}
       terms={terms}
       organisation={organisation}
       branch={jobCard.branch}
@@ -103,7 +113,10 @@ export default async function PrintJobCardEstimatePage({
         managerApprovedAt: estimate.managerApprovedAt ? new Date(estimate.managerApprovedAt) : null,
         customerNotifiedAt: estimate.customerNotifiedAt ? new Date(estimate.customerNotifiedAt) : null,
       }}
-      lines={estimate.lineItems.map((l: (typeof estimate.lineItems)[number]) => ({
+      lines={keptLines ? keptLines.map((l, i) => ({
+        id: `original-${i}`, description: l.description, typeKey: l.type, typeLabel: TYPE_LABEL[l.type] ?? l.type, quantity: Number(l.quantity),
+        unitOfMeasure: l.unitOfMeasure, unitPrice: l.unitPrice, amount: l.amount, enteredBy: null, billTo: l.billTo as never, section: l.section,
+      })) : estimate.lineItems.map((l: (typeof estimate.lineItems)[number]) => ({
         id: l.id,
         description: l.description,
         typeKey: l.type,
@@ -116,12 +129,12 @@ export default async function PrintJobCardEstimatePage({
         billTo: l.billTo,
         section: l.section,
       }))}
-      billing={{ lineDiscounts: totals.lineDiscounts, discountAmount: totals.discountAmount, discountReason: estimate.discountReason, vatRate: totals.vatRate, vatAmount: totals.vatAmount, total: totals.total }}
+      billing={{ lineDiscounts: totals.lineDiscounts, discountAmount: totals.discountAmount, discountReason: original ? original.discountReason : estimate.discountReason, vatRate: totals.vatRate, vatAmount: totals.vatAmount, total: totals.total }}
       typeOrder={TYPE_ORDER}
       typeLabels={TYPE_LABEL}
       refunded={refunded}
       credited={await creditedOnJobCard(id)}
-      payments={payments.map((p: (typeof payments)[number]) => ({
+      payments={original ? [] : payments.map((p: (typeof payments)[number]) => ({
         id: p.id,
         recordedAt: new Date(p.recordedAt),
         method: p.method,

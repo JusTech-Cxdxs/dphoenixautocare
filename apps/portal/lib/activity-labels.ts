@@ -87,6 +87,15 @@ export const WORKSHOP_ACTION_LABEL: Record<string, string> = {
   'estimate.nudge_to_supervisor': 'Technician notified supervisor about estimate',
   'estimate.customer_approved': 'The customer approved the estimate',
   'estimate.customer_declined': 'The customer declined the estimate',
+  // Stage 5: continuing without the customer, and the invoice prepared from the work done.
+  'job_card.continued_without_customer': 'Continued without waiting for the customer',
+  'invoice.prepared': 'Invoice prepared from the work done',
+  'estimate.original_kept': 'Original estimate kept',
+  'estimate.approved_at_invoice': 'Estimate approved when the invoice was issued',
+  'invoice.issued_prepared': 'Prepared invoice issued',
+  // Phase 5: the direct invoice.
+  'invoice.direct_issued': 'Direct invoice issued',
+  'credit.direct_invoice_over_limit': 'Direct invoice issued over the company’s credit limit',
   'estimate.customer_approval_not_needed': 'Work started without the customer’s approval (a free rework)',
   'estimate.approval_link_sent': 'Approval link sent to the customer',
   'estimate.discount_set': 'Discount given on the estimate',

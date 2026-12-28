@@ -1,11 +1,12 @@
 'use server';
 
 import { organisationOfBranchId } from '@/lib/branch-org';
+import { withCompanyCreditLock, withJobCreditLock } from '@/lib/credit-lock';
 import { vehicleWithPlate, customerIdsByPhone, vehicleIdsByPlate } from '@/lib/match-keys-server';
 import { perRequest } from '@/lib/request-memo';
 import { looksLikePhone, plateKey } from '@ejo/utils/match-keys';
 import { addressee } from '@/lib/addressee';
-import { customerName, visibleText } from '@ejo/utils/customer-name';
+import { customerName, typedText, visibleText } from '@ejo/utils/customer-name';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import type { CustomerNameFields } from '@ejo/utils/customer-name';
 import { completionBlockedByRevision } from '@/lib/workshop/revisions';
@@ -13,14 +14,15 @@ import { NO_CUSTOMER_EMAIL } from '@/lib/customer-email';
 import { cleanColour, colourSuggestions } from '@/lib/vehicle-colours';
 import { parseSourceFilter, sourceWhere, type SOURCE_PARAMS } from '@/lib/source-filter';
 import { importIdsFor } from '@/lib/source-filter-server';
-import { highestBinnedReference, highestSequence } from '@/lib/recycle-bin/numbers';
+import { highestSequence } from '@/lib/recycle-bin/numbers';
 import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
 import { emailColleaguesLater } from '@/lib/workflow-notify';
 
 import { historyWithoutMoney, withoutContact, withoutEstimatePrices } from '@/lib/authz/redact';
 import { allows, authorize, authorizeOnJobCard, getPrincipal, authorizeOnService, canSeeRecord, inMyOrganisation, jobReach, mayOpenJobCard, onMyJobsOnly, myOrganisationId, orgWhere, reachWhere, refuse, seeJobCard, seeVehicle, seePart, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
-import { givesFinalEstimateWord } from '@/lib/authz/catalogue';
+import { CONTINUE_WITHOUT_APPROVAL, givesFinalEstimateWord } from '@/lib/authz/catalogue';
+import { ASK_FOR_CONTINUE, USE_CONTINUE_CONTROL, skipsTheCustomersAnswer } from '@/lib/continue-without-approval-core';
 import { registerCustomerCore, registerVehicleCore, checkVehicleFields, normalizePlate } from '@/lib/register-customer';
 import { canFindPrivate, canRevealPrivate, isContactRefused, nextWorkshopNumber, presentPrivate, withoutPrivateCustomers, privateContactRefusal, privateContactRefusalJobCard, privateNumberMatch, privateSearchFence, type ContactRefused, type PrivateSearchFence } from '@/lib/private-customers';
 import { sendCustomerAccessEmail } from '@/lib/customer-access';
@@ -47,14 +49,16 @@ import { unstable_cache } from 'next/cache';
 import { notifyGateOfRelease } from '@/lib/security-notify';
 import { readQcAnswers } from '@/lib/workshop/qc-checklist';
 import { isCustomerLine, coveredLabel, vatSettingFor, BILLING_SETTINGS_SELECT, jobCardTotals, billingOf, paidInFull, balanceDue, depositDueOn, depositFractionFor, paymentApproves, discountNeedsManager, discountPercent, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT, type BillingTotals } from '@/lib/estimate-billing';
-import { creditedOnJobCard, ensureInvoice, sendInvoiceEmail, setInvoiceDueDate, setInvoiceDueNow } from '@/lib/invoices';
+import { creditedOnJobCard, ensureInvoice, gateJobOf, invoiceBeforeLeaving, sendInvoiceEmail, setInvoiceDueDate, setInvoiceDueNow } from '@/lib/invoices';
+import { invoiceIssuesItself } from '@/lib/invoice-gate-core';
 import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT, receiptMoney } from '@/lib/receipt-money';
 import { findReworkOriginal, mdPeopleOf, type ReworkOriginal } from '@/lib/workshop/rework';
 import { creditStanding } from '@/lib/credit';
 import { syncJobPartsStatusQuietly } from '@/lib/job-parts-status';
 import { CLEARED_CUSTOMER_ANSWER, issueApprovalLink, revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
 import { approvalLinkUrl } from '@ejo/utils/approval-link';
-import { estimatePrice, lineQuantity, paidNet, wholeQuantity } from '@ejo/utils/billing';
+import { estimatePrice, lineQuantity, paidNet, shownMatches, wholeQuantity } from '@ejo/utils/billing';
+import { ESTIMATE_CHANGED_STAFF } from '@/lib/approved-price-core';
 import { moduleIsOn } from '@/lib/modules';
 import { cleanEntry, diffLines, entryTotals, lineTotal, placementChanges, EstimateEntryError, ENTRY_TYPE_LABEL, type EntryType, type SavedLine } from '@/lib/estimate-entry';
 import { estimateLineOrder, pastLineSuggestions, MAX_SUGGESTIONS, type LineSuggestion } from '@/lib/estimate-sections';
@@ -110,6 +114,8 @@ import { renderCustomerJobCompletedEmail } from '@/lib/email-templates/customer-
 import { INTERNAL_STEP_STATUSES, customerStatusMessage } from '@/lib/workshop/customer-status-messages';
 import { renderCustomerReadyForCollectionEmail } from '@/lib/email-templates/customer-ready-for-collection';
 import { lagosYear } from '@/lib/utils/format-date';
+import { generateJobNumber } from '@/lib/job-number';
+import { DIRECT_NO_STEPS } from '@/lib/direct-invoice-core';
 import { schedulePrediction, scheduleResolution } from '@/lib/enyo/predict/lines';
 import { scheduleDuration } from '@/lib/enyo/ml/models';
 import { customerLinks } from '@/lib/customer-links-core';
@@ -118,6 +124,9 @@ import { technicianPickerWhere } from '@/lib/staff-roles';
 import { answerLine, REASON_MAX, type AssignmentAnswer } from '@/lib/workshop/on-behalf';
 import { lockedLineIds } from '@/lib/purchase-requests/server';
 import { PRICE_LOCKED, priceLockRefusal } from '@/lib/purchase-requests/rules';
+
+/** Stage 5: in the words of the rule: paid in full, or released by the MD once the set share is paid. */
+const PAY_BEFORE_LEAVING = 'The balance must be paid before the vehicle leaves: record the payment under Payments first. The MD can release it with part paid once the share set for release is paid (Release), and the job closes with the release.';
 
 class WorkshopActionError extends Error {}
 
@@ -827,14 +836,7 @@ export async function getVehicleAuditTrail(vehicleId: string): Promise<VehicleAu
 // JOB CARDS
 // ---------------------------------------------------------------------------
 
-/** JC-<year>-<sequence>, e.g. "JC-2026-000042".
- *
- * The next number comes from the highest jobNumber this year, not a row
- * count: a count undercounts once any Job Card is deleted and then repeats
- * the same number on every retry. The sequence is zero-padded to 6 digits,
- * so a descending string sort matches numeric order. Concurrent creates can
- * still collide; createJobCard retries on that.
- */
+// The Job Card number: lib/job-number.ts (generateJobNumber), shared with the direct invoice.
 /** What the customer owes on a Job Card right now: its estimate through the
  * one shared calculation (lib/estimate-billing → @ejo/utils/billing). */
 async function jobCardTotalsNow(jobCardId: string): Promise<BillingTotals> {
@@ -842,19 +844,6 @@ async function jobCardTotalsNow(jobCardId: string): Promise<BillingTotals> {
   return jobCardTotals(jc?.estimate, jc ? billingOf(jc) : null);
 }
 
-async function generateJobNumber(): Promise<string> {
-  const year = lagosYear();
-  const prefix = `JC-${year}-`;
-  const latest = await prisma.jobCard.findFirst({
-    where: { jobNumber: { startsWith: prefix } },
-    orderBy: { jobNumber: 'desc' },
-    select: { jobNumber: true },
-  });
-  // A binned number stays reserved (lib/recycle-bin/numbers.ts).
-  const binned = await highestBinnedReference('JobCard', prefix);
-  const nextSequence = highestSequence(prefix, [latest?.jobNumber, binned]) + 1;
-  return `${prefix}${String(nextSequence).padStart(6, '0')}`;
-}
 
 /**
  * The search of a job list (Job Cards, Custody): its number, the customer's name, the plate or VIN, the
@@ -878,6 +867,8 @@ function jobCardListWhere(reach: Prisma.JobCardWhereInput, f: PrivateSearchFence
   return {
     ...reach,
     ...(status ? { status } : statuses ? { status: { in: [...statuses] } } : {}),
+    // A figure's list (statuses: the vehicles in the workshop) never holds a direct invoice (Phase 5): it has no vehicle here.
+    ...(statuses ? { directInvoice: false } : {}),
     ...(vehicleType ? { vehicle: { vehicleType } } : {}),
     ...(q ? { OR: jobSearchOr(q, f) as Prisma.JobCardWhereInput[] } : {}),
   };
@@ -888,6 +879,8 @@ const JOB_CARD_LIST_INCLUDE = {
   vehicle: { select: { workshopNumber: true, isPrivate: true, id: true, make: true, model: true, plateNumber: true, vehicleType: true, chassisNumber: true } },
   assignedTechnician: { select: { fullName: true } },
   escalatedFromVehicleService: { select: { id: true, serviceNumber: true } },
+  // Stage 5: the MD's "No customer approval" tag (no figures).
+  estimate: { select: { customerApprovedAt: true, customerApprovedVia: true } },
 } as const;
 
 export async function listJobCards(status?: JobCardStatus, search?: string, vehicleType?: 'PASSENGER' | 'COMMERCIAL', statuses?: readonly JobCardStatus[]) {
@@ -1330,12 +1323,22 @@ async function qcPassedNow(jobCardId: string): Promise<boolean> {
  * `releasing`: called from the MD's release (lib/actions/release.ts), which
  * keeps the release record. A plain move to CHECKED_OUT is refused.
  */
+/**
+ * Stage 5: a check-out may leave the vehicle on credit, so it holds the company's credit lock (lib/credit-lock:
+ * the company first, then the Job Card) from before what is owed is read until the check-out is saved.
+ */
 export async function updateJobCardStatus(id: string, status: JobCardStatus, collectedByName?: string, reworkReason?: string, skipReason?: string, releasing = false) {
+  const go = () => updateJobCardStatusNow(id, status, collectedByName, reworkReason, skipReason, releasing);
+  return status === JobCardStatus.CHECKED_OUT ? withJobCreditLock(id, go) : go();
+}
+
+async function updateJobCardStatusNow(id: string, status: JobCardStatus, collectedByName?: string, reworkReason?: string, skipReason?: string, releasing = false) {
   const user = await requireUser();
   const jobCard = await prisma.jobCard.findUnique({
     where: { id },
     select: {
       status: true,
+      directInvoice: true,
       jobNumber: true,
       departmentId: true,
       branchId: true,
@@ -1362,6 +1365,8 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
   // Only someone who may see this Job Card (its branch, their organisation)
   // can move it. A refusal is audited and reads as "not available".
   await authorizeOnJobCard('workshop.job_card.view', id, 'workshop.updateJobCardStatus');
+  // Phase 5: a direct invoice has no workshop steps (no vehicle here): its status never moves. A mistake is a credit note.
+  if (jobCard.directInvoice) throw new WorkshopActionError(DIRECT_NO_STEPS);
   // Re-saving the current status is a no-op: no reset of the collection
   // clock, no overwritten collector, no audit entry.
   if (jobCard.status === status) {
@@ -1380,6 +1385,14 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
   }
   if (status === JobCardStatus.CANCELLED) {
     throw new WorkshopActionError('A Job Card is cancelled by approving a cancellation request, not directly — see Request Cancellation.');
+  }
+  // Stage 5 (the owner's decision): past the customer's answer before they gave it only through "Continue without
+  // the customer" (the choice and who made it are recorded there); running the job alone is no longer enough.
+  if (jobCard.status !== status) {
+    const answer = await prisma.estimate.findUnique({ where: { jobCardId: id }, select: { customerApprovedAt: true } });
+    if (skipsTheCustomersAnswer(String(jobCard.status), String(status), Boolean(answer?.customerApprovedAt))) {
+      throw new WorkshopActionError((await allows(CONTINUE_WITHOUT_APPROVAL, { branchId: jobCard.branchId })) ? USE_CONTINUE_CONTROL : ASK_FOR_CONTINUE);
+    }
   }
   // A cancelled Job Card is terminal; the only remaining step is handing the
   // vehicle back (CHECKED_OUT).
@@ -1414,6 +1427,9 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
     status === JobCardStatus.CHECKED_OUT
     && jobCard.status !== JobCardStatus.CANCELLED
   ) {
+    // Stage 5: never out without its invoice (lib/invoice-gate-core); issued here only where it issues itself.
+    const noInvoice = await invoiceBeforeLeaving(id, user.id);
+    if (noInvoice) throw new WorkshopActionError(noInvoice);
     // Stage 4: approved credit notes lower what is owed.
     const totalEstimate = Math.max(0, Math.round((jobCardTotals(jobCard.estimate, billingOf(jobCard)).total - (await creditedOnJobCard(id))) * 100) / 100);
     const totalPaid = paidNet(jobCard.payments, jobCard.refunds);
@@ -1421,7 +1437,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
       await leaveOnCredit(id, balanceDue(totalEstimate, totalPaid), user.id, {
         // Always checked (Stage 5): over the limit only after the MD's own tick at release (CREDIT_OVER_LIMIT), never because a Manager closed it.
         checkLimit: true,
-        refusal: 'The balance must be paid in full before the vehicle is released. Record the payment under Payments first.',
+        refusal: PAY_BEFORE_LEAVING,
       });
     }
   }
@@ -1517,7 +1533,10 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
   // (once: a second completion, e.g. after rework, finds the one already
   // issued). A failure never undoes the completion; "Issue invoice" on the
   // Job Card page catches up.
-  if (status === JobCardStatus.COMPLETED && priorStatus !== JobCardStatus.COMPLETED) {
+  // Stage 5: only where the price is settled (the customer approved, or a free rework). Work that went ahead
+  // without the customer's approval is invoiced from "Prepare the invoice", after the real work and price.
+  const issuesItself = status === JobCardStatus.COMPLETED && priorStatus !== JobCardStatus.COMPLETED ? await gateJobOf(id).then((g) => Boolean(g && invoiceIssuesItself(g))) : false;
+  if (issuesItself) {
     try {
       const issued = await ensureInvoice(id, user.id);
       if (issued?.created) await sendInvoiceEmail(issued.invoice.id);
@@ -1767,7 +1786,7 @@ export async function updateJobCardStatus(id: string, status: JobCardStatus, col
     entityId: id,
     metadata: isReworkTransition
       ? { from: priorStatus, to: status, reason: reworkReason?.trim() }
-      : skippedStep ? { from: priorStatus, to: status, reason: visibleText(skipReason, 300) } : { from: priorStatus, to: status },
+      : skippedStep ? { from: priorStatus, to: status, reason: typedText(skipReason, 300) } : { from: priorStatus, to: status },
   });
 
   return result;
@@ -3025,6 +3044,11 @@ export async function approveEstimateAlone(jobCardId: string): Promise<{ waiting
  * its invoice (over its credit limit only with overCreditLimit).
  */
 export async function closeJobAlone(jobCardId: string, overCreditLimit = false, opts?: { byRelease?: boolean }): Promise<void> {
+  // Stage 5: the request and the decision under one hold of the company's credit lock (lib/credit-lock).
+  return withJobCreditLock(jobCardId, () => closeJobAloneNow(jobCardId, overCreditLimit, opts));
+}
+
+async function closeJobAloneNow(jobCardId: string, overCreditLimit = false, opts?: { byRelease?: boolean }): Promise<void> {
   await refuseDuringAssist('closeJobAlone');
   const jobCard = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true } });
   if (!jobCard) throw new WorkshopActionError('Job Card not found.');
@@ -3801,11 +3825,13 @@ export async function recordPayment(
   method: PaymentMethod,
   notes?: string,
   idempotencyKey?: string,
+  /** Stage 5: the estimate total the page showed (whole kobo as digits). Needed only when this payment is the customer's go-ahead. */
+  shownTotalKobo?: string,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   // A refusal (an overpayment, a replayed form, the wrong moment) is a plain message for whoever called, never an
   // error page: the form shows it beside the payment form, and a direct caller reads it.
   try {
-    await recordPaymentNow(jobCardId, amount, method, notes, idempotencyKey);
+    await recordPaymentNow(jobCardId, amount, method, notes, idempotencyKey, shownTotalKobo);
     return { ok: true };
   } catch (err) {
     if (err instanceof WorkshopActionError) return { ok: false, message: err.message };
@@ -3819,6 +3845,7 @@ async function recordPaymentNow(
   method: PaymentMethod,
   notes?: string,
   idempotencyKey?: string,
+  shownTotalKobo?: string,
 ): Promise<void> {
   // Catalogue check first (who may attempt this); branch eligibility and
   // workflow state are checked below.
@@ -3940,6 +3967,9 @@ async function recordPaymentNow(
     // Paying at the counter while the estimate awaits the customer is their go-ahead.
     const approvesNow = now.status === JobCardStatus.AWAITING_CUSTOMER_APPROVAL && Boolean(now.estimate) && !now.estimate!.customerApprovedAt
       && paymentApproves({ total: totalNow, deposit: depositNow, paidBefore: paidNow, paidAfter: afterNow });
+    // Stage 5: a payment that is the customer's go-ahead counts only for the total on the colleague's screen, to the
+    // kobo (the estimate changed since the page opened, or a page from before this check: refused, nothing recorded).
+    if (approvesNow && !shownMatches(shownTotalKobo, jobCardTotals(now.estimate, billingOf(now)).total)) throw new WorkshopActionError(ESTIMATE_CHANGED_STAFF);
     const receiptNumber = await generateReceiptNumber(tx);
     const payment = await tx.payment.create({
       data: {
@@ -4205,6 +4235,12 @@ async function requireJobCardCreatorOrSupervisor(jobCard: {
  * stay within its credit limit. Anyone else must pay in full (`refusal`).
  */
 async function leaveOnCredit(jobCardId: string, balance: number, userId: string, o: { checkLimit: boolean; refusal: string }): Promise<{ balance: number; owedIncludingThis: number; limit: number | null; withinLimit: boolean }> {
+  // Stage 5: the company's credit lock (lib/credit-lock) is held from before what it owes is read until this job's
+  // invoice exists. Its callers (release, close, check-out) already hold it for the whole step; here it is found held.
+  return withJobCreditLock(jobCardId, () => leaveOnCreditNow(jobCardId, balance, userId, o));
+}
+
+async function leaveOnCreditNow(jobCardId: string, balance: number, userId: string, o: { checkLimit: boolean; refusal: string }): Promise<{ balance: number; owedIncludingThis: number; limit: number | null; withinLimit: boolean }> {
   const standing = await creditStanding(jobCardId, balance);
   // Stage 5: the MD has already released the vehicle with this balance (an
   // individual with the set share paid, or the MD's override with a reason).
@@ -4216,6 +4252,9 @@ async function leaveOnCredit(jobCardId: string, balance: number, userId: string,
     const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     throw new WorkshopActionError(`This would take ${standing.companyName ?? 'the organisation'} to ${naira(standing.owedIncludingThis)} unpaid, over its credit limit of ${naira(standing.limit ?? 0)}. Record a payment first; only the MD can let it go over the limit, at the release.`);
   }
+  // Stage 5: the gate issues it only where it issues itself; otherwise "Issue the invoice first".
+  const noInvoice = await invoiceBeforeLeaving(jobCardId, userId);
+  if (noInvoice) throw new WorkshopActionError(noInvoice);
   const issued = await ensureInvoice(jobCardId, userId);
   if (!issued) throw new WorkshopActionError('The invoice could not be issued for this Job Card, so it cannot leave on credit — check that its estimate is approved and the work is finished.');
   if (standing.onCredit) await setInvoiceDueDate(issued.invoice.id, standing.paymentTermsDays ?? 0);
@@ -4560,6 +4599,11 @@ export async function getCloseRequests(jobCardId: string) {
 /** Logs a close request and notifies the branch's Managers. Status is
  * unchanged until a Manager approves. */
 export async function requestJobCardClose(jobCardId: string, opts?: { alone?: boolean; byRelease?: boolean }): Promise<void> {
+  // Stage 5: may issue the invoice to leave on credit, so under the company's credit lock (lib/credit-lock).
+  return withJobCreditLock(jobCardId, () => requestJobCardCloseNow(jobCardId, opts));
+}
+
+async function requestJobCardCloseNow(jobCardId: string, opts?: { alone?: boolean; byRelease?: boolean }): Promise<void> {
   const jobCard = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
     select: {
@@ -4589,6 +4633,9 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
   }
   // The person releasing the vehicle closes it as part of the release, whoever opened or supervised the job.
   const user = opts?.byRelease && (await allows('workshop.vehicle.release', { branchId: jobCard.branchId })) ? await requireUser() : await requireJobCardCreatorOrSupervisor(jobCard);
+  // Stage 5: never closed without its invoice (lib/invoice-gate-core).
+  const noInvoice = await invoiceBeforeLeaving(jobCardId, user.id);
+  if (noInvoice) throw new WorkshopActionError(noInvoice);
   // Same full-payment rule as checkout, checked now so a request that could
   // never be approved isn't sent to a Manager. An organisation on credit:
   // its invoice is issued now, and the Manager deciding sees whether it fits
@@ -4599,7 +4646,7 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
   if (!paidInFull(totalPaid, totalEstimate)) {
     await leaveOnCredit(jobCardId, balanceDue(totalEstimate, totalPaid), user.id, {
       checkLimit: false,
-      refusal: 'The balance must be paid in full before the vehicle is released. Record the payment under Payments first.',
+      refusal: PAY_BEFORE_LEAVING,
     });
   }
 
@@ -4660,6 +4707,14 @@ export async function requestJobCardClose(jobCardId: string, opts?: { alone?: bo
 /** The Manager approves: the Job Card becomes CLOSED (set here, since
  * updateJobCardStatus refuses CLOSED) and staff and the customer are emailed. */
 export async function approveCloseRequest(requestId: string, decisionNotes?: string, overCreditLimit = false, opts?: { byRelease?: boolean }): Promise<void> {
+  await refuseDuringAssist('approveCloseRequest');
+  // Stage 5: the credit limit is checked and the invoice issued under the company's credit lock (lib/credit-lock),
+  // held until the close is saved, so a second release of the same company reads this one's invoice.
+  const r = await prisma.closeRequest.findUnique({ where: { id: requestId }, select: { jobCard: { select: { customerId: true } } } });
+  return withCompanyCreditLock(r?.jobCard.customerId, () => approveCloseRequestNow(requestId, decisionNotes, overCreditLimit, opts));
+}
+
+async function approveCloseRequestNow(requestId: string, decisionNotes?: string, overCreditLimit = false, opts?: { byRelease?: boolean }): Promise<void> {
   // Decisions are never taken during an assisted session (the assistant approves nothing).
   await refuseDuringAssist('approveCloseRequest');
   // Catalogue check first (who may attempt this); branch eligibility and
@@ -4711,6 +4766,9 @@ export async function approveCloseRequest(requestId: string, decisionNotes?: str
   if (overCreditLimit && !(await allows('finance.credit_terms.set'))) {
     throw new WorkshopActionError('Only the MD can let a job go over the credit limit.');
   }
+  // Stage 5: never closed without its invoice (lib/invoice-gate-core), checked again at the decision.
+  const noInvoice = await invoiceBeforeLeaving(request.jobCardId, user.id);
+  if (noInvoice) throw new WorkshopActionError(noInvoice);
   const money = await prisma.jobCard.findUnique({ where: { id: request.jobCardId }, select: { estimate: { select: ESTIMATE_TOTALS_SELECT }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } });
   // Stage 4: approved credit notes lower what is owed.
   const owedTotal = money ? Math.max(0, Math.round((jobCardTotals(money.estimate, billingOf(money)).total - (await creditedOnJobCard(request.jobCardId))) * 100) / 100) : 0;

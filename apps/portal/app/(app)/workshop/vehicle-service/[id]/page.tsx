@@ -423,7 +423,9 @@ export default async function VehicleServiceDetailPage({
   const canTakeNextAction =
     nextAction?.status === 'CHECKED_IN'
       ? canCheckIn
-      : nextAction?.status === 'COMPLETED' || nextAction?.status === 'COLLECTED'
+      : nextAction?.status === 'COLLECTED'
+      ? isApprover || isAssignedTechnician || isEligibleManager || (await can('workshop.vehicle.release', { branchId: service.branchId })).allowed
+      : nextAction?.status === 'COMPLETED'
       ? isApprover || isAssignedTechnician || isEligibleManager
       : nextAction?.status === 'READY_FOR_COLLECTION'
         ? isApprover || isEligibleManager
@@ -1240,6 +1242,8 @@ export default async function VehicleServiceDetailPage({
               canRecord={isEligibleFinance}
               defaultPaidTo={customerName(service.customer, reveal)}
               defaultReason={approvedCancellation?.reason ?? pendingCancellation?.reason ?? 'Vehicle Service cancelled'}
+              // Stage 5: as on a Job Card, only money paid beyond what is owed is still to refund.
+              customerOwes={service.status === 'CANCELLED' || approvedCancellation ? 0 : estimateTotal}
             />
           ) : null}
 

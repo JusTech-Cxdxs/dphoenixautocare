@@ -8,6 +8,7 @@ import { writeAuditLog } from '@/lib/workshop-core';
 import { BILLING_SETTINGS_SELECT } from '@/lib/estimate-billing';
 import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT } from '@/lib/receipt-money';
 import { requireUser } from './workshop';
+import { prepareRefusal } from '@/lib/continue-without-approval-core';
 
 class InvoiceActionError extends Error {}
 
@@ -35,10 +36,14 @@ export async function canIssueInvoices(branchId: string): Promise<boolean> {
  * invoice already issued is returned as it is.
  */
 export async function issueInvoice(jobCardId: string): Promise<{ id: string; invoiceNumber: string }> {
-  const jc = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true, status: true, estimate: { select: { status: true } } } });
+  const jc = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true, status: true, workStartedAt: true, reworkOfId: true, reworkCharge: true, estimate: { select: { status: true, customerApprovedAt: true } } } });
   if (!jc) throw new InvoiceActionError('Job Card not found.');
   await seeJobCard(jobCardId, 'issueInvoice');
   const user = await requireBiller(jc.branchId, 'issueInvoice');
+  // Stage 5: no price agreed with the customer: the invoice is prepared from the work done (or the estimate used as it is, one tap).
+  if (prepareRefusal({ status: String(jc.status), workStartedAt: jc.workStartedAt, reworkOfId: jc.reworkOfId, reworkCharge: jc.reworkCharge ? String(jc.reworkCharge) : null, invoiced: false, approved: Boolean(jc.estimate?.customerApprovedAt) }) === null) {
+    throw new InvoiceActionError('No price was agreed with the customer for this job: open “Prepare the invoice” on the job, or use the estimate as it is.');
+  }
   if (!(INVOICEABLE_STATUSES as readonly string[]).includes(jc.status)) throw new InvoiceActionError('An invoice is issued once the work is completed.');
   if (jc.estimate?.status !== 'MANAGER_APPROVED') throw new InvoiceActionError('This Job Card has no Manager-approved estimate to invoice.');
   const issued = await ensureInvoice(jobCardId, user.id);

@@ -81,7 +81,7 @@ export default async function OwedAndOverduePage({ searchParams }: { searchParam
         <Link href="/workshop/owed" className={tab(view === 'company')} data-testid="owed-tab-company">By company</Link>
         <Link href="/workshop/owed?view=invoice" className={tab(view === 'invoice' && !onlyOverdue && !customerId)} data-testid="owed-tab-invoice">By invoice</Link>
         <Link href={`/workshop/owed?view=invoice&show=overdue${customerId ? `&customer=${customerId}` : ''}`} className={tab(onlyOverdue)} data-testid="owed-tab-overdue">Overdue only</Link>
-        {customerId ? <Link href="/workshop/owed?view=invoice" className="text-sm text-[var(--ejo-primary)] hover:underline">Show every customer</Link> : null}
+        {customerId ? <Link href="/workshop/owed?view=invoice" className="inline-flex min-h-11 items-center text-sm text-[var(--ejo-primary)] hover:underline">Show every customer</Link> : null}
       </div>
 
       <form className="mt-4 flex flex-wrap gap-2" action="/workshop/owed" role="search" data-testid="owed-search">
@@ -103,13 +103,13 @@ export default async function OwedAndOverduePage({ searchParams }: { searchParam
                   <tbody>
                     {companies.map((c) => (
                       <tr key={c.customerId} className="border-t border-[var(--ejo-border)]" data-testid="owed-company-row">
-                        <td className={td}><CustomerLink id={c.customerId} name={c.name} canView={canSeeCustomers} className="font-medium" />{c.organisation ? null : <span className="ml-1 text-xs text-[var(--ejo-text-muted)]">(individual)</span>}</td>
+                        <td className={td}><CustomerLink id={c.customerId} name={c.name} canView={canSeeCustomers} className="inline-flex min-h-11 items-center font-medium" />{c.organisation ? null : <span className="ml-1 text-xs text-[var(--ejo-text-muted)]">(individual)</span>}</td>
                         <td className={td} data-label="Payment days">{c.paymentTermsDays ? `${c.paymentTermsDays} ${c.paymentTermsDays === 1 ? 'day' : 'days'}` : 'Not on credit'}</td>
                         <td className={td} data-label="Invoices">{c.invoices}</td>
                         <td className={`${td} tabular-nums`} data-label="Owed">{naira(c.owed)}</td>
                         <td className={`${td} tabular-nums ${c.overdue > 0 ? 'font-semibold text-[var(--ejo-error)]' : ''}`} data-label="Overdue">{naira(c.overdue)}</td>
                         <td className={td} data-label="Oldest"><Chip tone={lateTone(c.oldestDays)}>{lateText(c.oldestDays)}</Chip></td>
-                        <td className={td} data-actions><Link href={`/workshop/owed?customer=${c.customerId}`} className="text-sm font-medium text-[var(--ejo-primary)] hover:underline" data-testid="owed-company-open">See invoices</Link></td>
+                        <td className={td} data-actions><Link href={`/workshop/owed?customer=${c.customerId}`} className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--ejo-primary)] hover:underline" data-testid="owed-company-open">See invoices</Link></td>
                       </tr>
                     ))}
                   </tbody>
@@ -127,8 +127,8 @@ export default async function OwedAndOverduePage({ searchParams }: { searchParam
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-[var(--ejo-text)]">
-                          <a href={`/print/invoices/${r.invoiceId}`} target="_blank" rel="noopener" className="text-[var(--ejo-primary)] hover:underline">{r.invoiceNumber}</a>
-                          {' · '}<Link href={`/workshop/job-cards/${r.jobCardId}`} prefetch={false} className="hover:underline">job card {r.jobNumber}</Link>
+                          <a href={`/print/invoices/${r.invoiceId}`} target="_blank" rel="noopener" className="inline-flex min-h-11 items-center text-[var(--ejo-primary)] hover:underline">{r.invoiceNumber}</a>
+                          {' · '}<Link href={`/workshop/job-cards/${r.jobCardId}`} prefetch={false} className="inline-flex min-h-11 items-center hover:underline">job card {r.jobNumber}</Link>
                         </p>
                         <p className="mt-0.5 text-sm text-[var(--ejo-text)]"><CustomerLink id={r.customerId} name={r.companyName ?? r.customerName} canView={canSeeCustomers} /> · {r.vehicle}{r.plate ? ` (${r.plate})` : ''}</p>
                         <p className="mt-0.5 text-xs text-[var(--ejo-text-muted)]">

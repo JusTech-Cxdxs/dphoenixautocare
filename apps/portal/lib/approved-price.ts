@@ -18,11 +18,11 @@ export class PriceAboveApproved extends Error {}
 export async function priceStateOf(tx: Tx, jobCardId: string): Promise<(PriceState & { estimateId: string | null }) | null> {
   const j = await tx.jobCard.findUnique({
     where: { id: jobCardId },
-    select: { status: true, workStartedAt: true, reworkOfId: true, estimate: { select: { id: true, customerApprovedAt: true, customerApprovedVia: true, customerApprovedTotal: true } } },
+    select: { status: true, workStartedAt: true, reworkOfId: true, reworkCharge: true, continuedWithoutCustomerHow: true, estimate: { select: { id: true, customerApprovedAt: true, customerApprovedVia: true, customerApprovedTotal: true } } },
   });
   if (!j) return null;
   return {
-    rework: Boolean(j.reworkOfId), status: String(j.status), workStartedAt: j.workStartedAt,
+    rework: Boolean(j.reworkOfId), free: j.reworkCharge === 'FREE', mdInstruction: j.continuedWithoutCustomerHow === 'MD_INSTRUCTION', status: String(j.status), workStartedAt: j.workStartedAt,
     approvedAt: j.estimate?.customerApprovedAt ?? null, approvedVia: j.estimate?.customerApprovedVia ?? null, approvedTotal: j.estimate?.customerApprovedTotal ?? null,
     estimateId: j.estimate?.id ?? null,
   };

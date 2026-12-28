@@ -4,6 +4,7 @@
  * department and the roles, and refuses an email or employee ID in use.
  */
 import { cellText, type Checked, type Issue } from './check';
+import { typedText } from '@ejo/utils/customer-name';
 import type { Mapping } from './fields';
 
 function get(cells: unknown[], mapping: Mapping, key: string): string {
@@ -44,7 +45,8 @@ export function checkStaffRow(cells: unknown[], mapping: Mapping): Checked<Staff
   const fail = (field: string, message: string) => issues.push({ field, message, level: 'error' });
 
   // The full-name column, or first and last name in their own columns (Zoho People and most staff lists).
-  const fullName = (get(cells, mapping, 'fullName') || [get(cells, mapping, 'firstName'), get(cells, mapping, 'lastName')].filter(Boolean).join(' ')).replace(/\s+/g, ' ').trim().slice(0, 120);
+  // Stage 5: the same blank check as a name typed in the app (a name of only invisible characters is no name), kept as written.
+  const fullName = typedText(get(cells, mapping, 'fullName') || [get(cells, mapping, 'firstName'), get(cells, mapping, 'lastName')].filter(Boolean).join(' '), 120);
   if (!fullName) fail('fullName', 'Full name is required.');
   else if (fullName.length < 2) fail('fullName', 'The full name is too short.');
   const email = get(cells, mapping, 'email').trim().toLowerCase();

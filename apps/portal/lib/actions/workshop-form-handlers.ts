@@ -404,6 +404,8 @@ export async function recordPaymentFormAction(formData: FormData) {
       str(formData, 'method') === 'CASH' ? 'CASH' : 'BANK_TRANSFER',
       str(formData, 'notes') || undefined,
       str(formData, 'idempotencyKey') || undefined,
+      // Stage 5: the estimate total the page showed (checked only when this payment is the customer's go-ahead).
+      str(formData, 'shownTotalKobo') || undefined,
     );
     if (!r.ok) refused = r.message;
   } catch (err) {

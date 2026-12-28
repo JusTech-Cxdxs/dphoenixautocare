@@ -210,15 +210,21 @@ const freeLines = (orig: string): Line[] => [
 
 test('an undecided rework whose approval step was skipped: the work started with no price agreed, so Charged is refused; Free goes through', async ({ page }) => {
   const job = await jobAwaitingAnswer('SKP', { customerEmail: CUSTOMER.email, rework: { charge: null }, lines: () => [{ description: 'Refit engine mount', amount: 17500 }] });
-  // The front desk runs the job alone and skips the wait for the customer's answer, with a reason.
+  // Today an undecided rework cannot get past the customer's answer: no step past it on the status form, and no
+  // "Continue without the customer" (the MD decides free or charged first).
   await as(page, SOLO_DESK);
   await open(page, job.url);
-  await page.getByRole('link', { name: 'Move to another step, or skip one' }).click();
-  await page.waitForURL(/editStatus=true/);
-  const form = statusPanel(page).locator('form').filter({ has: page.getByLabel('New status') });
-  await form.getByLabel('New status').selectOption('IN_PROGRESS');
-  await form.getByLabel('Reason, if this skips a step').fill('Customer is a regular; we will sort the charge later');
-  await form.getByRole('button', { name: 'Update status' }).click();
+  await expect(page.getByTestId('continue-without-customer')).toHaveCount(0);
+  const move = page.getByRole('link', { name: 'Move to another step, or skip one' });
+  if (await move.count()) {
+    await move.click();
+    await page.waitForURL(/editStatus=true/);
+    const form = statusPanel(page).locator('form').filter({ has: page.getByLabel('New status') });
+    if (await form.count()) await expect(form.getByLabel('New status').locator('option[value="IN_PROGRESS"]')).toHaveCount(0);
+  }
+  // A job skipped that way before this change (its history kept): the work started, nobody approved.
+  await db().jobCard.update({ where: { id: job.id }, data: { status: 'IN_PROGRESS', workStartedAt: new Date() } });
+  await open(page, job.url);
   await expectStatus(page, 'In Progress');
   expect((await estimateOf(job.id)).customerApprovedAt, 'nobody approved').toBeNull();
 
@@ -269,7 +275,8 @@ test('a free rework approved at ₦0 by the emailed link: once started, neither 
   expect((await db().jobCard.findUniqueOrThrow({ where: { id: job.id }, select: { reworkCharge: true } })).reworkCharge).toBe('FREE');
   // A line moved to the customer: the screen offers no change (nothing is owed), and a forged one is refused.
   await expect(page.locator('#who-pays').getByLabel('Who pays')).toHaveCount(0);
-  expect(await replayToCustomer(page, job, 'Refit engine mount'), 'a line moved to the customer is refused').toContain('The work on this rework has started and the customer approved ₦0.00');
+  // A free rework: the refusal says so, and does not offer "Extra work found" (refused on a free rework).
+  expect(await replayToCustomer(page, job, 'Refit engine mount'), 'a line moved to the customer is refused').toContain('This rework is free and its work has started, so it cannot be charged ₦15,000.00');
   expect((await estimateOf(job.id)).lineItems.every((l) => l.billTo === 'INTERNAL'), 'every line still covered by us').toBe(true);
 });
 
@@ -289,7 +296,7 @@ test('a free rework approved at ₦0 in the client portal: once started, Charged
   await open(page, job.url);
   await expect(page.getByTestId('rework-charged')).toHaveCount(0);
   expect(await replayCharged()).toContain('The work on this rework has started');
-  expect(await replayToCustomer(page, job, 'Mount bolts')).toContain('The work on this rework has started and the customer approved ₦0.00');
+  expect(await replayToCustomer(page, job, 'Mount bolts')).toContain('This rework is free and its work has started, so it cannot be charged');
 
   // Where money leaves: even with every line put on the customer behind the screens' back (here straight in the
   // database), the rework's invoice is refused: nothing above the ₦0 the customer agreed to.
@@ -394,7 +401,8 @@ test('an old free rework the customer approved before the price was kept: read a
   await as(page, SOLO_OWNER);
   await open(page, job.url);
   await expect(page.getByTestId('rework-charged')).toHaveCount(0);
-  await expect(page.getByTestId('rework-charge-refused')).toContainText('The work on this rework has started and the customer approved ₦0.00');
+  // No price is on record for that old approval: the refusal says so rather than naming a figure the customer never saw.
+  await expect(page.getByTestId('rework-charge-refused')).toContainText('The work on this rework has started and no price the customer agreed to is on record, so it cannot be charged now');
   expect(await replayCharged(), 'Charged, replayed: refused').toContain('The work on this rework has started');
   expect((await db().jobCard.findUniqueOrThrow({ where: { id: job.id }, select: { reworkCharge: true } })).reworkCharge).toBe('FREE');
   expect(await replayToCustomer(page, job, 'Refit engine mount'), 'a line moved to the customer: refused').toContain('The work on this rework has started');

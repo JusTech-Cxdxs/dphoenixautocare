@@ -120,7 +120,8 @@ export default async function CustomerOverviewPage() {
     const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (5 - k), 15));
     return { month: LAGOS_MONTH.format(d), value: Math.max(0, monthly.get(LAGOS_YM(d)) ?? 0) };
   });
-  const visitsThisYear = items.filter((i) => inYear(i.createdAt) && i.status !== 'ESCALATED').length;
+  // A direct invoice (Phase 5) is not a visit.
+  const visitsThisYear = items.filter((i) => inYear(i.createdAt) && i.status !== 'ESCALATED' && !i.direct).length;
   const turnarounds = items.filter((i) => i.readyAt).map((i) => (i.readyAt!.getTime() - (i.checkedInAt ?? i.createdAt).getTime()) / DAY_MS).filter((d) => d >= 0);
   const avgTurnaround = turnarounds.length ? turnarounds.reduce((s, d) => s + d, 0) / turnarounds.length : null;
   const active = items.filter((i) => i.phase === 'active' && i.status !== 'SCHEDULED');

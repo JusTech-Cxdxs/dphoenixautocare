@@ -69,7 +69,7 @@ if (process.env.NODE_ENV !== 'production') {
   globalForPrisma.prisma = prisma;
 }
 
-export { answerEstimateRevision, revisionRemovals, RevisionAnswerRefused, type RevisionAnswerVia, type RevisionRemoval } from './estimate-revision';
+export { answerEstimateRevision, revisionPrices, revisionRemovals, RevisionAnswerRefused, type RevisionAnswerVia, type RevisionPrices, type RevisionRemoval } from './estimate-revision';
 export { jobHasOpenPartsRequests, partsStatusReason, partsStatusTarget, settleJobPartsStatus, type PartsStatusMove } from './job-parts';
 export { ESTIMATE_PRICE_SELECT, estimateForPrice, keepApprovedPrice, type EstimateForPrice, type PriceOf } from './approved-price';
 export { setAuditActor, getAuditActor, currentAuditActor, setAuditActorResolver, redactForJournal } from './audit-journal';

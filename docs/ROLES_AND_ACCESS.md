@@ -90,7 +90,10 @@ only what is on that person's own jobs; **–** = blocked ("You don't have acces
 to this page"; the menu, hub and dashboard never offer it); **If set** = the
 page opens only where the organisation's setting says so (the QC queue for Front
 Desk: Organisation, How the workshop runs, "Who does QC"; otherwise it is "Page
-not found" for them and the hub does not offer it); **Off** = the part of
+not found" for them and the hub does not offer it); **On (MD)** = open by
+default, and the MD switches it off or on for the role on the Roles page;
+**If MD** = open only once the MD switches it on for the role there (the direct
+invoice); **Off** = the part of
 the platform is switched off in this edition (Store, Warranty, the assembly
 plant, Security, SAP, headquarters and branches, outside purchases, news,
 roadmap, Speak Up, data requests, assisted sessions, new Vehicle Services), so
@@ -178,11 +181,13 @@ the table for any other page.
 | `/workshop/customers` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
 | `/workshop/external-procurement` | Opens | Opens | Opens | Opens | – | Opens | Opens | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
 | `/workshop/external-procurement/[id]` | Opens | Opens | Opens | Opens | – | Opens | Opens | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/workshop/invoices/new` | Opens | On (MD) | If MD | If MD | – | If MD | If MD | – | If MD | If MD | If MD | If MD | If MD | – | – | – | – | – | – |
 | `/workshop/job-cards` | Opens | Opens | Opens | Opens | – | Opens | Opens | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]` | Opens | Opens | Opens | Opens | – | Opens | Opens | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/check-in` | Opens | Opens | – | – | – | Opens | – | – | – | Opens | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/examination` | Opens | Opens | – | – | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/purchases` | Opens | Opens | – | – | – | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – |
+| `/workshop/job-cards/[id]/invoice` | Opens | Opens | – | – | – | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/qc` | Opens | Opens | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/reconciliation` | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/release` | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
@@ -394,6 +399,94 @@ client company with its vehicles in one view.
   those who work them) and the profit lists page at 25 or 50 with a search;
   a private customer is named as "Private client P-…" for anyone who may
   not see them. The old outside-purchase addresses open the new pages.
+
+### Continuing a job without the customer's approval
+
+The MD and the Administrator can continue a job without waiting for the
+customer, in one tap ("Continue without the customer" on the job), while the
+job waits for the customer's answer (the estimate sent or not yet). They choose
+one of two; a note is optional:
+
+- **Customer agreed by phone or in person.** A staff-recorded approval of the
+  total on the screen (the shown-total check). It is shown as "Customer agreed
+  by phone or in person, recorded by" the colleague, and the job is never
+  charged above that total without a new approval.
+- **MD's instruction.** Not a customer approval: no approved price is stored,
+  so there is no price limit. Any approval link still open stops working. The
+  invoice is not issued by itself: **Prepare the invoice** (on the job, and
+  from the release page) starts from the estimate and lets them change the
+  lines, quantities and prices to the work done, with the discount and VAT by
+  the usual rules, or **Use the estimate as it is** in one tap. The number is
+  given only at issue; after it, a change is a credit note. The estimate as it
+  stood before the first change is kept and printable as "Original estimate".
+  A charged rework may continue this way before its work starts; a free or
+  undecided rework may not.
+
+Who, when and which choice are in the job's history. The MD sees a small
+**No customer approval** tag on such jobs (on the job page always, in the job
+list on open jobs only); it is information only, never a block, and the
+customer never sees it. It goes once the customer approves. Jobs whose
+customer step was skipped before this keep their history and show the tag.
+
+The permission is `workshop.job.continue_without_approval`: the MD always
+holds it, the Administrator by default, and the MD switches it on or off for
+each role on the Roles page ("Continue a job without the customer"), each
+change recorded. Only the MD sees and uses that switch
+(`admin.approval_switches.set`, the MD's alone): the Administrator and the
+Organisation Administrator, who may manage the rest of the Roles page, cannot
+change it, not by a forged request and not with the key added to their role.
+A role that works on the vehicle (Technician, QC, PDI,
+store) never holds it, on screen or by a forged request. Running a job alone
+(`workshop.job.run_alone`) no longer moves a job past the customer's answer:
+the status form sends people to this control. Others who take the customer's
+answer keep the "Customer approved by phone or WhatsApp" form.
+
+### Direct invoice
+
+The MD and the Administrator can invoice a customer without the job card
+steps: **Direct invoice** (first among the dashboard shortcuts, and on the
+Workshop page) opens `/workshop/invoices/new`. They choose the customer (the
+same search and private-customer masking as a Job Card) and one of the
+customer's vehicles, write the items (Part, Labour or External, with the
+quantity and the price), and tap **Issue the invoice**. There is no check-in,
+inspection, QC or release.
+
+- It uses the same invoice numbers, the same payments (bank transfer, cash),
+  part payments, refunds and credit notes, the same Owed list, reminders and
+  history as every job. On the job page it reads **Direct invoice**, with the
+  invoice number first.
+- Due date: a company on credit gets its payment terms; everyone else is due on
+  the day it is issued, so an unpaid one is on Owed and in the reminders.
+- Credit limit: never a block. If the invoice takes a company over its limit,
+  the page says so before it is issued and asks for a tick; the invoice is
+  issued, the history records it, and it counts in the limit at the next
+  vehicle release.
+- If the vehicle has an open job, the page says so with a link. The direct
+  invoice never closes, releases or changes that job.
+- It counts in sales, Owed, profit, the customer's history and the Client
+  Portal (shown there as an invoice, not as a visit). It is never counted in
+  custody, the vehicles in the workshop, the tracker, technicians' lists and
+  performance, turnaround, QC, visit counts, the "No customer approval" tag or
+  the automatic "your car is ready" messages.
+- Exports and lists: the Job Cards and Estimates exports leave it out (it is no
+  job in the workshop); the Invoices export lists it with "Direct invoice"
+  under Kind. The Job Card list, the vehicle's history and a fleet's jobs show
+  it marked "Direct invoice" (the fleet's and the vehicle's by its invoice
+  number); a fleet counts it in spend and what is owed, never as a job or a
+  visit. Enyo never learns estimates or turnaround from it, and it is not an
+  approval in the decisions insight.
+- A ₦0 invoice asks for a tick first. Two taps on Issue (or the page sent
+  twice) make one invoice. A mistake is put right with a full credit note.
+- A discount follows the usual rule: above the organisation's percentage it is
+  the MD's.
+
+The permission is `workshop.invoice.direct`: the MD always holds it, the
+Administrator by default, and the MD switches it on or off for each role on
+the Roles page ("Direct invoice"), each change recorded. A role that works on
+the vehicle (Technician, QC, PDI, store) never holds it, on screen or by a
+forged request. Both switches on the Roles page (this one and "Continue a job
+without the customer") are the MD's alone (`admin.approval_switches.set`):
+the Administrator, who manages roles, cannot change them.
 
 ### Bringing records in and taking them out
 

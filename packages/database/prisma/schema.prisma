@@ -157,6 +157,13 @@ model Organisation {
   // Desk (Admin)): their slugs. A role not listed is hidden from the role
   // pickers; people who already hold it keep it.
   extraRoles              String[] @default([])
+  // Stage 5: the roles that may continue a job without the customer's approval (one tap: "Customer agreed by
+  // phone or in person" or "MD's instruction"). The MD always may; the Front Desk by default; the MD switches it
+  // on or off for each role on the Roles screen. A technician role never holds it.
+  continueWithoutApprovalRoles String[] @default(["front-desk-admin"])
+  // Phase 5: the roles (besides the MD) that may issue a direct invoice: a customer, a vehicle and lines, with no
+  // workshop steps. The MD switches it per role on the Roles screen; never a role that works on the vehicle.
+  directInvoiceRoles String[] @default(["front-desk-admin"])
   // Phase 2: private (VIP) customers are numbered per organisation, gapless
   // (P-0001, P-0002 ...): privateClientSeq is the last number given out.
   privateClientSeq Int @default(0)
@@ -553,6 +560,8 @@ model User {
   externalProcurementRejected         ExternalProcurementRequest[] @relation("ExternalProcurementRejectedBy")
   externalProcurementRetired          ExternalProcurementRequest[] @relation("ExternalProcurementRetiredBy")
   externalProcurementSupplementaryLinesAdded ExternalProcurementSupplementaryLine[] @relation("ExternalProcurementSupplementaryLineAddedBy")
+
+  estimateSnapshotsTaken EstimateSnapshot[] @relation("EstimateSnapshotTakenBy")
 
   @@index([organisationId])
   @@index([branchId])
@@ -1138,6 +1147,15 @@ model JobCard {
   reworkOf          JobCard?  @relation("JobCardRework", fields: [reworkOfId], references: [id], onDelete: SetNull)
   reworks           JobCard[] @relation("JobCardRework")
   reworkCharge      String?
+  // Stage 5: the job continued without waiting for the customer (one tap): CUSTOMER_AGREED (agreed by phone or in
+  // person, a staff-recorded approval with its price) or MD_INSTRUCTION (no approval and no price limit: the invoice is
+  // prepared from the work done). Who and when are kept here and in the history.
+  continuedWithoutCustomerAt   DateTime?
+  continuedWithoutCustomerHow  String?
+  continuedWithoutCustomerById String?
+  // Phase 5: a direct invoice (a customer, a vehicle and lines, issued at once): no vehicle in the workshop, no
+  // workshop steps; CLOSED with its invoice. Never counted as a visit, in custody, QC, turnaround or technician work.
+  directInvoice Boolean @default(false)
   reworkDecidedById String?
   reworkDecidedAt   DateTime?
   reworkNote        String?
@@ -1275,8 +1293,35 @@ model Estimate {
   lineItems   EstimateLineItem[]
   approvalLinks EstimateApprovalLink[]
   revisions   EstimateRevision[]
+  snapshots   EstimateSnapshot[]
 
   @@map("estimates")
+}
+
+// Stage 5: the estimate as it stood before "Prepare the invoice" first changed it (a job the work went ahead on
+// without the customer's approval). Kept once, never changed: shown and printed as "Original estimate".
+// lines: [{ type, description, quantity, unitOfMeasure, unitPrice, amount, billTo, discountAmount }].
+model EstimateSnapshot {
+  id             String   @id @default(cuid())
+  estimateId     String
+  // ORIGINAL: before the first change at "Prepare the invoice".
+  kind           String   @default("ORIGINAL")
+  status         String
+  lines          Json
+  subtotal       Decimal  @db.Decimal(12, 2)
+  discountAmount Decimal? @db.Decimal(12, 2)
+  discountReason String?
+  vatRate        Decimal  @db.Decimal(5, 2)
+  vatAmount      Decimal  @db.Decimal(12, 2)
+  total          Decimal  @db.Decimal(12, 2)
+  takenById      String
+  takenAt        DateTime @default(now())
+
+  estimate Estimate @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+  takenBy  User     @relation("EstimateSnapshotTakenBy", fields: [takenById], references: [id])
+
+  @@unique([estimateId, kind])
+  @@map("estimate_snapshots")
 }
 
 // A secure link that lets the customer approve or decline their estimate

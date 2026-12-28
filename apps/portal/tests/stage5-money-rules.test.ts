@@ -266,7 +266,7 @@ test('rework: linked when opened, the MD told (and told plainly when the origina
   assert.match(decide, /'job_card\.rework_decided'/);
   assert.match(decide, /billTo: 'CUSTOMER' \}, data: \{ billTo: 'INTERNAL'/, 'free: every line covered by us');
   assert.match(decide, /if \(j\.invoice\) throw/, 'not after the invoice');
-  const inv = body(read('lib/invoices.ts'), 'ensureInvoice');
+  const inv = body(read('lib/invoices.ts'), 'issueInvoiceIn');
   assert.match(inv, /if \(rw\?\.reworkOfId && !rw\.reworkCharge\) return null;/, 'the invoice waits for the decision');
   const panel = read('components/workshop/ReworkPanel.tsx');
   assert.ok(panel.includes('The original job is not fully paid'));
@@ -426,7 +426,7 @@ test('only the MD lets a fleet job go over its credit limit (on the server and o
   assert.match(w, /export async function approveCloseRequest[\s\S]{0,4000}if \(overCreditLimit && !\(await allows\('finance\.credit_terms\.set'\)\)\) \{\s*throw new WorkshopActionError\('Only the MD can let a job go over the credit limit\.'\);/);
   const page = read('app/(app)/workshop/job-cards/[id]/page.tsx');
   assert.match(page, /mayGoOverCreditLimit \? \(\s*<label[^>]*>\s*<input type="checkbox" name="overCreditLimit" required \/>/);
-  assert.match(page, /allows\('finance\.credit_terms\.set'\),\s*\]\);/);
+  assert.match(page, /allows\('finance\.credit_terms\.set'\),\s*(\/\/[^\n]*\s*)*allows\(CONTINUE_WITHOUT_APPROVAL[^)]*\),\s*\]\);/);
   assert.match(page, /Over the credit limit: only the MD can let it go over, at the release\./);
 });
 
@@ -558,6 +558,7 @@ test('a company’s credit terms leave only through the MD’s save: every write
     'lib/actions/crm.ts: customerCompany.upsert(': 'updateCustomer keeps the row (name and tax ID only; the terms are not in its data)',
     'lib/actions/crm.ts: customerCompany.delete(': 'updateCustomer, refused while the row has any terms (checked below)',
     'lib/actions/crm.ts: customer_companies': 'the row locks (FOR UPDATE) in updateCustomer and setCustomerCreditTerms',
+    'lib/credit-lock.ts: customer_companies': 'the company credit lock (FOR UPDATE NOWAIT): reads and locks the row, never writes it',
     'lib/actions/data-exchange.ts: customerCompany.createMany(': 'new customers only, with a name and tax ID (never terms)',
     'lib/workshop/demo/load.ts: customerCompany.update(': 'the demo workshop loader (sample data, not a person’s edit)',
     'lib/workshop/demo/load.ts: customerCompany.create(': 'the demo workshop loader (sample data, not a person’s edit)',
@@ -644,14 +645,15 @@ test('the price agreed: a table of the shared rule (lib/approved-price-core pric
   assert.ok(!ordinary.ok && ordinary.reason.includes('Extra work found'), 'the way to a higher price is named');
 });
 
-test('every approval keeps the price agreed, in its own transaction; a revision adds only what it changed', () => {
-  assert.match(read('lib/actions/customer-approval.ts'), /claimed\(won, [^;]+;\s*\/\/ Stage 5[^\n]*\n\s*await keepApprovedPrice\(tx, estimateId, estimatePrice\);/);
+test('every approval keeps the price agreed, in its own transaction; a revision keeps the new total the customer was shown', () => {
+  assert.match(read('lib/actions/customer-approval.ts'), /claimed\(won, [^;]+;[\s\S]{0,600}const kept = await keepApprovedPrice\(tx, estimateId, estimatePrice\);\s*if \(!shown \|\| !shownMatches\(shown\.totalKobo, kept\)/);
   assert.match(read('lib/actions/workshop.ts'), /customerApprovedVia: 'DEPOSIT'[\s\S]{0,300}await keepApprovedPrice\(tx, now\.estimate!\.id, estimatePrice\);/);
-  assert.match(readRepo('apps/website/lib/estimate-approval-core.ts'), /if \(set\.count !== 1\) throw new Refused\('answered'\);\s*\/\/ Stage 5[^\n]*\n\s*await keepApprovedPrice\(tx, estimateId, estimatePrice\);/);
-  assert.match(readRepo('apps/website/lib/estimate-revision-core.ts'), /answerEstimateRevision\(tx, \{[^}]*priceOf: estimatePrice \}\)/);
-  assert.match(read('lib/actions/estimate-revisions.ts'), /answerEstimateRevision\(tx, \{[^}]*priceOf: estimatePrice \}\)/);
+  assert.match(readRepo('apps/website/lib/estimate-approval-core.ts'), /if \(set\.count !== 1\) throw new Refused\('answered'\);[\s\S]{0,300}const kept = await keepApprovedPrice\(tx, estimateId, estimatePrice\);\s*if \(!shownMatches\(o\.shown\?\.totalKobo, kept\)\) throw new Refused\('changed'\);/);
+  assert.match(readRepo('apps/website/lib/estimate-revision-core.ts'), /answerEstimateRevision\(tx, \{[^}]*priceOf: estimatePrice, shown: o\.shown, matches: shownMatches \}\)/);
+  assert.match(read('lib/actions/estimate-revisions.ts'), /answerEstimateRevision\(tx, \{[^}]*priceOf: estimatePrice, shown, matches: shownMatches \}\)/);
   const rev = readRepo('packages/database/src/estimate-revision.ts');
-  assert.match(rev, /const agreed = Math\.max\(0, Math\.round\(\(agreedBefore \+ change\) \* 100\) \/ 100\);/);
+  assert.doesNotMatch(rev, /agreedBefore \+ change/, 'never a sum of differences');
+  assert.match(rev, /const agreed = r2\(Math\.max\(0, priceAfter \? o\.priceOf\(priceAfter\) : 0\)\);\s*if \(Math\.round\(agreed \* 100\) !== Math\.round\(prices\.after \* 100\)\) throw new RevisionAnswerRefused\('changed'\);/);
   assert.match(rev, /data: \{ version: rev\.number, customerApprovedTotal: agreed \}/);
   assert.match(read('lib/actions/rework.ts'), /customerApprovedVia: FREE_REWORK_VIA, customerApprovedTotal: 0,/);
   // Sending the estimate back clears the price with the approval.
@@ -668,9 +670,9 @@ test('the decision, the line change and the invoice all ask the shared rule, ins
   assert.doesNotMatch(rw, /mayCharge: j\.estimate\?\.customerApprovedVia/, 'no marker test left');
   assert.match(rw, /mayCharge: charged\.ok,/);
   const bill = body(read('lib/actions/estimate-billing.ts'), 'setEstimateLineBillTo');
-  assert.match(bill, /await lockExisting\(tx, 'jobCard', \[jc\.id\]\);[\s\S]{0,200}return withinApprovedPrice\(tx, jc\.id, 'line', async \(\) => \{/);
+  assert.match(bill, /await lockExisting\(tx, 'jobCard', \[jc\.id\]\);[\s\S]{0,1200}return withinApprovedPrice\(tx, jc\.id, 'line', async \(\) => \{/);
   assert.doesNotMatch(bill, /FREE_REWORK_VIA/);
-  const inv = body(read('lib/invoices.ts'), 'ensureInvoice');
+  const inv = body(read('lib/invoices.ts'), 'issueInvoiceIn');
   assert.match(inv, /const verdict = priceVerdict\([\s\S]{0,400}change: 'invoice' \}/);
   assert.ok(inv.indexOf('priceVerdict(') < inv.indexOf('tx.invoice.create('), 'checked before the invoice is made');
   const shared = read('lib/approved-price.ts');
@@ -824,7 +826,7 @@ test('LOW: the share paid before release is the MD’s alone; invisible reasons 
   assert.match(org, /if \(releaseMinPaidPercent !== before\.releaseMinPaidPercent && !\(await allows\('finance\.release_rule\.set'\)\)\) \{\s*throw new OrganisationActionError\('Only the MD changes the share/);
   assert.match(read('app/(app)/organisation/page.tsx'), /\{maySetReleaseShare \? \([\s\S]{0,1500}data-testid="release-share-text"/);
   const rel = read('lib/actions/release.ts');
-  assert.match(rel, /const overrideReason = visibleText\(input\.paymentOverrideReason, 300\);/);
+  assert.match(rel, /const overrideReason = typedText\(input\.paymentOverrideReason, 300\);/, 'blank by visibleText, saved as typed');
   assert.match(rel, /`Payment: \$\{moneyText\.replace\(\/\\\.\+\$\/, ''\)\}\. \$\{overLimit \? 'Record a payment first, or tick “Let it go over the credit limit”\.' : 'Record the payment first\.'\}`/);
   assert.match(read('app/(app)/crm/customers/[id]/page.tsx'), /Service and payment reminders: \{c\.privateReminders \? 'on' : 'off'\}/);
   assert.match(read('../../.gitignore'), /^\/test-results\/$/m);
@@ -956,10 +958,11 @@ test('a reason or a company name that only looks written is refused: at least on
   assert.equal(skipReasonProblem('CHECKED_IN' as never, 'READY_FOR_COLLECTION' as never, '\u3164\u3164\u3164\u3164'), SKIP_REASON_NEEDED);
   assert.equal(skipReasonProblem('CHECKED_IN' as never, 'READY_FOR_COLLECTION' as never, 'Customer waiting'), null);
   assert.match(read('lib/job-card-status-rules.ts'), /return visibleText\(reason\)\.length < SKIP_REASON_MIN \? SKIP_REASON_NEEDED : null;/);
-  assert.match(read('lib/actions/estimate-revisions.ts'), /const clean = \(s: unknown, max: number\) => visibleText\(s, max\);/);
-  assert.match(read('lib/actions/credit-notes.ts'), /const reason = visibleText\(reasonRaw, 300\);/);
+  // Saved as typed (typedText), blank by the same check (tests/stage5-tester-r3).
+  assert.match(read('lib/actions/estimate-revisions.ts'), /const clean = \(s: unknown, max: number\) => typedText\(s, max\);/);
+  assert.match(read('lib/actions/credit-notes.ts'), /const reason = typedText\(reasonRaw, 300\);/);
   assert.match(read('lib/actions/workshop.ts'), /if \(isReworkTransition && !visibleText\(reworkReason\)\) \{/);
-  assert.match(read('lib/crm.ts'), /const squash = \(s: string\) => visibleText\(s\);/);
+  assert.match(read('lib/crm.ts'), /const squash = \(s: string\) => typedText\(s\);/);
 });
 
 test('leftover credit rows: the MD is shown Remove credit for any terms, and terms that give no credit never hold a company back', () => {
@@ -974,7 +977,7 @@ test('leftover credit rows: the MD is shown Remove credit for any terms, and ter
 test('a forged check-out by someone who may not release is refused before any money rule, in words without money', () => {
   const w = read('lib/actions/workshop.ts');
   const refusal = w.indexOf("return refuse('workshop.vehicle.release', 'workshop.updateJobCardStatus', 'Releasing the vehicle is the MD’s.');");
-  const money = w.indexOf("refusal: 'The balance must be paid in full before the vehicle is released.");
+  const money = w.indexOf('refusal: PAY_BEFORE_LEAVING,');
   assert.ok(refusal > 0 && money > 0 && refusal < money, 'the release right is checked first');
 });
 
@@ -984,4 +987,187 @@ test('over the credit limit, the release says by how much, against what, and wha
   assert.match(rel, /Record a payment first, or tick “Let it go over the credit limit”\./);
   // Two of the company's vehicles at once: each counts the other's unpaid invoice and its own balance once (lib/credit).
   assert.match(read('lib/credit.ts'), /const others = invoices\.filter\(\(i\) => i\.jobCardId !== jobCardId\)/);
+});
+
+// ── An approval counts only for the figures on the screen of the person approving ──
+
+test('the figure a form carried must match to the kobo; a missing or forged one, or other Terms, is no match', async () => {
+  const { shownKobo, shownMatches, shownTermsMatch, shownTermsVersion, ESTIMATE_CHANGED } = await import('@ejo/utils/billing');
+  assert.equal(shownKobo(2_500), '250000');
+  assert.equal(shownKobo(17_500.005), '1750001');
+  assert.equal(shownKobo(-10_000), '-1000000');
+  assert.ok(shownMatches('250000', 2_500));
+  assert.ok(!shownMatches('250000', 17_500), 'the ₦2,500 page approving a ₦17,500 estimate');
+  assert.ok(!shownMatches('250001', 2_500), 'one kobo out');
+  for (const forged of [undefined, null, '', ' 250000', '2500.00', '250000x', 250000, '1e5', '9'.repeat(16)]) assert.ok(!shownMatches(forged, 2_500), `refused: ${String(forged)}`);
+  assert.ok(shownTermsMatch('3', 3));
+  assert.ok(shownTermsMatch('', null), 'no Terms shown, none apply');
+  assert.ok(!shownTermsMatch('2', 3), 'older Terms on the page');
+  assert.ok(!shownTermsMatch(undefined, null), 'a page from before the check carries none: asked to look again');
+  assert.equal(shownTermsVersion(undefined), '');
+  assert.equal(ESTIMATE_CHANGED, 'The estimate has changed since you opened this page. Please check the new total.');
+});
+
+test('a revision shows its change and the new total; moving the line it takes off changes both, so the old page is refused', async () => {
+  // The built package's own module (packages/database, `npm run build`): the code the apps run, without a database.
+  type Prices = (tx: unknown, id: string, priceOf: (e: never) => number) => Promise<{ before: number; after: number; change: number } | null>;
+  const { revisionPrices } = (await import(join(REPO, 'packages/database/dist/estimate-revision.js'))) as { revisionPrices: Prices };
+  const { estimatePrice, shownKobo, shownMatches } = await import('@ejo/utils/billing');
+  const org = { vatEnabled: false, vatRate: 0 };
+  const lines = [
+    { id: 'approved', amount: 10_000, discountAmount: null, billTo: 'CUSTOMER' },
+    { id: 'goodwill', amount: 10_000, discountAmount: null, billTo: 'GOODWILL' },
+  ];
+  const estimate = () => ({ id: 'e1', discountAmount: 0, vatRate: null, customerApprovedAt: new Date(), customerApprovedVia: 'PORTAL', customerApprovedTotal: 10_000, lineItems: lines.map((l) => ({ ...l })), jobCard: { branch: { businessUnit: { organisation: org } } } });
+  const tx = {
+    estimateRevision: { findUnique: async () => ({ estimateId: 'e1', removals: [{ id: 'approved', description: 'Old part', amount: 10_000, reason: 'Not needed' }], lines: [{ amount: 12_000 }] }) },
+    estimate: { findUnique: async () => estimate() },
+  };
+  const shown = await revisionPrices(tx, 'r1', estimatePrice);
+  assert.deepEqual(shown, { before: 10_000, after: 12_000, change: 2_000 });
+  const form = { changeKobo: shownKobo(shown!.change), newTotalKobo: shownKobo(shown!.after) };
+  // The Administrator moves the line being taken off to Goodwill after the page was opened: the new total is the same,
+  // the change is not, so the approval from the old page is refused (it would otherwise agree to ₦22,000).
+  lines[0]!.billTo = 'GOODWILL';
+  const now = (await revisionPrices(tx, 'r1', estimatePrice))!;
+  assert.deepEqual(now, { before: 0, after: 12_000, change: 12_000 });
+  assert.ok(shownMatches(form.newTotalKobo, now.after));
+  assert.ok(!shownMatches(form.changeKobo, now.change), 'the change shown no longer applies');
+  // With a discount and VAT the new total is the invoice's own calculation.
+  const vat = { vatEnabled: true, vatRate: 7.5 };
+  const tx2 = { ...tx, estimate: { findUnique: async () => ({ ...estimate(), discountAmount: 1_000, jobCard: { branch: { businessUnit: { organisation: vat } } } }) } };
+  lines[0]!.billTo = 'CUSTOMER';
+  const withVat = (await revisionPrices(tx2, 'r1', estimatePrice))!;
+  assert.deepEqual(withVat, { before: 9_675, after: 11_825, change: 2_150 });
+});
+
+test('every approval route compares what was shown under the Job Card lock, before anything is stored; a decline needs none', () => {
+  const web = readRepo('apps/website/lib/estimate-approval-core.ts');
+  const answer = body(web, 'recordEstimateAnswer');
+  // After the lock and the link claim (undone with the rest when refused), before the approval is written.
+  const lock = answer.indexOf('FOR UPDATE');
+  const claim = answer.indexOf('estimateApprovalLink.updateMany({ where: { tokenHash');
+  const check = answer.indexOf("throw new Refused('changed'");
+  const write = answer.indexOf('tx.estimate.updateMany({\n          where: { id: estimateId, status: \'MANAGER_APPROVED\'');
+  assert.ok(lock > 0 && claim > lock && check > claim && write > check, 'lock, claim, check, write');
+  assert.match(answer, /if \(o\.answer === 'approve' && jc\.estimate\?\.customerApprovedAt\) return \{[^}]*repeat: true/, 'a repeated press still gets the same thanks');
+  assert.match(answer, /shownTermsMatch\(o\.shown\.termsVersion, agreed\)/, 'the Terms on the page must be the version recorded');
+  assert.match(web, /changed: ESTIMATE_CHANGED,/);
+  const actions = readRepo('apps/website/lib/estimate-approval.ts');
+  // The refusal itself carries the figures that apply now (read under the lock), so nothing depends on a refresh.
+  assert.match(actions, /const changed = \(message: string, now: ShownNow \| undefined\): AnswerState => \(\{ ok: false, message, reload: true, \.\.\.\(now \? \{ now \} : \{\}\) \}\);/);
+  assert.equal((actions.match(/changed\((LINK|REVISION)_PROBLEM\.changed, r?v?\.now\)/g) ?? []).length, 4, 'every route sends the figures back');
+  assert.match(answer, /throw new Refused\('changed', \{ kind: 'estimate', total, fields: \{ totalKobo: shownKobo\(total\), termsVersion: shownTermsVersion\(agreed\) \} \}\);/);
+  assert.match(readRepo('packages/database/src/estimate-revision.ts'), /throw new RevisionAnswerRefused\('changed', prices \? \{ change: prices\.change, after: prices\.after \} : undefined\);/);
+  const form = readRepo('apps/website/components/EstimateAnswerForm.tsx');
+  assert.match(form, /const fields = now\?\.fields \?\? shown;/, 'the next Approve carries the figures the refusal returned');
+  assert.match(form, /data-testid="estimate-changed-now"/, 'and the customer reads them at once');
+  // The page is still read again, a few times, until the page as drawn (an effect: after the commit) shows them.
+  assert.match(form, /if \(!reload \|\| shownKey === nowKey\) return;\s*router\.refresh\(\);/);
+  assert.match(form, /if \(\+\+tries > 5\) clearInterval\(again\); else router\.refresh\(\);/);
+  assert.doesNotMatch(form, /\.current = JSON\.stringify\(shown/, 'never a figure written while drawing');
+  assert.match(form, /<Fragment key=\{JSON\.stringify\(fields\)\}><input type="hidden" name="shownTotalKobo" value=\{fields\.totalKobo\}/);
+  assert.match(form, /\{hidden\}\{shownFields\}<input type="hidden" name="answer" value="approve" \/>\s*<button/);
+  assert.doesNotMatch(form, /\{hidden\}\{shownFields\}<input type="hidden" name="answer" value="decline"/, 'a decline carries no figure');
+  // The revision: checked inside answerEstimateRevision, before the new lines go on.
+  const rev = readRepo('packages/database/src/estimate-revision.ts');
+  assert.ok(rev.indexOf("o.matches(o.shown.changeKobo, prices.change)") < rev.indexOf('await tx.estimateLineItem.create('), 'checked before anything changes');
+  // Staff: by phone or WhatsApp, the payment that is the go-ahead, and a revision answer.
+  const phone = body(read('lib/actions/customer-approval.ts'), 'recordCustomerApprovalByPhone');
+  assert.match(phone, /shownTermsMatch\(shown\.termsVersion, await agreedTermsVersion\(estimateId, tx\)\)\) throw new CustomerApprovalError\(ESTIMATE_CHANGED_STAFF\);/);
+  assert.match(read('lib/actions/workshop.ts'), /if \(approvesNow && !shownMatches\(shownTotalKobo, jobCardTotals\(now\.estimate, billingOf\(now\)\)\.total\)\) throw new WorkshopActionError\(ESTIMATE_CHANGED_STAFF\);/);
+  assert.match(body(read('lib/actions/estimate-revisions.ts'), 'recordEstimateRevisionAnswer'), /if \(err\.reason === 'changed'\) throw new RevisionError\(ESTIMATE_CHANGED_STAFF\);/);
+  const page = read('app/(app)/workshop/job-cards/[id]/page.tsx');
+  assert.equal((page.match(/<input type="hidden" name="shownTotalKobo" value=\{shownTotal\} \/>/g) ?? []).length, 2, 'the phone approval and the payment form');
+});
+
+test('while a revision is open, who pays for a line cannot change (a line, or the rework decision), with the way out', async () => {
+  const { revisionFreezesWhoPays } = await import('../lib/workshop/revisions');
+  const words = revisionFreezesWhoPays(2);
+  assert.match(words, /^Revision 1 is open on this job, so who pays for a line cannot change until the customer answers it or it is withdrawn/);
+  assert.match(words, /withdraw the revision \(Estimate versions, then Withdraw\)/);
+  const { isPlainMessage } = await import('../lib/errors');
+  assert.ok(isPlainMessage(revisionFreezesWhoPays(99)), 'shown as it is, not as an error with a reference');
+  const { ESTIMATE_CHANGED_STAFF } = await import('../lib/approved-price-core');
+  assert.ok(isPlainMessage(ESTIMATE_CHANGED_STAFF));
+  const bill = body(read('lib/actions/estimate-billing.ts'), 'setEstimateLineBillTo');
+  assert.ok(bill.indexOf("status: { in: [...OPEN_REVISION_STATUSES] }") > bill.indexOf("lockExisting(tx, 'jobCard', [jc.id])"), 'read under the Job Card lock');
+  assert.ok(bill.indexOf('revisionFreezesWhoPays(open.number)') < bill.indexOf('withinApprovedPrice('), 'before the line moves');
+  assert.match(body(read('lib/actions/rework.ts'), 'decideRework'), /if \(openRevision\) throw new ReworkError\(revisionFreezesWhoPays\(openRevision\.number\)\);\s*const moved/);
+});
+
+// ── One company's credit, one release at a time ──
+
+test('release, close and check-out hold the company credit lock (company first, then the Job Card) until the step is saved', () => {
+  const lock = read('lib/credit-lock.ts');
+  assert.match(lock, /SELECT "id" FROM "customer_companies" WHERE "id" = \$\{company\.id\} FOR UPDATE NOWAIT/, 'the company row, without holding a connection while waiting');
+  assert.match(lock, /if \(mine\?\.has\(customerId\)\) return fn\(\);/, 'taken once per step: a nested close or check-out finds it held');
+  assert.match(lock, /if \(locked \|\| !lockNotAvailable\(err\)\) throw err;/, 'only a lock that was not available is tried again, never the step itself');
+  const rel = read('lib/actions/release.ts');
+  assert.match(body(rel, 'releaseVehicle'), /await withJobCreditLock\(job\.id, \(\) => releaseVehicleNow\(job, user, input\)\);/);
+  const ws = read('lib/actions/workshop.ts');
+  assert.match(body(ws, 'updateJobCardStatus'), /return status === JobCardStatus\.CHECKED_OUT \? withJobCreditLock\(id, go\) : go\(\);/);
+  assert.match(body(ws, 'closeJobAlone'), /return withJobCreditLock\(jobCardId, \(\) => closeJobAloneNow\(/);
+  assert.match(body(ws, 'requestJobCardClose'), /return withJobCreditLock\(jobCardId, \(\) => requestJobCardCloseNow\(/);
+  assert.match(body(ws, 'approveCloseRequest'), /return withCompanyCreditLock\(r\?\.jobCard\.customerId, \(\) => approveCloseRequestNow\(/);
+  assert.match(body(ws, 'leaveOnCredit'), /return withJobCreditLock\(jobCardId, \(\) => leaveOnCreditNow\(/);
+  // Never taken inside a transaction that already holds a Job Card lock (that would be the other order).
+  for (const [src, name] of [[ws, 'workshop.ts'], [rel, 'release.ts']] as const) {
+    for (const m of src.matchAll(/\$transaction\(async \(tx[^)]*\) => \{([\s\S]*?)\n  \}\)/g)) assert.doesNotMatch(m[1]!, /with(Job|Company)CreditLock\(/, `${name}: no credit lock inside a transaction`);
+  }
+  // The MD's change of terms locks the same row, so it waits for a release in progress (and a release waits for it).
+  assert.match(body(read('lib/actions/crm.ts'), 'setCustomerCreditTerms'), /SELECT "id" FROM "customer_companies" WHERE "customerId" = \$\{c\.id\} FOR UPDATE/);
+});
+
+test('Enyo tells staff what is owed by the one balance rule: credit notes and refunds count, in the words and the numbers', async () => {
+  const { jobMoneyFigures, nextStep, paymentPosition } = await import('../lib/enyo/next-step');
+  // ₦40,000 invoiced, a ₦15,000 credit note, ₦5,000 paid: ₦20,000 owed (Enyo said ₦35,000 before).
+  const a = jobMoneyFigures({ total: 40_000, creditNotes: [{ amount: 15_000 }], payments: [{ amount: 5_000 }], refunds: [] });
+  assert.deepEqual(a, { total: 40_000, credited: 15_000, owed: 25_000, paidIn: 5_000, refunded: 0, netPaid: 5_000, balance: 20_000 });
+  const ready = { kind: 'JC' as const, status: 'READY_FOR_COLLECTION', approvalStatus: 'APPROVED', hasTechnician: true, technicianAccepted: 'ACCEPTED', estimateStatus: 'MANAGER_APPROVED', customerNotified: true, depositFraction: 0, customerApproved: true };
+  assert.equal(nextStep({ ...ready, total: a.owed, paid: a.netPaid }), 'Ready for collection. ₦20,000 is still to be paid, then the close can be requested.');
+  assert.equal(paymentPosition(a.owed, a.netPaid, 0).balance, 20_000);
+  // Paid in full, then ₦10,000 refunded: ₦10,000 owed again.
+  const b = jobMoneyFigures({ total: 30_000, creditNotes: [], payments: [{ amount: 30_000 }], refunds: [{ amount: 10_000 }] });
+  assert.equal(b.balance, 10_000);
+  assert.equal(nextStep({ ...ready, total: b.owed, paid: b.netPaid }), 'Ready for collection. ₦10,000 is still to be paid, then the close can be requested.');
+  // A credit note larger than the total never makes the customer owe less than nothing.
+  const c = jobMoneyFigures({ total: 20_000, creditNotes: [{ amount: 25_000 }], payments: [], refunds: [] });
+  assert.equal(c.owed, 0);
+  assert.equal(c.balance, 0);
+  const tool = read('lib/enyo/tools/records.ts');
+  assert.match(tool, /const credited = await creditedOnJobCard\(jc\.id\);\s*const m = jobMoneyFigures\(/);
+  assert.match(tool, /total: m\.owed, paid: netPaid/, 'the next step reads the same figure');
+  assert.doesNotMatch(tool, /paymentPosition\(owes, netPaid/);
+});
+
+test('Analytics and the dashboard: a finished job not invoiced yet owes its real total, discount and VAT included', async () => {
+  const { computeMasterAnalytics, jobMoney } = await import('../lib/master-analytics');
+  const { jobCardTotals } = await import('../lib/estimate-billing');
+  const at = new Date('2026-11-02T10:00:00Z');
+  const done = new Date('2026-11-03T10:00:00Z');
+  // ₦20,000 of work, a ₦2,000 discount, VAT at 7.5%: ₦19,350 billed; ₦5,000 paid, so ₦14,350 owed (not ₦15,000).
+  const estimate = { discountAmount: 2_000, vatRate: 7.5, lineItems: [{ amount: 20_000, billTo: 'CUSTOMER', discountAmount: 0 }] };
+  const billed = jobCardTotals(estimate, { vatEnabled: true, vatRate: 7.5 }).total;
+  assert.equal(billed, 19_350);
+  const job = { kind: 'JC' as const, id: 'd', number: 'd', customer: 'Co', status: 'COMPLETED', openedAt: at, finishedAt: done, cancelled: false, lines: [{ type: 'LABOUR', amount: 20_000, billTo: 'CUSTOMER' }], partsCost: 0, partsIssuedWithoutCost: 0, subletCost: 0, payments: [{ at, amount: 5_000 }], refunds: [], invoice: null, billed };
+  assert.equal(jobMoney(job).owed, 14_350);
+  const a = computeMasterAnalytics({ jobs: [job], purchases: [], settlements: [], from: new Date('2026-11-01T00:00:00Z'), to: new Date('2026-12-01T00:00:00Z'), now: new Date('2026-11-20T10:00:00Z') });
+  assert.equal(a.position.receivables, 14_350, 'the receivables (Analytics, the dashboard) read the same figure');
+  const src = read('lib/actions/master-analytics.ts');
+  assert.match(src, /billed: jobCardTotals\(j\.estimate, billingOf\(j\)\)\.total,/);
+  assert.match(src, /estimate: \{ select: \{ discountAmount: true, vatRate: true, lineItems: \{ select: \{ type: true, amount: true, billTo: true, discountAmount: true \} \} \} \}, \.\.\.JOB_CARD_BILLING_SELECT,/);
+});
+
+test('the money keys are exact: a close on credit loses its figures, a harmless "limit" stays', async () => {
+  const { withoutMoneyKeys } = await import('../lib/authz/redact');
+  const closed = { from: 'READY_FOR_COLLECTION', to: 'CLOSED', onCredit: { balance: 60_000, owedIncludingThis: 60_000, limit: 100_000 } };
+  assert.deepEqual(withoutMoneyKeys(closed), { from: 'READY_FOR_COLLECTION', to: 'CLOSED' });
+  assert.deepEqual(withoutMoneyKeys({ rows: 500, limit: 50, filters: { limit: 10 } }), { rows: 500, limit: 50, filters: { limit: 10 } });
+  assert.deepEqual(withoutMoneyKeys({ creditLimit: 100_000, paymentTermsDays: 30, company: 'Co' }), { company: 'Co' });
+  // Every place a credit limit is written to the history: inside onCredit, or on a money-only action.
+  const ws = read('lib/actions/workshop.ts');
+  assert.match(ws, /onCredit: \{ balance: credit\.balance, owedIncludingThis: credit\.owedIncludingThis, limit: credit\.limit \}/);
+  assert.match(ws, /action: 'credit\.closed_over_limit'[^\n]*limit: credit\.limit/);
+  assert.match(read('lib/actions/release.ts'), /action: 'job_card\.release_over_credit_limit'/);
 });

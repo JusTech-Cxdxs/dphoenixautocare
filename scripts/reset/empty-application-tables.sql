@@ -99,6 +99,7 @@ DECLARE
     'estimate_line_items',
     'estimate_revision_lines',
     'estimate_revisions',
+    'estimate_snapshots',
     'estimates',
     'exit_pass_people',
     'exit_passes',

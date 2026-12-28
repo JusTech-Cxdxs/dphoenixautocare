@@ -62,7 +62,7 @@ export default async function FleetJobsPage({ searchParams }: { searchParams: Pr
 
   return (
     <div className="w-full max-w-7xl p-4 sm:p-8">
-      <Link href={company ? `/fleet/${company.id}` : '/fleet'} className="text-sm text-[var(--ejo-text-muted)] hover:text-[var(--ejo-text)]">← {company ? company.name : 'All fleets'}</Link>
+      <Link href={company ? `/fleet/${company.id}` : '/fleet'} className="inline-flex min-h-11 items-center text-sm text-[var(--ejo-text-muted)] hover:text-[var(--ejo-text)]">← {company ? company.name : 'All fleets'}</Link>
 
       <section className="ejo-rise mt-3 rounded-[var(--ejo-radius-xl)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 sm:p-6">
         <div className="flex min-w-0 items-start gap-4">

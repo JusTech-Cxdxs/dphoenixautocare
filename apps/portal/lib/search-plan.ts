@@ -1,3 +1,4 @@
+import { withoutStrayMarks } from '@ejo/utils/customer-name';
 /**
  * Reference numbers and the header search's query planner. Pure functions
  * (no database, no framework) so the unit tests can run them directly.
@@ -120,7 +121,8 @@ const LEAD = /^([A-Z]{1,3})[\s\-_/.]*([\d\s\-_/.]*)$/;
 const FULL_REFERENCE = new RegExp(`^(${REFERENCE_PREFIXES.join('|')})-\\d{4}-\\d{6}$`);
 
 export function planSearch(raw: string): SearchPlan {
-  const q = (raw ?? '').trim().slice(0, 60);
+  // As names are saved (@ejo/utils typedText): a zero-width space or soft hyphen typed in the box never stops a match.
+  const q = withoutStrayMarks(raw ?? '').trim().slice(0, 60);
   const upper = q.toUpperCase();
   const compact = upper.replace(SEPARATORS, '');
   const digits = q.replace(/\D/g, '');

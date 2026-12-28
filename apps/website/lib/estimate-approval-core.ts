@@ -1,7 +1,7 @@
 import 'server-only';
 import { after } from 'next/server';
 import { prisma, Prisma, keepApprovedPrice, partsStatusReason, settleJobPartsStatus } from '@ejo/database';
-import { estimatePrice } from '@ejo/utils/billing';
+import { ESTIMATE_CHANGED, estimatePrice, shownKobo, shownMatches, shownTermsMatch, shownTermsVersion } from '@ejo/utils/billing';
 import { billingTotals, depositFractionFor, depositOf, vatSettingFor, workMayStart } from '@ejo/utils';
 import { hashApprovalToken, isApprovalToken } from '@ejo/utils/approval-link';
 import { sendEmail, websiteBaseUrl } from '@/lib/email';
@@ -11,7 +11,7 @@ import { renderEstimateAnswerStaffEmail } from '@/lib/email-templates/estimate-a
 import { naira } from '@/lib/customer-portal/format';
 import { whatsAppToStaff } from '@/lib/whatsapp';
 import { tellCustomerWorkStarted } from '@/lib/work-started';
-import type { EstimateAnswer, PayDetails } from '@/lib/estimate-answer-words';
+import type { EstimateAnswer, PayDetails, ShownNow } from '@/lib/estimate-answer-words';
 import { estimateTerms } from './document-terms';
 import type { DocumentTerms } from '@ejo/utils/document-terms';
 
@@ -45,7 +45,7 @@ export type AnswerVia = 'LINK' | 'PORTAL';
 
 export type AnswerOutcome =
   | { ok: true; answer: EstimateAnswer; workStarted: boolean; pay: PayDetails | null; /** The branch has bank details to pay into (else the customer is told to call). */ bankOnFile: boolean; /** The deposit still to pay before work starts (0 when none). */ depositDue: number; /** What is left to pay on the estimate (total less paid). */ amountLeft: number; /** The branch's phone (else the organisation's), for "call the branch"; null when none. */ branchPhone: string | null; /** The same answer was already recorded (a second press, or two at once): nothing was changed or sent again. */ repeat?: boolean }
-  | { ok: false; reason: 'not-found' | 'used' | 'revoked' | 'expired' | 'not-waiting' | 'answered' };
+  | { ok: false; reason: 'not-found' | 'used' | 'revoked' | 'expired' | 'not-waiting' | 'answered' | 'changed'; /** 'changed': the figures that apply now. */ now?: ShownNow };
 
 /** Why a link cannot be used, in the customer's words. */
 export const LINK_PROBLEM: Record<Exclude<AnswerOutcome, { ok: true }>['reason'], string> = {
@@ -55,6 +55,8 @@ export const LINK_PROBLEM: Record<Exclude<AnswerOutcome, { ok: true }>['reason']
   expired: 'This link has expired (links work for 7 days). Please call the branch and we will send you a new one.',
   'not-waiting': 'This estimate is no longer waiting for an answer. If you have questions about it, please call the branch.',
   answered: 'You have already approved this estimate. Thank you.',
+  // Stage 5: the total or the Terms on the page are not the ones that apply now (or an old page carried none).
+  changed: ESTIMATE_CHANGED,
 };
 
 const JOB_SELECT = {
@@ -155,7 +157,7 @@ export function callDetailsFor(jc: Pick<JobRow, 'branch'>, f: ReturnType<typeof 
 }
 
 class Refused extends Error {
-  constructor(readonly reason: Exclude<AnswerOutcome, { ok: true }>['reason']) { super(reason); }
+  constructor(readonly reason: Exclude<AnswerOutcome, { ok: true }>['reason'], readonly now?: ShownNow) { super(reason); }
 }
 
 /**
@@ -163,7 +165,11 @@ class Refused extends Error {
  * In the PORTAL: `jobCardId` of the signed-in customer's own Job Card
  * (`customerId` from the session, never from the browser).
  */
-export async function recordEstimateAnswer(o: { via: AnswerVia; answer: EstimateAnswer; note: string | null; token?: string; jobCardId?: string; customerId?: string; ipAddress?: string | null }): Promise<AnswerOutcome> {
+export async function recordEstimateAnswer(o: {
+  via: AnswerVia; answer: EstimateAnswer; note: string | null; token?: string; jobCardId?: string; customerId?: string; ipAddress?: string | null;
+  /** Approve only: what the page showed, as its form sent it (the total in whole kobo, and the Terms version or ''). */
+  shown?: { totalKobo: unknown; termsVersion: unknown } | null;
+}): Promise<AnswerOutcome> {
   const now = new Date();
   try {
     const done = await prisma.$transaction(async (tx) => {
@@ -205,13 +211,23 @@ export async function recordEstimateAnswer(o: { via: AnswerVia; answer: Estimate
       if (o.answer === 'approve') {
         // Phase 3: the approval notes the Terms version the customer agreed to (shown on the approval screen).
         const agreed = (await estimateTerms(estimateId, tx))?.version ?? null;
+        // Stage 5: an approval counts only for what was on the customer's screen. The total and the Terms version the
+        // page showed must be the ones that apply now, to the kobo; otherwise nothing is stored, the link is not used
+        // up (the claim above is undone with everything else) and the page shows the new price.
+        // The refusal carries the figures that apply now, so the customer's page shows them without waiting to be read again.
+        const total = estimateFigures(jc).totals.total;
+        if (!o.shown || !shownMatches(o.shown.totalKobo, total) || !shownTermsMatch(o.shown.termsVersion, agreed)) {
+          throw new Refused('changed', { kind: 'estimate', total, fields: { totalKobo: shownKobo(total), termsVersion: shownTermsVersion(agreed) } });
+        }
         const set = await tx.estimate.updateMany({
           where: { id: estimateId, status: 'MANAGER_APPROVED', customerApprovedAt: null },
           data: { customerApprovedAt: now, customerApprovedVia: o.via, customerApprovedByStaffId: null, customerApprovalNote: o.note, customerDeclinedAt: null, customerDeclineNote: null, customerApprovedTermsVersion: agreed },
         });
         if (set.count !== 1) throw new Refused('answered');
         // Stage 5: the price the customer agreed to (the figures they were shown, as the invoice reads them).
-        await keepApprovedPrice(tx, estimateId, estimatePrice);
+        // Exactly the total on the customer's screen (the invoice's own calculation must agree with the page's, to the kobo).
+        const kept = await keepApprovedPrice(tx, estimateId, estimatePrice);
+        if (!shownMatches(o.shown?.totalKobo, kept)) throw new Refused('changed');
       } else {
         await tx.estimate.updateMany({ where: { id: estimateId, customerApprovedAt: null }, data: { customerDeclinedAt: now, customerDeclineNote: o.note } });
       }
@@ -269,7 +285,7 @@ export async function recordEstimateAnswer(o: { via: AnswerVia; answer: Estimate
     }
     return { ok: true, answer: o.answer, workStarted: done.workStarted, pay: o.answer === 'approve' && mayPayFirst(done.jc) ? payDetailsFor(done.jc, done.figures) : null, bankOnFile: bankOnFile(done.jc), depositDue: done.figures.depositDue, ...callDetailsFor(done.jc, done.figures), ...(done.repeat ? { repeat: true } : {}) };
   } catch (err) {
-    if (err instanceof Refused) return { ok: false, reason: err.reason };
+    if (err instanceof Refused) return { ok: false, reason: err.reason, ...(err.now ? { now: err.now } : {}) };
     throw err;
   }
 }

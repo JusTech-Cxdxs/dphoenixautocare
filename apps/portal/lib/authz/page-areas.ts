@@ -39,6 +39,8 @@ export const AREAS: { url: string; needs: PermissionKey[] }[] = [
   // Stage 6: Purchase Requests for those who work them; profit and cash for the MD.
   { url: '/workshop/purchase-requests', needs: PURCHASE_REQUEST_KEYS },
   { url: '/workshop/profit', needs: ['finance.profit.view'] },
+  // Phase 5: the direct invoice (an invoice without the job card steps): the MD, the Front Desk, or a role the MD switches on.
+  { url: '/workshop/invoices/new', needs: ['workshop.invoice.direct'] },
   { url: '/inventory', needs: ['store.view'] },
   { url: '/inventory/parts', needs: ['store.view'] },
   // Delivery costs and margins: the Store, Finance, management and Warranty — not the workshop floor.
@@ -116,6 +118,8 @@ export const RECORD_PAGES: RecordPage[] = [
   { url: '/workshop/job-cards/[id]/qc', needs: ['workshop.qc.perform', 'workshop.job.run_alone'] },
   // Releasing the vehicle is the MD's alone.
   { url: '/workshop/job-cards/[id]/release', needs: ['workshop.vehicle.release'] },
+  // Stage 5: preparing the invoice of a job that went ahead without a price agreed: whoever issues invoices, with money.
+  { url: '/workshop/job-cards/[id]/invoice', needs: ['workshop.payment.record', 'workshop.close.approve'], both: ['workshop.job_card.money'] },
   { url: '/workshop/job-cards/[id]/request-parts', needs: ['sourcing.request'] },
   // Stage 6: a job's Purchases and costs (never a technician), its reconciliation and profit (the MD), and one Purchase Request.
   { url: '/workshop/job-cards/[id]/purchases', needs: ['procurement.epr.request', 'procurement.epr.disburse', 'procurement.epr.approve', 'workshop.cost.view'] },
@@ -215,6 +219,13 @@ export function pageOpens(href: string, allowed: (k: PermissionKey) => boolean, 
  * The page itself answers "Page not found" otherwise, and the hub card follows (workshop/page.tsx). The table names it.
  */
 export const FRONT_DESK_BY_SETTING: readonly string[] = ['/workshop/qc'];
+/**
+ * Phase 5: pages behind a permission the MD switches on or off for each role (Roles), not part of a role's grants:
+ * the permission, and the roles that hold it by default (the organisation's list starts with them).
+ */
+export const SWITCHED_BY_MD: Record<string, { key: PermissionKey; onByDefault: readonly string[] }> = {
+  '/workshop/invoices/new': { key: 'workshop.invoice.direct', onByDefault: ['front-desk-admin'] },
+};
 
 /** Everyone signed in may open these (the roadmap only in editions that have one, lib/modules.ts). */
 export const EVERYONE = ['/dashboard', '/approvals', '/profile', '/notifications', ...(moduleIsOn('security') ? ['/security/exit-passes'] : []), '/reminders', '/support/help', ...(featureOn('roadmap') ? ['/roadmap'] : [])];

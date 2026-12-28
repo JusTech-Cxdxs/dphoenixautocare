@@ -26,6 +26,7 @@ import { ComplaintListInput } from '@/components/ComplaintListInput';
 import { BinnedNotice } from '@/components/RecycleBinPanel';
 import { LiveSearchInput } from '@/components/LiveSearchInput';
 import { BackLink, PageHeader, StatusChip } from '@/components/ui';
+import { OPEN_FOR_TAG, noCustomerApproval } from '@/lib/continue-without-approval-core';
 import { CustomerLink } from '@/components/CustomerLink';
 import { parseJobCardPrefill } from '@/lib/enyo/prefill';
 import { checkJobCardPrefill, checkServiceVehiclePrefill } from '@/lib/enyo/prefill-server';
@@ -72,6 +73,8 @@ export default async function WorkshopJobCardsPage({
   const prefill = canCreateJobCard ? enyoPrefill ?? reworkFill ?? (forService ? await checkServiceVehiclePrefill(sp.vehicle) : null) : null;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
+  // Stage 5: the MD's "No customer approval" tag, on open jobs only (information, never a block).
+  const seesNoApprovalTag = await allows('workshop.vehicle.release');
   // Front Desk (acting supervisor, while that setting is on) or the MD opens the Job Card and supervises it: no supervisor to choose.
   const runsAlone = canCreateJobCard ? await actsForAnyRole(await getWorkshopBranchId().catch(() => null)) : false;
   // Staff choices are only loaded for people allowed to open a Job Card.
@@ -166,6 +169,8 @@ export default async function WorkshopJobCardsPage({
                       <LoadingLink href={`/workshop/job-cards/${jc.id}`} className="text-[var(--ejo-primary)] hover:underline">
                         {jc.jobNumber}
                       </LoadingLink>
+                      {/* Phase 5: a direct invoice, issued without the job card steps (its own page reads it first). */}
+                      {jc.directInvoice ? <span className="mt-1 block w-fit rounded-full bg-[var(--ejo-primary)]/10 px-2 py-0.5 text-[10px] font-medium text-[var(--ejo-primary)]" data-testid="direct-invoice-chip">Direct invoice</span> : null}
                       {jc.isService ? <ServiceJobCardBadge className="mt-1 block" /> : null}
                       {jc.escalatedFromVehicleService ? (
                         <LoadingLink
@@ -188,6 +193,8 @@ export default async function WorkshopJobCardsPage({
                     </td>
                     <td data-label="Status" className="px-4 py-3">
                       <StatusChip status={jc.status} label={STATUS_LABEL[jc.status]} />
+                      {seesNoApprovalTag && OPEN_FOR_TAG.includes(jc.status) && noCustomerApproval({ status: jc.status, workStartedAt: jc.workStartedAt, reworkCharge: jc.reworkCharge ? String(jc.reworkCharge) : null, estimate: jc.estimate ?? null })
+                        ? <span className="mt-1 block w-fit" data-testid="no-customer-approval"><StatusChip tone="neutral" label="No customer approval" /></span> : null}
                     </td>
                     <td data-label="Outcome" className="px-4 py-3">
                       {(() => {

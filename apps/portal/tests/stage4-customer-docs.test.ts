@@ -274,7 +274,7 @@ test('"Approve and pay" for individual customers; fleet customers approve withou
   const form = readRepo('apps/website/components/EstimateAnswerForm.tsx');
   assert.match(form, /\{mayPay && !revisionId \? \([\s\S]*data-testid="estimate-approve-pay">Approve and pay<\/button>/);
   assert.match(readRepo('apps/website/app/customer-portal/dashboard/services/jc/[id]/page.tsx'), /mayPay=\{me\.customerType !== 'ORGANIZATION'\}/);
-  assert.match(readRepo('apps/website/app/estimate/approve/[token]/page.tsx'), /<EstimateAnswerForm token=\{token\} mayPay=\{view\.mayPay\} \/>/);
+  assert.match(readRepo('apps/website/app/estimate/approve/[token]/page.tsx'), /<EstimateAnswerForm token=\{token\} mayPay=\{view\.mayPay\} shown=\{\{ totalKobo: shownKobo\(t\.total\), termsVersion: shownTermsVersion\(view\.terms\?\.version\) \}\} \/>/);
 });
 
 // ── The invoice ──────────────────────────────────────────────────────
@@ -282,14 +282,16 @@ test('"Approve and pay" for individual customers; fleet customers approve withou
 test('the invoice is issued once, at completion, from the approved lines, and locked after issue', () => {
   const inv = read('lib/invoices.ts');
   assert.match(inv, /export const INVOICEABLE_STATUSES = \['COMPLETED', 'READY_FOR_COLLECTION', 'CHECKED_OUT', 'CLOSED'\] as const;/);
-  const ensure = body(inv, 'ensureInvoice');
+  // Phase 5: ensureInvoice issues through issueInvoiceIn (shared with the direct invoice).
+  const ensure = body(inv, 'ensureInvoice') + body(inv, 'issueInvoiceIn');
   assert.match(ensure, /const existing = await prisma\.invoice\.findUnique\(\{ where: \{ jobCardId \}/);
   assert.match(ensure, /if \(existing\) return \{ invoice: existing, created: false \};/);
   assert.match(ensure, /jc\.estimate\?\.status !== 'MANAGER_APPROVED'\) return null;/);
   assert.match(ensure, /lines: invoiceLinesFrom\(jc\.estimate\.lineItems\)/, 'the lines are frozen on the invoice');
   assert.match(readRepo('packages/database/prisma/schema.prisma'), /model Invoice \{[\s\S]*?jobCardId\s+String\s+@unique/);
   // Issued when the work is marked complete.
-  assert.match(read('lib/actions/workshop.ts'), /if \(status === JobCardStatus\.COMPLETED && priorStatus !== JobCardStatus\.COMPLETED\) \{\s*try \{\s*const issued = await ensureInvoice\(id, user\.id\);/);
+  // Stage 5: once, at completion, where it issues itself (the customer approved, or a free rework).
+  assert.match(read('lib/actions/workshop.ts'), /if \(issuesItself\) \{\s*try \{\s*const issued = await ensureInvoice\(id, user\.id\);/);
   // Locked: nothing rewrites an issued invoice (only a missing due date is filled in).
   const writes: string[] = [];
   for (const d of ['lib', 'app']) {
@@ -429,7 +431,7 @@ test('the fleet proforma is marked "Proforma: not a tax invoice", for organisati
   assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /estimate\.status === 'MANAGER_APPROVED' && estimate\.customerApprovedAt && jobCard\.customer\.customerType === 'ORGANIZATION' && !invoice \? \(/);
   const doc = read('components/print/EstimatePrintDocument.tsx');
   assert.match(doc, /data-testid="proforma-notice"[\s\S]*?Proforma: not a tax invoice\./);
-  assert.match(doc, /\{proforma \? null : minimumDeposit > 0 \?/, 'no deposit box on the proforma');
+  assert.match(doc, /\{proforma( \|\| original)? \? null : minimumDeposit > 0 \?/, 'no deposit box on the proforma');
 });
 
 test('the warranty line on the invoice is a setting, off by default', () => {

@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { OPEN_REVISION_STATUSES, revisionFreezesWhoPays } from '@/lib/workshop/revisions';
 import { redirect } from 'next/navigation';
 import { prisma, JobCardStatus, ESTIMATE_PRICE_SELECT } from '@ejo/database';
 import { claimed, lockExisting } from '@/lib/integrity';
@@ -11,7 +12,8 @@ import { allows, authorize, refuseDuringAssist, seeJobCard } from '@/lib/authz/s
 import { writeAuditLog } from '@/lib/workshop-core';
 import { friendlyError } from '@/lib/errors';
 import { logFailure } from '@/lib/log';
-import { ensureInvoice, reworkFreeNote, sendInvoiceEmail, INVOICEABLE_STATUSES } from '@/lib/invoices';
+import { ensureInvoice, gateJobOf, reworkFreeNote, sendInvoiceEmail, INVOICEABLE_STATUSES } from '@/lib/invoices';
+import { invoiceIssuesItself } from '@/lib/invoice-gate-core';
 import { owedOnJob } from '@/lib/workshop/rework';
 import { FREE_REWORK_VIA, REWORK_CHARGE_LABEL } from '@/lib/money-rules';
 import { PriceAboveApproved, withinApprovedPrice } from '@/lib/approved-price';
@@ -132,6 +134,9 @@ export async function decideRework(jobCardId: string, charge: 'FREE' | 'CHARGED'
     // The job card and its estimate locked, the same order as startFreeRework (job card first): the two never cross.
     await lockExisting(tx, 'jobCard', [j.id], 'This Job Card no longer exists — refresh the page.');
     await tx.$queryRaw`SELECT "id" FROM "estimates" WHERE "jobCardId" = ${j.id} FOR UPDATE`;
+    // Stage 5: free or charged moves who pays for the lines, so not while extra work found (a revision) is open.
+    const openRevision = await tx.estimateRevision.findFirst({ where: { estimate: { jobCardId: j.id }, status: { in: [...OPEN_REVISION_STATUSES] } }, orderBy: { number: 'desc' }, select: { number: true } });
+    if (openRevision) throw new ReworkError(revisionFreezesWhoPays(openRevision.number));
     const moved = await tx.jobCard.updateMany({ where: { id: j.id, reworkCharge: j.reworkCharge }, data: { reworkCharge: charge, reworkDecidedById: user.id, reworkDecidedAt: new Date(), reworkNote: note } });
     if (moved.count !== 1) throw new ReworkError('This was decided by someone else just now. Refresh the page.');
     // Free: every line the customer would pay is covered by us (the price only goes down).
@@ -149,7 +154,9 @@ export async function decideRework(jobCardId: string, charge: 'FREE' | 'CHARGED'
   // Charged before the work started, above what the customer had approved: their approval was set aside, and they are asked again.
   if (setAside) await writeAuditLog({ userId: user.id, action: 'estimate.customer_approval_set_aside', entityType: 'JobCard', entityId: j.id, metadata: { jobNumber: j.jobNumber, reason: APPROVAL_SET_ASIDE } });
   // The work already finished: its invoice was waiting for this decision.
-  if ((INVOICEABLE_STATUSES as readonly string[]).includes(String(j.status))) {
+  // Stage 5: issued here only where it issues itself (lib/invoice-gate-core): free, or charged with the customer's approval.
+  const gate = await gateJobOf(j.id);
+  if ((INVOICEABLE_STATUSES as readonly string[]).includes(String(j.status)) && gate && invoiceIssuesItself(gate)) {
     try {
       const issued = await ensureInvoice(j.id, user.id);
       if (issued?.created) await sendInvoiceEmail(issued.invoice.id);
