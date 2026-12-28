@@ -97,10 +97,13 @@ export const INVOICE_ABOVE_APPROVED = (agreed: number, after: number, how: Agree
     ? `This rework’s invoice would be ${naira(after)}, but the customer approved ${naira(agreed)}. Nothing is invoiced above what the customer agreed to: ask the MD to check the rework decision.`
     : `This rework’s invoice would be ${naira(after)}, but no price the customer agreed to is on record for it, so nothing can be invoiced. Ask the MD to check the rework decision.`;
 
+export const INVOICE_ABOVE_APPROVED_ORDINARY = (agreed: number, after: number) =>
+  `This invoice would be ${naira(after)}, but the customer approved ${naira(agreed)}. Nothing is invoiced above what the customer approved: use "Extra work found" to ask them, or bring the estimate back within it.`;
+
 /**
  * May the price go from `beforeKobo` to `afterKobo` here?
  *  - Within the price agreed (or no limit): yes.
- *  - The invoice of a rework above it: no.
+ *  - The invoice above it (a rework or an ordinary job): no.
  *  - An ordinary job above it, once approved: no ("Extra work found" asks the customer).
  *  - A rework above it once the work has started: no.
  *  - A rework above it before the work starts: yes, but an approval given at
@@ -109,7 +112,10 @@ export const INVOICE_ABOVE_APPROVED = (agreed: number, after: number, how: Agree
 export function priceVerdict(s: PriceState, o: { beforeKobo: number; afterKobo: number; change: PriceChange }): PriceVerdict {
   const agreed = agreedKobo(s, o.beforeKobo);
   if (agreed === null || o.afterKobo <= agreed) return { ok: true, agreedKobo: agreed, clearApproval: false };
-  if (o.change === 'invoice') return s.rework ? { ok: false, agreedKobo: agreed, reason: INVOICE_ABOVE_APPROVED(agreed, o.afterKobo, agreementOf(s)) } : { ok: true, agreedKobo: agreed, clearApproval: false };
+  // The invoice is the last check, under the lock it is frozen in: never above the price the customer agreed to, on a
+  // rework or an ordinary job (Stage 5). After the MD's instruction there is no agreed price (agreed is null above).
+  if (o.change === 'invoice' && !s.rework && s.mdInstruction) return { ok: true, agreedKobo: agreed, clearApproval: false };
+  if (o.change === 'invoice') return { ok: false, agreedKobo: agreed, reason: s.rework ? INVOICE_ABOVE_APPROVED(agreed, o.afterKobo, agreementOf(s)) : INVOICE_ABOVE_APPROVED_ORDINARY(agreed, o.afterKobo) };
   if (!s.rework) return { ok: false, agreedKobo: agreed, reason: ABOVE_APPROVED_ORDINARY(agreed, o.afterKobo) };
   if (workHasStarted(s)) return { ok: false, agreedKobo: agreed, reason: REWORK_STARTED_ABOVE_APPROVED(agreed, o.afterKobo, agreementOf(s), s.free) };
   return { ok: true, agreedKobo: agreed, clearApproval: Boolean(s.approvedAt) };

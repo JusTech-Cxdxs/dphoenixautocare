@@ -1,7 +1,7 @@
 import 'server-only';
 import { after } from 'next/server';
 import { prisma, Prisma, keepApprovedPrice } from '@ejo/database';
-import { ESTIMATE_CHANGED, estimatePrice, shownKobo, shownMatches, shownTermsMatch, shownTermsVersion } from '@ejo/utils/billing';
+import { ESTIMATE_CHANGED, estimatePrice, shownToCustomer, shownKobo, shownMatches, shownTermsMatch, shownTermsVersion } from '@ejo/utils/billing';
 import { billingTotals, depositFractionFor, depositOf, vatSettingFor, workMayStart } from '@ejo/utils';
 import { hashApprovalToken, isApprovalToken } from '@ejo/utils/approval-link';
 import { sendEmail, websiteBaseUrl } from '@/lib/email';
@@ -72,8 +72,11 @@ const JOB_SELECT = {
       // Only the lines the customer pays for; never internal types, costs or who entered them.
       // In the order shown on the estimate (lines saved before that existed: the order they were added), with their headings.
       lineItems: { where: { billTo: 'CUSTOMER' as const }, orderBy: [{ position: { sort: 'asc' as const, nulls: 'last' as const } }, { createdAt: 'asc' as const }], select: { id: true, description: true, quantity: true, exactQuantity: true, unitOfMeasure: true, amount: true, discountAmount: true, section: true } },
+      // Stage 5: the estimate as the customer was sent it, kept when the invoice is being prepared (shown until it is issued).
+      snapshots: { where: { kind: 'ORIGINAL' as const }, select: { kind: true, lines: true, discountAmount: true, vatRate: true } },
     },
   },
+  invoice: { select: { id: true } },
 } satisfies Prisma.JobCardSelect;
 type JobRow = Prisma.JobCardGetPayload<{ select: typeof JOB_SELECT }>;
 
@@ -82,8 +85,10 @@ const sum = (rows: { amount: unknown }[]) => rows.reduce((s, r) => s + Number(r.
 /** The figures the customer sees (the one shared calculation) and the deposit that applies, if any. */
 export function estimateFigures(jc: JobRow) {
   const org = jc.branch.businessUnit.organisation;
-  const lines = jc.estimate?.lineItems ?? [];
-  const t = billingTotals({ lines, discountAmount: jc.estimate?.discountAmount, vat: vatSettingFor(jc.estimate, org) });
+  // Stage 5: until the invoice is issued, what the customer was sent (never the half-prepared invoice).
+  const shown = jc.estimate ? shownToCustomer(jc.estimate, { snapshots: jc.estimate.snapshots, invoiced: Boolean(jc.invoice), customerOnly: true }) : null;
+  const lines = shown?.lineItems ?? [];
+  const t = billingTotals({ lines, discountAmount: shown?.discountAmount, vat: vatSettingFor(shown, org) });
   const fraction = depositFractionFor(org, String(jc.customer.customerType));
   const deposit = depositOf(t.total, fraction);
   const paid = Math.max(0, Math.round((sum(jc.payments) - sum(jc.refunds)) * 100) / 100);
@@ -100,13 +105,23 @@ export type LinkView =
   | { state: Exclude<Exclude<AnswerOutcome, { ok: true }>['reason'], 'answered'>; answered?: { answer: 'approved' | 'declined'; at: Date } };
 
 /**
+ * A link that stopped working: "a newer one was sent to you" only when one was. Otherwise the estimate was answered
+ * another way (the workshop recorded the customer's agreement, or the work went ahead on the MD's instruction): it is
+ * no longer waiting for an answer.
+ */
+async function revokedWhy(db: Pick<Prisma.TransactionClient, 'estimateApprovalLink'>, l: { estimateId: string; createdAt: Date }): Promise<'revoked' | 'not-waiting'> {
+  const newer = await db.estimateApprovalLink.count({ where: { estimateId: l.estimateId, createdAt: { gt: l.createdAt } } });
+  return newer > 0 ? 'revoked' : 'not-waiting';
+}
+
+/**
  * What the link page shows (GET): reads only, never changes anything (so an
  * email scanner following the link answers nothing). Nothing about the
  * customer beyond this one estimate.
  */
 export async function viewApprovalLink(token: string, now = new Date()): Promise<LinkView> {
   if (!isApprovalToken(token)) return { state: 'not-found' };
-  const link = await prisma.estimateApprovalLink.findUnique({ where: { tokenHash: hashApprovalToken(token) }, select: { usedAt: true, revokedAt: true, expiresAt: true, estimate: { select: { jobCardId: true, customerApprovedAt: true, customerDeclinedAt: true } } } });
+  const link = await prisma.estimateApprovalLink.findUnique({ where: { tokenHash: hashApprovalToken(token) }, select: { estimateId: true, createdAt: true, usedAt: true, revokedAt: true, expiresAt: true, estimate: { select: { jobCardId: true, customerApprovedAt: true, customerDeclinedAt: true } } } });
   if (!link) return { state: 'not-found' };
   // A used link says what was answered, so the customer is never left wondering.
   if (link.usedAt) {
@@ -114,7 +129,7 @@ export async function viewApprovalLink(token: string, now = new Date()): Promise
     const answered = e.customerApprovedAt ? { answer: 'approved' as const, at: e.customerApprovedAt } : e.customerDeclinedAt ? { answer: 'declined' as const, at: e.customerDeclinedAt } : undefined;
     return { state: 'used', answered };
   }
-  if (link.revokedAt) return { state: 'revoked' };
+  if (link.revokedAt) return { state: await revokedWhy(prisma, link) };
   if (link.expiresAt.getTime() <= now.getTime()) return { state: 'expired' };
   const jc = await prisma.jobCard.findUnique({ where: { id: link.estimate.jobCardId }, select: JOB_SELECT });
   if (!jc || !awaitingAnswer(jc)) return { state: 'not-waiting' };
@@ -194,10 +209,10 @@ export async function recordEstimateAnswer(o: {
         // Single use: only an unused, unrevoked, unexpired link is claimed — one answer, ever.
         const claim = await tx.estimateApprovalLink.updateMany({ where: { tokenHash, usedAt: null, revokedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } });
         if (claim.count !== 1) {
-          const l = await tx.estimateApprovalLink.findUnique({ where: { tokenHash }, select: { usedAt: true, revokedAt: true } });
+          const l = await tx.estimateApprovalLink.findUnique({ where: { tokenHash }, select: { estimateId: true, createdAt: true, usedAt: true, revokedAt: true } });
           // The link was just used for this same answer (pressed twice, or two at once): the same thanks, nothing again.
           if (l && sameAnswer(jc, o.answer, Boolean(l.usedAt))) return { jc, workStarted: workUnderWay(jc), figures: estimateFigures(jc), repeat: true, firstStart: false };
-          throw new Refused(!l ? 'not-found' : l.usedAt ? 'used' : l.revokedAt ? 'revoked' : 'expired');
+          throw new Refused(!l ? 'not-found' : l.usedAt ? 'used' : l.revokedAt ? await revokedWhy(tx, l) : 'expired');
         }
       }
       // Already approved (a second press, two at once, or another tab): the same thanks, nothing recorded or sent again.
@@ -217,7 +232,7 @@ export async function recordEstimateAnswer(o: {
         // The refusal carries the figures that apply now, so the customer's page shows them without waiting to be read again.
         const total = estimateFigures(jc).totals.total;
         if (!o.shown || !shownMatches(o.shown.totalKobo, total) || !shownTermsMatch(o.shown.termsVersion, agreed)) {
-          throw new Refused('changed', { kind: 'estimate', total, fields: { totalKobo: shownKobo(total), termsVersion: shownTermsVersion(agreed) } });
+          throw new Refused('changed', { kind: 'estimate', total, fields: { totalKobo: shownKobo(total), termsVersion: shownTermsVersion(agreed) }, termsOnly: Boolean(o.shown) && shownMatches(o.shown!.totalKobo, total) });
         }
         const set = await tx.estimate.updateMany({
           where: { id: estimateId, status: 'MANAGER_APPROVED', customerApprovedAt: null },

@@ -20,6 +20,7 @@ import { logFailure } from '@/lib/log';
 import { whatsAppInvoice } from '@/lib/whatsapp/documents';
 import { invoiceMoney } from '@/lib/receipt-money';
 import { currentTermsVersion, termsForVersion } from '@/lib/document-terms';
+import { asksToAgree } from '@ejo/utils/document-terms';
 import { priceVerdict } from '@/lib/approved-price-core';
 import { toKobo } from '@ejo/utils/billing';
 import { INVOICE_FIRST, invoiceIssuesItself, invoiceMissing, type GateJob } from '@/lib/invoice-gate-core';
@@ -108,7 +109,8 @@ export async function ensureInvoice(jobCardId: string, issuedById: string, expec
 
 /**
  * The invoice issued inside the caller's transaction (the Job Card locked first). Phase 5: the direct invoice creates
- * its Job Card and issues its invoice in one transaction through this.
+ * its Job Card and issues its invoice in one transaction through this; Stage 5: "Prepare the invoice" saves the
+ * lines on the screen and issues the invoice in one transaction through it too.
  */
 export async function issueInvoiceIn(tx: Prisma.TransactionClient, jobCardId: string, issuedById: string, expect?: { totalKobo: number; changed: string }): Promise<IssuedInvoice | null> {
   // Under the Job Card's lock, like a payment: the figures are read and frozen in one step.
@@ -219,6 +221,8 @@ export const INVOICE_DOCUMENT_SELECT = {
   jobCard: {
     select: {
       id: true, jobNumber: true, branchId: true, mileageAtCheckIn: true,
+      // Stage 5: done on the MD's instruction: its invoice never says "By approving you agree".
+      continuedWithoutCustomerHow: true,
       payments: { select: { amount: true } },
       refunds: { select: { amount: true } },
       vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
@@ -279,6 +283,7 @@ export async function invoicePdfBuffer(inv: InvoiceDocument): Promise<Buffer> {
     amountPaid: paidTowards(inv),
     credits: inv.creditNotes.map((c) => ({ number: c.creditNoteNumber ?? 'pending', amount: Number(c.amount) })),
     terms: await termsForVersion(inv.organisationId, inv.termsVersion),
+    continuedHow: inv.jobCard.continuedWithoutCustomerHow,
     warrantyText: inv.warrantyText,
   })));
 }
@@ -329,6 +334,7 @@ export async function sendInvoiceEmail(invoiceId: string): Promise<boolean> {
         companyName: inv.organisation.name,
         branchName: inv.branch.name,
         terms: await termsForVersion(inv.organisationId, inv.termsVersion),
+        agreeLine: asksToAgree(inv.jobCard.continuedWithoutCustomerHow),
       }),
       attachments,
     );

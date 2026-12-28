@@ -22,7 +22,8 @@ export const APPROVED_VIA_LABEL: Record<string, string> = {
   PORTAL: 'in the portal',
   PHONE: 'by phone',
   WHATSAPP: 'on WhatsApp',
-  DEPOSIT: 'by paying at the counter',
+  // Stage 5: a payment went ahead: never worded as the customer's approval (lib/started-on-payment-core).
+  DEPOSIT: 'started on a payment',
   IMPORT: 'before EJO',
   // Stage 5: a free rework (the MD's decision) needs no approval: nothing is charged.
   FREE_REWORK: 'not needed: a free rework',

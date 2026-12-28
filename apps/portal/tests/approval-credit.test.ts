@@ -117,7 +117,9 @@ test('the move to In Progress: one compare-and-set, from Awaiting Customer Appro
   assert.match(start, /where: \{ id: jobCardId, status: JobCardStatus\.AWAITING_CUSTOMER_APPROVAL \}[\s\S]*status: JobCardStatus\.IN_PROGRESS/);
   const pay = body(read('lib/actions/workshop.ts'), 'recordPayment');
   assert.match(pay, /paymentApproves\(\{ total: totalNow, deposit: depositNow, paidBefore: paidNow, paidAfter: afterNow \}\)/);
-  assert.match(pay, /customerApprovedVia: 'DEPOSIT'/, 'paying at the counter still counts as approval');
+  // Stage 5: a payment still goes ahead (the owner's rule, one place), kept as "Started on a payment", never as the customer's approval.
+  assert.match(pay, /customerApprovedVia: STARTED_ON_PAYMENT_VIA/, 'a payment while the estimate waits still goes ahead');
+  assert.match(read('lib/started-on-payment-core.ts'), /export const STARTED_ON_PAYMENT_VIA = 'DEPOSIT';/);
   assert.match(pay, /const autoApprove = await startWorkIfReady\(tx, jobCardId\);/, 'the same move as every other approval, inside the locked step');
   assert.ok(pay.indexOf('lockExisting(tx, \'jobCard\'') < pay.indexOf('startWorkIfReady(tx'), 'under the Job Card lock');
   // Paying the balance later on a Job Card that left on credit.

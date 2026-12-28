@@ -378,3 +378,40 @@ export function shownTermsMatch(shown: unknown, version: number | null | undefin
   if (typeof shown !== 'string') return false;
   return shown === shownTermsVersion(version);
 }
+
+/**
+ * Stage 5, "Prepare the invoice": the "Original estimate" kept the first time the invoice of a job continued without
+ * the customer's approval is changed (what the customer was last sent), as stored on the estimate's snapshot.
+ */
+export type KeptOriginal = { kind?: string | null; lines: unknown; discountAmount?: unknown; vatRate?: unknown };
+/** One line of the kept original, in the shape of an estimate line (its id made up from its place). */
+export type KeptLine = {
+  id: string; type: string; description: string; quantity: number; exactQuantity: number; unitOfMeasure: string | null;
+  unitPrice: number | null; amount: number | null; billTo: string; discountAmount: number | null; section: string | null; position: number | null;
+};
+
+const numOrNull = (v: unknown): number | null => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+
+/**
+ * Until the invoice is issued, the estimate the customer is shown: what they were last sent (the kept original,
+ * when the invoice is being prepared) and never the half-prepared lines; once it is issued, the invoice speaks.
+ * Every customer-facing reader uses this (the Client Portal and Enyo, receipts, the estimate PDF, emails, shared
+ * links). `customerOnly` keeps the lines the customer pays for, as those readers select them.
+ */
+export function shownToCustomer<E extends { lineItems: readonly unknown[]; discountAmount?: unknown; vatRate?: unknown }>(
+  estimate: E,
+  o: { snapshots?: readonly KeptOriginal[] | null; invoiced: boolean; customerOnly?: boolean },
+): E & { kept: boolean } {
+  const kept = o.invoiced ? undefined : (o.snapshots ?? []).find((s) => (s.kind ?? 'ORIGINAL') === 'ORIGINAL' && Array.isArray(s.lines));
+  if (!kept) return { ...estimate, kept: false };
+  const lines: KeptLine[] = (kept.lines as Record<string, unknown>[]).map((l, i) => {
+    const q = numOrNull(l.quantity) ?? 0;
+    return {
+      id: `original-${i}`, type: String(l.type ?? 'PART'), description: String(l.description ?? ''), quantity: q, exactQuantity: q,
+      unitOfMeasure: typeof l.unitOfMeasure === 'string' ? l.unitOfMeasure : null, unitPrice: numOrNull(l.unitPrice), amount: numOrNull(l.amount),
+      billTo: typeof l.billTo === 'string' ? l.billTo : 'CUSTOMER', discountAmount: numOrNull(l.discountAmount),
+      section: typeof l.section === 'string' ? l.section : null, position: numOrNull(l.position),
+    };
+  }).filter((l) => !o.customerOnly || l.billTo === 'CUSTOMER');
+  return { ...estimate, lineItems: lines as unknown as E['lineItems'], discountAmount: kept.discountAmount ?? null, vatRate: kept.vatRate ?? estimate.vatRate, kept: true };
+}

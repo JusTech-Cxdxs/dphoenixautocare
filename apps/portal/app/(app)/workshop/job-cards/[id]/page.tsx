@@ -23,6 +23,7 @@ import { LoadingLink } from '@/components/LoadingLink';
 import { depositDueOn, vatIsFixed, discountNeedsManager, discountPercent, isCustomerLine, jobCardTotals, paidInFull } from '@/lib/estimate-billing';
 import { creditStanding } from '@/lib/credit';
 import { APPROVED_VIA_LABEL } from '@/lib/customer-approval';
+import { historyActionOf, startedOnPayment, startedOnPaymentWords } from '@/lib/started-on-payment-core';
 import { ApprovalLinkPanel } from '@/components/ApprovalLinkPanel';
 import { recordCustomerApprovalByPhoneFormAction } from '@/lib/actions/customer-approval-form-handlers';
 import { canIssueInvoices, getJobCardInvoice } from '@/lib/actions/invoices';
@@ -40,6 +41,9 @@ import { ContinueWithoutCustomer } from '@/components/ContinueWithoutCustomer';
 import { DIRECT_LABEL } from '@/lib/direct-invoice-core';
 import { CONTINUE_CHOICE_WORDS, IN_PERSON_VIA, mayContinue, noCustomerApproval, prepareRefusal, skipsTheCustomersAnswer } from '@/lib/continue-without-approval-core';
 import { issuePreparedInvoiceFormAction } from '@/lib/actions/prepare-invoice-form-handlers';
+import { loadPrepareJob } from '@/lib/prepare-original';
+import { prisma } from '@ejo/database';
+import { preparedStateOf, preparedVersion } from '@/lib/prepare-invoice-core';
 import { CONTINUE_WITHOUT_APPROVAL } from '@/lib/authz/catalogue';
 import { AuditTrail } from '@/components/AuditTrail';
 import { getSelectableJobCardStatuses, isReworkTransition } from '@/lib/job-card-status-rules';
@@ -165,8 +169,9 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
   'estimate.nudge_to_technician': 'Supervisor notified technician about estimate',
   'estimate.nudge_to_supervisor': 'Technician notified supervisor about estimate',
   'payment.recorded': 'Payment recorded',
-  'payment.approved': 'Payment approved — work can proceed',
+  'payment.approved': 'Work can proceed: the go-ahead and any deposit are in',
   'estimate.customer_approved': 'The customer approved the estimate',
+  'estimate.started_on_payment': 'Started on a payment (not the customer’s approval)',
   'job_card.continued_without_customer': 'Continued without waiting for the customer',
   'invoice.prepared': 'Invoice prepared from the work done',
   'estimate.original_kept': 'Original estimate kept',
@@ -269,6 +274,10 @@ function formatAuditDetail(entry: { action: string; metadata: unknown }): string
       return [typeof meta.description === 'string' ? `"${meta.description}"` : null, typeof meta.to === 'number' ? formatNaira(meta.to) : null, typeof meta.reason === 'string' ? `Reason: ${meta.reason}` : null].filter(Boolean).join(' — ') || null;
     case 'estimate.customer_notified':
       return typeof meta.total === 'number' ? `total ${formatNaira(meta.total)}` : null;
+    case 'estimate.started_on_payment':
+    case 'estimate.customer_approved':
+      if (entry.action === 'estimate.customer_approved' && meta.via !== 'DEPOSIT') return null;
+      return [typeof meta.amount === 'number' ? `${formatNaira(meta.amount)} received` : null, typeof meta.receiptNumber === 'string' ? meta.receiptNumber : null].filter(Boolean).join(', ') || null;
     case 'estimate.discount_approved':
       return typeof meta.amount === 'number' ? `${formatNaira(meta.amount)}${typeof meta.percentOfSubtotal === 'number' ? ` (${meta.percentOfSubtotal}%)` : ''}` : null;
     case 'invoice.issued':
@@ -776,7 +785,13 @@ export default async function JobCardDetailPage({
     estimate: estimate ? { status: estimate.status, approved: Boolean(estimate.customerApprovedAt), lines: estimate.lineItems.length } : null,
   });
   // Stage 5: a job that went ahead with no price agreed is invoiced through "Prepare the invoice".
+  // Stage 5: the payment that went ahead while the estimate waited (the last one recorded by then): never "the customer approved".
+  const startPayment = startedOnPayment(estimate?.customerApprovedVia) && estimate?.customerApprovedAt
+    ? [...payments].filter((p) => new Date(p.recordedAt).getTime() <= new Date(estimate.customerApprovedAt!).getTime() + 1000).pop() ?? null
+    : null;
   const needsPrepare = mayMoney && mayInvoice && !invoice && prepareRefusal({ status: jobCard.status, workStartedAt: jobCard.workStartedAt, reworkOfId: jobCard.reworkOfId, reworkCharge: jobCard.reworkCharge ? String(jobCard.reworkCharge) : null, invoiced: false, approved: Boolean(estimate?.customerApprovedAt) }) === null;
+  // Stage 5: "Use the estimate as it is" issues exactly the estimate this page shows (refused once someone changes it).
+  const preparedVersionShown = needsPrepare && !invoice ? preparedVersion(preparedStateOf((await loadPrepareJob(prisma, jobCard.id))?.estimate)) : '';
   const continueAgreedTotal = mayMoney && estimate?.status === 'MANAGER_APPROVED' && estimate.lineItems.length > 0 ? formatNaira(estimateTotal) : null;
   // The MD's "No customer approval" tag: information only (the work went ahead without the customer's answer).
   const showNoApprovalTag = mayReleaseHere && noCustomerApproval({ status: jobCard.status, workStartedAt: jobCard.workStartedAt, directInvoice: jobCard.directInvoice, reworkCharge: jobCard.reworkCharge ? String(jobCard.reworkCharge) : null, estimate: estimate ? { customerApprovedAt: estimate.customerApprovedAt, customerApprovedVia: estimate.customerApprovedVia } : null });
@@ -1646,7 +1661,7 @@ export default async function JobCardDetailPage({
                   </p>
                 ) : estimate.customerApprovedAt ? (
                   <p className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-success)]/40 bg-[var(--ejo-success)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]">
-                    {estimate.customerApprovedVia === IN_PERSON_VIA ? <span className="font-medium">{CONTINUE_CHOICE_WORDS.CUSTOMER_AGREED}{estimate.customerApprovedByStaff ? `, recorded by ${estimate.customerApprovedByStaff.fullName}` : ''}</span> : <><span className="font-medium">Approved by the customer</span> — {APPROVED_VIA_LABEL[estimate.customerApprovedVia ?? ''] ?? 'recorded'}</>}
+                    {startedOnPayment(estimate.customerApprovedVia) ? <span className="font-medium" data-testid="started-on-payment">{startedOnPaymentWords(startPayment ? Number(startPayment.amount) : null, startPayment?.recordedBy?.fullName ?? estimate.customerApprovedByStaff?.fullName ?? null)}</span> : estimate.customerApprovedVia === IN_PERSON_VIA ? <span className="font-medium">{CONTINUE_CHOICE_WORDS.CUSTOMER_AGREED}{estimate.customerApprovedByStaff ? `, recorded by ${estimate.customerApprovedByStaff.fullName}` : ''}</span> : <><span className="font-medium">Approved by the customer</span> — {APPROVED_VIA_LABEL[estimate.customerApprovedVia ?? ''] ?? 'recorded'}</>}
                     {(estimate.customerApprovedVia === 'PHONE' || estimate.customerApprovedVia === 'WHATSAPP') && estimate.customerApprovedByStaff ? ` (taken by ${estimate.customerApprovedByStaff.fullName})` : ''} on {formatDateTime(estimate.customerApprovedAt)}.
                     {estimate.customerApprovalNote ? ` ${estimate.customerApprovalNote}` : ''}
                     {jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' && minimumDeposit > 0 ? ` The work starts once the deposit (${formatNaira(minimumDeposit)}) is recorded.` : ''}
@@ -1744,6 +1759,7 @@ export default async function JobCardDetailPage({
                         <input type="hidden" name="jobCardId" value={jobCard.id} />
                         <input type="hidden" name="back" value="job" />
                         <input type="hidden" name="shownTotalKobo" value={shownKobo(estimateTotal)} />
+                        <input type="hidden" name="version" value={preparedVersionShown} />
                         <SubmitButton label={`Use the estimate as it is (${formatNaira(estimateTotal)})`} pendingLabel="Issuing…" className="min-h-11 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-4 text-sm font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]" />
                       </SaveForm>
                     ) : null}
@@ -2124,7 +2140,7 @@ export default async function JobCardDetailPage({
               <p className="mt-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-xs text-[var(--ejo-text)]">
                 {minimumDeposit > 0
                   ? `Moves to In Progress by itself once the customer approves and the ${depositPct}% deposit (${formatNaira(minimumDeposit)}) is recorded under Payments.`
-                  : 'Moves to In Progress by itself as soon as the customer approves — by link, in the portal, by phone, or by paying at the counter.'}
+                  : 'Moves to In Progress by itself as soon as the customer approves (by link, in the portal or by phone), or a payment is recorded.'}
               </p>
             ) : null}
             {jobCard.status === 'READY_FOR_COLLECTION' && !pendingCloseRequest ? (
@@ -2171,7 +2187,7 @@ export default async function JobCardDetailPage({
                 {/* Releasing a finished job is the MD's, on the release page (QC, payment, who and when). Only a cancelled job is handed back here. */}
                 {!isCancelled && ['READY_FOR_COLLECTION', 'CLOSED'].includes(jobCard.status) && !runsAlone ? (
                   mayReleaseHere
-                    ? <LoadingLink href={`/workshop/job-cards/${jobCard.id}/release`} className="block w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-4 py-2 text-center text-sm font-medium text-white" data-testid="status-release-link">Release the vehicle</LoadingLink>
+                    ? <LoadingLink href={`/workshop/job-cards/${jobCard.id}/release`} className="flex min-h-11 w-full items-center justify-center rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-4 py-2 text-center text-sm font-medium text-white" data-testid="status-release-link">Release the vehicle</LoadingLink>
                     : <p className="text-xs text-[var(--ejo-text-muted)]" data-testid="status-md-releases">The MD releases the vehicle.</p>
                 ) : null}
                 {nextSteps.includes('CHECKED_OUT') && isCancelled ? (
@@ -2500,7 +2516,7 @@ export default async function JobCardDetailPage({
           <AuditTrail
             entries={auditTrail.map((entry) => ({
               id: entry.id,
-              actionLabel: AUDIT_ACTION_LABEL[entry.action] ?? humanizeAction(entry.action),
+              actionLabel: AUDIT_ACTION_LABEL[historyActionOf(entry)] ?? humanizeAction(entry.action),
               userName: actorLabel(entry.user?.fullName ?? null, entry.metadata),
               detail: formatAuditDetail(entry),
               dateLabel: formatDateTime(entry.createdAt),

@@ -378,13 +378,12 @@ test('the invoice edited down below what was paid (the overpayment shown), and l
   await expect(page.getByTestId('prepare-total')).toHaveText('₦12,000.00');
   await expect(page.getByTestId('prepare-overpaid')).toContainText('₦5,500.00');
   // Someone saves again from another screen before the issue: the old page is refused, nothing issued.
-  const before = await page.getByTestId('prepare-issue').locator('input[name="shownTotalKobo"]').inputValue();
+  await expect(page.getByTestId('prepare-issue-total')).toHaveText('₦12,000.00');
   await db().estimateLineItem.updateMany({ where: { estimate: { jobCardId: down.id }, description: 'Brake pads, front' }, data: { unitPrice: 11000, amount: 11000 } });
   await page.getByTestId('prepare-issue').getByRole('button', { name: 'Issue the invoice' }).click();
-  await page.waitForURL(/error=/);
-  expect(urlError(page)).toContain('The invoice has changed since you opened this page');
+  await expect(page.getByTestId('editor-error')).toContainText('Someone else changed this invoice after you opened it, so nothing was saved or issued', { timeout: 30_000 });
+  await expect(page.getByTestId('editor-changes')).toContainText('Brake pads, front');
   expect((await jobOf(down.id)).invoice).toBeNull();
-  expect(before).toBe('1200000');
   await open(page, `${down.url}/invoice`);
   await page.getByTestId('prepare-issue').getByRole('button', { name: 'Issue the invoice' }).click();
   await waitOutcome(page, /status=invoice-issued/);

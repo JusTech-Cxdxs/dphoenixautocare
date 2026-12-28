@@ -1,7 +1,7 @@
 'use client';
 
 import { subtotalRows, subtotalsByType } from '@/lib/estimate-line-types';
-import { parseQuantity } from '@ejo/utils/billing';
+import { parseQuantity, shownKobo } from '@ejo/utils/billing';
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { estimateLineSuggestionsAction, saveEstimateAction } from '@/lib/actions/workshop-form-handlers';
@@ -80,8 +80,11 @@ const LABEL = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)] @[38r
 const COLUMNS_NO_MONEY = '@[38rem]:grid-cols-[minmax(0,1fr)_6.25rem_3.5rem_4.5rem_2rem] @[60rem]:grid-cols-[minmax(0,1fr)_8.5rem_4rem_5.5rem_2rem]';
 const COLUMNS = '@[38rem]:grid-cols-[minmax(0,1fr)_6.25rem_3.5rem_4.5rem_6rem_6.5rem_2rem] @[60rem]:grid-cols-[minmax(0,1fr)_8.5rem_4rem_5.5rem_6.5rem_6.75rem_2rem]';
 
+/** A save or issue refused: the words, and on "Prepare the invoice" what changed since the page opened, with the version now. */
+type Refused = { ok: false; error: string; changes?: string[]; version?: string };
+
 export function EstimateEditor({
-  jobCardId, lines, discountAmount, discountReason, vat, vatOn, mileage, canAdd, canPrice, discountNote, suggestions = [], hideMoney = false, save: saveAction = saveEstimateAction, saveLabel,
+  jobCardId, lines, discountAmount, discountReason, vat, vatOn, mileage, canAdd, canPrice, discountNote, suggestions = [], hideMoney = false, save: saveAction = saveEstimateAction, saveLabel, version, notCharged, issue,
 }: {
   jobCardId: string;
   lines: EditorLine[];
@@ -105,9 +108,22 @@ export function EstimateEditor({
    */
   hideMoney?: boolean;
   /** Stage 5: "Prepare the invoice" saves the same entry through its own server action (the job's lock, the original kept). */
-  save?: (jobCardId: string, entry: unknown) => Promise<{ ok: true; lines: number; total: number; ids: string[] } | { ok: false; error: string }>;
+  save?: (jobCardId: string, entry: unknown, version?: string) => Promise<{ ok: true; lines: number; total: number; ids: string[]; version?: string } | Refused>;
   /** The save button's words (default: Save estimate). */
   saveLabel?: string;
+  /**
+   * Stage 5, "Prepare the invoice": the version of the invoice this page opened. Every save and issue is checked
+   * against it: from an older version nothing is saved, what was typed stays, and what changed is listed.
+   */
+  version?: string;
+  /** Saved lines the customer does not pay for (who pays, on the job page), with the words: not in the total. */
+  notCharged?: Record<string, string>;
+  /** Stage 5: "Issue the invoice" from the editor: exactly the lines on the screen, saved and issued in one step. */
+  issue?: {
+    action: (jobCardId: string, entry: unknown, version: string, shownTotalKobo: string, confirmZero: boolean) => Promise<{ ok: true; href: string } | Refused>;
+    /** False while the work is not finished: the lines are saved now and issued then. */
+    ready: boolean;
+  };
 }) {
   const router = useRouter();
   const [items, setItems] = useState<Item[]>(() => firstKeys(lines.length ? toItems(lines) : canAdd ? [blankRow()] : []));
@@ -122,11 +138,14 @@ export function EstimateEditor({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, startSave] = useTransition();
+  const [ver, setVer] = useState(version ?? '');
+  const [changes, setChanges] = useState<string[]>([]);
+  const [zeroOk, setZeroOk] = useState(false);
   const focusKey = useRef<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const rows = useMemo(() => items.filter(isLine), [items]);
 
-  const touch = useCallback(() => { setDirty(true); setSaved(false); setError(null); }, []);
+  const touch = useCallback(() => { setDirty(true); setSaved(false); setError(null); setChanges([]); }, []);
   const change = (key: string, patch: Partial<Row>) => { setItems((is) => is.map((it) => (it.key === key && isLine(it) ? { ...it, ...patch } : it))); touch(); };
   const rename = (key: string, title: string) => { setItems((is) => is.map((it) => (it.key === key && !isLine(it) ? { ...it, title } : it))); touch(); };
   const focusIn = useCallback((key: string) => list.current?.querySelector<HTMLInputElement>(`[data-row="${key}"] [data-field="description"], [data-row="${key}"] [data-field="section"]`)?.focus(), []);
@@ -236,9 +255,9 @@ export function EstimateEditor({
   };
 
   const figures = useMemo(() => {
-    const priced = rows.map((r) => ({ type: r.type, description: r.description, quantity: quantityOf(r) || 0, unitPrice: priceOf(r) }));
+    const priced = rows.filter((r) => !(r.id && notCharged?.[r.id])).map((r) => ({ type: r.type, description: r.description, quantity: quantityOf(r) || 0, unitPrice: priceOf(r) }));
     return entryTotals({ lines: priced, discountAmount: parseMoney(discount) ?? 0, vatOn: withVat }, { vatEnabled: vat.enabled, vatRate: vat.rate });
-  }, [rows, discount, withVat, vat.enabled, vat.rate]);
+  }, [rows, discount, withVat, vat.enabled, vat.rate, notCharged]);
 
   // Each heading's subtotal (its lines' totals, to the kobo) and how many filled lines it has.
   const sections = useMemo(() => {
@@ -265,28 +284,34 @@ export function EstimateEditor({
   const firstProblem = items.map((it) => (isLine(it) ? problemOf(it) : headingProblem(it))).find(Boolean) ?? null;
   const filledCount = rows.filter(filled).length;
 
-  const save = () => {
-    if (firstProblem) { setError(firstProblem); return; }
+  /** The lines as they stand on the screen, in the order shown (each with the heading above it); or the first problem. */
+  const entryNow = (): { entry: unknown } | { problem: string } => {
+    if (firstProblem) return { problem: firstProblem };
     const d = discount.trim() === '' ? 0 : parseMoney(discount);
-    if (d === null) { setError('Enter the discount in figures, for example 5,000.'); return; }
-    if (km.trim() !== '' && !/^\d+$/.test(km.trim())) { setError('Enter the mileage as a whole number of kilometres.'); return; }
-    // Each line in the order shown, with the heading above it (none before the first heading).
+    if (d === null) return { problem: 'Enter the discount in figures, for example 5,000.' };
+    if (km.trim() !== '' && !/^\d+$/.test(km.trim())) return { problem: 'Enter the mileage as a whole number of kilometres.' };
     let section: string | null = null;
     const entryLines: { id?: string; type: EntryType; description: string; quantity: number; unitPrice: number | null; unitOfMeasure: string | null; section: string | null }[] = [];
     for (const it of items) {
       if (!isLine(it)) { section = it.title.trim() || null; continue; }
       if (filled(it)) entryLines.push({ id: it.id, type: it.type, description: it.description.trim(), quantity: quantityOf(it), unitPrice: priceOf(it), unitOfMeasure: it.unit.trim() || null, section });
     }
-    const entry = {
-      lines: entryLines,
-      discountAmount: d,
-      discountReason: reason.trim(),
-      vatOn: withVat,
-      mileage: km.trim() === '' ? null : Number(km.trim()),
-    };
+    return { entry: { lines: entryLines, discountAmount: d, discountReason: reason.trim(), vatOn: withVat, mileage: km.trim() === '' ? null : Number(km.trim()) } };
+  };
+  /** Refused: the words, what changed since this page opened (if that is why), and the version to save against next. */
+  const onRefused = (r: Refused) => {
+    setError(r.error);
+    setChanges(r.changes ?? []);
+    if (r.version) setVer(r.version);
+  };
+
+  const save = () => {
+    const now = entryNow();
+    if ('problem' in now) { setError(now.problem); return; }
     startSave(async () => {
-      const result = await saveAction(jobCardId, entry);
-      if (!result.ok) { setError(result.error); return; }
+      const result = version === undefined ? await saveAction(jobCardId, now.entry) : await saveAction(jobCardId, now.entry, ver);
+      if (!result.ok) { onRefused(result); return; }
+      if (result.version) setVer(result.version);
       // The saved lines' ids, in order: the rows stay as typed, and the next save changes them rather than adding again.
       setItems((is) => {
         let k = 0;
@@ -295,6 +320,18 @@ export function EstimateEditor({
       setDirty(false);
       setSaved(true);
       router.refresh();
+    });
+  };
+
+  // Stage 5: issued exactly as on the screen (the unsaved changes too), at the total shown here.
+  const issueNow = () => {
+    if (!issue) return;
+    const now = entryNow();
+    if ('problem' in now) { setError(now.problem); return; }
+    startSave(async () => {
+      const result = await issue.action(jobCardId, now.entry, ver, shownKobo(figures.total), zeroOk);
+      if (!result.ok) { onRefused(result); return; }
+      router.push(result.href);
     });
   };
 
@@ -373,6 +410,7 @@ export function EstimateEditor({
                   onChange={(e) => describe(r, e.target.value)} onKeyDown={(e) => onEnter(e, r)} onPaste={(e) => onPaste(e, r)} className={FIELD}
                 />
                 {problem ? <p className="mt-1 text-xs text-[var(--ejo-error)]">{problem}</p> : null}
+                {r.id && notCharged?.[r.id] ? <p className="mt-1 text-xs text-[var(--ejo-text-muted)]" data-testid="line-not-charged">{notCharged[r.id]}: not in the customer’s total.</p> : null}
               </div>
               <div className="min-w-0">
                 <label htmlFor={`t-${r.key}`} className={LABEL}>Type</label>
@@ -475,7 +513,14 @@ export function EstimateEditor({
       </div>
       )}
 
-      {error ? <p role="alert" className="mt-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-error)]/40 bg-[var(--ejo-error)]/10 px-3 py-2 text-sm text-[var(--ejo-error)]">{error}</p> : null}
+      {error ? (
+        <div role="alert" className="mt-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-error)]/40 bg-[var(--ejo-error)]/10 px-3 py-2 text-sm text-[var(--ejo-error)]" data-testid="editor-error">
+          <p>{error}</p>
+          {changes.length ? (
+            <ul className="mt-1 list-disc pl-5 text-[var(--ejo-text)]" data-testid="editor-changes">{changes.map((c, i) => <li key={i}>{c}</li>)}</ul>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* On a phone the total and Save stay at the bottom of the screen; the corner is left free for the assistant's button. */}
       <div className="sticky bottom-[calc(-1*var(--ejo-launcher-room,0px))] z-10 -mx-6 mt-4 border-t border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-6 py-3 @[38rem]:static @[38rem]:mx-0 @[38rem]:flex @[38rem]:items-center @[38rem]:justify-end @[38rem]:gap-3 @[38rem]:border-0 @[38rem]:bg-transparent @[38rem]:px-0">
@@ -489,6 +534,24 @@ export function EstimateEditor({
           {pending ? 'Saving…' : saved && !dirty ? 'Saved' : (saveLabel ?? 'Save estimate')}
         </button>
       </div>
+      {issue ? (
+        <div className="mt-4 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] p-3" data-testid="prepare-issue">
+          {!issue.ready ? (
+            <p className="text-sm text-[var(--ejo-text-muted)]">The invoice is issued once the work is finished (QC passed and the job completed). Save the lines now; issue it then.</p>
+          ) : (
+            <>
+              <p className="text-sm text-[var(--ejo-text)]">Issued exactly as on the screen, at <span className="font-semibold tabular-nums" data-testid="prepare-issue-total">{naira(figures.total)}</span>: what you changed is saved with it.</p>
+              {filledCount === 0 || figures.total === 0 ? (
+                <label className="mt-2 flex min-h-11 items-center gap-2 text-sm text-[var(--ejo-text)]"><input type="checkbox" checked={zeroOk} onChange={(e) => setZeroOk(e.target.checked)} className="h-5 w-5" /> Issue it at ₦0.00</label>
+              ) : null}
+              <button type="button" onClick={issueNow} disabled={pending}
+                className="mt-2 min-h-11 w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50 sm:w-auto">
+                {pending ? 'Working…' : 'Issue the invoice'}
+              </button>
+            </>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

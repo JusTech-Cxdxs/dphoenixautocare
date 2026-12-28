@@ -167,6 +167,6 @@ test('an approved credit note can be refunded; more than is owed back is refused
   await waitOutcome(page, /status=refund_recorded/);
   const rows = await prisma.refund.findMany({ where: { jobCardId: job.id } });
   expect(rows.reduce((sum, r) => sum + Number(r.amount), 0)).toBe(20000);
-  await expect(page.locator('#refunds')).toContainText('Fully refunded');
+  await expect(page.locator('#refunds')).toContainText('Refunded: nothing more is owed back');
   expect(key).not.toBe(key2);
 });

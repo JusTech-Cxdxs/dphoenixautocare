@@ -216,10 +216,13 @@ async function route2(page: Page, browser: Browser, job: Job, revisionId: string
   await expect(page.getByTestId('revision-new-total')).toHaveText('₦12,000.00');
 
   // While the revision is open, who pays for the line being taken off (or any other line) cannot change.
+  // Stage 5: the job page says so and offers no form (the server refuses a forged save: lib/actions/estimate-billing).
   const staff = await colleague(browser);
-  const refusal = await whoPays(staff, job, 'Wiper blades', 'Goodwill', 'Customer was unhappy');
-  expect(refusal, 'who pays is frozen while the revision is open').toContain('is open on this job, so who pays for a line cannot change until the customer answers it or it is withdrawn');
-  expect(refusal).toContain('withdraw the revision');
+  await open(staff, job.url);
+  const frozen = staff.getByTestId('who-pays-frozen');
+  await expect(frozen, 'who pays is frozen while the revision is open').toContainText('is open on this job, so who pays for a line cannot change until the customer answers it or it is withdrawn');
+  await expect(frozen).toContainText('withdraw the revision');
+  await expect(staff.getByLabel('Who pays')).toHaveCount(0);
   expect((await lineOf(job.id, 'Wiper blades')).billTo).toBe('CUSTOMER');
   await staff.context().close();
 

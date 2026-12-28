@@ -6,7 +6,7 @@ import { clientIp } from '@/lib/customer-audit';
 import { logCustomerError } from '@/lib/error-events';
 import { currentCustomer } from '@/lib/customer-portal/session';
 import { LINK_PROBLEM, recordEstimateAnswer, type EstimateAnswer } from '@/lib/estimate-approval-core';
-import { answerThanks, revisionThanks, type AnswerState, type ShownNow } from '@/lib/estimate-answer-words';
+import { TERMS_CHANGED, answerThanks, revisionThanks, type AnswerState, type ShownNow } from '@/lib/estimate-answer-words';
 import { isRevisionToken, recordRevisionAnswer, REVISION_PROBLEM } from '@/lib/estimate-revision-core';
 
 /**
@@ -45,7 +45,7 @@ const shownRevision = (f: FormData) => ({ changeKobo: field(f, 'shownChangeKobo'
  * The estimate changed since the page opened: nothing was recorded. The refusal itself carries the figures that apply
  * now, so the form shows the new price and its next Approve agrees to it, whether or not the page has been read again.
  */
-const changed = (message: string, now: ShownNow | undefined): AnswerState => ({ ok: false, message, reload: true, ...(now ? { now } : {}) });
+const changed = (message: string, now: ShownNow | undefined): AnswerState => ({ ok: false, message: now?.kind === 'estimate' && now.termsOnly ? TERMS_CHANGED : message, reload: true, ...(now ? { now } : {}) });
 
 const answerFrom = (f: FormData): EstimateAnswer | null => (f.get('answer') === 'approve' ? 'approve' : f.get('answer') === 'decline' ? 'decline' : null);
 

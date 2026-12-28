@@ -166,7 +166,7 @@ export default async function WorkshopJobCardsPage({
                 {shown.map((jc: (typeof jobCards)[number]) => (
                   <tr key={jc.id} className="border-b border-[var(--ejo-border)] last:border-0">
                     <td className="px-4 py-3 font-medium">
-                      <LoadingLink href={`/workshop/job-cards/${jc.id}`} className="text-[var(--ejo-primary)] hover:underline">
+                      <LoadingLink href={`/workshop/job-cards/${jc.id}`} className="inline-flex min-h-11 items-center text-[var(--ejo-primary)] hover:underline md:min-h-0">
                         {jc.jobNumber}
                       </LoadingLink>
                       {/* Phase 5: a direct invoice, issued without the job card steps (its own page reads it first). */}
@@ -182,9 +182,9 @@ export default async function WorkshopJobCardsPage({
                         </LoadingLink>
                       ) : null}
                     </td>
-                    <td data-label="Customer" className="px-4 py-3 text-[var(--ejo-text-muted)]"><CustomerLink id={jc.customerId} name={customerName(jc.customer, reveal)} canView={canSeeCustomers} /></td>
+                    <td data-label="Customer" className="px-4 py-3 text-[var(--ejo-text-muted)]"><CustomerLink id={jc.customerId} name={customerName(jc.customer, reveal)} canView={canSeeCustomers} className="inline-flex min-h-11 items-center md:min-h-0" /></td>
                     <td data-label="Vehicle" className="px-4 py-3 text-[var(--ejo-text-muted)]">
-                      <VehicleRecordLink vehicle={jc.vehicle} className="hover:underline hover:text-[var(--ejo-text)]">
+                      <VehicleRecordLink vehicle={jc.vehicle} className="inline-flex min-h-11 items-center hover:underline hover:text-[var(--ejo-text)] md:min-h-0">
                         {vehicleTag(jc.vehicle, reveal) || [jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ') || '—'}
                       </VehicleRecordLink>
                     </td>

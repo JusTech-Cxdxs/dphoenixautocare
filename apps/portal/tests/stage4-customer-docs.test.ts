@@ -244,9 +244,10 @@ test('a recorded payment counts as approval: the first payment with no deposit, 
   assert.equal(paymentApproves({ total: 100000, deposit: 70000, paidBefore: 0, paidAfter: 100000 }), true, 'paid in full');
   const pay = read('lib/actions/workshop.ts');
   const rp = pay.slice(pay.indexOf('export async function recordPayment('), pay.indexOf('async function requireJobCardCreatorOrSupervisor('));
-  assert.match(rp, /const approvesNow = now\.status === JobCardStatus\.AWAITING_CUSTOMER_APPROVAL[\s\S]*paymentApproves\(/);
-  assert.match(rp, /customerApprovedVia: 'DEPOSIT'/);
-  assert.match(read('lib/customer-approval.ts'), /DEPOSIT: 'by paying at the counter'/);
+  // Stage 5: the owner's rule in one place (lib/started-on-payment-core paymentGoesAhead).
+  assert.match(rp, /const ahead = paymentGoesAhead\(\{\s*waiting: now\.status === JobCardStatus\.AWAITING_CUSTOMER_APPROVAL[\s\S]*qualifies: paymentApproves\(/);
+  assert.match(rp, /customerApprovedVia: STARTED_ON_PAYMENT_VIA/);
+  assert.match(read('lib/customer-approval.ts'), /DEPOSIT: 'started on a payment'/, 'never worded as the customer’s approval');
 });
 
 test('staff record "approved by phone / on WhatsApp", with the customer’s name and who took it', () => {
@@ -431,7 +432,7 @@ test('the fleet proforma is marked "Proforma: not a tax invoice", for organisati
   assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /estimate\.status === 'MANAGER_APPROVED' && estimate\.customerApprovedAt && jobCard\.customer\.customerType === 'ORGANIZATION' && !invoice \? \(/);
   const doc = read('components/print/EstimatePrintDocument.tsx');
   assert.match(doc, /data-testid="proforma-notice"[\s\S]*?Proforma: not a tax invoice\./);
-  assert.match(doc, /\{proforma( \|\| original)? \? null : minimumDeposit > 0 \?/, 'no deposit box on the proforma');
+  assert.match(doc, /\{proforma( \|\| original)? \? null : (wentAhead \? \([\s\S]{0,900}\) : )?minimumDeposit > 0 \?/, 'no deposit box on the proforma');
 });
 
 test('the warranty line on the invoice is a setting, off by default', () => {

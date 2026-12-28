@@ -46,6 +46,8 @@ export async function issueInvoice(jobCardId: string): Promise<{ id: string; inv
   }
   if (!(INVOICEABLE_STATUSES as readonly string[]).includes(jc.status)) throw new InvoiceActionError('An invoice is issued once the work is completed.');
   if (jc.estimate?.status !== 'MANAGER_APPROVED') throw new InvoiceActionError('This Job Card has no Manager-approved estimate to invoice.');
+  // Stage 5: a rework the MD has not yet decided (free or charged) is never invoiced: say so, rather than "try again".
+  if (jc.reworkOfId && !jc.reworkCharge) throw new InvoiceActionError('This is a rework: the MD decides first whether it is free or charged (Rework, on this job). The invoice is issued after that.');
   const issued = await ensureInvoice(jobCardId, user.id);
   if (!issued) throw new InvoiceActionError('This Job Card could not be invoiced — refresh the page and try again.');
   if (issued.created) await sendInvoiceEmail(issued.invoice.id);

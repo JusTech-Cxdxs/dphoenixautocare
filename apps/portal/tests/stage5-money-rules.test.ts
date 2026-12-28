@@ -268,6 +268,8 @@ test('rework: linked when opened, the MD told (and told plainly when the origina
   assert.match(decide, /if \(j\.invoice\) throw/, 'not after the invoice');
   const inv = body(read('lib/invoices.ts'), 'issueInvoiceIn');
   assert.match(inv, /if \(rw\?\.reworkOfId && !rw\.reworkCharge\) return null;/, 'the invoice waits for the decision');
+  // Stage 5: "Issue invoice" on an undecided rework says the MD decides first (never "refresh and try again").
+  assert.match(read('lib/actions/invoices.ts'), /if \(jc\.reworkOfId && !jc\.reworkCharge\) throw new InvoiceActionError\('This is a rework: the MD decides first/);
   const panel = read('components/workshop/ReworkPanel.tsx');
   assert.ok(panel.includes('The original job is not fully paid'));
   assert.ok(panel.includes('Open a rework (comeback) for this job'));
@@ -602,7 +604,7 @@ test('no terms, or days with no limit (rows from before), means no credit: pay i
 test('the price agreed: a table of the shared rule (lib/approved-price-core priceVerdict)', async () => {
   const { priceVerdict, agreedKobo, workHasStarted } = await import('../lib/approved-price-core');
   const at = new Date('2026-03-01T09:00:00Z');
-  const base = { rework: true, status: 'IN_PROGRESS', workStartedAt: at as Date | null, approvedAt: null as Date | null, approvedVia: null as string | null, approvedTotal: null as unknown };
+  const base = { rework: true, status: 'IN_PROGRESS', workStartedAt: at as Date | null, approvedAt: null as Date | null, approvedVia: null as string | null, approvedTotal: null as unknown, mdInstruction: false as boolean };
   const K = (n: number) => n * 100;
   type Row = [string, Partial<typeof base>, number, number, 'charge' | 'line' | 'invoice', 'ok' | 'refused' | 'asks-again'];
   const rows: Row[] = [
@@ -630,7 +632,10 @@ test('the price agreed: a table of the shared rule (lib/approved-price-core pric
     ['job, approval step skipped (no approval), started: any change (the owner’s decision)', { rework: false }, 2_500, 17_500, 'line', 'ok'],
     ['job, approved before the price was kept: reads as the total before the change; up refused', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: null }, 2_500, 17_500, 'line', 'refused'],
     ['job, approved before the price was kept: the same total is fine', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: null }, 17_500, 17_500, 'line', 'ok'],
-    ['job invoice: never capped here (the line rule guards it)', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: 2_500 }, 17_500, 17_500, 'invoice', 'ok'],
+    // Stage 5 (the owner's rule): the invoice is the last check on an ordinary job too; never above the approved price.
+    ['job invoice: never above what the customer approved', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: 2_500 }, 17_500, 17_500, 'invoice', 'refused'],
+    ['job invoice: within what the customer approved', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: 17_500 }, 17_500, 17_500, 'invoice', 'ok'],
+    ['job invoice after the MD’s instruction: no price limit', { rework: false, approvedAt: null, approvedVia: null, approvedTotal: null, mdInstruction: true }, 17_500, 17_500, 'invoice', 'ok'],
   ];
   for (const [name, over, before, after, change, want] of rows) {
     const v = priceVerdict({ ...base, ...over }, { beforeKobo: K(before), afterKobo: K(after), change });
@@ -647,7 +652,7 @@ test('the price agreed: a table of the shared rule (lib/approved-price-core pric
 
 test('every approval keeps the price agreed, in its own transaction; a revision keeps the new total the customer was shown', () => {
   assert.match(read('lib/actions/customer-approval.ts'), /claimed\(won, [^;]+;[\s\S]{0,600}const kept = await keepApprovedPrice\(tx, estimateId, estimatePrice\);\s*if \(!shown \|\| !shownMatches\(shown\.totalKobo, kept\)/);
-  assert.match(read('lib/actions/workshop.ts'), /customerApprovedVia: 'DEPOSIT'[\s\S]{0,300}await keepApprovedPrice\(tx, now\.estimate!\.id, estimatePrice\);/);
+  assert.match(read('lib/actions/workshop.ts'), /customerApprovedVia: STARTED_ON_PAYMENT_VIA[\s\S]{0,300}if \(ahead\.holdsPrice\) await keepApprovedPrice\(tx, now\.estimate!\.id, estimatePrice\);/);
   assert.match(readRepo('apps/website/lib/estimate-approval-core.ts'), /if \(set\.count !== 1\) throw new Refused\('answered'\);[\s\S]{0,300}const kept = await keepApprovedPrice\(tx, estimateId, estimatePrice\);\s*if \(!shownMatches\(o\.shown\?\.totalKobo, kept\)\) throw new Refused\('changed'\);/);
   assert.match(readRepo('apps/website/lib/estimate-revision-core.ts'), /answerEstimateRevision\(tx, \{[^}]*priceOf: estimatePrice, shown: o\.shown, matches: shownMatches \}\)/);
   assert.match(read('lib/actions/estimate-revisions.ts'), /answerEstimateRevision\(tx, \{[^}]*priceOf: estimatePrice, shown, matches: shownMatches \}\)/);
@@ -976,7 +981,7 @@ test('leftover credit rows: the MD is shown Remove credit for any terms, and ter
 test('a forged check-out by someone who may not release is refused before any money rule, in words without money', () => {
   const w = read('lib/actions/workshop.ts');
   const refusal = w.indexOf("return refuse('workshop.vehicle.release', 'workshop.updateJobCardStatus', 'Releasing the vehicle is the MD’s.');");
-  const money = w.indexOf('refusal: PAY_BEFORE_LEAVING,');
+  const money = w.indexOf('refusal: await payBeforeLeaving(id),');
   assert.ok(refusal > 0 && money > 0 && refusal < money, 'the release right is checked first');
 });
 
@@ -1054,9 +1059,9 @@ test('every approval route compares what was shown under the Job Card lock, befo
   assert.match(web, /changed: ESTIMATE_CHANGED,/);
   const actions = readRepo('apps/website/lib/estimate-approval.ts');
   // The refusal itself carries the figures that apply now (read under the lock), so nothing depends on a refresh.
-  assert.match(actions, /const changed = \(message: string, now: ShownNow \| undefined\): AnswerState => \(\{ ok: false, message, reload: true, \.\.\.\(now \? \{ now \} : \{\}\) \}\);/);
+  assert.match(actions, /const changed = \(message: string, now: ShownNow \| undefined\): AnswerState => \(\{ ok: false, message: now\?\.kind === 'estimate' && now\.termsOnly \? TERMS_CHANGED : message, reload: true, \.\.\.\(now \? \{ now \} : \{\}\) \}\);/);
   assert.equal((actions.match(/changed\((LINK|REVISION)_PROBLEM\.changed, r?v?\.now\)/g) ?? []).length, 4, 'every route sends the figures back');
-  assert.match(answer, /throw new Refused\('changed', \{ kind: 'estimate', total, fields: \{ totalKobo: shownKobo\(total\), termsVersion: shownTermsVersion\(agreed\) \} \}\);/);
+  assert.match(answer, /throw new Refused\('changed', \{ kind: 'estimate', total, fields: \{ totalKobo: shownKobo\(total\), termsVersion: shownTermsVersion\(agreed\) \}, termsOnly: Boolean\(o\.shown\) && shownMatches\(o\.shown!\.totalKobo, total\) \}\);/);
   assert.match(readRepo('packages/database/src/estimate-revision.ts'), /throw new RevisionAnswerRefused\('changed', prices \? \{ change: prices\.change, after: prices\.after \} : undefined\);/);
   const form = readRepo('apps/website/components/EstimateAnswerForm.tsx');
   assert.match(form, /const fields = now\?\.fields \?\? shown;/, 'the next Approve carries the figures the refusal returned');

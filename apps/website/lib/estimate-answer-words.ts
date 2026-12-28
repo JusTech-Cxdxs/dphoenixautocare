@@ -14,8 +14,11 @@ export type PayDetails = { amount: number; isDeposit: boolean; bankName: string;
  * Stage 5: the figures that apply now, sent back with a "changed" refusal (read under the Job Card's lock). The form
  * shows them and its next Approve carries them, whether or not the page around it has been read again yet.
  */
+/** Stage 5: when only the Terms changed, the customer is told that (never "check the new total" with the same total). */
+export const TERMS_CHANGED = 'Our Terms and Conditions have changed since you opened this page. Please read them below, then answer again.';
+
 export type ShownNow =
-  | { kind: 'estimate'; total: number; fields: { totalKobo: string; termsVersion: string } }
+  | { kind: 'estimate'; total: number; fields: { totalKobo: string; termsVersion: string }; /** Stage 5: only the Terms changed (the total is the same). */ termsOnly?: boolean }
   | { kind: 'revision'; change: number; newTotal: number; fields: { changeKobo: string; newTotalKobo: string } };
 
 export type AnswerState = { ok: boolean; message: string; answered?: EstimateAnswer; /** "Approve and pay": what to pay and where. */ pay?: PayDetails | null; /** Stage 5: the estimate changed since the page opened: show it again with the new price. */ reload?: boolean; /** Stage 5: with `reload`, the figures that apply now. */ now?: ShownNow } | null;

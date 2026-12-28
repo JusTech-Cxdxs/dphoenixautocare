@@ -1,4 +1,4 @@
-import { invoiceFigures, jobTotalAt, receiptFigures, type ReceiptFigures, type VatSetting } from '@ejo/utils/billing';
+import { invoiceFigures, jobTotalAt, receiptFigures, shownToCustomer, type KeptOriginal, type ReceiptFigures, type VatSetting } from '@ejo/utils/billing';
 
 /**
  * Stage 4: the money on a Job Card receipt, as it stood when the payment was
@@ -19,6 +19,8 @@ export const ESTIMATE_RECEIPT_SELECT = {
   discountAmount: true, vatRate: true,
   lineItems: { select: { amount: true, billTo: true, discountAmount: true } },
   revisions: { where: { status: 'APPROVED' }, select: { customerApprovedAt: true, before: true } },
+  // Stage 5: before the invoice, a job whose invoice was being prepared reads the estimate the customer was sent.
+  snapshots: { where: { kind: 'ORIGINAL' }, select: { kind: true, lines: true, discountAmount: true, vatRate: true } },
 } as const;
 
 /** The invoice as the receipt needs it: its frozen total and its approved credit notes. */
@@ -29,7 +31,7 @@ export const INVOICE_RECEIPT_SELECT = {
 
 export type ReceiptJob = {
   vat: VatSetting | null;
-  estimate: { discountAmount: unknown; vatRate: unknown; lineItems: { amount: unknown; billTo: string | null; discountAmount: unknown }[]; revisions: { customerApprovedAt: Date | null; before: unknown }[] } | null;
+  estimate: { discountAmount: unknown; vatRate: unknown; lineItems: { amount: unknown; billTo: string | null; discountAmount: unknown }[]; revisions: { customerApprovedAt: Date | null; before: unknown }[]; snapshots?: KeptOriginal[] } | null;
   invoice: { invoiceNumber: string; total: unknown; issuedAt: Date; creditNotes: { creditNoteNumber: string | null; amount: unknown; decidedAt: Date | null }[] } | null;
   payments: { amount: unknown; recordedAt: Date }[];
   refunds: { amount: unknown; recordedAt: Date }[];
@@ -45,7 +47,10 @@ export type ReceiptMoney = ReceiptFigures & {
 export function receiptMoney(jc: ReceiptJob, at: Date): ReceiptMoney {
   const t = at.getTime();
   const invoiced = Boolean(jc.invoice && jc.invoice.issuedAt.getTime() <= t);
-  const total = jobTotalAt({ at, estimate: jc.estimate, vat: jc.vat, revisions: jc.estimate?.revisions ?? [], invoice: jc.invoice });
+  // Stage 5: before the invoice was issued the customer had been told only the estimate they were sent.
+  const shown = jc.estimate && !invoiced ? shownToCustomer(jc.estimate, { snapshots: jc.estimate.snapshots, invoiced: false }) : null;
+  const estimate = shown ?? jc.estimate;
+  const total = jobTotalAt({ at, estimate, vat: jc.vat, revisions: shown?.kept ? [] : (jc.estimate?.revisions ?? []), invoice: jc.invoice });
   const notes = (jc.invoice?.creditNotes ?? []).filter((c) => c.decidedAt && c.decidedAt.getTime() <= t);
   const figures = receiptFigures({ at, total, payments: jc.payments, refunds: jc.refunds, creditNotes: notes });
   return {

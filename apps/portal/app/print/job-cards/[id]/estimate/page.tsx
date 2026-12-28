@@ -12,6 +12,7 @@ import { getOrganisation } from '@/lib/actions/organisation';
 import { termsOfEstimate } from '@/lib/document-terms';
 import { getJobCardInvoice } from '@/lib/actions/invoices';
 import { creditedOnJobCard } from '@/lib/invoices';
+import { historyActionOf } from '@/lib/started-on-payment-core';
 import { EstimatePrintDocument, isEstimateAuditAction } from '@/components/print/EstimatePrintDocument';
 import { bankDetailsFor } from '@/lib/workshop-core';
 import { billingOf, depositFractionFor, jobCardTotals } from '@/lib/estimate-billing';
@@ -57,7 +58,9 @@ export default async function PrintJobCardEstimatePage({
   ]));
   if (!jobCard || !estimate || !organisation) notFound();
   // Stage 5: the estimate as it stood before "Prepare the invoice" first changed it, marked "Original estimate".
-  const original = version === 'original'
+  // The customer's copy too, until the invoice is issued: the customer is given only what they were sent.
+  const customerCopyKept = variant === 'client' && !(await getJobCardInvoice(id).catch(() => null));
+  const original = version === 'original' || customerCopyKept
     ? await prisma.estimateSnapshot.findUnique({ where: { estimateId_kind: { estimateId: estimate.id, kind: 'ORIGINAL' } } })
     : null;
   if (version === 'original' && !original) notFound();
@@ -85,6 +88,7 @@ export default async function PrintJobCardEstimatePage({
       proforma={proforma}
       original={Boolean(original)}
       terms={terms}
+      continuedHow={jobCard.continuedWithoutCustomerHow ?? null}
       organisation={organisation}
       branch={jobCard.branch}
       logoUrl={`${portalUrl}/images/logo/logo.png`}
@@ -143,6 +147,8 @@ export default async function PrintJobCardEstimatePage({
         notes: p.notes,
       }))}
       auditEntries={auditTrail
+        // Stage 5: a payment that went ahead reads as such, never as the customer's approval (older entries too).
+        .map((e: (typeof auditTrail)[number]) => ({ ...e, action: historyActionOf(e) }))
         .filter((e: (typeof auditTrail)[number]) => isEstimateAuditAction(e.action))
         .sort((a: (typeof auditTrail)[number], b: (typeof auditTrail)[number]) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())}
       bank={await bankDetailsFor(jobCard.branchId)}

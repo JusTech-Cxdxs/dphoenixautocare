@@ -1,11 +1,11 @@
 import { cache } from 'react';
-import { lineQuantity } from '@ejo/utils/billing';
+import { lineQuantity, shownToCustomer } from '@ejo/utils/billing';
 import { prisma, type Prisma } from '@ejo/database';
 import { serviceCycleFrom } from '@ejo/utils';
 import { depositFractionFor, vatSettingFor } from '@ejo/utils';
 import {
   DIRECT_INVOICE_STATUS, jobCardPhase, jobCardStatusFor, jobCardStep, servicePhase, serviceStatus, serviceStep,
-  JOB_CARD_STEPS, SERVICE_STEPS, warrantyState, type Phase, type StatusInfo, type WarrantyState,
+  JOB_CARD_STEPS, SERVICE_STEPS, goAheadOf, warrantyState, type Phase, type StatusInfo, type WarrantyState,
 } from './status';
 import {
   addWorkingDays, daysBetween, moneyFor, naira, num, round2, vehicleLabel,
@@ -88,6 +88,12 @@ function latest(...dates: (Date | null | undefined)[]): Date {
 const toPay = (p: { id: string; amount: unknown; method: unknown; recordedAt: Date; receiptNumber?: string | null }): PaymentRow => ({ id: p.id, amount: num(p.amount), method: String(p.method), recordedAt: p.recordedAt, receipt: p.receiptNumber ?? null });
 const toRefund = (r: { id: string; amount: unknown; method: unknown; recordedAt: Date; referenceNumber: string }): RefundRow => ({ id: r.id, amount: num(r.amount), method: String(r.method), recordedAt: r.recordedAt, reference: r.referenceNumber });
 
+/**
+ * Stage 5: the estimate kept as the customer was last sent it, before "Prepare the invoice" first changed it. Until
+ * the invoice is issued the customer sees only that (shownToCustomer), never the half-prepared lines and total.
+ */
+const keptOriginalSelect = { where: { kind: 'ORIGINAL' as const }, select: { kind: true, lines: true, discountAmount: true, vatRate: true } };
+
 export const jobCardItemSelect = {
   id: true, jobNumber: true, status: true, createdAt: true, updatedAt: true,
   workStartedAt: true, completedAt: true, readyForCollectionAt: true, closedAt: true, checkedOutAt: true,
@@ -98,7 +104,7 @@ export const jobCardItemSelect = {
   // …and its deposit switch (the one rule, depositFractionFor), with the customer's type.
   branch: { select: { name: true, businessUnit: { select: { organisation: { select: { primaryServiceIntervalKm: true, primaryServiceIntervalDays: true, vatEnabled: true, vatRate: true, depositRequired: true, depositPercent: true } } } } } },
   customer: { select: { customerType: true } },
-  estimate: { select: { customerNotifiedAt: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerApprovedVia: true, customerDeclinedAt: true, customerDeclineNote: true, lineItems: { where: { billTo: 'CUSTOMER' as const }, select: { amount: true, discountAmount: true } } } },
+  estimate: { select: { customerNotifiedAt: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerApprovedVia: true, customerDeclinedAt: true, customerDeclineNote: true, lineItems: { where: { billTo: 'CUSTOMER' as const }, select: { amount: true, discountAmount: true } }, snapshots: keptOriginalSelect } },
   invoice: { select: { id: true, invoiceNumber: true, issuedAt: true, total: true, creditNotes: { where: { status: 'APPROVED' as const }, orderBy: { decidedAt: 'asc' as const }, select: { amount: true, creditNoteNumber: true } } } },
   payments: { select: paySelect, orderBy: { recordedAt: 'asc' as const } },
   refunds: { select: refundSelect, orderBy: { recordedAt: 'asc' as const } },
@@ -168,8 +174,10 @@ export function jobCardItem(jc: JobCardRow, now = new Date(), sent: SentEstimate
   const status = String(jc.status);
   const due = serviceJobCardDue(jc);
   const notifiedAt = jc.estimate?.customerNotifiedAt ?? null;
+  // Stage 5: until the invoice is issued, the estimate the customer was sent (never the half-prepared invoice).
+  const shown = jc.estimate ? shownToCustomer(jc.estimate, { snapshots: jc.estimate.snapshots, invoiced: Boolean(jc.invoice), customerOnly: true }) : null;
   // Once the work has started the deposit question is over: extra work approved later never asks for a fresh deposit on the new total.
-  const money = moneyFor({ notified: Boolean(notifiedAt), lines: jc.estimate?.lineItems ?? [], discountAmount: jc.estimate?.discountAmount, vat: vatSettingFor(jc.estimate, jc.branch?.businessUnit.organisation), depositFraction: jc.workStartedAt ? 0 : depositFractionFor(jc.branch?.businessUnit.organisation, String(jc.customer.customerType)), payments: jc.payments, refunds: jc.refunds, credited: round2((jc.invoice?.creditNotes ?? []).reduce((s, c) => s + num(c.amount), 0)) });
+  const money = moneyFor({ notified: Boolean(notifiedAt), lines: shown?.lineItems ?? [], discountAmount: shown?.discountAmount, vat: vatSettingFor(shown, jc.branch?.businessUnit.organisation), depositFraction: jc.workStartedAt ? 0 : depositFractionFor(jc.branch?.businessUnit.organisation, String(jc.customer.customerType)), payments: jc.payments, refunds: jc.refunds, credited: round2((jc.invoice?.creditNotes ?? []).reduce((s, c) => s + num(c.amount), 0)) });
   const cancelledAt = status === 'CANCELLED' ? (jc.cancellationRequests[0]?.decidedAt ?? jc.updatedAt) : null;
   const approvedAt = jc.estimate?.customerApprovedAt ?? null;
   const awaitingApproval = status === 'AWAITING_CUSTOMER_APPROVAL' && Boolean(notifiedAt);
@@ -178,7 +186,7 @@ export function jobCardItem(jc: JobCardRow, now = new Date(), sent: SentEstimate
   const readyAt = jc.readyForCollectionAt;
   return {
     kind: 'jc', id: jc.id, number: direct && jc.invoice ? jc.invoice.invoiceNumber : jc.jobNumber, status,
-    info: direct ? DIRECT_INVOICE_STATUS : jobCardStatusFor(status, Boolean(approvedAt)), phase: direct ? 'completed' : jobCardPhase(status),
+    info: direct ? DIRECT_INVOICE_STATUS : jobCardStatusFor(status, Boolean(approvedAt), jc.estimate?.customerApprovedVia), phase: direct ? 'completed' : jobCardPhase(status),
     step: jobCardStep(status), steps: JOB_CARD_STEPS, direct,
     vehicle: { id: jc.vehicle.id, label: vehicleLabel(jc.vehicle), plate: jc.vehicle.plateNumber ?? jc.vehicle.workshopNumber },
     branchName: jc.branch?.name ?? null,
@@ -277,7 +285,10 @@ export function outstanding(i: ServiceItem): number {
 export function balanceLine(i: ServiceItem): string {
   const deposit = i.money.depositDue ?? 0;
   if (i.awaitingApproval) {
-    if (i.answer?.approvedAt) return deposit > 0 ? `You approved the estimate. Waiting for your deposit of ${naira(deposit)}` : 'You approved the estimate. Work starts soon';
+    if (i.answer?.approvedAt) {
+      const said = goAheadOf(i.answer.via) === 'recorded' ? 'You agreed to the estimate (recorded by the workshop).' : 'You approved the estimate.';
+      return deposit > 0 ? `${said} Waiting for your deposit of ${naira(deposit)}` : `${said} Work starts soon`;
+    }
     return deposit > 0 ? `Waiting for your approval and the deposit of ${naira(deposit)}` : 'Waiting for your approval';
   }
   const total = i.invoice ? i.invoice.total : (i.money.estimateTotal ?? 0);
@@ -432,6 +443,9 @@ export const jobCardEstimateSelect = {
   customerDeclineNote: true,
   // In the order shown on the estimate (lines saved before that existed: the order they were added).
   lineItems: { where: { billTo: 'CUSTOMER' as const }, orderBy: [{ position: { sort: 'asc' as const, nulls: 'last' as const } }, { createdAt: 'asc' as const }], select: { ...estimateLineFields, exactQuantity: true, discountAmount: true } },
+  snapshots: keptOriginalSelect,
+  // Whether the invoice is issued: until then a job whose invoice is being prepared shows the estimate the customer was sent.
+  jobCard: { select: { invoice: { select: { id: true } } } },
 } satisfies Prisma.EstimateSelect;
 export const serviceEstimateSelect = {
   customerNotifiedAt: true,
@@ -442,9 +456,12 @@ export type CustomerEstimateLine = { id: string; type: string; description: stri
 
 type RawLine = { id: string; type: unknown; description: string; quantity: unknown; exactQuantity?: unknown; unitPrice: unknown; amount: unknown; unitOfMeasure: string | null; discountAmount?: unknown };
 
-export function customerEstimateLines(est: { customerNotifiedAt: Date | null; lineItems: RawLine[] } | null | undefined): CustomerEstimateLine[] | null {
+type KeptSelected = { kind: string; lines: unknown; discountAmount: unknown; vatRate: unknown };
+export function customerEstimateLines(est: { customerNotifiedAt: Date | null; lineItems: RawLine[]; snapshots?: KeptSelected[]; jobCard?: { invoice: { id: string } | null } | null } | null | undefined): CustomerEstimateLine[] | null {
   if (!est?.customerNotifiedAt) return null;
-  return est.lineItems.map((l) => ({
+  // Stage 5: until the invoice is issued, what the customer was sent (a Vehicle Service estimate has no kept original).
+  const lines = est.snapshots ? shownToCustomer(est, { snapshots: est.snapshots, invoiced: Boolean(est.jobCard?.invoice), customerOnly: true }).lineItems : est.lineItems;
+  return lines.map((l) => ({
     id: l.id, type: String(l.type), description: l.description, quantity: lineQuantity(l),
     unitPrice: l.unitPrice === null || l.unitPrice === undefined ? null : num(l.unitPrice),
     amount: l.amount === null || l.amount === undefined ? null : num(l.amount),

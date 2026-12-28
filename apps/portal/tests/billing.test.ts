@@ -149,7 +149,8 @@ test('the rate is fixed in the approving update and cleared when the estimate is
   assert.match(read('lib/estimate-billing.ts'), /ESTIMATE_TOTALS_SELECT = \{ discountAmount: true, vatRate: true,/);
   assert.match(read('lib/invoices.ts'), /discountReason: true, vatRate: true,/, 'the invoice takes the fixed rate');
   assert.match(body(ws, 'notifyCustomerOfApprovedEstimate'), /vat: vatSettingFor\(estimate,/, 'the email and its PDF too');
-  assert.match(readRepo('apps/website/lib/customer-portal/data.ts'), /vat: vatSettingFor\(jc\.estimate,/, 'and the customer portal');
+  // Stage 5: the customer portal reads the estimate as shown to the customer (the kept original until the invoice).
+  assert.match(readRepo('apps/website/lib/customer-portal/data.ts'), /vat: vatSettingFor\(shown, jc\.branch\?\.businessUnit\.organisation\)/, 'and the customer portal');
   assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /\(fixed when the Manager approved\)/);
   assert.match(readRepo('packages/database/prisma/schema.prisma'), /model Estimate \{[\s\S]*?vatRate\s+Decimal\?\s+@db\.Decimal\(5, 2\)/);
   for (const f of ['scripts/predeploy/0029-billing.sql', 'scripts/v-dp3-billing.sql']) assert.match(readRepo(f), /ALTER TABLE "estimates" ADD COLUMN IF NOT EXISTS "vatRate" DECIMAL\(5,2\);/, f);
@@ -181,7 +182,7 @@ test('the estimate page, prints, PDF, emails and payment checks all go through i
   assert.match(notify, /vat: vatSettingFor\(estimate, estimate\.jobCard\.branch\.businessUnit\.organisation\), depositFraction: depositFractionFor\(/);
   assert.match(notify, /jobEstimateTotals\(estimate\.lineItems, billing\)[\s\S]*await estimatePdfFor\(jobCardId\)/, 'the email and its PDF: the same figures');
   const pdfs = read('lib/document-pdfs.ts');
-  assert.match(pdfs, /vat: vatSettingFor\(jc\.estimate, org\), depositFraction: depositFractionFor\(org, String\(jc\.customer\.customerType\)\)/);
+  assert.match(pdfs, /vat: vatSettingFor\(shown, org\), depositFraction: depositFractionFor\(org, String\(jc\.customer\.customerType\)\)/);
   assert.match(pdfs, /EstimatePdf\(jobEstimatePdfProps\(\{[\s\S]*billing,/);
   assert.match(read('lib/pdf/document-props.ts'), /export function jobEstimateTotals[\s\S]{0,900}billingTotals\(/);
   assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /const estimateTotal = jobCardTotals\(estimate, billingSettings\)\.total;/);

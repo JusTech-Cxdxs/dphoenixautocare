@@ -115,7 +115,7 @@ export function EstimateAnswerForm({ token, jobCardId, revisionId, declined, ans
             {now ? (
               <p className="mt-1 font-semibold text-red-800" data-testid="estimate-changed-now">
                 {now.kind === 'estimate'
-                  ? <>Your new total: <span className="tabular-nums">{naira(now.total)}</span></>
+                  ? <>{now.termsOnly ? 'Your total is unchanged' : 'Your new total'}: <span className="tabular-nums">{naira(now.total)}</span></>
                   : <>Change to your total: <span className="tabular-nums">{now.change < 0 ? '−' : '+'}{naira(Math.abs(now.change))}</span>. Your new total: <span className="tabular-nums">{naira(now.newTotal)}</span></>}
               </p>
             ) : null}

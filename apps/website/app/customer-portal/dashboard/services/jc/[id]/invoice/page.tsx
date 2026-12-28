@@ -7,6 +7,7 @@ import { fmtDate, naira, num } from '@/lib/customer-portal/format';
 import { BackLink } from '@/components/customer/ui';
 import { PrintButton } from '@/components/customer/PrintButton';
 import { TermsBlock } from '@/components/customer/TermsBlock';
+import { asksToAgree } from '@ejo/utils/document-terms';
 import { termsForVersion } from '@/lib/document-terms';
 
 export const metadata = { title: 'Invoice' };
@@ -37,7 +38,7 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
       // Stage 4: approved credit notes lower what is owed (the invoice itself never changes).
       creditNotes: { where: { status: 'APPROVED' }, orderBy: { decidedAt: 'asc' }, select: { creditNoteNumber: true, amount: true } },
       branch: { select: { name: true, address: true, hotlines: true, bankName: true, bankAccountName: true, bankAccountNumber: true } },
-      jobCard: { select: { jobNumber: true, mileageAtCheckIn: true, vehicle: { select: { make: true, model: true, year: true, plateNumber: true, workshopNumber: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } },
+      jobCard: { select: { jobNumber: true, mileageAtCheckIn: true, continuedWithoutCustomerHow: true, vehicle: { select: { make: true, model: true, year: true, plateNumber: true, workshopNumber: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } },
     },
   });
   if (!inv) notFound();
@@ -134,7 +135,7 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
         {warranty ? <p className="mt-4 text-xs text-[#475569]" data-testid="invoice-warranty">{warranty}</p> : null}
 
         {/* Phase 3: the Terms of the version the invoice was issued with. */}
-        <TermsBlock paper agreeLine terms={await termsForVersion(me.organisationId, inv.termsVersion)} />
+        <TermsBlock paper agreeLine={asksToAgree(inv.jobCard.continuedWithoutCustomerHow)} terms={await termsForVersion(me.organisationId, inv.termsVersion)} />
 
         <footer className="mt-8 text-center">
           <p className="font-bold text-[#0A1628]">Thank you for choosing {inv.organisation.name}.</p>
