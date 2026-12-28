@@ -35,7 +35,7 @@ test('the permission: the MD always, the Front Desk by default, a role the MD sw
   assert.match(server, /continueWithoutApprovalRoles: true/);
   assert.match(server, /continuesWithoutApproval\(roles\.map[\s\S]{0,120}u\.organisation\.continueWithoutApprovalRoles\)\) \{\s*granted\[CONTINUE_WITHOUT_APPROVAL\] = 'ALL';/);
   const roles = read('portal/lib/actions/roles.ts');
-  assert.match(roles, /export async function setContinueWithoutApproval[\s\S]{0,300}authorize\('admin\.roles\.manage'/);
+  assert.match(roles, /export async function setContinueWithoutApproval[\s\S]{0,300}authorize\('admin\.approval_switches\.set'/);
   assert.match(roles, /setContinueWithoutApproval[\s\S]*?mayContinueWithoutApprovalBeSwitched\(role\.slug\)[\s\S]*?writeAuditLog\(\{ userId: p\.userId, action: on \? 'role\.permission_granted' : 'role\.permission_revoked'/);
   assert.match(roles, /if \(key === CONTINUE_WITHOUT_APPROVAL\) throw new Error/);
   const page = read('portal/app/(app)/roles/page.tsx');
@@ -44,6 +44,33 @@ test('the permission: the MD always, the Front Desk by default, a role the MD sw
   // Additive only: a new column with the Front Desk as its default.
   const schema = read('../packages/database/prisma/schema.prisma');
   assert.match(schema, /continueWithoutApprovalRoles String\[\] @default\(\["front-desk-admin"\]\)/);
+});
+
+test('the switch is the MD\u2019s alone: not the Front Desk, not the Organisation Administrator, not with the key added to a role', async () => {
+  const { decide, isOwnerOnlyKey, ROLE_GRANTS, OWNER_ONLY_KEYS } = await import('../lib/authz/catalogue');
+  const KEY = 'admin.approval_switches.set' as const;
+  assert.ok(OWNER_ONLY_KEYS.includes(KEY) && isOwnerOnlyKey(KEY));
+  type P = Parameters<typeof decide>[0];
+  const person = (roleSlugs: string[], extra?: Record<string, string>) => ({ userId: 'u', roleSlugs, isSuperAdmin: false, extraGrants: extra }) as unknown as P;
+  assert.equal(decide(person(['owner']), KEY).allowed, true, 'the MD');
+  for (const roles of [['front-desk-admin'], ['administrator'], ['front-desk-admin', 'administrator'], ['branch-administrator'], ['workshop-manager'], ['finance-officer'], ['executive'], ['it-administrator'], ['receptionist'], ['technician']]) {
+    assert.equal(ROLE_GRANTS[roles[0]!]?.[KEY], undefined, `${roles.join('+')} holds no such key by role`);
+    assert.equal(decide(person(roles), KEY).allowed, false, `${roles.join('+')}`);
+    // An extra grant of the key (a row added to the role in the database) gives nothing either.
+    assert.equal(decide(person(roles, { [KEY]: 'ALL' }), KEY).allowed, false, `${roles.join('+')}, even with the key added`);
+  }
+  // The Organisation Administrator manages roles, yet the list and the switch both ask for the MD's key.
+  assert.equal(decide(person(['administrator']), 'admin.roles.manage').allowed, true, 'the gap this closes: they hold the Roles screen');
+  const roles = read('portal/lib/actions/roles.ts');
+  assert.match(roles, /export async function listContinueWithoutApprovalRoles[\s\S]{0,120}authorize\('admin\.approval_switches\.set', undefined, 'roles\.continue_list'\)/);
+  assert.match(roles, /authorize\('admin\.approval_switches\.set', undefined, 'roles\.continue_switch', 'Only the MD switches this for a role\.'\)/);
+  // Compare-and-set: two changes at once never lose one.
+  assert.match(roles, /updateMany\(\{ where: \{ id: role\.organisationId, continueWithoutApprovalRoles: \{ equals: list \} \}, data: \{ continueWithoutApprovalRoles: next \} \}\);\s*if \(moved\.count !== 1\) throw new Error/);
+  // The role editor never hands it out.
+  assert.match(roles, /if \(isOwnerOnlyKey\(key\)\) throw new Error/);
+  // The Roles page loads the list only for the MD.
+  const page = read('portal/app/(app)/roles/page.tsx');
+  assert.match(page, /const mdSwitches = await allows\('admin\.approval_switches\.set'\);[\s\S]{0,200}mdSwitches \? listContinueWithoutApprovalRoles\(\) : \[\]/);
 });
 
 test('the server refuses anyone without the permission, a technician included, whatever the request', () => {

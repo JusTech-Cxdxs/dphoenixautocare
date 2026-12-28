@@ -1,4 +1,5 @@
 import { layoutGuard } from '@/lib/authz/layout-guard';
+import { allows } from '@/lib/authz/server';
 import { listContinueWithoutApprovalRoles, listRolesForEditor } from '@/lib/actions/roles';
 import { setContinueWithoutApprovalFormAction, setRoleInUseFormAction } from '@/lib/actions/roles-form-handlers';
 import { SubmitButton } from '@/components/SubmitButton';
@@ -32,7 +33,9 @@ export default async function RolesPage({ searchParams }: { searchParams: Promis
   const refused = await layoutGuard('admin.roles.manage', '/roles');
   if (refused) return refused;
   const { error, status } = await searchParams;
-  const [all, continueRoles] = await Promise.all([listRolesForEditor(), listContinueWithoutApprovalRoles()]);
+  // The per-role switch is the MD's alone (anyone else who manages this screen does not see it).
+  const mdSwitches = await allows('admin.approval_switches.set');
+  const [all, continueRoles] = await Promise.all([listRolesForEditor(), mdSwitches ? listContinueWithoutApprovalRoles() : []]);
   // The roles this organisation uses; the rest are switched off and listed at the foot of the page.
   const roles = all.filter((r) => r.inUse);
   const switchedOff = all.filter((r) => !r.inUse);

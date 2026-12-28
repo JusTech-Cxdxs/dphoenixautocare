@@ -86,6 +86,8 @@ export const PERMISSIONS = {
   'workshop.rework.decide': { module: 'Workshop', label: 'Decide whether a rework (comeback) is free or charged (the MD; another role only if switched on here)' },
   // Stage 5 (the owner's decision): a company's credit terms are the MD's alone (OWNER_ONLY_KEYS: no other role, no grant).
   'finance.release_rule.set': { module: 'Finance', label: 'Change the share an individual customer pays before the vehicle is released (the MD alone; never given to another role)' },
+  // Who may continue a job without the customer is the MD's to switch for each role (OWNER_ONLY_KEYS: no other role, no grant).
+  'admin.approval_switches.set': { module: 'Administration', label: 'Switch on or off, for each role, continuing a job without the customer (the MD alone; never given to another role)' },
   'finance.credit_terms.set': { module: 'Finance', label: 'Set, change or remove a company’s payment days and credit limit, and let a release go over the credit limit (the MD alone; never given to another role)' },
   // Customers (CRM)
   'crm.view': { module: 'Customers', label: 'See customers, their 360 pages, spend and history' },
@@ -138,7 +140,7 @@ export const PLATFORM_ONLY_KEYS: readonly PermissionKey[] = ['platform.owner.app
  * and never grantable on the Roles page. Stage 5: a company's credit terms, and the share an individual pays before
  * release, decide who drives away owing money.
  */
-export const OWNER_ONLY_KEYS: readonly PermissionKey[] = ['finance.credit_terms.set', 'finance.release_rule.set'];
+export const OWNER_ONLY_KEYS: readonly PermissionKey[] = ['finance.credit_terms.set', 'finance.release_rule.set', 'admin.approval_switches.set'];
 export function isOwnerOnlyKey(key: string): boolean {
   return (OWNER_ONLY_KEYS as readonly string[]).includes(key);
 }

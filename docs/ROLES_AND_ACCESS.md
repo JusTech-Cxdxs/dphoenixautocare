@@ -387,7 +387,11 @@ customer step was skipped before this keep their history and show the tag.
 The permission is `workshop.job.continue_without_approval`: the MD always
 holds it, the Administrator by default, and the MD switches it on or off for
 each role on the Roles page ("Continue a job without the customer"), each
-change recorded. A role that works on the vehicle (Technician, QC, PDI,
+change recorded. Only the MD sees and uses that switch
+(`admin.approval_switches.set`, the MD's alone): the Administrator and the
+Organisation Administrator, who may manage the rest of the Roles page, cannot
+change it, not by a forged request and not with the key added to their role.
+A role that works on the vehicle (Technician, QC, PDI,
 store) never holds it, on screen or by a forged request. Running a job alone
 (`workshop.job.run_alone`) no longer moves a job past the customer's answer:
 the status form sends people to this control. Others who take the customer's

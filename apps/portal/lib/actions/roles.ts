@@ -138,7 +138,7 @@ export type ContinueRole = { id: string; slug: string; name: string; on: boolean
 
 /** Stage 5: the roles the MD may switch for continuing a job without the customer's approval, and whether each is on. */
 export async function listContinueWithoutApprovalRoles(): Promise<ContinueRole[]> {
-  await authorize('admin.roles.manage', undefined, 'roles.continue_list');
+  await authorize('admin.approval_switches.set', undefined, 'roles.continue_list');
   const me = await prisma.user.findUnique({ where: { id: (await getPrincipal()).userId }, select: { organisationId: true, organisation: { select: { extraRoles: true, continueWithoutApprovalRoles: true } } } });
   if (!me?.organisationId || !me.organisation) return [];
   const roles = await prisma.role.findMany({ where: { organisationId: me.organisationId, isSuperAdmin: false }, orderBy: { name: 'asc' }, select: { id: true, slug: true, name: true } });
@@ -151,9 +151,11 @@ export async function listContinueWithoutApprovalRoles(): Promise<ContinueRole[]
 /**
  * Stage 5: the MD switches "continue a job without the customer" on or off for a role. Recorded; nothing already
  * recorded on a job changes. The MD's own role always holds it; a role that works on the vehicle never can.
+ * The MD's alone (admin.approval_switches.set): the Front Desk and the Organisation Administrator, who may hold the
+ * rest of the Roles screen, cannot switch it, not even with the key added to their role.
  */
 export async function setContinueWithoutApproval(roleId: string, on: boolean): Promise<void> {
-  await authorize('admin.roles.manage', undefined, 'roles.continue_switch');
+  await authorize('admin.approval_switches.set', undefined, 'roles.continue_switch', 'Only the MD switches this for a role.');
   const p = await getPrincipal();
   const role = await prisma.role.findUnique({ where: { id: String(roleId ?? '') }, select: { id: true, name: true, slug: true, isSuperAdmin: true, organisationId: true } });
   if (!role || role.isSuperAdmin || !role.organisationId || !(await inMyOrganisation(role.organisationId))) throw new Error('That role no longer exists — refresh the page.');
@@ -161,10 +163,12 @@ export async function setContinueWithoutApproval(roleId: string, on: boolean): P
   if (!mayContinueWithoutApprovalBeSwitched(role.slug)) throw new Error('A role that works on the vehicle never continues a job without the customer’s approval.');
   const org = await prisma.organisation.findUnique({ where: { id: role.organisationId }, select: { continueWithoutApprovalRoles: true } });
   if (!org) throw new Error('That role no longer exists — refresh the page.');
-  const has = org.continueWithoutApprovalRoles.includes(role.slug);
-  if (has === on) return;
-  const next = on ? [...org.continueWithoutApprovalRoles, role.slug] : org.continueWithoutApprovalRoles.filter((s: string) => s !== role.slug);
-  await prisma.organisation.update({ where: { id: role.organisationId }, data: { continueWithoutApprovalRoles: next } });
-  await writeAuditLog({ userId: p.userId, action: on ? 'role.permission_granted' : 'role.permission_revoked', entityType: 'Role', entityId: role.id, organisationId: role.organisationId, metadata: { role: role.name, permission: PERMISSIONS[CONTINUE_WITHOUT_APPROVAL].label } });
+  const list: string[] = org.continueWithoutApprovalRoles;
+  if (list.includes(role.slug) === on) return;
+  const next = on ? [...list, role.slug] : list.filter((s: string) => s !== role.slug);
+  // Compare-and-set on the list read, so two changes at once never lose one.
+  const moved = await prisma.organisation.updateMany({ where: { id: role.organisationId, continueWithoutApprovalRoles: { equals: list } }, data: { continueWithoutApprovalRoles: next } });
+  if (moved.count !== 1) throw new Error('This was changed by someone else just now — refresh the page.');
+  await writeAuditLog({ userId: p.userId, action: on ? 'role.permission_granted' : 'role.permission_revoked', entityType: 'Role', entityId: role.id, organisationId: role.organisationId, metadata: { role: role.name, permission: PERMISSIONS[CONTINUE_WITHOUT_APPROVAL].label, key: CONTINUE_WITHOUT_APPROVAL } });
   revalidatePath('/roles');
 }
