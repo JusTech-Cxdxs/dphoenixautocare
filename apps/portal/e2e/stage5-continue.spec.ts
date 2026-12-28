@@ -213,6 +213,61 @@ test('the MD switches the Front Desk off: they keep the phone form and the old s
   await waitOutcome(page, /status=continue-on/);
 });
 
+test('only the MD switches it: the Front Desk and the Organisation Administrator are refused, on screen and by a forged request, even with the key added', async ({ page }) => {
+  const ADMIN = who('administrator');
+  const listed = async () => (await db().organisation.findUniqueOrThrow({ where: { slug: ORGANISATION_SLUG }, select: { continueWithoutApprovalRoles: true } })).continueWithoutApprovalRoles;
+  const receptionistRole = await db().role.findFirstOrThrow({ where: { slug: 'receptionist', organisation: { slug: ORGANISATION_SLUG } }, select: { id: true } });
+  // The MD's own press (switching the receptionist on), captured so others can send it again; then switched back off.
+  await as(page, SOLO_OWNER);
+  await open(page, '/roles');
+  const list = page.getByTestId('continue-without-approval-roles');
+  const press = page.waitForRequest((q) => q.method() === 'POST' && Boolean(q.headers()['next-action']), { timeout: 60_000 });
+  await list.locator('[data-role="receptionist"]').getByRole('button', { name: /Switch on/ }).click();
+  const captured = await press;
+  await waitOutcome(page, /status=continue-on/);
+  await list.locator('[data-role="receptionist"]').getByRole('button', { name: /Switch off/ }).click();
+  await waitOutcome(page, /status=continue-off/);
+  expect(await listed()).toEqual(['front-desk-admin']);
+  /** The MD's press sent again by whoever is signed in: switch the receptionist on. */
+  const forgeSwitch = async () => {
+    let body = captured.postDataBuffer()!.toString('latin1');
+    body = body.replace(/(name="(?:_?\d+_)?roleId"\r?\n\r?\n)[^\r\n]*/, `$1${receptionistRole.id}`).replace(/(name="(?:_?\d+_)?on"\r?\n\r?\n)[^\r\n]*/, '$1true');
+    const res = await page.request.post('/roles', {
+      headers: { 'next-action': captured.headers()['next-action']!, 'content-type': captured.headers()['content-type']!, accept: 'text/x-component' },
+      data: Buffer.from(body, 'latin1'), maxRedirects: 0, timeout: 60_000,
+    });
+    expect(res.status()).toBeLessThan(500);
+    return decodeURIComponent(res.headers()['x-action-redirect'] ?? res.headers()['location'] ?? '');
+  };
+  const refusals = async () => db().auditLog.count({ where: { action: { in: ['role.permission_granted', 'role.permission_revoked'] }, entityId: receptionistRole.id, createdAt: { gte: new Date(Date.now() - 300_000) }, userId: { not: S.ownerId } } });
+  // The Front Desk: no Roles page (it is the MD's), and the forged press is refused.
+  await as(page, SOLO_DESK);
+  await open(page, '/roles');
+  await expect(page.getByTestId('continue-without-approval-roles')).toHaveCount(0);
+  expect(await forgeSwitch()).toMatch(/error=/);
+  expect(await listed(), 'nothing changed').toEqual(['front-desk-admin']);
+  // The Organisation Administrator manages roles, but the switch is not theirs: not shown, and the forged press refused.
+  await as(page, ADMIN);
+  await open(page, '/roles');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByTestId('continue-without-approval-roles')).toHaveCount(0);
+  expect(await forgeSwitch()).toMatch(/error=/);
+  expect(await listed()).toEqual(['front-desk-admin']);
+  // Even with the MD's key added to the Administrator's role in the database: refused.
+  const key = await db().permission.upsert({ where: { key: 'admin.approval_switches.set' }, update: {}, create: { key: 'admin.approval_switches.set' } });
+  const adminRole = await db().role.findFirstOrThrow({ where: { slug: 'administrator', organisation: { slug: ORGANISATION_SLUG } }, select: { id: true } });
+  const extra = await db().rolePermission.create({ data: { roleId: adminRole.id, permissionId: key.id } });
+  try {
+    await open(page, '/roles');
+    await expect(page.getByTestId('continue-without-approval-roles')).toHaveCount(0);
+    expect(await forgeSwitch()).toMatch(/error=/);
+    expect(await listed(), 'nothing changed, even with the key added').toEqual(['front-desk-admin']);
+  } finally {
+    await db().rolePermission.delete({ where: { id: extra.id } });
+  }
+  expect(await refusals(), 'no change was recorded for anyone but the MD').toBe(0);
+});
+
 test('a double tap and two people at once: recorded once', async ({ page, browser }) => {
   const job = await waitingJob('DBL');
   await as(page, SOLO_DESK);
