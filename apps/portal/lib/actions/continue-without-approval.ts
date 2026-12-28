@@ -13,6 +13,7 @@ import { revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
 import { tellCustomerWorkStartedLater } from '@/lib/workshop/work-started';
 import { agreedTermsVersion } from '@/lib/document-terms';
 import { CONTINUE_CHOICE_WORDS, IN_PERSON_VIA, continueRefusal, type ContinueChoice } from '@/lib/continue-without-approval-core';
+import { syncJobPartsStatusQuietly } from '@/lib/job-parts-status';
 import { requireUser } from './workshop';
 
 /**
@@ -105,6 +106,8 @@ export async function continueWithoutCustomer(
 
   await writeAuditLog({ userId: user.id, action: 'job_card.continued_without_customer', entityType: 'JobCard', entityId: jobCardId, metadata: { choice, words: CONTINUE_CHOICE_WORDS[choice], note: note ?? undefined, workStarted: out.workStarted, ...(choice === 'CUSTOMER_AGREED' ? { via: IN_PERSON_VIA, termsVersion: termsVersion ?? undefined } : {}) } });
   if (out.workStarted) await writeAuditLog({ userId: user.id, action: 'job_card.status_updated', entityType: 'JobCard', entityId: jobCardId, metadata: { to: 'IN_PROGRESS', reason: CONTINUE_CHOICE_WORDS[choice] } });
+  // Stage 6 (EJO 100's rule): work started while a Purchase Request is open reads "Awaiting parts", as when the customer approves.
+  if (out.workStarted) await syncJobPartsStatusQuietly(jobCardId, 'continueWithoutCustomer.parts_status');
   if (out.firstStart) tellCustomerWorkStartedLater(jobCardId);
   emailColleaguesLater({
     branchId: job.branchId,

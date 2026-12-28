@@ -47,7 +47,8 @@ export default async function PurchaseRequestPage({ params, searchParams }: { pa
   const { r, may, expected, profit } = data;
   const here = `/workshop/purchase-requests/${r.id}`;
   const message = sp.status ? MESSAGES[sp.status] ?? 'Saved.' : null;
-  const openJob = !['CANCELLED', 'CLOSED', 'CHECKED_OUT'].includes(r.job.status);
+  // A direct invoice is closed from the start, yet its purchases are paid as on any job (as the server allows).
+  const openJob = r.job.direct || !['CANCELLED', 'CLOSED', 'CHECKED_OUT'].includes(r.job.status);
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-8">

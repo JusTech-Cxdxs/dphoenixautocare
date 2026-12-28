@@ -243,6 +243,8 @@ test('the job waits for parts: raising a request moves an in-progress job to Awa
   // "approve and pay" included: it is the same answer), and the job moving to In progress.
   assert.match(body(read('lib/actions/customer-approval.ts'), 'recordCustomerApprovalByPhone'), /if \(workStarted\) await syncJobPartsStatusQuietly\(jobCardId/);
   assert.match(body(workshop, 'recordPayment'), /if \(shouldAutoApprove\) await syncJobPartsStatusQuietly\(jobCardId/);
+  // …and continuing without the customer (Stage 5: they agreed by phone, or the MD's instruction).
+  assert.match(body(read('lib/actions/continue-without-approval.ts'), 'continueWithoutCustomer'), /if \(out\.workStarted\) await syncJobPartsStatusQuietly\(jobCardId/);
   const web = readRepo('apps/website/lib/estimate-approval-core.ts');
   assert.match(web, /workStarted \? await settleJobPartsStatus\(tx, jobCardId\) : null/);
   assert.match(web, /action: 'job_card\.status_updated'/, 'the move is in the job’s history');

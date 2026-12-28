@@ -188,13 +188,14 @@ test('the estimate: a part bought outside, an outside job and labour; only once 
   // Still waiting for the customer: the job is not moved.
   expect((await db().jobCard.findUniqueOrThrow({ where: { id: J.id }, select: { status: true } })).status).toBe('AWAITING_CUSTOMER_APPROVAL');
 
-  // The customer approves on WhatsApp (recorded by Front Desk): work starts, and the job waits for the part being bought.
+  // The customer agrees by phone (recorded by Front Desk, Stage 5's one control): work starts, and the job waits for the part being bought.
   await as(page, SOLO_DESK);
   await open(page, J.url);
-  await page.getByText('Customer approved by phone or WhatsApp').click();
-  await page.locator('input[name="via"][value="WHATSAPP"]').check();
-  await page.locator('input[name="spokeWith"]').fill(PORTAL_CUSTOMER.name);
-  await page.getByRole('button', { name: 'Record the approval' }).click();
+  const go = page.getByTestId('continue-without-customer');
+  await go.getByLabel(/Customer agreed by phone or in person/).check();
+  await go.getByLabel('Note (optional)').fill(`Spoke with ${PORTAL_CUSTOMER.name} on WhatsApp`);
+  await go.getByRole('button', { name: 'Continue the job' }).click();
+  await waitOutcome(page, /status=continued_agreed/);
   await expectStatus(page, 'Awaiting Parts');
   expect((await db().jobCard.findUniqueOrThrow({ where: { id: J.id }, select: { status: true } })).status).toBe('AWAITING_PARTS');
 });

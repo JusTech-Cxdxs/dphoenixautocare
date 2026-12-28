@@ -119,6 +119,8 @@ test('the reports, the purchase screens and the messages name a direct invoice b
 
   assert.match(read('app/print/purchase-requests/[id]/page.tsx'), /value=\{r\.job\.ref\} testId="slip-job"/);
   assert.match(read('app/(app)/workshop/purchase-requests/[id]/page.tsx'), /\{r\.job\.label\}<\/Link>/);
+  // …and the request's page offers the cash on a direct invoice, as the server allows.
+  assert.match(read('app/(app)/workshop/purchase-requests/[id]/page.tsx'), /const openJob = r\.job\.direct \|\| !\['CANCELLED', 'CLOSED', 'CHECKED_OUT'\]\.includes\(r\.job\.status\);/);
   assert.match(read('app/(app)/workshop/purchase-requests/page.tsx'), /\{q\.job\.label\}/);
   assert.match(read('app/(app)/workshop/job-cards/[id]/purchases/page.tsx'), /Back to \{data\.job\.label\}/);
   assert.match(read('app/(app)/workshop/job-cards/[id]/reconciliation/page.tsx'), /Back to \{data\.label\}/);
