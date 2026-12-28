@@ -255,8 +255,8 @@ test('staff record "approved by phone / on WhatsApp", with the customer’s name
   const fn = body(a, 'recordCustomerApprovalByPhone');
   assert.match(fn, /const via = viaRaw === 'WHATSAPP' \? 'WHATSAPP' : 'PHONE';/);
   assert.match(fn, /customerApprovedVia: via, customerApprovedByStaffId: user\.id/);
-  assert.match(fn, /customerApprovalNote: \[`Spoke with \$\{who\}\.`/);
-  assert.match(fn, /if \(who\.length < 2\) throw new CustomerApprovalError\('Enter who you spoke with/);
+  assert.match(fn, /customerApprovalNote: \[who \? `Spoke with \$\{who\}\.` : 'Name not written\.'/);
+  assert.match(fn, /a name\s+\/\/ that was not given is never printed/, 'who you spoke with is optional');
   const labels = read('lib/customer-approval.ts');
   assert.match(labels, /PHONE: 'by phone'/);
   assert.match(labels, /WHATSAPP: 'on WhatsApp'/);

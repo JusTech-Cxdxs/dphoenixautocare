@@ -101,7 +101,8 @@ export async function recordCustomerApprovalByPhone(
   if (sameStaffApproval(jc.estimate, via, user.id)) return { workStarted: jc.status !== JobCardStatus.AWAITING_CUSTOMER_APPROVAL };
   assertAwaitingAnswer(jc);
   const who = spokeWith.replace(/\s+/g, ' ').trim().slice(0, 120);
-  if (who.length < 2) throw new CustomerApprovalError('Enter who you spoke with (their name, and how they are related to the customer if it was not the customer).');
+  // Who you spoke with is optional (flexible but documented): who recorded it and when are always kept, and a name
+  // that was not given is never printed.
   const extra = note?.replace(/\r\n?/g, '\n').trim().slice(0, 500) || null;
   const estimateId = jc.estimate.id;
 
@@ -116,7 +117,7 @@ export async function recordCustomerApprovalByPhone(
       where: { id: estimateId, status: 'MANAGER_APPROVED', customerApprovedAt: null },
       data: {
         customerApprovedAt: new Date(), customerApprovedVia: via, customerApprovedByStaffId: user.id, customerApprovedTermsVersion: termsVersion,
-        customerApprovalNote: [`Spoke with ${who}.`, extra].filter(Boolean).join(' '),
+        customerApprovalNote: [who ? `Spoke with ${who}.` : 'Name not written.', extra].filter(Boolean).join(' '),
         customerDeclinedAt: null, customerDeclineNote: null,
       },
     });

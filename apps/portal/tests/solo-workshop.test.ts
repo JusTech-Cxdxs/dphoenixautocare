@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ADMIN_HELD_BACK, MD_ONLY_KEYS, CORE_ROLES, decide, givesFinalEstimateWord, MONEY_TOTAL_KEYS, PERMISSIONS, ROLE_GRANTS, ROLE_LABELS, roleInUse, scopeFor, withheldFor, type PermissionKey, type Principal } from '../lib/authz/catalogue';
-import { SKIP_REASON_NEEDED, skipReasonProblem, skipsAStep } from '../lib/job-card-status-rules';
+import { skipReasonProblem, skipsAStep } from '../lib/job-card-status-rules';
 
 const ROOT = join(__dirname, '..', '..');
 const src = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -73,9 +73,9 @@ test('a skipped step needs a short reason; the usual next step and rework do not
   assert.equal(skipsAStep('IN_PROGRESS', 'COMPLETED'), false);
   assert.equal(skipsAStep('IN_PROGRESS', 'READY_FOR_COLLECTION'), true);
 
-  assert.equal(skipReasonProblem('IN_PROGRESS', 'READY_FOR_COLLECTION', ''), SKIP_REASON_NEEDED);
-  assert.equal(skipReasonProblem('IN_PROGRESS', 'READY_FOR_COLLECTION', '  x '), SKIP_REASON_NEEDED);
-  assert.equal(skipReasonProblem('IN_PROGRESS', 'READY_FOR_COLLECTION', undefined), SKIP_REASON_NEEDED);
+  assert.equal(skipReasonProblem('IN_PROGRESS', 'READY_FOR_COLLECTION', ''), null, 'the reason is optional');
+  assert.equal(skipReasonProblem('IN_PROGRESS', 'READY_FOR_COLLECTION', '  x '), null, 'the reason is optional');
+  assert.equal(skipReasonProblem('IN_PROGRESS', 'READY_FOR_COLLECTION', undefined), null, 'the reason is optional');
   assert.equal(skipReasonProblem('IN_PROGRESS', 'READY_FOR_COLLECTION', 'No road test: owner in a hurry'), null);
   assert.equal(skipReasonProblem('IN_PROGRESS', 'QUALITY_CHECK', ''), null);
 });

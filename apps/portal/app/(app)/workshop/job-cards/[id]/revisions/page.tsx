@@ -307,7 +307,7 @@ function OpenRevision({ rev, jobCardId, data }: { rev: RevisionView; jobCardId: 
               </div>
               <div>
                 <label className={lbl} htmlFor="rv-who">Who you spoke with</label>
-                <input id="rv-who" name="spokeWith" required minLength={2} maxLength={120} className={input} />
+                <input id="rv-who" name="spokeWith" maxLength={120} className={input} />
               </div>
               <div className="sm:col-span-2">
                 <label className={lbl} htmlFor="rv-note">Note (optional)</label>

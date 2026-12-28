@@ -12,6 +12,7 @@ export const SKIP_KINDS = {
   'same-name': 'Registered although someone with this name is already here',
   'second-open-job': 'Opened a second job card on a vehicle that already has an open one',
   'no-supervisor-approval': 'Wrote the estimate before the supervisor approved the job card',
+  'required-tick': 'Checked the vehicle in with a required tick box not ticked',
   'qc-unfinished': 'Went on with the quality check not finished',
   'qc-not-ok': 'Went on with an item of the quality check marked Not OK',
   'overpayment': 'Recorded more than the balance (kept as the customer’s credit)',

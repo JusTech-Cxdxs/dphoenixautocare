@@ -453,9 +453,9 @@ export async function recordEstimateRevisionAnswer(
   const user = await revisionDesk(job, 'recordEstimateRevisionAnswer');
   const via = viaRaw === 'WHATSAPP' ? 'WHATSAPP' : 'PHONE';
   const who = clean(spokeWithRaw, 120);
-  if (who.length < 2) throw new RevisionError('Enter who you spoke with.');
+  // Who you spoke with is optional: who recorded it and when are always kept; a name not given is never printed.
   const extra = clean(noteRaw, 400);
-  const note = [`${via === 'WHATSAPP' ? 'On WhatsApp' : 'By phone'} with ${who}.`, extra].filter(Boolean).join(' ');
+  const note = [who ? `${via === 'WHATSAPP' ? 'On WhatsApp' : 'By phone'} with ${who}.` : `${via === 'WHATSAPP' ? 'On WhatsApp' : 'By phone'}; name not written.`, extra].filter(Boolean).join(' ');
   if (rev.status !== 'MD_APPROVED') throw new RevisionError('This revision is not waiting for the customer.');
   let out;
   try {

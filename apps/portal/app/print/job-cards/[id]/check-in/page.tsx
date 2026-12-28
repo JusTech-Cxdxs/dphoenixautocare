@@ -146,7 +146,7 @@ export default async function PrintCheckInPage({ params }: { params: Promise<{ i
                 const a = v.inventory[i.code];
                 return (
                   <tr key={i.code} style={{ borderBottom: '1px solid #E2E8F0' }}>
-                    <td style={{ padding: '3px 2px' }}>{i.label}{a?.note ? <span style={{ color: '#475569' }}> ({a.note})</span> : isOtherItem(i.code) ? ': ____________' : ''}</td>
+                    <td style={{ padding: '3px 2px' }}>{i.label}{a?.note ? <span style={{ color: '#475569' }}> ({a.note})</span> : isOtherItem(i.code) ? ': ____________' : ''}{filled && !a && !isOtherItem(i.code) ? <span style={{ color: '#475569' }}> (not checked)</span> : ''}</td>
                     <td style={{ textAlign: 'center' }}>{a?.state === 'PRESENT' ? '✓' : ''}</td>
                     <td style={{ textAlign: 'center' }}>{a?.state === 'MISSING' ? '✓' : ''}</td>
                     <td style={{ textAlign: 'center' }}>{a?.state === 'DAMAGED' ? '✓' : ''}</td>

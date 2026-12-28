@@ -133,7 +133,8 @@ test('approval by phone: the front desk, the supervisor or a Manager; who they s
   assert.match(phone, /await refuseDuringAssist\('recordCustomerApprovalByPhone'\)/);
   assert.match(phone, /authorizeOnJobCard\('workshop\.job_card\.view', jobCardId/);
   assert.match(phone, /requireAnswerTaker\(jc, 'recordCustomerApprovalByPhone'\)/);
-  assert.match(phone, /if \(who\.length < 2\) throw/, 'who they spoke with is required');
+  assert.doesNotMatch(phone, /if \(who\.length < 2\) throw/, 'who they spoke with is optional');
+  assert.match(phone, /who \? `Spoke with \$\{who\}\.` : 'Name not written\.'/);
   assert.match(phone, /lockExisting\(tx, 'jobCard', \[jobCardId\]/);
   assert.match(phone, /customerApprovedVia: via, customerApprovedByStaffId: user\.id/);
   assert.match(phone, /const started = await startWorkIfReady\(tx, jobCardId\);/);

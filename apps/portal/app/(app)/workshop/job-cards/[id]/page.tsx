@@ -697,7 +697,7 @@ export default async function JobCardDetailPage({
   const canDiscount = Boolean(mayMoney && estimate && isEstimateContributor && (estimate.status === 'DRAFT' || estimate.status === 'SUBMITTED') && estimateLineItems.length > 0);
   // The one-screen estimate entry (components/estimate/EstimateEditor) for the people writing it.
   // With the Store on, Store Part lines need its part types and matching, so the line-by-line form stays.
-  const useEstimateEditor = !moduleIsOn('inventory') && jobCard.approvalStatus === 'APPROVED' && isEstimateContributor && (!estimate || estimate.status === 'DRAFT' || estimate.status === 'SUBMITTED');
+  const useEstimateEditor = !moduleIsOn('inventory') && isEstimateContributor && (!estimate || estimate.status === 'DRAFT' || estimate.status === 'SUBMITTED');
   const invoiceable = ['COMPLETED', 'READY_FOR_COLLECTION', 'CHECKED_OUT', 'CLOSED'].includes(jobCard.status) && estimate?.status === 'MANAGER_APPROVED';
   // A cancelled job that took money shows refund progress, not payment progress.
   const paymentStatus: 'AWAITING_PAYMENT' | 'PARTIAL' | 'DEPOSIT_MET' | 'PAID_IN_FULL' | 'REFUND_DUE' | 'REFUNDED' | 'OVERPAID' =
@@ -1273,9 +1273,9 @@ export default async function JobCardDetailPage({
                   : undefined}
                 suggestions={COMMON_ESTIMATE_LINE_DESCRIPTIONS}
               />
-            ) : jobCard.approvalStatus !== 'APPROVED' ? (
+            ) : jobCard.approvalStatus !== 'APPROVED' && (!estimate || estimate.lineItems.length === 0) ? (
               <p className="mt-2 text-sm text-[var(--ejo-text-muted)]">
-                This Job Card must be approved by its supervisor before an estimate can be started.
+                The supervisor has not approved this Job Card yet, and no estimate lines are written.
               </p>
             ) : !estimate || estimate.lineItems.length === 0 ? (
               <p className="mt-2 text-sm text-[var(--ejo-text-muted)]">No estimate lines yet.</p>
@@ -1472,14 +1472,14 @@ export default async function JobCardDetailPage({
               </>
             )}
 
-            {jobCard.approvalStatus === 'APPROVED' && isEstimateContributor && (!estimate || estimate.status === 'DRAFT') ? (
+            {isEstimateContributor && (!estimate || estimate.status === 'DRAFT') ? (
               // Enyo (Suggest mode only): lines similar jobs had; "Add" fills in the form below.
               <Suspense fallback={null}>
                 <LikelyLinesCard kind="JOB_CARD" id={jobCard.id} existing={estimateLineItems} />
               </Suspense>
             ) : null}
 
-            {!useEstimateEditor && jobCard.approvalStatus === 'APPROVED' && isEstimateContributor && (!estimate || estimate.status === 'DRAFT') ? (
+            {!useEstimateEditor && isEstimateContributor && (!estimate || estimate.status === 'DRAFT') ? (
               <EstimateLineItemForm
                 key={estimate?.lineItems.length ?? 0}
                 jobCardId={jobCard.id}
@@ -1702,7 +1702,7 @@ export default async function JobCardDetailPage({
                           <label className="inline-flex min-h-10 items-center gap-1.5"><input type="radio" name="via" value="WHATSAPP" /> On WhatsApp</label>
                         </fieldset>
                         <label htmlFor="jc-spoke-with" className="block text-xs font-medium text-[var(--ejo-text-muted)]">Who approved? (name)</label>
-                        <input id="jc-spoke-with" name="spokeWith" required minLength={2} maxLength={120} defaultValue={customerName(jobCard.customer, reveal)} className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-2 py-2 text-xs text-[var(--ejo-text)]" />
+                        <input id="jc-spoke-with" name="spokeWith" maxLength={120} defaultValue={customerName(jobCard.customer, reveal)} className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-2 py-2 text-xs text-[var(--ejo-text)]" />
                         <input name="note" maxLength={500} placeholder="Note (optional), e.g. the time of the call" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-2 py-2 text-xs text-[var(--ejo-text)]" />
                         <p className="text-[11px] text-[var(--ejo-text-muted)]">Recorded with your name. {minimumDeposit > 0 ? `The work starts once the deposit (${formatNaira(minimumDeposit)}) is paid.` : 'No deposit applies, so the Job Card moves to In Progress at once.'}</p>
                         <SubmitButton label="Record the approval" pendingLabel="Recording…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90" />

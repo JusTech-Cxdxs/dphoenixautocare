@@ -959,13 +959,15 @@ test('a reason or a company name that only looks written is refused: at least on
   assert.equal(cleanOptional('\u2800\u2800', 160, 'Company name'), null);
   const { skipReasonProblem, skipsAStep, SKIP_REASON_NEEDED } = await import('../lib/job-card-status-rules');
   assert.ok(skipsAStep('CHECKED_IN' as never, 'READY_FOR_COLLECTION' as never));
-  assert.equal(skipReasonProblem('CHECKED_IN' as never, 'READY_FOR_COLLECTION' as never, '\u3164\u3164\u3164\u3164'), SKIP_REASON_NEEDED);
+  // Flexible but documented: the reason is optional (who and when are kept).
+  assert.equal(skipReasonProblem('CHECKED_IN' as never, 'READY_FOR_COLLECTION' as never, '\u3164\u3164\u3164\u3164'), null);
+  assert.equal(typeof SKIP_REASON_NEEDED, 'string');
   assert.equal(skipReasonProblem('CHECKED_IN' as never, 'READY_FOR_COLLECTION' as never, 'Customer waiting'), null);
-  assert.match(read('lib/job-card-status-rules.ts'), /return visibleText\(reason\)\.length < SKIP_REASON_MIN \? SKIP_REASON_NEEDED : null;/);
+  assert.match(read('lib/job-card-status-rules.ts'), /the reason is optional; who and when are always kept/);
   // Saved as typed (typedText), blank by the same check (tests/stage5-tester-r3).
   assert.match(read('lib/actions/estimate-revisions.ts'), /const clean = \(s: unknown, max: number\) => typedText\(s, max\);/);
   assert.match(read('lib/actions/credit-notes.ts'), /const reason = typedText\(reasonRaw, 300\);/);
-  assert.match(read('lib/actions/workshop.ts'), /if \(isReworkTransition && !visibleText\(reworkReason\)\) \{/);
+  assert.match(read('lib/actions/workshop.ts'), /if \(isReworkTransition && !visibleText\(reworkReason\)\) reworkReason = 'No reason given';/);
   assert.match(read('lib/crm.ts'), /const squash = \(s: string\) => typedText\(s\);/);
 });
 

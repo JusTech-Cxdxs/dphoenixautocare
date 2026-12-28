@@ -26,7 +26,7 @@ import { ASK_FOR_CONTINUE, USE_CONTINUE_CONTROL, skipsTheCustomersAnswer } from 
 import { registerCustomerCore, registerVehicleCore, checkVehicleFields, normalizePlate } from '@/lib/register-customer';
 import { canFindPrivate, canRevealPrivate, isContactRefused, nextWorkshopNumber, presentPrivate, withoutPrivateCustomers, privateContactRefusal, privateContactRefusalJobCard, privateNumberMatch, privateSearchFence, type ContactRefused, type PrivateSearchFence } from '@/lib/private-customers';
 import { NeedsConfirmation, type SkipKind } from '@/lib/skips-core';
-import { recordSkip } from '@/lib/skips';
+import { continuedBefore, recordSkip } from '@/lib/skips';
 import { sendCustomerAccessEmail } from '@/lib/customer-access';
 import { withdrawOpenSourcing } from '@/lib/sourcing-lifecycle';
 import { ESCALATION_CLAIM_MS } from '@/lib/vehicle-service-cycle';
@@ -1523,12 +1523,10 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
       }
     }
   }
-  // Rework is the one allowed backward move (see job-card-status-rules.ts).
-  // It needs a reason and is logged as its own action.
+  // Rework is the one allowed backward move (see job-card-status-rules.ts), logged as its own action. The reason is
+  // optional (flexible but documented): who and when are always kept, and "No reason given" stands in for none.
   const isReworkTransition = isReworkMove(priorStatus, status);
-  if (isReworkTransition && !visibleText(reworkReason)) {
-    throw new WorkshopActionError('A reason is required to send this Job Card back for rework.');
-  }
+  if (isReworkTransition && !visibleText(reworkReason)) reworkReason = 'No reason given';
   // Reworking a vehicle whose close is already being decided would leave
   // a Manager approving a close for unfinished work.
   if (isReworkTransition) {
@@ -2478,6 +2476,16 @@ export async function getJobCardEstimate(jobCardId: string) {
   return (await allows('workshop.job_card.money')) ? estimate : withoutEstimatePrices(estimate);
 }
 
+/** The estimate written before the supervisor approved the Job Card: recorded once per job (who and when). */
+async function noteEstimateBeforeApproval(jobCardId: string, userId: string): Promise<void> {
+  const organisationId = await organisationOfJobCard(jobCardId);
+  await prisma.$transaction(async (tx) => {
+    await lockExisting(tx, 'jobCard', [jobCardId], 'Job Card not found.');
+    if (await continuedBefore(tx, jobCardId, 'no-supervisor-approval')) return;
+    await recordSkip(tx, { kind: 'no-supervisor-approval', userId, organisationId, jobCardId });
+  });
+}
+
 /** Adds a line, creating the estimate on first use. Only on a Job Card its
  * supervisor has approved. `amount` is always computed here from
  * quantity × unitPrice (null while the price is blank), never taken from
@@ -2508,10 +2516,10 @@ export async function addEstimateLineItem(jobCardId: string, input: EstimateLine
   if (!jobCard) {
     throw new WorkshopActionError('Job Card not found.');
   }
-  if (jobCard.approvalStatus !== 'APPROVED') {
-    throw new WorkshopActionError('This Job Card must be approved by its supervisor before an estimate can be started.');
-  }
   const contributor = await requireEstimateContributor(jobCard);
+  // Flexible but documented: the estimate can be written before the supervisor approves the Job Card; the job shows
+  // "Supervisor has not approved", and the first time it is recorded for the MD's page. The approver is still never the preparer.
+  if (jobCard.approvalStatus !== 'APPROVED') await noteEstimateBeforeApproval(jobCardId, contributor.id);
 
   const estimate = await prisma.estimate.upsert({
     where: { jobCardId },
@@ -2867,10 +2875,8 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
     },
   });
   if (!jobCard) throw new WorkshopActionError('Job Card not found.');
-  if (jobCard.approvalStatus !== 'APPROVED') {
-    throw new WorkshopActionError('This Job Card must be approved by its supervisor before an estimate can be started.');
-  }
   const editor = await requireEstimateContributor(jobCard);
+  if (jobCard.approvalStatus !== 'APPROVED') await noteEstimateBeforeApproval(jobCardId, editor.id);
   const status = jobCard.estimate?.status ?? 'DRAFT';
   if (status === 'APPROVED' || status === 'MANAGER_APPROVED') {
     throw new WorkshopActionError(status === 'APPROVED'

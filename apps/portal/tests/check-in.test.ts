@@ -48,19 +48,21 @@ test('the inventory has sections A to D with an Other in each, and E for observa
   assert.equal(new Set(INVENTORY_ITEMS.map((i) => i.code)).size, INVENTORY_ITEMS.length, 'codes are unique');
 });
 
-test('every item must be answered: Present, Missing or Damaged', () => {
+test('flexible but documented: an item not answered is kept as not checked, never as present', async () => {
   assert.deepEqual(checkInventory(allPresent()).ok, true);
   const missingOne = allPresent().filter((a) => a.code !== 'a-jack');
   const r = checkInventory(missingOne);
-  assert.equal(r.ok, false);
-  assert.match((r as { message: string }).message, /Jack/);
+  assert.equal(r.ok, true);
+  assert.equal((r as { answers: InventoryAnswer[] }).answers.some((a) => a.code === 'a-jack'), false, 'not stored as Present');
+  const { notCheckedItems } = await import('@ejo/utils/job-order');
+  assert.deepEqual(notCheckedItems(missingOne), ['Jack']);
+  assert.equal(checkInventory([]).ok, true, 'nothing has to be answered');
+  assert.equal(checkInventory([{ code: 'a-jack', state: 'NOPE' as never }]).ok, false, 'an answer that is not Present, Missing or Damaged is still refused');
 });
 
-test('a missing or damaged item needs a short note', () => {
+test('a missing or damaged item may have a short note (optional), tidied', () => {
   const answers = allPresent().map((a) => (a.code === 'c-mirror-rhs' ? { ...a, state: 'DAMAGED' as const } : a));
-  const r = checkInventory(answers);
-  assert.equal(r.ok, false);
-  assert.match((r as { message: string }).message, /Side mirror \(RHS\)/);
+  assert.equal(checkInventory(answers).ok, true);
   const withNote = answers.map((a) => (a.code === 'c-mirror-rhs' ? { ...a, note: '  cracked   glass ' } : a));
   const ok = checkInventory(withNote);
   assert.equal(ok.ok, true);

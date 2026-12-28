@@ -121,29 +121,30 @@ export const isOtherItem = (code: string): boolean => code.endsWith('-other');
 export type InventoryAnswer = { code: string; state: InventoryState; note?: string | null };
 
 /**
- * Checks a full set of answers: every known item answered once (an "Other"
- * may be left out), a missing or damaged item has a short note, notes are
- * trimmed and kept short. Returns the cleaned answers, or the first problem
- * in plain words.
+ * Checks the answers given (flexible but documented: nothing has to be answered). Each item is answered at most once;
+ * an item not answered is kept as not checked (printed "Not checked", never "Present"); a note on a missing or damaged
+ * item is optional; notes are trimmed and kept short. An "Other" left Present with no note is dropped. Returns the
+ * cleaned answers, or the first problem in plain words.
  */
 export function checkInventory(answers: readonly InventoryAnswer[]): { ok: true; answers: InventoryAnswer[] } | { ok: false; message: string } {
   const byCode = new Map<string, InventoryAnswer>();
   for (const a of answers) {
     const item = inventoryItem(a.code);
     if (!item) return { ok: false, message: 'Something on the inventory is not on the Job Order. Refresh the page.' };
-    if (!isInventoryState(a.state)) return { ok: false, message: `Choose Present, Missing or Damaged for ${item.label}.` };
+    if (!isInventoryState(a.state)) return { ok: false, message: `Choose Present, Missing or Damaged for ${item.label}, or leave it unanswered.` };
     byCode.set(a.code, { code: a.code, state: a.state, note: (a.note ?? '').replace(/\s+/g, ' ').trim().slice(0, 300) || null });
   }
   for (const item of INVENTORY_ITEMS) {
     const a = byCode.get(item.code);
-    if (!a) {
-      if (isOtherItem(item.code)) continue;
-      return { ok: false, message: `Choose Present, Missing or Damaged for ${item.label}.` };
-    }
-    if (isOtherItem(item.code) && !a.note && a.state === 'PRESENT') { byCode.delete(item.code); continue; }
-    if (a.state !== 'PRESENT' && !a.note) return { ok: false, message: `Write a short note for ${item.label}: what is missing or damaged.` };
+    if (a && isOtherItem(item.code) && !a.note && a.state === 'PRESENT') byCode.delete(item.code);
   }
   return { ok: true, answers: INVENTORY_ITEMS.map((i) => byCode.get(i.code)).filter((a): a is InventoryAnswer => Boolean(a)) };
+}
+
+/** The items of the Job Order no one answered: printed "Not checked". */
+export function notCheckedItems(answers: readonly { code: string }[]): string[] {
+  const answered = new Set(answers.map((a) => a.code));
+  return INVENTORY_ITEMS.filter((i) => !isOtherItem(i.code) && !answered.has(i.code)).map((i) => i.label);
 }
 
 /** "Mark all present" for one section: every item Present, keeping notes already written on the others' items. */
