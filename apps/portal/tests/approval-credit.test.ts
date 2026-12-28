@@ -116,9 +116,10 @@ test('the move to In Progress: one compare-and-set, from Awaiting Customer Appro
   assert.match(start, /if \(!workMayStart\(\{ approved: Boolean\(jc\.estimate\?\.customerApprovedAt\), deposit, paid \}\)\) return false;/);
   assert.match(start, /where: \{ id: jobCardId, status: JobCardStatus\.AWAITING_CUSTOMER_APPROVAL \}[\s\S]*status: JobCardStatus\.IN_PROGRESS/);
   const pay = body(read('lib/actions/workshop.ts'), 'recordPayment');
-  assert.match(pay, /paymentApproves\(\{ total: totalNow, deposit: depositNow, paidBefore: paidNow, paidAfter: afterNow \}\)/);
+  // Stage 5 (the owner's rule of 28 December): only the deposit in full starts it (lib/started-on-payment-core).
+  assert.match(pay, /const ahead = paymentGoesAhead\(\{\s*waiting,\s*depositKobo: toKobo\(depositDueOn\(estimateTotalNow, billingOf\(now\), String\(now\.customer\.customerType\)\)\.amount\),\s*paidAfterKobo: toKobo\(afterNow\),/);
   // Stage 5: a payment still goes ahead (the owner's rule, one place), kept as "Started on a payment", never as the customer's approval.
-  assert.match(pay, /customerApprovedVia: STARTED_ON_PAYMENT_VIA/, 'a payment while the estimate waits still goes ahead');
+  assert.match(pay, /customerApprovedVia: STARTED_ON_PAYMENT_VIA/, 'the deposit in full goes ahead');
   assert.match(read('lib/started-on-payment-core.ts'), /export const STARTED_ON_PAYMENT_VIA = 'DEPOSIT';/);
   assert.match(pay, /const autoApprove = await startWorkIfReady\(tx, jobCardId\);/, 'the same move as every other approval, inside the locked step');
   assert.ok(pay.indexOf('lockExisting(tx, \'jobCard\'') < pay.indexOf('startWorkIfReady(tx'), 'under the Job Card lock');

@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
-import { layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { layoutGuard, layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { INVOICE_ISSUE } from '@/lib/authz/catalogue';
 import { getJobCard, getJobCardEstimate } from '@/lib/actions/workshop';
 import { getPrepareView } from '@/lib/actions/prepare-invoice';
 import { issuePreparedLinesAction, savePreparedLinesAction } from '@/lib/actions/prepare-invoice-form-handlers';
@@ -28,6 +29,9 @@ const card = 'rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] b
 export default async function PrepareInvoicePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
   const refused = await layoutGuardRoute('/workshop/job-cards/[id]/invoice');
   if (refused) return refused;
+  // Stage 5: only while the MD has preparing and issuing invoices switched on for one of this person's roles.
+  const switchedOff = await layoutGuard(INVOICE_ISSUE, '/workshop/job-cards/[id]/invoice');
+  if (switchedOff) return switchedOff;
   const { id } = await params;
   const { error } = await searchParams;
   const view = await getPrepareView(id).catch(() => null);

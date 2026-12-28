@@ -394,6 +394,7 @@ export async function sendEstimateAction(_prev: SendEstimateState, formData: For
 export async function recordPaymentFormAction(formData: FormData) {
   const jobCardId = str(formData, 'jobCardId');
   let refused: string | null = null;
+  let stillWaiting = false;
   try {
     const r = await recordPayment(
       jobCardId,
@@ -405,6 +406,7 @@ export async function recordPaymentFormAction(formData: FormData) {
       str(formData, 'shownTotalKobo') || undefined,
     );
     if (!r.ok) refused = r.message;
+    else stillWaiting = r.stillWaiting;
   } catch (err) {
     refused = friendlyError(err, 'Could not record payment.', 'workshop-form-handlers');
   }
@@ -413,6 +415,8 @@ export async function recordPaymentFormAction(formData: FormData) {
     redirect(`/workshop/job-cards/${encodeURIComponent(jobCardId)}?paymentError=1#payment-error`);
   }
   revalidatePath(`/workshop/job-cards/${jobCardId}`);
+  // Stage 5: recorded, and the job still waits for the customer: the page says so (and offers the one tap to those who may).
+  if (stillWaiting) redirect(`/workshop/job-cards/${encodeURIComponent(jobCardId)}?status=payment_still_waiting#payment-still-waiting`);
 }
 
 export async function assignTechnicianFormAction(formData: FormData) {

@@ -32,6 +32,8 @@ export function invoiceIssuesItself(j: GateJob): boolean {
 }
 
 export const INVOICE_FIRST = 'Issue the invoice first: the vehicle cannot leave before its invoice is issued. Open “Prepare the invoice” on this job.';
+/** Stage 5: the invoice would be issued now, by someone whose role the MD has switched off for invoices. */
+export const INVOICE_FIRST_SWITCHED_OFF = 'Issue the invoice first: the vehicle cannot leave before its invoice is issued, and preparing and issuing invoices is switched off for your role. Ask the MD, or someone who issues invoices, to issue it.';
 export const REWORK_UNDECIDED_FIRST = 'The MD decides whether this rework is free or charged before the vehicle leaves (Rework, on this job).';
 
 /** What stops the vehicle leaving for want of an invoice (null: nothing). Cancelled jobs and free reworks are never held. */

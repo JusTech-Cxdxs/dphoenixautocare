@@ -23,7 +23,9 @@ import { currentTermsVersion, termsForVersion } from '@/lib/document-terms';
 import { asksToAgree } from '@ejo/utils/document-terms';
 import { priceVerdict } from '@/lib/approved-price-core';
 import { toKobo } from '@ejo/utils/billing';
-import { INVOICE_FIRST, invoiceIssuesItself, invoiceMissing, type GateJob } from '@/lib/invoice-gate-core';
+import { INVOICE_FIRST, INVOICE_FIRST_SWITCHED_OFF, invoiceIssuesItself, invoiceMissing, type GateJob } from '@/lib/invoice-gate-core';
+import { allows } from '@/lib/authz/server';
+import { INVOICE_ISSUE } from '@/lib/authz/catalogue';
 import { isPlainMessage } from '@/lib/errors';
 
 /**
@@ -53,6 +55,9 @@ export async function invoiceBeforeLeaving(jobCardId: string, issuedById: string
   if (!j) return null;
   const missing = invoiceMissing(j);
   if (!missing || missing !== INVOICE_FIRST || !invoiceIssuesItself(j)) return missing;
+  // Stage 5: issued here by the person moving the vehicle on, so only if the MD has invoices switched on for them
+  // (the MD always: a release by the MD never waits for anyone else).
+  if (!(await allows(INVOICE_ISSUE))) return INVOICE_FIRST_SWITCHED_OFF;
   try {
     const issued = await ensureInvoice(jobCardId, issuedById);
     if (issued?.created) await sendInvoiceEmail(issued.invoice.id);

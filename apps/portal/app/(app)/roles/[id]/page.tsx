@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { getPrincipal } from '@/lib/authz/server';
 import { listRoleHolders, listRolesForEditor } from '@/lib/actions/roles';
 import { grantRolePermissionFormAction, revokeRolePermissionFormAction } from '@/lib/actions/roles-form-handlers';
-import { APPROVAL_PERMISSIONS, PERMISSIONS, ROLE_DESCRIPTIONS, ROLE_GRANTS, SCOPE_WORDS, CONTINUE_WITHOUT_APPROVAL, isPlatformOnlyKey, isOwnerOnlyKey, type PermissionKey } from '@/lib/authz/catalogue';
+import { APPROVAL_PERMISSIONS, PERMISSIONS, ROLE_DESCRIPTIONS, ROLE_GRANTS, SCOPE_WORDS, CONTINUE_WITHOUT_APPROVAL, INVOICE_ISSUE, isPlatformOnlyKey, isOwnerOnlyKey, type PermissionKey } from '@/lib/authz/catalogue';
 import { plainLabel } from '@/lib/authz/describe-access';
 import { SubmitButton } from '@/components/SubmitButton';
 import { FilterSelect } from '@/components/FilterSelect';
@@ -54,7 +54,7 @@ export default async function RolePage({ params, searchParams }: { params: Promi
   const here = `/roles/${r.id}`;
   // This edition's permissions only (with Store, Warranty and the plant off, none of theirs).
   // Never offered what is always refused: the platform's and the MD's own keys, and continuing without the customer (switched on the Roles page).
-  const addable = (Object.keys(PERMISSIONS) as PermissionKey[]).filter((k) => permissionShown(k) && !isPlatformOnlyKey(k) && !isOwnerOnlyKey(k) && k !== CONTINUE_WITHOUT_APPROVAL && !r.defaults.includes(k) && !r.added.includes(k));
+  const addable = (Object.keys(PERMISSIONS) as PermissionKey[]).filter((k) => permissionShown(k) && !isPlatformOnlyKey(k) && !isOwnerOnlyKey(k) && k !== CONTINUE_WITHOUT_APPROVAL && k !== INVOICE_ISSUE && !r.defaults.includes(k) && !r.added.includes(k));
 
   return (
     <div className="w-full max-w-6xl p-4 sm:p-8">

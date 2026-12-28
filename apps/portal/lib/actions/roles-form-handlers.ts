@@ -2,7 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import { friendlyError } from '@/lib/errors';
-import { grantRolePermission, revokeRolePermission, setContinueWithoutApproval, setDirectInvoice, setRoleInUse } from './roles';
+import { grantRolePermission, revokeRolePermission, setContinueWithoutApproval, setDirectInvoice, setInvoiceRole, setRoleInUse } from './roles';
 
 /** Back to the role's own page (a role id is a cuid; anything else goes to the list). */
 function back(formData: FormData, error: string): string {
@@ -44,4 +44,12 @@ export async function setDirectInvoiceFormAction(formData: FormData): Promise<vo
   let error = '';
   try { await setDirectInvoice(String(formData.get('roleId') ?? ''), on); } catch (err) { error = friendlyError(err, 'Could not change it for this role.', 'roles-form-handlers'); }
   redirect(error ? `/roles?error=${encodeURIComponent(error)}#direct-invoice` : `/roles?status=${on ? 'direct-on' : 'direct-off'}#direct-invoice`);
+}
+
+/** Stage 5: "Prepare and issue invoices" switched for one role. */
+export async function setInvoiceRoleFormAction(formData: FormData): Promise<void> {
+  const on = String(formData.get('on') ?? '') === 'true';
+  let error = '';
+  try { await setInvoiceRole(String(formData.get('roleId') ?? ''), on); } catch (err) { error = friendlyError(err, 'Could not change it for this role.', 'roles-form-handlers'); }
+  redirect(error ? `/roles?error=${encodeURIComponent(error)}#invoice-roles` : `/roles?status=${on ? 'invoice-on' : 'invoice-off'}#invoice-roles`);
 }

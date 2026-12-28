@@ -35,8 +35,8 @@ test('the permission: the MD always, the Front Desk by default, a role the MD sw
   assert.match(server, /continueWithoutApprovalRoles: true/);
   assert.match(server, /continuesWithoutApproval\(roles\.map[\s\S]{0,120}u\.organisation\.continueWithoutApprovalRoles\)\) \{\s*granted\[CONTINUE_WITHOUT_APPROVAL\] = 'ALL';/);
   const roles = read('portal/lib/actions/roles.ts');
-  // Phase 5: one switch for both (continuing without the customer, the direct invoice), the MD's alone: the Front
-  // Desk holds admin.roles.manage, so it cannot be that permission.
+  // The per-role switches (continuing without the customer, preparing and issuing invoices, the direct invoice) are
+  // the MD's alone: the Front Desk holds admin.roles.manage, so it cannot be that permission.
   assert.match(roles, /export async function setContinueWithoutApproval\(roleId: string, on: boolean\): Promise<void> \{ return setSwitch\('continue', roleId, on\); \}/);
   assert.match(roles, /async function setSwitch[\s\S]{0,300}authorize\('admin\.approval_switches\.set'/);
   assert.match(roles, /async function setSwitch[\s\S]*?mayContinueWithoutApprovalBeSwitched\(role\.slug\)[\s\S]*?writeAuditLog\(\{ userId: p\.userId, action: on \? 'role\.permission_granted' : 'role\.permission_revoked'/);
@@ -76,7 +76,7 @@ test('the switch is the MD\u2019s alone: not the Front Desk, not the Organisatio
   assert.match(roles, /if \(isOwnerOnlyKey\(key\)\) throw new Error/);
   // The Roles page loads the list only for the MD.
   const page = read('portal/app/(app)/roles/page.tsx');
-  assert.match(page, /const mdSwitches = await allows\('admin\.approval_switches\.set'\);[\s\S]{0,200}mdSwitches \? listContinueWithoutApprovalRoles\(\) : \[\], mdSwitches \? listDirectInvoiceRoles\(\) : \[\]/);
+  assert.match(page, /const mdSwitches = await allows\('admin\.approval_switches\.set'\);[\s\S]{0,200}mdSwitches \? listContinueWithoutApprovalRoles\(\) : \[\], mdSwitches \? listInvoiceRoles\(\) : \[\], mdSwitches \? listDirectInvoiceRoles\(\) : \[\]/);
 });
 
 test('the server refuses anyone without the permission, a technician included, whatever the request', () => {

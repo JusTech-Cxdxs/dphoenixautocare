@@ -21,7 +21,7 @@ import { emailColleaguesLater } from '@/lib/workflow-notify';
 
 import { historyWithoutMoney, withoutContact, withoutEstimatePrices } from '@/lib/authz/redact';
 import { allows, authorize, authorizeOnJobCard, getPrincipal, authorizeOnService, canSeeRecord, inMyOrganisation, jobReach, mayOpenJobCard, onMyJobsOnly, myOrganisationId, orgWhere, reachWhere, refuse, seeJobCard, seeVehicle, seePart, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
-import { CONTINUE_WITHOUT_APPROVAL, givesFinalEstimateWord } from '@/lib/authz/catalogue';
+import { CONTINUE_WITHOUT_APPROVAL, INVOICE_ISSUE, givesFinalEstimateWord } from '@/lib/authz/catalogue';
 import { ASK_FOR_CONTINUE, USE_CONTINUE_CONTROL, skipsTheCustomersAnswer } from '@/lib/continue-without-approval-core';
 import { registerCustomerCore, registerVehicleCore, checkVehicleFields, normalizePlate } from '@/lib/register-customer';
 import { canFindPrivate, canRevealPrivate, isContactRefused, nextWorkshopNumber, presentPrivate, withoutPrivateCustomers, privateContactRefusal, privateContactRefusalJobCard, privateNumberMatch, privateSearchFence, type ContactRefused, type PrivateSearchFence } from '@/lib/private-customers';
@@ -48,16 +48,16 @@ import { unstable_cache } from 'next/cache';
 
 import { notifyGateOfRelease } from '@/lib/security-notify';
 import { readQcAnswers } from '@/lib/workshop/qc-checklist';
-import { isCustomerLine, coveredLabel, vatSettingFor, BILLING_SETTINGS_SELECT, jobCardTotals, billingOf, paidInFull, balanceDue, depositDueOn, depositFractionFor, paymentApproves, discountNeedsManager, discountPercent, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT, type BillingTotals } from '@/lib/estimate-billing';
+import { isCustomerLine, coveredLabel, vatSettingFor, BILLING_SETTINGS_SELECT, jobCardTotals, billingOf, paidInFull, balanceDue, depositDueOn, depositFractionFor, discountNeedsManager, discountPercent, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT, type BillingTotals } from '@/lib/estimate-billing';
 import { creditedOnJobCard, ensureInvoice, gateJobOf, invoiceBeforeLeaving, sendInvoiceEmail, setInvoiceDueDate, setInvoiceDueNow } from '@/lib/invoices';
-import { invoiceIssuesItself } from '@/lib/invoice-gate-core';
-import { STARTED_ON_PAYMENT_ACTION, STARTED_ON_PAYMENT_VIA, paymentGoesAhead } from '@/lib/started-on-payment-core';
+import { INVOICE_FIRST_SWITCHED_OFF, invoiceIssuesItself } from '@/lib/invoice-gate-core';
+import { STARTED_ON_PAYMENT_ACTION, STARTED_ON_PAYMENT_VIA, paymentGoesAhead, sentFigures } from '@/lib/started-on-payment-core';
 import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT, receiptMoney } from '@/lib/receipt-money';
 import { findReworkOriginal, mdPeopleOf, type ReworkOriginal } from '@/lib/workshop/rework';
 import { creditStanding } from '@/lib/credit';
 import { CLEARED_CUSTOMER_ANSWER, issueApprovalLink, revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
 import { approvalLinkUrl } from '@ejo/utils/approval-link';
-import { estimatePrice, lineQuantity, paidNet, shownMatches, wholeQuantity } from '@ejo/utils/billing';
+import { estimatePrice, lineQuantity, paidNet, shownMatches, toKobo, wholeQuantity } from '@ejo/utils/billing';
 import { ESTIMATE_CHANGED_STAFF } from '@/lib/approved-price-core';
 import { moduleIsOn } from '@/lib/modules';
 import { cleanEntry, diffLines, entryTotals, lineTotal, placementChanges, EstimateEntryError, ENTRY_TYPE_LABEL, type EntryType, type SavedLine } from '@/lib/estimate-entry';
@@ -3805,12 +3805,14 @@ async function generateReceiptNumber(db: Pick<typeof prisma, 'payment'>): Promis
  * the total past the estimate are refused. There is no per-payment minimum:
  * what matters is the cumulative total.
  *
- * Paying at the counter while the estimate awaits the customer counts as
- * their approval (DEPOSIT): the payment that reaches the deposit when one
- * applies (depositFractionFor), else the first money in. Work starts (the
- * Job Card moves to IN_PROGRESS) once the customer has approved — by link,
- * portal, phone or this payment — and any deposit is paid. A Job Card that
- * left on credit takes payments until it is paid. */
+ * A payment while the estimate awaits the customer is never their approval.
+ * Where a deposit is required and the payments now cover it in full (and the
+ * estimate is as it was sent), the job starts by itself, kept as "Started on a
+ * payment" (DEPOSIT). Otherwise it is recorded only: the job keeps waiting
+ * (lib/started-on-payment-core). Work starts (the Job Card moves to
+ * IN_PROGRESS) once the customer has approved — by link, portal or phone —
+ * and any deposit is paid. A Job Card that left on credit takes payments
+ * until it is paid. */
 export async function recordPayment(
   jobCardId: string,
   amount: number,
@@ -3819,12 +3821,12 @@ export async function recordPayment(
   idempotencyKey?: string,
   /** Stage 5: the estimate total the page showed (whole kobo as digits). Needed only when this payment is the customer's go-ahead. */
   shownTotalKobo?: string,
-): Promise<{ ok: true } | { ok: false; message: string }> {
+): Promise<{ ok: true; stillWaiting: boolean } | { ok: false; message: string }> {
   // A refusal (an overpayment, a replayed form, the wrong moment) is a plain message for whoever called, never an
   // error page: the form shows it beside the payment form, and a direct caller reads it.
+  // Stage 5: `stillWaiting`: recorded, and the job still waits for the customer (no deposit in full).
   try {
-    await recordPaymentNow(jobCardId, amount, method, notes, idempotencyKey, shownTotalKobo);
-    return { ok: true };
+    return { ok: true, stillWaiting: await recordPaymentNow(jobCardId, amount, method, notes, idempotencyKey, shownTotalKobo) };
   } catch (err) {
     if (err instanceof WorkshopActionError) return { ok: false, message: err.message };
     throw err;
@@ -3838,7 +3840,7 @@ async function recordPaymentNow(
   notes?: string,
   idempotencyKey?: string,
   shownTotalKobo?: string,
-): Promise<void> {
+): Promise<boolean> {
   // Catalogue check first (who may attempt this); branch eligibility and
   // workflow state are checked below.
   await authorize('workshop.payment.record', undefined, 'recordPayment');
@@ -3894,7 +3896,7 @@ async function recordPaymentNow(
   if (idempotencyKey) {
     const done = await prisma.payment.findUnique({ where: { idempotencyKey }, select: { jobCardId: true, amount: true, method: true } });
     if (done) {
-      if (done.jobCardId === jobCardId && Number(done.amount) === amount && done.method === method) return;
+      if (done.jobCardId === jobCardId && Number(done.amount) === amount && done.method === method) return false;
       throw new WorkshopActionError('This form was already used for a different payment — refresh the page and enter it again.');
     }
   }
@@ -3956,11 +3958,19 @@ async function recordPaymentNow(
     const afterNow = Math.round((paidNow + roundedAmount) * 100) / 100;
     const metDeposit = depositNow > 0 && !paidInFull(paidNow, depositNow) && paidInFull(afterNow, depositNow);
     const metTotal = !paidInFull(paidNow, totalNow) && paidInFull(afterNow, totalNow);
-    // A payment while the estimate awaits the customer: the go-ahead (the owner's rule, lib/started-on-payment-core),
-    // never worded as the customer's approval: "Started on a payment".
+    // A payment while the estimate awaits the customer (the owner's rule, lib/started-on-payment-core): the job starts
+    // by itself only when a deposit is required, the payments (net of refunds, all of them, read under this lock) now
+    // cover it in full, and the estimate and its deposit are as they were sent. Otherwise the payment is recorded and
+    // nothing else. Never worded as the customer's approval: "Started on a payment".
+    const waiting = now.status === JobCardStatus.AWAITING_CUSTOMER_APPROVAL && Boolean(now.estimate) && !now.estimate!.customerApprovedAt;
+    const estimateTotalNow = jobCardTotals(now.estimate, billingOf(now)).total;
+    const sent = waiting ? await tx.auditLog.findFirst({ where: { entityType: 'JobCard', entityId: jobCardId, action: 'estimate.customer_notified' }, orderBy: { createdAt: 'desc' }, select: { metadata: true } }) : null;
     const ahead = paymentGoesAhead({
-      waiting: now.status === JobCardStatus.AWAITING_CUSTOMER_APPROVAL && Boolean(now.estimate) && !now.estimate!.customerApprovedAt,
-      qualifies: paymentApproves({ total: totalNow, deposit: depositNow, paidBefore: paidNow, paidAfter: afterNow }),
+      waiting,
+      depositKobo: toKobo(depositDueOn(estimateTotalNow, billingOf(now), String(now.customer.customerType)).amount),
+      paidAfterKobo: toKobo(afterNow),
+      totalKobo: toKobo(estimateTotalNow),
+      sent: sentFigures(sent?.metadata),
     });
     const approvesNow = ahead.goesAhead;
     // Stage 5: a payment that is the customer's go-ahead counts only for the total on the colleague's screen, to the
@@ -3987,7 +3997,7 @@ async function recordPaymentNow(
         where: { id: now.estimate!.id, customerApprovedAt: null },
         data: { customerApprovedAt: new Date(), customerApprovedVia: STARTED_ON_PAYMENT_VIA, customerApprovedByStaffId: user.id, customerDeclinedAt: null, customerDeclineNote: null, customerApprovedTermsVersion: agreed },
       }));
-      // Stage 5: the price as it stands is held (the owner's rule, PAYMENT_WHILE_WAITING).
+      // Stage 5: the price the customer was sent stays the limit (they paid the deposit asked on that estimate).
       if (ahead.holdsPrice) await keepApprovedPrice(tx, now.estimate!.id, estimatePrice);
       await revokeApprovalLinks(tx, now.estimate!.id);
     }
@@ -3998,6 +4008,7 @@ async function recordPaymentNow(
       // No work start recorded before: the customer hears "work has started" (once per job).
       firstStart: autoApprove && !now.workStartedAt,
       approvedByPayment: approvesNow,
+      stillWaiting: waiting && !approvesNow,
       newTotal: afterNow,
       totalNow,
       autoApprove,
@@ -4007,7 +4018,7 @@ async function recordPaymentNow(
       receiptNumber: payment.receiptNumber!,
     };
   }));
-  if (!settled) return;
+  if (!settled) return false;
   const newTotal = settled.newTotal;
   const shouldAutoApprove = settled.autoApprove;
   const { justMetDeposit, justCompletedFull } = settled;
@@ -4189,6 +4200,7 @@ async function recordPaymentNow(
   } catch (err) {
     logFailure('Failed to send customer payment-received email', jobCardId, err);
   }
+  return settled.stillWaiting;
 }
 
 // ---------------------------------------------------------------------------
@@ -4249,6 +4261,8 @@ async function leaveOnCreditNow(jobCardId: string, balance: number, userId: stri
   // Stage 5: the gate issues it only where it issues itself; otherwise "Issue the invoice first".
   const noInvoice = await invoiceBeforeLeaving(jobCardId, userId);
   if (noInvoice) throw new WorkshopActionError(noInvoice);
+  // Stage 5: an invoice issued here is issued by this person: only with invoices switched on for them (the MD always).
+  if (!(await prisma.invoice.findUnique({ where: { jobCardId }, select: { id: true } })) && !(await allows(INVOICE_ISSUE))) throw new WorkshopActionError(INVOICE_FIRST_SWITCHED_OFF);
   const issued = await ensureInvoice(jobCardId, userId);
   if (!issued) throw new WorkshopActionError('The invoice could not be issued for this Job Card, so it cannot leave on credit — check that its estimate is approved and the work is finished.');
   if (standing.onCredit) await setInvoiceDueDate(issued.invoice.id, standing.paymentTermsDays ?? 0);

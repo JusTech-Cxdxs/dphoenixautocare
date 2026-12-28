@@ -245,7 +245,7 @@ test('a recorded payment counts as approval: the first payment with no deposit, 
   const pay = read('lib/actions/workshop.ts');
   const rp = pay.slice(pay.indexOf('export async function recordPayment('), pay.indexOf('async function requireJobCardCreatorOrSupervisor('));
   // Stage 5: the owner's rule in one place (lib/started-on-payment-core paymentGoesAhead).
-  assert.match(rp, /const ahead = paymentGoesAhead\(\{\s*waiting: now\.status === JobCardStatus\.AWAITING_CUSTOMER_APPROVAL[\s\S]*qualifies: paymentApproves\(/);
+  assert.match(rp, /const waiting = now\.status === JobCardStatus\.AWAITING_CUSTOMER_APPROVAL[^\n]*\n[\s\S]*const ahead = paymentGoesAhead\(\{\s*waiting,/);
   assert.match(rp, /customerApprovedVia: STARTED_ON_PAYMENT_VIA/);
   assert.match(read('lib/customer-approval.ts'), /DEPOSIT: 'started on a payment'/, 'never worded as the customer’s approval');
 });

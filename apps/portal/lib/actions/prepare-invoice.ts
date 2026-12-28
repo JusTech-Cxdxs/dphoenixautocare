@@ -3,7 +3,7 @@
 import { prisma, type Prisma } from '@ejo/database';
 import { lineQuantity, toKobo, wholeQuantity, shownMatches, discountNeedsManager } from '@ejo/utils/billing';
 import { allows, authorize, getPrincipal, refuseDuringAssist, seeJobCard } from '@/lib/authz/server';
-import { givesFinalEstimateWord } from '@/lib/authz/catalogue';
+import { givesFinalEstimateWord, INVOICE_ISSUE } from '@/lib/authz/catalogue';
 import { claimed, lockExisting } from '@/lib/integrity';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { BILLING_SETTINGS_SELECT, billingOf, isCustomerLine, jobCardTotals } from '@/lib/estimate-billing';
@@ -32,8 +32,11 @@ const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDi
 async function requirePreparer(branchId: string, where: string): Promise<{ id: string }> {
   const user = await requireUser();
   await authorize('workshop.job_card.money', { branchId }, where, 'Only someone who sees the job’s money can prepare its invoice.');
-  if (await allows('workshop.payment.record', { branchId, homeBranch: true })) return user;
-  await authorize('workshop.close.approve', { branchId, homeBranch: true }, where, 'Only the MD, the Front Desk, Finance or a Manager for this branch can prepare the invoice.');
+  if (!(await allows('workshop.payment.record', { branchId, homeBranch: true }))) {
+    await authorize('workshop.close.approve', { branchId, homeBranch: true }, where, 'Only the MD, the Front Desk, Finance or a Manager for this branch can prepare the invoice.');
+  }
+  // Stage 5: and only while the MD has it switched on for one of their roles (the MD always).
+  await authorize(INVOICE_ISSUE, undefined, where, 'Preparing and issuing invoices is switched off for your role. The MD can switch it on (Roles), or issue the invoice.');
   return user;
 }
 
