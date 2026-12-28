@@ -117,6 +117,10 @@ test('the Front Desk issues a direct invoice on a phone from the dashboard: five
   await expect(page.getByText(vehicle.plate)).toHaveCount(0);
   await open(page, '/workshop/job-cards?state=active');
   await expect(page.getByText(vehicle.plate)).toHaveCount(0);
+  // The full Job Card list keeps it, marked as a direct invoice (that is where it is found again).
+  const number = (await db().jobCard.findUniqueOrThrow({ where: { id }, select: { jobNumber: true } })).jobNumber;
+  await open(page, `/workshop/job-cards?q=${encodeURIComponent(number)}`);
+  await expect(page.getByTestId('direct-invoice-chip').locator('visible=true').first()).toBeVisible();
 });
 
 test('payments, a part payment, a full credit note and a refund all work on the CLOSED direct invoice', async ({ page }) => {

@@ -149,7 +149,7 @@ export async function getMyNumbers(): Promise<MyNumber[]> {
   if (frontDesk) {
     const [ready, opened] = await Promise.all([
       n(Promise.all([prisma.jobCard.count({ where: { ...work, status: 'READY_FOR_COLLECTION' } }), prisma.vehicleService.count({ where: { ...work, status: 'READY_FOR_COLLECTION' } })]).then(([a, b]) => a + b)),
-      n(Promise.all([prisma.jobCard.count({ where: { ...work, createdById: user.id, createdAt: { gte: since } } }), prisma.vehicleService.count({ where: { ...work, createdById: user.id, createdAt: { gte: since } } })]).then(([a, b]) => a + b)),
+      n(Promise.all([prisma.jobCard.count({ where: { ...work, directInvoice: false, createdById: user.id, createdAt: { gte: since } } }), prisma.vehicleService.count({ where: { ...work, createdById: user.id, createdAt: { gte: since } } })]).then(([a, b]) => a + b)),
     ]);
     out.push({ label: 'Ready for collection', value: ready, hint: 'Vehicles waiting for their customers', href: '/workshop/custody', icon: 'car', tone: ready ? 'warning' : 'neutral' });
     out.push({ label: 'Opened by me this month', value: opened, hint: 'Job Cards and Vehicle Services', icon: 'clipboard' });
@@ -157,7 +157,7 @@ export async function getMyNumbers(): Promise<MyNumber[]> {
   if (closes) {
     const [inWork, closed] = await Promise.all([
       n(prisma.jobCard.count({ where: { ...work, status: { in: [...JC_OPEN] } } })),
-      n(Promise.all([prisma.jobCard.count({ where: { ...work, closedAt: { gte: since } } }), prisma.vehicleService.count({ where: { ...work, closedAt: { gte: since } } })]).then(([a, b]) => a + b)),
+      n(Promise.all([prisma.jobCard.count({ where: { ...work, directInvoice: false, closedAt: { gte: since } } }), prisma.vehicleService.count({ where: { ...work, closedAt: { gte: since } } })]).then(([a, b]) => a + b)),
     ]);
     out.push({ label: 'Jobs in the workshop', value: inWork, hint: 'Job Cards being worked on in your branch', href: '/workshop/custody', icon: 'garage' });
     out.push({ label: 'Closed this month', value: closed, hint: 'Job Cards and Vehicle Services', icon: 'check-circle', tone: 'success' });

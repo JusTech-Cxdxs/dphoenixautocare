@@ -169,6 +169,8 @@ export default async function WorkshopJobCardsPage({
                       <LoadingLink href={`/workshop/job-cards/${jc.id}`} className="text-[var(--ejo-primary)] hover:underline">
                         {jc.jobNumber}
                       </LoadingLink>
+                      {/* Phase 5: a direct invoice, issued without the job card steps (its own page reads it first). */}
+                      {jc.directInvoice ? <span className="mt-1 block w-fit rounded-full bg-[var(--ejo-primary)]/10 px-2 py-0.5 text-[10px] font-medium text-[var(--ejo-primary)]" data-testid="direct-invoice-chip">Direct invoice</span> : null}
                       {jc.isService ? <ServiceJobCardBadge className="mt-1 block" /> : null}
                       {jc.escalatedFromVehicleService ? (
                         <LoadingLink

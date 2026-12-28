@@ -428,6 +428,13 @@ inspection, QC or release.
   custody, the vehicles in the workshop, the tracker, technicians' lists and
   performance, turnaround, QC, visit counts, the "No customer approval" tag or
   the automatic "your car is ready" messages.
+- Exports and lists: the Job Cards and Estimates exports leave it out (it is no
+  job in the workshop); the Invoices export lists it with "Direct invoice"
+  under Kind. The Job Card list, the vehicle's history and a fleet's jobs show
+  it marked "Direct invoice" (the fleet's and the vehicle's by its invoice
+  number); a fleet counts it in spend and what is owed, never as a job or a
+  visit. Enyo never learns estimates or turnaround from it, and it is not an
+  approval in the decisions insight.
 - A ₦0 invoice asks for a tick first. Two taps on Issue (or the page sent
   twice) make one invoice. A mistake is put right with a full credit note.
 - A discount follows the usual rule: above the organisation's percentage it is

@@ -36,6 +36,7 @@ import { listWarrantyIdsWithReminderDue } from '@/lib/actions/warranty';
 import { parseSourceFilter, sourceWhere } from '@/lib/source-filter';
 import { importIdsFor } from '@/lib/source-filter-server';
 import { billingOf, JOB_CARD_BILLING_SELECT, jobCardTotals } from '@/lib/estimate-billing';
+import { DIRECT_LABEL, NOT_DIRECT } from '@/lib/direct-invoice-core';
 import type { ExportColumn } from './format';
 import { daysOverdue } from '@/lib/credit-core';
 
@@ -313,6 +314,7 @@ const goodsReceipts: ExportKind = {
 const jobSearch = (q: string | undefined): Prisma.JobCardWhereInput => (q ? { OR: [{ jobNumber: { contains: q, mode: 'insensitive' } }, { customer: { fullName: { contains: q, mode: 'insensitive' } } }, { vehicle: { plateNumber: { contains: q, mode: 'insensitive' } } }, { vehicle: { chassisNumber: { contains: q, mode: 'insensitive' } } }, { assignedTechnician: { fullName: { contains: q, mode: 'insensitive' } } }] } : {});
 const jobCards: ExportKind = {
   key: 'job-cards', label: 'Job Cards', view: ['workshop.job_card.view'], sensitive: false, page: '/workshop/job-cards',
+  note: 'The workshop’s Job Cards, newest first. A direct invoice is not a job in the workshop, so it is left out here: it is in the Invoices export, marked “Direct invoice”.',
   columns: [
     { header: 'Job Card', type: 'code', width: 16, get: (r) => r.jobNumber },
     { header: 'Status', type: 'text', width: 16, get: (r) => words(r.status) },
@@ -334,7 +336,8 @@ const jobCards: ExportKind = {
     const reach = await jobReach();
     const type = p.type === 'PASSENGER' || p.type === 'COMMERCIAL' ? p.type : undefined;
     const outcome = parseOutcomeFilter(p.outcome);
-    const where: Prisma.JobCardWhereInput = { AND: [reach as Prisma.JobCardWhereInput, jobSearch(p.q?.trim()), { customer: await withoutPrivateCustomers() }, type ? { vehicle: { vehicleType: type } } : {}] };
+    // Phase 5: a direct invoice is no job in the workshop (NOT_DIRECT); the Invoices export lists it, marked.
+    const where: Prisma.JobCardWhereInput = { AND: [reach as Prisma.JobCardWhereInput, NOT_DIRECT, jobSearch(p.q?.trim()), { customer: await withoutPrivateCustomers() }, type ? { vehicle: { vehicleType: type } } : {}] };
     for await (const { rows: b, next } of blocks((c) => prisma.jobCard.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], ...page(c), include: { branch: { select: { name: true } }, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, externalId: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, chassisNumber: true, make: true, model: true } }, assignedTechnician: { select: { fullName: true } } } }), from)) {
       const out = await getJobCardOutcomes(b.map((r) => r.id));
       const rows = b.map((r) => ({ ...r, outcome: out[r.id] ? words(out[r.id]!.outcome) : null, _o: out[r.id] }));
@@ -353,7 +356,7 @@ const jobCards: ExportKind = {
 const ESTIMATE_STATUS: Record<string, string> = { DRAFT: 'Draft', SUBMITTED: 'Waiting for approval', APPROVED: 'Approved by the supervisor', MANAGER_APPROVED: 'Approved' };
 const estimates: ExportKind = {
   key: 'estimates', label: 'Estimates', view: ['workshop.job_card.view'], sensitive: false, page: '/workshop/job-cards',
-  note: 'One row per estimate line, newest Job Card first. The subtotal, discount, VAT and total of an estimate are on its first line only.',
+  note: 'One row per estimate line, newest Job Card first. The subtotal, discount, VAT and total of an estimate are on its first line only. A direct invoice has no estimate to answer: its items are on its invoice (the Invoices export).',
   columns: [
     { header: 'Job Card', type: 'code', width: 16, get: (r) => r.jobNumber },
     { header: 'Opened', type: 'day', width: 12, get: (r) => r.openedAt },
@@ -378,7 +381,7 @@ const estimates: ExportKind = {
   ],
   async *rows(_ctx, p, from) {
     const reach = await jobReach();
-    const where: Prisma.JobCardWhereInput = { AND: [reach as Prisma.JobCardWhereInput, jobSearch(p.q?.trim()), { customer: await withoutPrivateCustomers() }, { estimate: { lineItems: { some: {} } } }] };
+    const where: Prisma.JobCardWhereInput = { AND: [reach as Prisma.JobCardWhereInput, NOT_DIRECT, jobSearch(p.q?.trim()), { customer: await withoutPrivateCustomers() }, { estimate: { lineItems: { some: {} } } }] };
     for await (const { rows: b, next } of blocks((c) => prisma.jobCard.findMany({
       where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], ...page(c),
       select: {
@@ -517,7 +520,7 @@ const sapInvoices: ExportKind = {
 const invoiceSearch = (q: string | undefined): Prisma.InvoiceWhereInput => (q ? { OR: [{ invoiceNumber: { contains: q, mode: 'insensitive' } }, { jobCard: { jobNumber: { contains: q, mode: 'insensitive' } } }, { customer: { fullName: { contains: q, mode: 'insensitive' } } }, { customer: { customerCompany: { companyName: { contains: q, mode: 'insensitive' } } } }] } : {});
 const invoices: ExportKind = {
   key: 'invoices', label: 'Invoices', view: ['workshop.job_card.view'], sensitive: true, page: '/workshop/job-cards',
-  note: 'Every invoice issued in EJO within your reach, newest first, with what has been paid towards it on the day of the export.',
+  note: 'Every invoice issued in EJO within your reach, newest first, with what has been paid towards it on the day of the export. A direct invoice (issued without the job card steps) reads “Direct invoice” under Kind.',
   columns: [
     { header: 'Invoice number', type: 'code', width: 16, get: (r) => r.invoiceNumber },
     // Moments, written as their Lagos day ('date'), not the UTC day: an invoice issued at 00:30 in Lagos is that day's.
@@ -525,6 +528,7 @@ const invoices: ExportKind = {
     { header: 'Due date', type: 'date', width: 12, get: (r) => r.dueDate },
     { header: 'Status', type: 'text', width: 10, get: (r) => r.state },
     { header: 'Job Card', type: 'code', width: 16, get: (r) => r.jobCard?.jobNumber },
+    { header: 'Kind', type: 'text', width: 14, get: (r) => (r.jobCard?.directInvoice ? DIRECT_LABEL : 'Job Card') },
     { header: 'Branch', type: 'text', width: 14, get: (r) => r.branch?.name },
     { header: 'Customer name', type: 'text', width: 24, get: (r) => r.customer?.customerCompany?.companyName ?? r.customer?.fullName },
     { header: 'Customer number', type: 'code', width: 14, get: (r) => r.customer?.externalId },
@@ -552,7 +556,7 @@ const invoices: ExportKind = {
       include: {
         branch: { select: { name: true } }, issuedBy: { select: { fullName: true } },
         customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, externalId: true, customerCompany: { select: { companyName: true } } } },
-        jobCard: { select: { jobNumber: true, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, chassisNumber: true, make: true, model: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } },
+        jobCard: { select: { jobNumber: true, directInvoice: true, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, chassisNumber: true, make: true, model: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } },
         creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } },
       },
     }), from)) {

@@ -60,6 +60,8 @@ export type FleetJob = {
   refunds: Money[];
   /** Its invoice, once issued: the balance is then the one rule Owed uses (@ejo/utils/billing invoiceFigures). */
   invoice?: { total: number; credited: number } | null;
+  /** Phase 5: a direct invoice: counted in spend and what is owed, never as a visit or a job in the workshop. */
+  direct?: boolean;
 };
 
 /** An invoice from the system used before: already settled there; it counts as spend on its date. */
@@ -123,7 +125,7 @@ export function fleetVehicleRows(vehicles: FleetVehicle[], services: FleetServic
       const s = service.get(v.id) ?? null;
       const mine = jobs.filter((j) => j.vehicleId === v.id);
       const open = mine.filter((j) => j.open && j.source === 'JOB_CARD');
-      const visits = [...mine.map((j) => j.openedAt), ...past.filter((p) => p.vehicleId === v.id).map((p) => p.at)];
+      const visits = [...mine.filter((j) => !j.direct).map((j) => j.openedAt), ...past.filter((p) => p.vehicleId === v.id).map((p) => p.at)];
       return {
         id: v.id,
         plate: v.plateNumber?.trim() || v.workshopNumber || 'No plate',
@@ -134,7 +136,7 @@ export function fleetVehicleRows(vehicles: FleetVehicle[], services: FleetServic
         due: (s?.status ?? 'UNKNOWN') as DueStatus,
         openJobs: open.map((j) => ({ id: j.id, number: j.number, status: j.status })),
         inWorkshop: open.length > 0,
-        jobs: mine.length,
+        jobs: mine.filter((j) => !j.direct).length,
         lastVisit: visits.length ? new Date(Math.max(...visits.map((d) => +d))) : null,
         totalSpent: spendBetween(jobs, past, null, null, v.id),
       };
@@ -430,14 +432,14 @@ export function fleetReport(o: { fleetName: string; rows: FleetVehicleRow[]; job
       overdue: o.rows.filter((r) => r.due === 'OVERDUE').length,
       dueSoon: o.rows.filter((r) => r.due === 'DUE_SOON').length,
       inWorkshop: o.rows.filter((r) => r.inWorkshop).length,
-      jobs: inPeriod.length,
+      jobs: inPeriod.filter((j) => !j.direct).length,
       billed: r2(inPeriod.reduce((s, j) => s + j.billed, 0)),
       spent: spendBetween(o.jobs, o.past, from, to),
       outstanding: outstandingOn(o.jobs),
     },
     vehicles: o.rows.map((r) => ({
       plate: r.plate, name: r.name, mileage: r.mileage, lastService: lastServiceText(r), nextDue: nextDueText(r), due: dueText(r),
-      jobs: inPeriod.filter((j) => j.vehicleId === r.id).length,
+      jobs: inPeriod.filter((j) => j.vehicleId === r.id && !j.direct).length,
       spent: spendBetween(o.jobs, o.past, from, to, r.id),
     })),
     jobs: inPeriod.map((j) => ({

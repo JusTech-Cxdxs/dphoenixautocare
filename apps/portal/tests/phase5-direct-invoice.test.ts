@@ -128,6 +128,49 @@ test('never counted as a vehicle with us, a visit, turnaround or work: custody, 
   assert.equal(noCustomerApproval({ status: 'CLOSED', workStartedAt: null, reworkCharge: null, estimate: { customerApprovedAt: null, customerApprovedVia: null } }), true, 'an ordinary job keeps its tag');
 });
 
+test('exports and the other lists: left out of the Job Card and estimate exports, marked in the invoices export and in every list that keeps it', async () => {
+  const kinds = read('apps/portal/lib/exports/kinds.ts');
+  // The Job Cards and Estimates exports: the workshop's jobs only.
+  assert.equal((kinds.match(/AND: \[reach as Prisma\.JobCardWhereInput, NOT_DIRECT, jobSearch\(p\.q\?\.trim\(\)\)/g) ?? []).length, 2, 'Job Cards and Estimates');
+  // The Invoices export keeps it (it is an invoice), with "Direct invoice" under Kind.
+  assert.match(kinds, /\{ header: 'Kind', type: 'text', width: 14, get: \(r\) => \(r\.jobCard\?\.directInvoice \? DIRECT_LABEL : 'Job Card'\) \}/);
+  assert.match(kinds, /jobCard: \{ select: \{ jobNumber: true, directInvoice: true,/);
+  // Lists that keep it say what it is: the Job Card list, the vehicle's history and the fleet (by its invoice number).
+  assert.match(read('apps/portal/app/(app)/workshop/job-cards/page.tsx'), /\{jc\.directInvoice \? <span[^>]*data-testid="direct-invoice-chip">Direct invoice<\/span> : null\}/);
+  assert.match(read('apps/portal/lib/actions/vehicle-passport.ts'), /\? \{ id: j\.id, number: j\.invoice\?\.invoiceNumber \?\? j\.jobNumber, status: DIRECT_LABEL,/);
+  const fleetServer = read('apps/portal/lib/fleet-server.ts');
+  assert.match(fleetServer, /number: j\.directInvoice \? \(j\.invoice\?\.invoiceNumber \?\? j\.jobNumber\) : j\.jobNumber,[^\n]*direct: j\.directInvoice,/);
+  assert.match(fleetServer, /summary: j\.directInvoice \? DIRECT_LABEL :/);
+  // Never a decision to time, a job to learn from, or a job opened or closed in "my work".
+  const decisions = read('apps/portal/lib/insights/decisions.ts');
+  assert.match(decisions, /prisma\.jobCard\.findMany\(\{ where: \{ \.\.\.inOrg, directInvoice: false, approvedAt/);
+  assert.match(decisions, /prisma\.estimate\.findMany\(\{ where: \{ jobCard: \{ \.\.\.inOrg, directInvoice: false \}, managerApprovedAt/);
+  assert.match(read('apps/portal/lib/enyo/predict/dataset.ts'), /status: \{ not: 'CANCELLED' \}, directInvoice: false, estimate:/);
+  assert.match(read('apps/portal/lib/enyo/predict/similar.ts'), /directInvoice: false,\s*estimate: \{ is: \{ status: 'MANAGER_APPROVED' \} \},/);
+  const myWork = read('apps/portal/lib/actions/my-work.ts');
+  assert.match(myWork, /prisma\.jobCard\.count\(\{ where: \{ \.\.\.work, directInvoice: false, createdById: user\.id/);
+  assert.match(myWork, /prisma\.jobCard\.count\(\{ where: \{ \.\.\.work, directInvoice: false, closedAt: \{ gte: since \} \} \}\)/);
+
+  // The fleet's figures: the direct invoice counts in spend and in what is owed, never as a job or a visit.
+  const { fleetVehicleRows, fleetReport, outstandingOn } = await import('../lib/fleet');
+  const at = new Date('2026-12-10T10:00:00Z');
+  const base = { source: 'JOB_CARD' as const, vehicleId: 'v1', status: 'CLOSED', open: false, cancelled: false, service: false, mileage: null, refunds: [] };
+  const workshop = { ...base, id: 'j1', number: 'JC-1', openedAt: new Date('2026-12-01T10:00:00Z'), finishedAt: new Date('2026-12-02T10:00:00Z'), summary: 'Brakes', billed: 50_000, payments: [{ at: new Date('2026-12-02T11:00:00Z'), amount: 50_000 }], invoice: { total: 50_000, credited: 0 } };
+  const direct = { ...base, id: 'j2', number: 'INV-2026-000009', openedAt: at, finishedAt: at, summary: 'Direct invoice', billed: 8_000, payments: [{ at, amount: 3_000 }], invoice: { total: 8_000, credited: 0 }, direct: true };
+  const vehicles = [{ id: 'v1', plateNumber: 'ABC-123', make: 'Toyota', model: 'Hilux', year: 2020, mileage: 50_000 }];
+  const [row] = fleetVehicleRows(vehicles, [], [workshop, direct], []);
+  assert.equal(row!.jobs, 1, 'one job in the workshop, not two');
+  assert.equal(+row!.lastVisit!, +workshop.openedAt, 'the last visit is the workshop job');
+  assert.equal(row!.totalSpent, 53_000, 'what was paid on both');
+  assert.equal(outstandingOn([workshop, direct]), 5_000, 'the direct invoice still owes 5,000');
+  const period = { from: new Date('2026-12-01T00:00:00+01:00'), to: new Date('2027-01-01T00:00:00+01:00'), label: 'December', fromDay: '2026-12-01', toDay: '2026-12-31' };
+  const report = fleetReport({ fleetName: 'Fleet', rows: [row!], jobs: [workshop, direct], past: [], period, now: new Date('2026-12-28T10:00:00Z') });
+  assert.equal(report.totals.jobs, 1);
+  assert.equal(report.totals.billed, 58_000, 'billed counts the direct invoice');
+  assert.equal(report.vehicles[0]!.jobs, 1);
+  assert.deepEqual(report.jobs.map((j) => [j.number, j.summary]), [['JC-1', 'Brakes'], ['INV-2026-000009', 'Direct invoice']], 'listed, as a direct invoice');
+});
+
 test('the Client Portal: an invoice, not a visit (no steps, not with us, not counted as a visit), with how to pay', () => {
   const data = read('apps/website/lib/customer-portal/data.ts');
   assert.match(data, /directInvoice: true/);

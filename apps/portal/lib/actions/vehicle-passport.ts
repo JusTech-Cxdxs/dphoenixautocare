@@ -21,6 +21,7 @@ import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { modelByCode } from '@/lib/plant/pdi';
 import { prisma } from '@ejo/database';
+import { DIRECT_LABEL } from '@/lib/direct-invoice-core';
 import { allows, authorize, getPrincipal, myOrganisationId, onMyOwnJobs, orgWhere, jobReach, reachWhere, refuseDuringAssist, vehicleAccess } from '@/lib/authz/server';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { requireUser } from '@/lib/actions/workshop';
@@ -102,7 +103,7 @@ export async function getVehiclePassport(raw: string): Promise<VehiclePassport |
   const canEdit = access === 'record';
   const vid = vehicle?.id ?? '__none__';
   const [jobCards, services, warranties, claims, roadTests, beforeEjo, gateExits] = await Promise.all([
-    canJobs ? prisma.jobCard.findMany({ where: { ...(await jobReach()), vehicleId: vid }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, jobNumber: true, status: true, createdAt: true, complaint: true, branch: { select: { name: true } } } }) : null,
+    canJobs ? prisma.jobCard.findMany({ where: { ...(await jobReach()), vehicleId: vid }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, jobNumber: true, status: true, createdAt: true, complaint: true, directInvoice: true, invoice: { select: { invoiceNumber: true } }, branch: { select: { name: true } } } }) : null,
     canJobs ? prisma.vehicleService.findMany({ where: { ...(await jobReach()), vehicleId: vid }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, serviceNumber: true, status: true, createdAt: true, branch: { select: { name: true } } } }) : null,
     canWarranty ? prisma.warranty.findMany({ where: { customer: fence, vehicleId: vid }, orderBy: { startsAt: 'asc' }, take: 200, select: { id: true, warrantyNumber: true, kind: true, status: true, startsAt: true, endsAt: true, subjectDescription: true } }) : null,
     canWarranty ? prisma.warrantyClaim.findMany({ where: { customer: fence, vehicleId: vid }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, claimNumber: true, status: true, createdAt: true, complaint: true } }) : null,
@@ -162,7 +163,10 @@ export async function getVehiclePassport(raw: string): Promise<VehiclePassport |
     stages,
     now: currentStage(stages)?.label ?? null,
     after: {
-      jobCards: jobCards?.map((j) => ({ id: j.id, number: j.jobNumber, status: words(j.status), at: j.createdAt, branch: j.branch.name, summary: j.complaint })) ?? null,
+      // Phase 5: a direct invoice is listed by its invoice number, as a direct invoice (no visit, no workshop steps).
+      jobCards: jobCards?.map((j) => (j.directInvoice
+        ? { id: j.id, number: j.invoice?.invoiceNumber ?? j.jobNumber, status: DIRECT_LABEL, at: j.createdAt, branch: j.branch.name, summary: DIRECT_LABEL }
+        : { id: j.id, number: j.jobNumber, status: words(j.status), at: j.createdAt, branch: j.branch.name, summary: j.complaint })) ?? null,
       services: services?.map((s) => ({ id: s.id, number: s.serviceNumber, status: words(s.status), at: s.createdAt, branch: s.branch.name })) ?? null,
       warranties: warranties?.map((w) => ({ id: w.id, number: w.warrantyNumber, kind: w.kind === 'PART' ? 'Part' : 'Vehicle', status: words(w.status), startsAt: w.startsAt, endsAt: w.endsAt, subject: w.subjectDescription })) ?? null,
       claims: claims?.map((c) => ({ id: c.id, number: c.claimNumber, status: words(c.status), at: c.createdAt, complaint: c.complaint })) ?? null,
