@@ -158,6 +158,9 @@ model Organisation {
   // phone or in person" or "MD's instruction"). The MD always may; the Front Desk by default; the MD switches it
   // on or off for each role on the Roles screen. A technician role never holds it.
   continueWithoutApprovalRoles String[] @default(["front-desk-admin"])
+  // Stage 5: the roles that prepare and issue invoices (the MD always; switched on the Roles screen by the MD).
+  // The roles that issued invoices before the switch; scripts/predeploy/0034 adds any role given those rights.
+  invoiceRoles String[] @default(["finance-officer", "front-desk-admin", "workshop-manager"])
   // Phase 2: private (VIP) customers are numbered per organisation, gapless
   // (P-0001, P-0002 ...): privateClientSeq is the last number given out.
   privateClientSeq Int @default(0)

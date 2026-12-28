@@ -3,6 +3,7 @@
 import { presentPrivate, privateContactRefusalJobCard, type ContactRefused } from '@/lib/private-customers';
 import { prisma } from '@ejo/database';
 import { allows, authorize, seeJobCard } from '@/lib/authz/server';
+import { INVOICE_ISSUE } from '@/lib/authz/catalogue';
 import { ensureInvoice, sendInvoiceEmail, INVOICEABLE_STATUSES, INVOICE_DOCUMENT_SELECT } from '@/lib/invoices';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { BILLING_SETTINGS_SELECT } from '@/lib/estimate-billing';
@@ -20,13 +21,17 @@ class InvoiceActionError extends Error {}
  */
 async function requireBiller(branchId: string, where: string): Promise<{ id: string }> {
   const user = await requireUser();
-  if (await allows('workshop.payment.record', { branchId, homeBranch: true })) return user;
-  await authorize('workshop.close.approve', { branchId, homeBranch: true }, where, 'Only Finance or a Manager for this branch can issue invoices.');
+  if (!(await allows('workshop.payment.record', { branchId, homeBranch: true }))) {
+    await authorize('workshop.close.approve', { branchId, homeBranch: true }, where, 'Only Finance or a Manager for this branch can issue invoices.');
+  }
+  // Stage 5: and only while the MD has it switched on for one of their roles (the MD always: lib/authz/catalogue issuesInvoices).
+  await authorize(INVOICE_ISSUE, undefined, where, 'Preparing and issuing invoices is switched off for your role. The MD can switch it on (Roles), or issue the invoice.');
   return user;
 }
 
 /** Can the viewer issue / resend this Job Card's invoice? (The same rule as the actions, for showing the buttons.) */
 export async function canIssueInvoices(branchId: string): Promise<boolean> {
+  if (!(await allows(INVOICE_ISSUE))) return false;
   return (await allows('workshop.payment.record', { branchId, homeBranch: true })) || allows('workshop.close.approve', { branchId, homeBranch: true });
 }
 

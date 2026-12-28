@@ -397,6 +397,41 @@ store) never holds it, on screen or by a forged request. Running a job alone
 the status form sends people to this control. Others who take the customer's
 answer keep the "Customer approved by phone or WhatsApp" form.
 
+### A payment while the estimate waits for the customer
+
+A payment is never the customer's approval. Where a deposit is required and
+the payments received (after refunds, all of them, counted under the job's
+lock) now cover it in full, on the estimate and deposit as they were sent, the
+job starts by itself. It reads "Started on a payment: ₦X received, recorded by"
+the colleague, everywhere, and the price the customer was sent stays the limit.
+A smaller payment, a payment where no deposit is required, or one after the
+estimate or its deposit changed is recorded only: the job keeps waiting, no
+price is kept and no one is told it was approved. The MD and the Administrator
+are then offered **Continue the job** (above); Accounts and others see
+"Payment recorded. The job is still waiting for the customer." A refund later
+does not stop a job that started. Jobs recorded this way before keep their
+record and read with the new words.
+
+### Preparing and issuing invoices
+
+`workshop.invoice.prepare_issue`: the MD always holds it; Accounts, the Manager
+and the Administrator by default (who issued invoices before), and any role the
+organisation had given "Record payments" or "Approve close" on the Roles page
+(scripts/predeploy/0034, once, on the deploy that adds the switch). The MD
+switches it on or off for each role on the Roles page ("Prepare and issue
+invoices", beside "Continue a job without the customer"), with the same rules:
+the MD's alone (`admin.approval_switches.set`), a compare-and-set on the list,
+each change in the history, never a role that works on the vehicle, and never
+given through the role editor. It sits on top of handling the job's money
+(`workshop.payment.record` or `workshop.close.approve`), which is unchanged; the
+switch lists only the roles that handle money. A person switched off does not
+see Prepare the invoice or Issue invoice, and the server refuses them on every
+route that issues one: Issue invoice, Prepare the invoice (save and issue),
+Use the estimate as it is (job and release pages), check-out, a close and its
+decision, and leaving on credit. The MD always may, so a release by the MD
+never waits for anyone else. The invoice issued by itself when the work is
+completed (the price agreed) is the system's step and is unchanged.
+
 ### Bringing records in and taking them out
 
 *Data Exchange* (the MD's) opens with "Moving from Zoho": customers, vehicles, past

@@ -23,7 +23,7 @@ import { LoadingLink } from '@/components/LoadingLink';
 import { depositDueOn, vatIsFixed, discountNeedsManager, discountPercent, isCustomerLine, jobCardTotals, paidInFull } from '@/lib/estimate-billing';
 import { creditStanding } from '@/lib/credit';
 import { APPROVED_VIA_LABEL } from '@/lib/customer-approval';
-import { historyActionOf, startedOnPayment, startedOnPaymentWords } from '@/lib/started-on-payment-core';
+import { PAYMENT_RECORDED_CONTINUE, PAYMENT_RECORDED_STILL_WAITING, historyActionOf, startedOnPayment, startedOnPaymentWords } from '@/lib/started-on-payment-core';
 import { ApprovalLinkPanel } from '@/components/ApprovalLinkPanel';
 import { recordCustomerApprovalByPhoneFormAction } from '@/lib/actions/customer-approval-form-handlers';
 import { canIssueInvoices, getJobCardInvoice } from '@/lib/actions/invoices';
@@ -826,6 +826,12 @@ export default async function JobCardDetailPage({
       {status === 'continued_md' || status === 'continued_agreed' || status === 'continued_agreed_started' ? (
         <div className="mb-6 mt-4 max-w-xl">
           <FormFeedbackBanner kind="success" message={status === 'continued_md' ? 'Recorded as the MD’s instruction, and the Job Card is In Progress: the work can start. Prepare the invoice from the work done before it is issued.' : status === 'continued_agreed_started' ? 'Recorded: the customer agreed by phone or in person. The Job Card is In Progress — the work can start.' : 'Recorded: the customer agreed by phone or in person. The work starts once the deposit is recorded.'} />
+        </div>
+      ) : null}
+      {status === 'payment_still_waiting' ? (
+        <div className="mb-6 mt-4 max-w-xl scroll-mt-24" id="payment-still-waiting" data-testid="payment-still-waiting">
+          <FormFeedbackBanner kind="success" message={continueOffered ? PAYMENT_RECORDED_CONTINUE : PAYMENT_RECORDED_STILL_WAITING} />
+          {continueOffered ? <a href="#continue-without-customer" className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-[var(--ejo-primary)] underline">Continue the job</a> : null}
         </div>
       ) : null}
       {status === 'customer_approved' || status === 'customer_approved_started' ? (
@@ -2119,8 +2125,8 @@ export default async function JobCardDetailPage({
             {jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' ? (
               <p className="mt-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-xs text-[var(--ejo-text)]">
                 {minimumDeposit > 0
-                  ? `Moves to In Progress by itself once the customer approves and the ${depositPct}% deposit (${formatNaira(minimumDeposit)}) is recorded under Payments.`
-                  : 'Moves to In Progress by itself as soon as the customer approves (by link, in the portal or by phone), or a payment is recorded.'}
+                  ? `Moves to In Progress by itself once the customer approves and the ${depositPct}% deposit (${formatNaira(minimumDeposit)}) is recorded under Payments, or once payments cover that deposit in full. A smaller payment is recorded only: the job keeps waiting.`
+                  : 'Moves to In Progress by itself as soon as the customer approves (by link, in the portal or by phone). A payment is recorded only: the job keeps waiting.'}
               </p>
             ) : null}
             {jobCard.status === 'READY_FOR_COLLECTION' && !pendingCloseRequest ? (

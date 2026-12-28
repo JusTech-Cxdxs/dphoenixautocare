@@ -3,7 +3,6 @@ import { PORTAL_CUSTOMER, SOLO_DESK, SOLO_OWNER, ORGANISATION_SLUG } from './peo
 import { as, open, waitOutcome, urlError } from './helpers';
 import { db, freshVehicle, resetCustomerAccount } from './db';
 import { WEB, customerSignedIn, websiteUp } from './customer';
-import { recordPayment } from './workflows';
 
 /**
  * Stage 5, "Prepare the invoice": the tester's findings a to d, and a payment while the estimate waits (M5).
@@ -11,7 +10,6 @@ import { recordPayment } from './workflows';
  *  b. "Issue the invoice" issues exactly what is on the screen (unsaved changes too), in one step.
  *  c. The original is what the customer was sent: kept before who pays first changes.
  *  d. Until the invoice is issued, the Client Portal shows only what the customer was sent.
- *  M5. A payment while the estimate waits reads "Started on a payment", never "the customer approved".
  */
 
 test.describe.configure({ mode: 'serial' });
@@ -185,18 +183,4 @@ test('c and d: who pays changed first keeps the original; the Client Portal show
     await ctx.close();
   }
   // The shared estimate PDF (emails, shared links) carries the original too, before the invoice: checked in the unit tests.
-});
-
-test('M5: a payment while the estimate waits reads "Started on a payment", never the customer’s approval', async ({ page }) => {
-  const job = await preparedJob('M5', { waiting: true });
-  await as(page, SOLO_DESK);
-  await open(page, job.url);
-  await recordPayment(page, 100);
-  const j = await db().jobCard.findUniqueOrThrow({ where: { id: job.id }, select: { status: true, estimate: { select: { customerApprovedVia: true } } } });
-  expect(j.estimate?.customerApprovedVia).toBe('DEPOSIT');
-  await open(page, job.url);
-  await expect(page.getByTestId('started-on-payment')).toContainText('Started on a payment: ₦100.00 received, recorded by');
-  await expect(page.getByText('Approved by the customer')).toHaveCount(0);
-  expect(await db().auditLog.count({ where: { entityId: job.id, action: 'estimate.started_on_payment' } })).toBe(1);
-  expect(await db().auditLog.count({ where: { entityId: job.id, action: 'estimate.customer_approved' } })).toBe(0);
 });

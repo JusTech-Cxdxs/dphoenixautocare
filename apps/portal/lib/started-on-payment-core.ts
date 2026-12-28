@@ -1,25 +1,46 @@
 /**
  * Stage 5: a payment recorded while the estimate waits for the customer (pure, no database).
  *
- * It is NOT the customer's approval and is never worded as one. It is kept as what happened: "Started on a payment:
- * ₦X received, recorded by [name]" (the job, its history, prints, exports, Enyo; the Client Portal in the customer's
- * words). Whether such a payment starts the work, and whether it holds the price, is the owner's decision (asked):
- * both answers live in PAYMENT_WHILE_WAITING and paymentGoesAhead, so either is a one-line change.
+ * It is NOT the customer's approval and is never worded as one. The owner's rule (28 December, "the full deposit"):
+ *  - A deposit is required and the payments received (net of refunds, all of them) now cover it in full: the job
+ *    starts by itself, kept as "Started on a payment: ₦X received, recorded by [name]". The price the customer was
+ *    sent stays the limit (they paid the deposit asked on that estimate).
+ *  - A smaller payment, or no deposit required: the payment is recorded and nothing else. The job keeps waiting,
+ *    no price is kept, no one is told it was approved; the MD or the Front Desk can continue it in one tap.
+ *  - The estimate or its deposit changed since it was sent: recorded only (the deposit paid is not the one asked).
  */
 
 /** How the estimate keeps it (customerApprovedVia): the stored value is unchanged from before. */
 export const STARTED_ON_PAYMENT_VIA = 'DEPOSIT';
 
-/** The owner's decision, in one place. Today, as before: the payment starts the work and holds the price shown. */
-export const PAYMENT_WHILE_WAITING = { startsWork: true, holdsPrice: true } as const;
+/** Why a payment while the estimate waits did or did not start the job (the words on the job page follow it). */
+export type PaymentWhileWaiting = 'started' | 'no-deposit' | 'short' | 'changed' | 'not-waiting';
 
 /**
- * Does this payment, recorded while the estimate waits for the customer, go ahead (start the work) and hold the price?
- * `qualifies`: the deposit when one applies, otherwise any payment (paymentApproves).
+ * Does this payment, recorded while the estimate waits for the customer, start the job (and keep the price sent)?
+ * All figures in whole kobo. `sent`: the total and deposit on the estimate as it was sent (null when not known).
  */
-export function paymentGoesAhead(o: { waiting: boolean; qualifies: boolean }, rule: { startsWork: boolean; holdsPrice: boolean } = PAYMENT_WHILE_WAITING): { goesAhead: boolean; holdsPrice: boolean } {
-  const goesAhead = rule.startsWork && o.waiting && o.qualifies;
-  return { goesAhead, holdsPrice: goesAhead && rule.holdsPrice };
+export function paymentGoesAhead(o: { waiting: boolean; depositKobo: number; paidAfterKobo: number; totalKobo: number; sent: { totalKobo: number; depositKobo: number } | null }): { goesAhead: boolean; holdsPrice: boolean; why: PaymentWhileWaiting } {
+  const no = (why: PaymentWhileWaiting) => ({ goesAhead: false, holdsPrice: false, why });
+  if (!o.waiting) return no('not-waiting');
+  if (o.depositKobo <= 0) return no('no-deposit');
+  if (o.paidAfterKobo < o.depositKobo) return no('short');
+  if (!o.sent || o.sent.totalKobo !== o.totalKobo || o.sent.depositKobo !== o.depositKobo) return no('changed');
+  return { goesAhead: true, holdsPrice: true, why: 'started' };
+}
+
+/** What the person who recorded it is told when the job keeps waiting. */
+export const PAYMENT_RECORDED_STILL_WAITING = 'Payment recorded. The job is still waiting for the customer.';
+/** The same, for the MD and the Front Desk, who can continue it in one tap. */
+export const PAYMENT_RECORDED_CONTINUE = 'Payment recorded. The job is still waiting for the customer: to start it now, choose below how the customer agreed (Continue the job).';
+
+/** The figures the estimate was sent with, from its "estimate.customer_notified" history entry (whole kobo), or null. */
+export function sentFigures(metadata: unknown): { totalKobo: number; depositKobo: number } | null {
+  const m = metadata as { total?: unknown; deposit?: unknown } | null | undefined;
+  const total = Number(m?.total);
+  const deposit = Number(m?.deposit ?? 0);
+  if (!m || m.total === undefined || m.total === null || !Number.isFinite(total) || !Number.isFinite(deposit)) return null;
+  return { totalKobo: Math.round(total * 100), depositKobo: Math.round(deposit * 100) };
 }
 
 /** True when the go-ahead on record is a payment, not the customer's approval. */

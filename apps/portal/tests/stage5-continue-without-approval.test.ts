@@ -35,8 +35,9 @@ test('the permission: the MD always, the Front Desk by default, a role the MD sw
   assert.match(server, /continueWithoutApprovalRoles: true/);
   assert.match(server, /continuesWithoutApproval\(roles\.map[\s\S]{0,120}u\.organisation\.continueWithoutApprovalRoles\)\) \{\s*granted\[CONTINUE_WITHOUT_APPROVAL\] = 'ALL';/);
   const roles = read('portal/lib/actions/roles.ts');
-  assert.match(roles, /export async function setContinueWithoutApproval[\s\S]{0,300}authorize\('admin\.approval_switches\.set'/);
-  assert.match(roles, /setContinueWithoutApproval[\s\S]*?mayContinueWithoutApprovalBeSwitched\(role\.slug\)[\s\S]*?writeAuditLog\(\{ userId: p\.userId, action: on \? 'role\.permission_granted' : 'role\.permission_revoked'/);
+  assert.match(roles, /export async function setContinueWithoutApproval\(roleId: string, on: boolean\): Promise<void> \{ return setSwitch\('continue', roleId, on\); \}/);
+  assert.match(roles, /async function setSwitch[\s\S]{0,300}authorize\('admin\.approval_switches\.set'/);
+  assert.match(roles, /async function setSwitch[\s\S]*?mayContinueWithoutApprovalBeSwitched\(role\.slug\)[\s\S]*?writeAuditLog\(\{ userId: p\.userId, action: on \? 'role\.permission_granted' : 'role\.permission_revoked'/);
   assert.match(roles, /if \(key === CONTINUE_WITHOUT_APPROVAL\) throw new Error/);
   const page = read('portal/app/(app)/roles/page.tsx');
   assert.match(page, /data-testid="continue-without-approval-roles"/);
@@ -62,10 +63,11 @@ test('the switch is the MD\u2019s alone: not the Front Desk, not the Organisatio
   // The Organisation Administrator manages roles, yet the list and the switch both ask for the MD's key.
   assert.equal(decide(person(['administrator']), 'admin.roles.manage').allowed, true, 'the gap this closes: they hold the Roles screen');
   const roles = read('portal/lib/actions/roles.ts');
-  assert.match(roles, /export async function listContinueWithoutApprovalRoles[\s\S]{0,120}authorize\('admin\.approval_switches\.set', undefined, 'roles\.continue_list'\)/);
-  assert.match(roles, /authorize\('admin\.approval_switches\.set', undefined, 'roles\.continue_switch', 'Only the MD switches this for a role\.'\)/);
+  assert.match(roles, /export async function listContinueWithoutApprovalRoles\(\): Promise<ContinueRole\[\]> \{ return listSwitch\('continue'\); \}/);
+  assert.match(roles, /async function listSwitch[\s\S]{0,120}authorize\('admin\.approval_switches\.set', undefined, `roles\.\$\{which\}_list`\)/);
+  assert.match(roles, /authorize\('admin\.approval_switches\.set', undefined, `roles\.\$\{which\}_switch`, 'Only the MD switches this for a role\.'\)/);
   // Compare-and-set: two changes at once never lose one.
-  assert.match(roles, /updateMany\(\{ where: \{ id: role\.organisationId, continueWithoutApprovalRoles: \{ equals: list \} \}, data: \{ continueWithoutApprovalRoles: next \} \}\);\s*if \(moved\.count !== 1\) throw new Error/);
+  assert.match(roles, /updateMany\(\{ where: \{ id: role\.organisationId, \[column\]: \{ equals: list \} \}, data: \{ \[column\]: next \} \}\);\s*if \(moved\.count !== 1\) throw new Error/);
   // The role editor never hands it out.
   assert.match(roles, /if \(isOwnerOnlyKey\(key\)\) throw new Error/);
   // The Roles page loads the list only for the MD.
