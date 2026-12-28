@@ -10,7 +10,15 @@ export type PayDetails = { amount: number; isDeposit: boolean; bankName: string;
  * pressed twice, or was looked up after a slow answer (app/api/estimate-answer).
  */
 
-export type AnswerState = { ok: boolean; message: string; answered?: EstimateAnswer; /** "Approve and pay": what to pay and where. */ pay?: PayDetails | null; /** Stage 5: the estimate changed since the page opened: show it again with the new price. */ reload?: boolean } | null;
+/**
+ * Stage 5: the figures that apply now, sent back with a "changed" refusal (read under the Job Card's lock). The form
+ * shows them and its next Approve carries them, whether or not the page around it has been read again yet.
+ */
+export type ShownNow =
+  | { kind: 'estimate'; total: number; fields: { totalKobo: string; termsVersion: string } }
+  | { kind: 'revision'; change: number; newTotal: number; fields: { changeKobo: string; newTotalKobo: string } };
+
+export type AnswerState = { ok: boolean; message: string; answered?: EstimateAnswer; /** "Approve and pay": what to pay and where. */ pay?: PayDetails | null; /** Stage 5: the estimate changed since the page opened: show it again with the new price. */ reload?: boolean; /** Stage 5: with `reload`, the figures that apply now. */ now?: ShownNow } | null;
 
 /** ₦12,345.00: always two decimals, as every other amount the customer reads. */
 const nairaText = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

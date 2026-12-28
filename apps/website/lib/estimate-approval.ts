@@ -6,7 +6,7 @@ import { clientIp } from '@/lib/customer-audit';
 import { logCustomerError } from '@/lib/error-events';
 import { currentCustomer } from '@/lib/customer-portal/session';
 import { LINK_PROBLEM, recordEstimateAnswer, type EstimateAnswer } from '@/lib/estimate-approval-core';
-import { answerThanks, revisionThanks, type AnswerState } from '@/lib/estimate-answer-words';
+import { answerThanks, revisionThanks, type AnswerState, type ShownNow } from '@/lib/estimate-answer-words';
 import { isRevisionToken, recordRevisionAnswer, REVISION_PROBLEM } from '@/lib/estimate-revision-core';
 
 /**
@@ -41,8 +41,11 @@ const noteFrom = (f: FormData) => String(f.get('note') ?? '').replace(/\r\n?/g, 
 const field = (f: FormData, k: string) => { const v = f.get(k); return typeof v === 'string' ? v : undefined; };
 const shownEstimate = (f: FormData) => ({ totalKobo: field(f, 'shownTotalKobo'), termsVersion: field(f, 'shownTermsVersion') });
 const shownRevision = (f: FormData) => ({ changeKobo: field(f, 'shownChangeKobo'), newTotalKobo: field(f, 'shownNewTotalKobo') });
-/** The estimate changed since the page opened: nothing was recorded; the page is shown again with the new price. */
-const changed = (message: string): AnswerState => ({ ok: false, message, reload: true });
+/**
+ * The estimate changed since the page opened: nothing was recorded. The refusal itself carries the figures that apply
+ * now, so the form shows the new price and its next Approve agrees to it, whether or not the page has been read again.
+ */
+const changed = (message: string, now: ShownNow | undefined): AnswerState => ({ ok: false, message, reload: true, ...(now ? { now } : {}) });
 
 const answerFrom = (f: FormData): EstimateAnswer | null => (f.get('answer') === 'approve' ? 'approve' : f.get('answer') === 'decline' ? 'decline' : null);
 
@@ -57,11 +60,11 @@ export async function answerByLink(_prev: AnswerState, f: FormData): Promise<Ans
     // Stage 4: a link for extra work found (a revision) answers only the new lines.
     if (await isRevisionToken(token)) {
       const rv = await recordRevisionAnswer({ via: 'LINK', answer, note: noteFrom(f), token, ipAddress: addr, shown: shownRevision(f) });
-      if (!rv.ok) return rv.reason === 'changed' ? changed(REVISION_PROBLEM.changed) : { ok: false, message: REVISION_PROBLEM[rv.reason] };
+      if (!rv.ok) return rv.reason === 'changed' ? changed(REVISION_PROBLEM.changed, rv.now) : { ok: false, message: REVISION_PROBLEM[rv.reason] };
       return revisionThanks(answer);
     }
     const r = await recordEstimateAnswer({ via: 'LINK', answer, note: noteFrom(f), token, ipAddress: addr, shown: shownEstimate(f) });
-    if (!r.ok) return r.reason === 'changed' ? changed(LINK_PROBLEM.changed) : { ok: false, message: LINK_PROBLEM[r.reason] };
+    if (!r.ok) return r.reason === 'changed' ? changed(LINK_PROBLEM.changed, r.now) : { ok: false, message: LINK_PROBLEM[r.reason] };
     // No refresh of the page here: it would now read the link as used and
     // replace this thank-you with "already used". A repeat gets the same thanks.
     return answerThanks({ ...r, wantsToPay: wantsToPay(f) });
@@ -82,7 +85,7 @@ export async function answerInPortal(_prev: AnswerState, f: FormData): Promise<A
   if (tooMany(`portal:${me.id}`)) return { ok: false, message: 'Please wait a moment, then try again.' };
   try {
     const r = await recordEstimateAnswer({ via: 'PORTAL', answer, note: noteFrom(f), jobCardId, customerId: me.id, ipAddress: await ip(), shown: shownEstimate(f) });
-    if (!r.ok && r.reason === 'changed') { revalidatePath('/customer-portal/dashboard', 'layout'); return changed(LINK_PROBLEM.changed); }
+    if (!r.ok && r.reason === 'changed') { revalidatePath('/customer-portal/dashboard', 'layout'); return changed(LINK_PROBLEM.changed, r.now); }
     if (!r.ok) return { ok: false, message: r.reason === 'not-found' ? 'We could not find this job card. Refresh the page and try again.' : LINK_PROBLEM[r.reason] };
     if (!r.repeat) revalidatePath('/customer-portal/dashboard', 'layout');
     return answerThanks({ ...r, wantsToPay: wantsToPay(f) });
@@ -103,7 +106,7 @@ export async function answerRevisionInPortal(_prev: AnswerState, f: FormData): P
   if (tooMany(`portal:${me.id}`)) return { ok: false, message: 'Please wait a moment, then try again.' };
   try {
     const r = await recordRevisionAnswer({ via: 'PORTAL', answer, note: noteFrom(f), revisionId, customerId: me.id, ipAddress: await ip(), shown: shownRevision(f) });
-    if (!r.ok && r.reason === 'changed') { revalidatePath('/customer-portal/dashboard', 'layout'); return changed(REVISION_PROBLEM.changed); }
+    if (!r.ok && r.reason === 'changed') { revalidatePath('/customer-portal/dashboard', 'layout'); return changed(REVISION_PROBLEM.changed, r.now); }
     if (!r.ok) return { ok: false, message: REVISION_PROBLEM[r.reason] };
     // No page refresh here: the refreshed job card page has no extra work
     // waiting, so it would drop the form and the customer would never see

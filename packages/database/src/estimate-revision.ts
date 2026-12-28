@@ -29,7 +29,11 @@ type Tx = Prisma.TransactionClient;
 export type RevisionAnswerVia = 'LINK' | 'PORTAL' | 'PHONE' | 'WHATSAPP';
 
 export class RevisionAnswerRefused extends Error {
-  constructor(readonly reason: 'not-found' | 'not-waiting' | 'answered' | 'line-in-use' | 'changed') {
+  constructor(
+    readonly reason: 'not-found' | 'not-waiting' | 'answered' | 'line-in-use' | 'changed',
+    /** 'changed': the figures that apply now (read under the lock), so the page can show them at once. */
+    readonly now?: { change: number; after: number },
+  ) {
     super(reason);
   }
 }
@@ -119,7 +123,7 @@ export async function answerEstimateRevision(
     if (claimed.count !== 1) throw new RevisionAnswerRefused('answered');
     // Only for the figures on the screen of the person approving: the change and the new total, to the kobo.
     const prices = await revisionPrices(tx, rev.id, o.priceOf);
-    if (!prices || !o.shown || !o.matches(o.shown.changeKobo, prices.change) || !o.matches(o.shown.newTotalKobo, prices.after)) throw new RevisionAnswerRefused('changed');
+    if (!prices || !o.shown || !o.matches(o.shown.changeKobo, prices.change) || !o.matches(o.shown.newTotalKobo, prices.after)) throw new RevisionAnswerRefused('changed', prices ? { change: prices.change, after: prices.after } : undefined);
     const lastPosition = rev.estimate.lineItems.reduce((m, l) => Math.max(m, l.position ?? -1), -1);
     for (const [i, l] of rev.lines.entries()) {
       await tx.estimateLineItem.create({
