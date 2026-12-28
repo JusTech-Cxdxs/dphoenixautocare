@@ -1,4 +1,5 @@
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { customerApproved, type GoAheadHow } from '@ejo/utils/go-ahead';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
@@ -56,6 +57,16 @@ const STATUS_TONE: Record<string, string> = {
 };
 
 const VIA: Record<string, string> = { LINK: 'by the link', PORTAL: 'in the client portal', PHONE: 'by phone', WHATSAPP: 'on WhatsApp' };
+/** Stage 5: the current lines' heading and note say how the work went ahead (@ejo/utils/go-ahead), never "approved by the customer" unless they did. */
+const CURRENT_TITLE: Record<GoAheadHow, string> = { own: 'The approved estimate', recorded: 'The approved estimate', imported: 'The approved estimate', payment: 'The estimate the work started on', free: 'The rework estimate', none: 'The estimate' };
+const CURRENT_NOTE: Record<GoAheadHow, string> = {
+  own: 'These lines were approved by the customer and never change.',
+  recorded: 'These lines were approved by the customer (recorded by the workshop) and never change.',
+  imported: 'These lines were approved before EJO and never change.',
+  payment: 'The work started on the customer’s payment against these lines (not their approval). They never change, and nothing is charged above them without the customer’s approval.',
+  free: 'A free rework: no customer approval was needed. These lines never change.',
+  none: 'These lines are the estimate.',
+};
 
 /**
  * Estimate versions: extra work found after the customer approved the
@@ -89,8 +100,8 @@ export default async function RevisionsPage({ params, searchParams }: { params: 
       ) : (
         <>
           <section className={`${card} mb-5`} data-testid="revision-current">
-            <h2 className="text-base font-semibold text-[var(--ejo-text)]">The approved estimate{data.revisions.some((r) => r.status === 'APPROVED') ? ', with the extra work approved' : ''}</h2>
-            <p className="mt-1 text-sm text-[var(--ejo-text-muted)]">These lines were approved by the customer and never change. Extra work is added as a revision.</p>
+            <h2 className="text-base font-semibold text-[var(--ejo-text)]">{CURRENT_TITLE[data.goAhead]}{data.revisions.some((r) => r.status === 'APPROVED') ? ', with the extra work approved' : ''}</h2>
+            <p className="mt-1 text-sm text-[var(--ejo-text-muted)]" data-testid="revision-current-note">{CURRENT_NOTE[data.goAhead]} Extra work is added as a revision.</p>
             <ul className="mt-3 divide-y divide-[var(--ejo-border)]">
               {data.approvedLines.map((l) => (
                 <li key={l.id} className="flex items-start justify-between gap-3 py-2 text-sm">
@@ -134,7 +145,7 @@ export default async function RevisionsPage({ params, searchParams }: { params: 
                   <ul className="mt-2 space-y-0.5 text-xs text-[var(--ejo-text-muted)]">
                     {r.mdApprovedAt ? <li>Approved by the MD{r.mdApprovedByName ? ` (${r.mdApprovedByName})` : ''}, {stamp(r.mdApprovedAt)}</li> : null}
                     {r.customerNotifiedAt ? <li>Sent to the customer, {stamp(r.customerNotifiedAt)}</li> : null}
-                    {r.customerApprovedAt ? <li data-testid="revision-answer">Customer approved {VIA[r.customerApprovedVia ?? ''] ?? ''}{r.customerAnsweredByName ? `, taken down by ${r.customerAnsweredByName}` : ''}, {stamp(r.customerApprovedAt)}{r.customerApprovalNote ? `. ${r.customerApprovalNote}` : ''}</li> : null}
+                    {customerApproved(r) ? <li data-testid="revision-answer">Customer approved {VIA[r.customerApprovedVia ?? ''] ?? ''}{r.customerAnsweredByName ? `, taken down by ${r.customerAnsweredByName}` : ''}, {stamp(r.customerApprovedAt!)}{r.customerApprovalNote ? `. ${r.customerApprovalNote}` : ''}</li> : null}
                     {r.customerDeclinedAt ? <li data-testid="revision-answer">Customer declined {VIA[r.customerApprovedVia ?? ''] ?? ''}, {stamp(r.customerDeclinedAt)}{r.customerDeclineNote ? `: ${r.customerDeclineNote}` : ''}</li> : null}
                     {r.withdrawnAt ? <li>Withdrawn, {stamp(r.withdrawnAt)}</li> : null}
                   </ul>

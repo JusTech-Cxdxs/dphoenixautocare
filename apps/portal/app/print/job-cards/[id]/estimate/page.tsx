@@ -1,4 +1,5 @@
 import { prisma } from '@ejo/database';
+import { wentAhead } from '@ejo/utils/go-ahead';
 import { allows } from '@/lib/authz/server';
 import { printGuard } from '@/lib/authz/print-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
@@ -67,7 +68,7 @@ export default async function PrintJobCardEstimatePage({
   if (!original && estimate.status !== 'MANAGER_APPROVED') notFound();
   const proforma = !original && variant === 'proforma';
   // The proforma is drawn from the approved estimate: only once the customer approved it, and until the tax invoice is issued.
-  if (proforma && (jobCard.customer.customerType !== 'ORGANIZATION' || !estimate.customerApprovedAt || (await getJobCardInvoice(id).catch(() => null)))) notFound();
+  if (proforma && (jobCard.customer.customerType !== 'ORGANIZATION' || !wentAhead(estimate) || (await getJobCardInvoice(id).catch(() => null)))) notFound();
 
   // Money returned on this job: the printed paid figure and balance are payments less refunds.
   const refunded = (await prisma.refund.findMany({ where: { jobCardId: id }, select: { amount: true } })).reduce((sum: number, r: { amount: unknown }) => sum + Number(r.amount), 0);

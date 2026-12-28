@@ -85,7 +85,7 @@ test('the server refuses anyone without the permission, a technician included, w
   assert.match(action, /continuedWithoutCustomerHow: null \}/);
   // The status form no longer goes past the customer's answer; the server sends people to the one control.
   const ws = read('portal/lib/actions/workshop.ts');
-  assert.match(ws, /skipsTheCustomersAnswer\(String\(jobCard\.status\), String\(status\), Boolean\(answer\?\.customerApprovedAt\)\)[\s\S]{0,200}USE_CONTINUE_CONTROL : ASK_FOR_CONTINUE/);
+  assert.match(ws, /skipsTheCustomersAnswer\(String\(jobCard\.status\), String\(status\), wentAhead\(answer\)\)[\s\S]{0,200}USE_CONTINUE_CONTROL : ASK_FOR_CONTINUE/);
 });
 
 test('the choices: what each stores, and what may continue', async () => {
@@ -153,13 +153,13 @@ test('the tag: the MD only, information only; in lists on open jobs only; gone o
   const steps = jobFlowSteps({
     status: 'IN_PROGRESS', createdAt: new Date(), inspectedAt: null, inspectedByName: null, inspectionSkippedReason: null, needsSignOff: false, supervisorName: null, technicianName: null,
     supervisorSignedAt: null, technicianSignedAt: null, workStartedAt: new Date(), readyForCollectionAt: null, completedAt: null, checkedOutAt: null, closedAt: null, collectedByName: null,
-    estimate: { status: 'DRAFT', managerApprovedAt: null, customerNotifiedAt: null, customerApprovedAt: null }, continuedWithoutCustomerHow: 'MD_INSTRUCTION',
+    estimate: { status: 'DRAFT', managerApprovedAt: null, customerNotifiedAt: null, customerApprovedAt: null, customerApprovedVia: null }, continuedWithoutCustomerHow: 'MD_INSTRUCTION',
   });
   const approved = steps.find((s) => s.key === 'approved')!;
   assert.equal(approved.detail, 'Continued on the MD\u2019s instruction (no customer approval)');
   assert.doesNotMatch(approved.detail ?? '', /customer approved/i);
   // The website never says "you approved" without an approval on record (nothing is stored for the MD's instruction).
-  assert.match(read('website/lib/customer-portal/data.ts'), /jc\.estimate\.customerApprovedVia !== 'FREE_REWORK' && \(jc\.estimate\.customerApprovedAt \|\| jc\.estimate\.customerDeclinedAt\)/);
+  assert.match(read('website/lib/customer-portal/data.ts'), /goAheadHow\(jc\.estimate\) !== 'free' && \(wentAhead\(jc\.estimate\) \|\| jc\.estimate\.customerDeclinedAt\)/);
 });
 
 test('one control: where the new control is offered it is the only one; anywhere else (no permission, an undecided rework) the phone form', () => {

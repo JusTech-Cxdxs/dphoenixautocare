@@ -1615,6 +1615,10 @@ model Invoice {
   lines             Json
   issuedAt          DateTime @default(now())
   issuedById        String
+  // Stage 5: no person issued it: the step issued it by itself ("JOB_COMPLETED", "REWORK_DECIDED"), for someone the
+  // invoice switch is not for (e.g. a supervisor completing the work). issuedById is then the person whose step it
+  // followed, and every copy says "Issued automatically when the job was completed". Null: issued by issuedById.
+  issuedAutomatically String?
   createdAt         DateTime @default(now())
 
   organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)

@@ -1,5 +1,6 @@
 'use server';
 
+import { historyActionOf } from '@/lib/started-on-payment-core';
 import { privateAuditFence } from '@/lib/private-customers';
 import { actorLabel } from '@/lib/assist/rules';
 import { prisma } from '@ejo/database';
@@ -112,7 +113,7 @@ export async function getAuditLogPage(f: { kind?: string; q?: string; userId?: s
       const LABEL: Record<string, string> = { remindersSent: 'reminders', broadcastEmailsSent: 'broadcast emails', digestsSent: 'digests', branchesWithOpenAlerts: 'branches with open alerts', emailsSent: 'emails sent', emailsFailed: 'emails failed', rolesChanged: 'roles changed', errorReferencesRemoved: 'old error references removed' };
       return { id: r.id, at: r.createdAt, who: 'Scheduler', kind: 'System job', title: `Scheduled job ran — ${job?.name ?? r.entityId ?? 'job'}`, detail: Object.entries(meta).map(([k, v]) => `${String(v)} ${LABEL[k] ?? k}`).join(' · ') || null, area: 'System', records: [{ label: 'Scheduled jobs', url: '/settings' }], changes: [], ip: null };
     }
-    return { id: r.id, at: r.createdAt, who, kind: 'Business', title: securityActionLabel(r.action), detail: securityActionDetail(r.action, meta), area: AREA_LABEL[areaOf(r.entityType)] ?? 'System', records: rec(r.entityType, r.entityId), changes: [], ip: r.ipAddress };
+    return { id: r.id, at: r.createdAt, who, kind: 'Business', title: securityActionLabel(historyActionOf(r)), detail: securityActionDetail(historyActionOf(r), meta), area: AREA_LABEL[areaOf(r.entityType)] ?? 'System', records: rec(r.entityType, r.entityId), changes: [], ip: r.ipAddress };
   });
   // One action recorded on several records at the same moment (e.g. a gate
   // exit on both the exit record and its Job Card) shows once, with all of

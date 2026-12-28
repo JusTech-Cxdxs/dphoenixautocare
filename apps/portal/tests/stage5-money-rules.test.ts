@@ -459,7 +459,7 @@ test('a free rework needs no customer approval: one press starts the work, nothi
   assert.ok(panel.includes('<SaveForm action={startFreeReworkFormAction}'), 'saving shows, and it cannot be sent twice');
   assert.ok(panel.includes('<SaveForm action={decideReworkFormAction}'));
   // The Client Portal does not show a free rework's start as the customer's own answer.
-  assert.match(readRepo('apps/website/lib/customer-portal/data.ts'), /jc\.estimate\.customerApprovedVia !== 'FREE_REWORK'/);
+  assert.match(readRepo('apps/website/lib/customer-portal/data.ts'), /goAheadHow\(jc\.estimate\) !== 'free'/);
 });
 
 test('Owed and overdue pages at 25 or 50 with a search, and private clients follow Phase 2', () => {
@@ -1054,7 +1054,7 @@ test('every approval route compares what was shown under the Job Card lock, befo
   const check = answer.indexOf("throw new Refused('changed'");
   const write = answer.indexOf('tx.estimate.updateMany({\n          where: { id: estimateId, status: \'MANAGER_APPROVED\'');
   assert.ok(lock > 0 && claim > lock && check > claim && write > check, 'lock, claim, check, write');
-  assert.match(answer, /if \(o\.answer === 'approve' && jc\.estimate\?\.customerApprovedAt\) return \{[^}]*repeat: true/, 'a repeated press still gets the same thanks');
+  assert.match(answer, /if \(o\.answer === 'approve' && wentAhead\(jc\.estimate\)\) return \{[^}]*repeat: true/, 'a repeated press still gets the same thanks');
   assert.match(answer, /shownTermsMatch\(o\.shown\.termsVersion, agreed\)/, 'the Terms on the page must be the version recorded');
   assert.match(web, /changed: ESTIMATE_CHANGED,/);
   const actions = readRepo('apps/website/lib/estimate-approval.ts');

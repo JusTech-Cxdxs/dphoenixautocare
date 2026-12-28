@@ -5,6 +5,7 @@
  * fences by branch and organisation exactly as the pages do. A record the
  * person may not see is reported as "not found", never as "exists".
  */
+import { customerApproved } from '@ejo/utils/go-ahead';
 import { canRevealPrivate, withoutPrivateCustomers } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { prisma } from '@ejo/database';
@@ -100,7 +101,7 @@ export const recordTools: StaffTool[] = [
       // What the customer owes after discounts and VAT (the shared calculation).
       const owes = jobCardTotals(jc.estimate, billingOf(jc)).total;
       // Stage 5: a payment that went ahead is never reported as the customer's approval.
-      const approvedByCustomer = Boolean(jc.estimate?.customerApprovedAt) && !startedOnPayment(jc.estimate?.customerApprovedVia);
+      const approvedByCustomer = customerApproved(jc.estimate);
       // Stage 5: the one balance rule, credit notes included, for the words and the numbers alike.
       const credited = await creditedOnJobCard(jc.id);
       const m = jobMoneyFigures({ total: owes, creditNotes: credited > 0 ? [{ amount: credited }] : [], payments: jc.payments, refunds: jc.refunds });
@@ -140,7 +141,7 @@ export const recordTools: StaffTool[] = [
         payments: { paidIn, refunded, netPaid, ...(m.credited > 0 ? { creditNotes: m.credited, owedAfterCreditNotes: m.owed } : {}), balance: m.balance, position: pos.label, minimumDeposit: r2(owes * depositFraction), customerApproved: approvedByCustomer, ...(startedOnPayment(jc.estimate?.customerApprovedVia) ? { goAhead: 'Started on a payment, not the customer’s approval' } : {}) },
         nextStep: nextStep({
           kind: 'JC', status: jc.status, approvalStatus: jc.approvalStatus, hasTechnician: Boolean(jc.assignedTechnicianId), technicianAccepted: jc.technicianAcceptanceStatus ?? null,
-          estimateStatus: jc.estimate?.status ?? null, customerNotified: Boolean(jc.estimate?.customerNotifiedAt), total: m.owed, paid: netPaid, depositFraction, customerApproved: Boolean(jc.estimate?.customerApprovedAt),
+          estimateStatus: jc.estimate?.status ?? null, customerNotified: Boolean(jc.estimate?.customerNotifiedAt), total: m.owed, paid: netPaid, depositFraction, customerApproved: customerApproved(jc.estimate),
         }),
         ...(jc.escalatedFromVehicleService ? { escalatedFrom: { number: jc.escalatedFromVehicleService.serviceNumber, href: `/workshop/vehicle-service/${jc.escalatedFromVehicleService.id}` } } : {}),
       }, [{ label: jc.jobNumber, href }]);

@@ -20,7 +20,11 @@ test('M5: a payment while the estimate waits is "Started on a payment", never th
   assert.equal(c.paymentGoesAhead({ ...base, depositKobo: 0, paidAfterKobo: 1_750_000, sent: { ...sent, depositKobo: 0 } }).why, 'no-deposit', 'no deposit required: recorded only, even paid in full');
   assert.equal(c.paymentGoesAhead({ ...base, waiting: false, paidAfterKobo: 1_225_000 }).why, 'not-waiting');
   assert.equal(c.paymentGoesAhead({ ...base, totalKobo: 1_800_000, depositKobo: 1_260_000, paidAfterKobo: 1_260_000 }).why, 'changed', 'the estimate changed since it was sent');
-  assert.equal(c.paymentGoesAhead({ ...base, depositKobo: 875_000, paidAfterKobo: 1_225_000 }).why, 'changed', 'the deposit share changed since it was sent');
+  // Round 5 (LOW): the deposit lowered since it was sent, the price unchanged: the deposit asked for still starts the job.
+  assert.equal(c.paymentGoesAhead({ ...base, depositKobo: 875_000, paidAfterKobo: 1_225_000 }).why, 'started', 'the deposit lowered since it was sent: the deposit asked for is paid');
+  assert.equal(c.paymentGoesAhead({ ...base, depositKobo: 875_000, paidAfterKobo: 875_000 }).why, 'short', 'the deposit lowered: the lower one alone is not what was asked');
+  assert.equal(c.paymentGoesAhead({ ...base, depositKobo: 0, paidAfterKobo: 1_225_000 }).why, 'started', 'the deposit switched off since it was sent: the deposit asked for is paid');
+  assert.equal(c.paymentGoesAhead({ ...base, depositKobo: 1_400_000, paidAfterKobo: 1_400_000 }).why, 'changed', 'the deposit raised since it was sent: recorded only');
   assert.equal(c.paymentGoesAhead({ ...base, paidAfterKobo: 1_225_000, sent: null }).why, 'changed', 'not known what was sent: recorded only');
   assert.deepEqual(c.sentFigures({ total: 17500, deposit: 12250 }), sent);
   assert.equal(c.sentFigures({ deposit: 1 }), null);
@@ -45,13 +49,14 @@ test('M5: a payment while the estimate waits is "Started on a payment", never th
   assert.doesNotMatch(pay, /action: 'estimate\.customer_approved', entityType: 'JobCard', entityId: jobCardId, metadata: \{ via: 'DEPOSIT'/);
   // Every place that words it.
   const page = read('portal/app/(app)/workshop/job-cards/[id]/page.tsx');
-  assert.match(page, /startedOnPayment\(estimate\.customerApprovedVia\) \? <span className="font-medium" data-testid="started-on-payment">\{startedOnPaymentWords\(/);
+  assert.match(page, /goAheadHow\(estimate\) === 'payment' \? <span className="font-medium" data-testid="started-on-payment">\{startedOnPaymentWords\(/);
   assert.match(page, /'estimate\.started_on_payment': 'Started on a payment \(not the customer’s approval\)'/);
   assert.match(page, /actionLabel: AUDIT_ACTION_LABEL\[historyActionOf\(entry\)\]/);
   assert.match(read('portal/components/print/EstimatePrintDocument.tsx'), /'estimate\.started_on_payment': 'Started on a payment/);
   assert.match(read('portal/app/print/job-cards/[id]/estimate/page.tsx'), /action: historyActionOf\(e\)/);
-  assert.match(read('portal/lib/job-flow.ts'), /customerApprovedVia === 'DEPOSIT' \? 'Started on a payment \(not the customer’s approval\)'/);
-  assert.match(read('portal/lib/exports/kinds.ts'), /e\.customerApprovedVia === 'DEPOSIT' \? 'Started on a payment' : 'Approved'/);
+  assert.match(read('portal/lib/job-flow.ts'), /how === 'payment' \? 'Started on a payment \(not the customer’s approval\)'/);
+  assert.match(read('portal/lib/exports/kinds.ts'), /answer: e\.customerDeclinedAt \? 'Declined' : GO_AHEAD_WORDS\[goAheadHow\(e\)\]/);
+  assert.match(read('portal/lib/exports/kinds.ts'), /payment: 'Started on a payment'/);
   assert.match(read('portal/lib/enyo/tools/records.ts'), /customerApproved: approvedByCustomer/);
   assert.match(read('portal/lib/enyo/guide.ts'), /It is not the customer’s approval: the job shows “Started on a payment”/);
   assert.match(read('portal/lib/enyo/guide.ts'), /A smaller payment, or one where no deposit is required, is recorded only: the job keeps waiting for the customer/);
@@ -60,8 +65,8 @@ test('M5: a payment while the estimate waits is "Started on a payment", never th
 
 test('the Client Portal words the go-ahead by how it was given', async () => {
   const s = read('website/lib/customer-portal/status.ts');
-  assert.match(s, /if \(via === 'DEPOSIT'\) return 'payment';/);
-  assert.match(s, /if \(via === 'PHONE' \|\| via === 'WHATSAPP' \|\| via === 'IN_PERSON'\) return 'recorded';/);
+  assert.match(s, /how === 'payment' \? 'payment'/);
+  assert.match(s, /how === 'recorded' \? 'recorded' : 'approved'/);
   assert.match(s, /The workshop recorded on \$\{date\} that you agreed to the estimate\./);
   assert.match(s, /The work went ahead on your payment of \$\{date\}\./);
   const d = read('website/components/customer/ServiceDetail.tsx');

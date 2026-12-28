@@ -84,7 +84,7 @@ const COLUMNS = '@[38rem]:grid-cols-[minmax(0,1fr)_6.25rem_3.5rem_4.5rem_6rem_6.
 type Refused = { ok: false; error: string; changes?: string[]; version?: string };
 
 export function EstimateEditor({
-  jobCardId, lines, discountAmount, discountReason, vat, vatOn, mileage, canAdd, canPrice, discountNote, suggestions = [], hideMoney = false, save: saveAction = saveEstimateAction, saveLabel, version, notCharged, issue,
+  jobCardId, lines, discountAmount, discountReason, vat, vatOn, mileage, canAdd, canPrice, discountNote, suggestions = [], hideMoney = false, save: saveAction = saveEstimateAction, saveLabel, version, notCharged, issue, fixedLines = [],
 }: {
   jobCardId: string;
   lines: EditorLine[];
@@ -118,6 +118,11 @@ export function EstimateEditor({
   version?: string;
   /** Saved lines the customer does not pay for (who pays, on the job page), with the words: not in the total. */
   notCharged?: Record<string, string>;
+  /**
+   * Stage 5 ("Prepare the invoice"): lines from the Store, shown read-only (they are not changed here) and counted in
+   * the customer's total, so the total on the screen is the one issued. `charged` false: paid by someone else.
+   */
+  fixedLines?: { id: string; description: string; amount: number; charged: boolean }[];
   /** Stage 5: "Issue the invoice" from the editor: exactly the lines on the screen, saved and issued in one step. */
   issue?: {
     action: (jobCardId: string, entry: unknown, version: string, shownTotalKobo: string, confirmZero: boolean) => Promise<{ ok: true; href: string } | Refused>;
@@ -256,8 +261,9 @@ export function EstimateEditor({
 
   const figures = useMemo(() => {
     const priced = rows.filter((r) => !(r.id && notCharged?.[r.id])).map((r) => ({ type: r.type, description: r.description, quantity: quantityOf(r) || 0, unitPrice: priceOf(r) }));
-    return entryTotals({ lines: priced, discountAmount: parseMoney(discount) ?? 0, vatOn: withVat }, { vatEnabled: vat.enabled, vatRate: vat.rate });
-  }, [rows, discount, withVat, vat.enabled, vat.rate, notCharged]);
+    const store = fixedLines.filter((l) => l.charged).map((l) => ({ type: DEFAULT_TYPE, description: l.description, quantity: 1, unitPrice: l.amount }));
+    return entryTotals({ lines: [...priced, ...store], discountAmount: parseMoney(discount) ?? 0, vatOn: withVat }, { vatEnabled: vat.enabled, vatRate: vat.rate });
+  }, [rows, discount, withVat, vat.enabled, vat.rate, notCharged, fixedLines]);
 
   // Each heading's subtotal (its lines' totals, to the kobo) and how many filled lines it has.
   const sections = useMemo(() => {
@@ -501,6 +507,19 @@ export function EstimateEditor({
             <p className="text-xs text-[var(--ejo-text-muted)]">VAT is switched off for the organisation (Organisation → Billing &amp; tax), so none is added.</p>
           )}
         </div>
+        {fixedLines.length > 0 ? (
+          <div className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] p-4 text-sm" data-testid="store-lines">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--ejo-text-muted)]">From the Store (not changed here)</p>
+            <ul className="mt-2 divide-y divide-[var(--ejo-border)]">
+              {fixedLines.map((l) => (
+                <li key={l.id} className="flex items-start justify-between gap-3 py-1.5" data-testid="store-line">
+                  <span className="text-[var(--ejo-text)]">{l.description}{l.charged ? '' : <span className="ml-1 text-xs text-[var(--ejo-text-muted)]">(not in the customer’s total)</span>}</span>
+                  {hideMoney ? null : <span className="shrink-0 tabular-nums text-[var(--ejo-text)]">{naira(l.amount)}</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         <dl className="space-y-1 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] p-4 text-sm" data-testid="estimate-figures">
           {byType.map((g) => (
             <div key={g.group} className="flex justify-between gap-3 text-[var(--ejo-text-muted)]" data-testid={`estimate-subtotal-${g.group}`}><dt>{g.label}</dt><dd className="tabular-nums text-[var(--ejo-text)]">{naira(g.amount)}</dd></div>

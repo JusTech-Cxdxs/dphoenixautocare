@@ -1,4 +1,5 @@
 import 'server-only';
+import { wentAhead } from '@ejo/utils/go-ahead';
 import { prisma, JobCardStatus, type Prisma } from '@ejo/database';
 import { APPROVAL_LINK_MS, newApprovalToken } from '@ejo/utils/approval-link';
 import { claimed } from '@/lib/integrity';
@@ -44,7 +45,7 @@ export async function startWorkIfReady(tx: Tx, jobCardId: string): Promise<boole
       status: true,
       workStartedAt: true,
       customer: { select: { customerType: true } },
-      estimate: { select: { ...ESTIMATE_TOTALS_SELECT, customerApprovedAt: true } },
+      estimate: { select: { ...ESTIMATE_TOTALS_SELECT, customerApprovedAt: true, customerApprovedVia: true } },
       ...JOB_CARD_BILLING_SELECT,
       payments: { select: { amount: true } },
       refunds: { select: { amount: true } },
@@ -54,7 +55,7 @@ export async function startWorkIfReady(tx: Tx, jobCardId: string): Promise<boole
   const total = jobCardTotals(jc.estimate, billingOf(jc)).total;
   const deposit = depositDueOn(total, billingOf(jc), String(jc.customer.customerType)).amount;
   const paid = paidNet(jc.payments, jc.refunds);
-  if (!workMayStart({ approved: Boolean(jc.estimate?.customerApprovedAt), deposit, paid })) return false;
+  if (!workMayStart({ approved: wentAhead(jc.estimate), deposit, paid })) return false;
   claimed(await tx.jobCard.updateMany({
     where: { id: jobCardId, status: JobCardStatus.AWAITING_CUSTOMER_APPROVAL },
     // Set once: this starts the "In Service" clock.

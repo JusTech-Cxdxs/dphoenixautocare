@@ -1,4 +1,5 @@
 import { allows } from '@/lib/authz/server';
+import { issuedByWords } from '@/lib/invoice-gate-core';
 import { printGuard } from '@/lib/authz/print-guard';
 import { Fragment } from 'react';
 import { portalBaseUrl } from '@/lib/portal-url';
@@ -149,7 +150,7 @@ export default async function PrintInvoicePage({ params }: { params: Promise<{ i
       <div style={{ marginTop: '28px', textAlign: 'center' }}>
         <div style={{ fontSize: '14px', fontWeight: 700, color: '#0A1628' }}>Thank you for choosing {inv.organisation.name}.</div>
         <div style={{ borderTop: `2px solid ${GOLD}`, width: '160px', margin: '8px auto 0' }} />
-        <div style={{ fontSize: '10px', color: '#94A3B8', marginTop: '6px' }}>Issued by {inv.issuedBy.fullName} on {invoiceDate(inv.issuedAt)}.</div>
+        <div style={{ fontSize: '10px', color: '#94A3B8', marginTop: '6px' }}>{issuedByWords(inv)} on {invoiceDate(inv.issuedAt)}.</div>
       </div>
 
       <DocumentTermsBlock terms={await termsForVersion(inv.organisationId, inv.termsVersion)} agreeLine={asksToAgree(inv.jobCard.continuedWithoutCustomerHow)} />

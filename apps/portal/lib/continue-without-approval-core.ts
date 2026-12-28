@@ -1,3 +1,4 @@
+import { customerApproved, type GoAheadHow } from '@ejo/utils/go-ahead';
 import { FREE_REWORK_VIA } from './money-rules';
 
 /**
@@ -53,7 +54,8 @@ export function noCustomerApproval(j: { status: string; workStartedAt: Date | nu
   const started = Boolean(j.workStartedAt) || !BEFORE_WORK.includes(j.status);
   if (!started) return false;
   if (j.reworkCharge === 'FREE' || j.estimate?.customerApprovedVia === FREE_REWORK_VIA) return false;
-  return !j.estimate?.customerApprovedAt;
+  // A job a payment started has no customer approval either (@ejo/utils/go-ahead).
+  return !customerApproved(j.estimate);
 }
 
 /** In job lists the tag shows on open jobs only (years of closed jobs never fill up with it). */
@@ -79,11 +81,12 @@ export const ASK_FOR_CONTINUE = 'The work starts once the customer approves. To 
  * skipped step), there is no invoice yet (after it, changes go through a credit note), and the work has started.
  * Null: it may be prepared.
  */
-export function prepareRefusal(j: { status: string; workStartedAt: Date | null; reworkOfId: string | null; reworkCharge: string | null; invoiced: boolean; approved: boolean }): string | null {
+export function prepareRefusal(j: { status: string; workStartedAt: Date | null; reworkOfId: string | null; reworkCharge: string | null; invoiced: boolean; approved: boolean; how?: GoAheadHow }): string | null {
   if (j.status === 'CANCELLED') return 'This job is cancelled: there is nothing to invoice.';
   if (j.invoiced) return 'The invoice is already issued: a change now goes through a credit note (Invoice, on the job).';
   if (j.reworkOfId && j.reworkCharge === 'FREE') return 'This rework is free: nothing is invoiced to the customer.';
   if (j.reworkOfId && !j.reworkCharge) return 'The MD decides whether this rework is free or charged first (Rework, on this job).';
+  if (j.approved && j.how === 'payment') return 'The work started on the customer’s payment against the estimate they were sent: it is invoiced as sent (a higher price needs their approval: “Extra work found”).';
   if (j.approved) return 'The customer approved this estimate: it is invoiced as approved (a higher price needs their approval: “Extra work found”).';
   if (!j.workStartedAt && BEFORE_WORK.includes(j.status)) return 'The work on this job has not started yet: write the estimate on the job instead.';
   return null;

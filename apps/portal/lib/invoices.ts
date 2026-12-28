@@ -23,7 +23,7 @@ import { currentTermsVersion, termsForVersion } from '@/lib/document-terms';
 import { asksToAgree } from '@ejo/utils/document-terms';
 import { priceVerdict } from '@/lib/approved-price-core';
 import { toKobo } from '@ejo/utils/billing';
-import { INVOICE_FIRST, INVOICE_FIRST_SWITCHED_OFF, invoiceIssuesItself, invoiceMissing, type GateJob } from '@/lib/invoice-gate-core';
+import { AUTO_ISSUE_WORDS, INVOICE_FIRST, INVOICE_FIRST_SWITCHED_OFF, invoiceIssuesItself, invoiceMissing, selfIssuer, type AutoIssue, type GateJob, type SelfIssuer } from '@/lib/invoice-gate-core';
 import { allows } from '@/lib/authz/server';
 import { INVOICE_ISSUE } from '@/lib/authz/catalogue';
 import { isPlainMessage } from '@/lib/errors';
@@ -72,6 +72,23 @@ export async function invoiceBeforeLeaving(jobCardId: string, issuedById: string
 }
 
 
+/**
+ * Stage 5 (N3): the invoice a step issues by itself (completing the work on an agreed price, the rework decision on
+ * finished work), by the MD's invoice switch (lib/invoice-gate-core selfIssuer). "wait": nothing is issued or emailed;
+ * the job shows "Invoice waiting" and so does the to-do list of the MD and of those who issue invoices.
+ */
+export async function issueAfterStep(jobCardId: string, userId: string, step: AutoIssue): Promise<SelfIssuer> {
+  const [issues, records, closes] = await Promise.all([allows(INVOICE_ISSUE), allows('workshop.payment.record'), allows('workshop.close.approve')]);
+  const who = selfIssuer({ issuesInvoices: issues, handlesMoney: records || closes });
+  if (who === 'wait') {
+    await writeAuditLog({ userId, action: 'invoice.waiting', entityType: 'JobCard', entityId: jobCardId, metadata: { reason: 'Preparing and issuing invoices is switched off for this role' } });
+    return who;
+  }
+  const issued = await ensureInvoice(jobCardId, userId, undefined, who === 'automatic' ? step : undefined);
+  if (issued?.created) await sendInvoiceEmail(issued.invoice.id);
+  return who;
+}
+
 /** INV-2026-000001 */
 async function nextInvoiceNumber(db: Pick<typeof prisma, 'invoice'>): Promise<string> {
   const prefix = `INV-${lagosYear()}-`;
@@ -93,13 +110,16 @@ const net = (rows: { amount: unknown }[]) => rows.reduce((s, r) => s + Number(r.
  */
 export type IssuedInvoice = { invoice: { id: string; invoiceNumber: string }; created: boolean };
 
-export async function ensureInvoice(jobCardId: string, issuedById: string, expect?: { totalKobo: number; changed: string }): Promise<IssuedInvoice | null> {
+export async function ensureInvoice(jobCardId: string, issuedById: string, expect?: { totalKobo: number; changed: string }, automatic?: AutoIssue): Promise<IssuedInvoice | null> {
   const existing = await prisma.invoice.findUnique({ where: { jobCardId }, select: { id: true, invoiceNumber: true } });
   if (existing) return { invoice: existing, created: false };
   try {
-    const made = await retryOnNumberClash('invoiceNumber', () => prisma.$transaction(async (tx) => issueInvoiceIn(tx, jobCardId, issuedById, expect)));
+    const made = await retryOnNumberClash('invoiceNumber', () => prisma.$transaction(async (tx) => issueInvoiceIn(tx, jobCardId, issuedById, expect, automatic)));
     if (made?.created) {
-      await writeAuditLog({ userId: issuedById, action: 'invoice.issued', entityType: 'JobCard', entityId: jobCardId, metadata: { invoiceNumber: made.invoice.invoiceNumber, invoiceId: made.invoice.id } });
+      // Stage 5: issued by the step itself is never recorded as the person's act (they are named as whose step it followed).
+      await writeAuditLog(automatic
+        ? { userId: null, action: 'invoice.issued', entityType: 'JobCard', entityId: jobCardId, metadata: { invoiceNumber: made.invoice.invoiceNumber, invoiceId: made.invoice.id, automatic: AUTO_ISSUE_WORDS[automatic], stepBy: issuedById } }
+        : { userId: issuedById, action: 'invoice.issued', entityType: 'JobCard', entityId: jobCardId, metadata: { invoiceNumber: made.invoice.invoiceNumber, invoiceId: made.invoice.id } });
     }
     return made;
   } catch (err) {
@@ -116,7 +136,7 @@ export async function ensureInvoice(jobCardId: string, issuedById: string, expec
  * The invoice issued inside the caller's transaction (the Job Card locked first). Stage 5: "Prepare the invoice"
  * saves the lines on the screen and issues the invoice in one transaction through this.
  */
-export async function issueInvoiceIn(tx: Prisma.TransactionClient, jobCardId: string, issuedById: string, expect?: { totalKobo: number; changed: string }): Promise<IssuedInvoice | null> {
+export async function issueInvoiceIn(tx: Prisma.TransactionClient, jobCardId: string, issuedById: string, expect?: { totalKobo: number; changed: string }, automatic?: AutoIssue): Promise<IssuedInvoice | null> {
   // Under the Job Card's lock, like a payment: the figures are read and frozen in one step.
   await lockExisting(tx, 'jobCard', [jobCardId], 'This Job Card no longer exists — refresh the page.');
   const already = await tx.invoice.findUnique({ where: { jobCardId }, select: { id: true, invoiceNumber: true } });
@@ -183,6 +203,7 @@ export async function issueInvoiceIn(tx: Prisma.TransactionClient, jobCardId: st
       // Phase 3: the Terms in force now are the invoice's for good (a reprint shows this version).
       termsVersion: await currentTermsVersion(jc.branch.businessUnit.organisationId, tx),
       issuedById,
+      issuedAutomatically: automatic ?? null,
     },
     select: { id: true, invoiceNumber: true },
   });

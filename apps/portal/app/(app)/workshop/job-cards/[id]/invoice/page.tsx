@@ -88,6 +88,8 @@ export default async function PrepareInvoicePage({ params, searchParams }: { par
               version={version}
               notCharged={notCharged}
               issue={{ action: issuePreparedLinesAction, ready: view.mayIssueNow }}
+              // Stage 5: lines from the Store stay as they are here, shown and counted, so Issue issues the total on the screen.
+              fixedLines={lines.filter((li) => !isEntryType(li.type)).map((li) => ({ id: li.id, description: li.description, amount: Number(li.amount ?? 0), charged: !li.billTo || li.billTo === 'CUSTOMER' }))}
             />
           </section>
 

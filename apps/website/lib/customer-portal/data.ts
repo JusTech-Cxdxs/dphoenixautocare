@@ -1,4 +1,5 @@
 import { cache } from 'react';
+import { goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
 import { lineQuantity, shownToCustomer } from '@ejo/utils/billing';
 import { prisma, type Prisma } from '@ejo/database';
 import { serviceCycleFrom } from '@ejo/utils';
@@ -177,12 +178,11 @@ export function jobCardItem(jc: JobCardRow, now = new Date(), sent: SentEstimate
   // Once the work has started the deposit question is over: extra work approved later never asks for a fresh deposit on the new total.
   const money = moneyFor({ notified: Boolean(notifiedAt), lines: shown?.lineItems ?? [], discountAmount: shown?.discountAmount, vat: vatSettingFor(shown, jc.branch?.businessUnit.organisation), depositFraction: jc.workStartedAt ? 0 : depositFractionFor(jc.branch?.businessUnit.organisation, String(jc.customer.customerType)), payments: jc.payments, refunds: jc.refunds, credited: round2((jc.invoice?.creditNotes ?? []).reduce((s, c) => s + num(c.amount), 0)) });
   const cancelledAt = status === 'CANCELLED' ? (jc.cancellationRequests[0]?.decidedAt ?? jc.updatedAt) : null;
-  const approvedAt = jc.estimate?.customerApprovedAt ?? null;
   const awaitingApproval = status === 'AWAITING_CUSTOMER_APPROVAL' && Boolean(notifiedAt);
   const waitingForCollection = (status === 'READY_FOR_COLLECTION' || status === 'CLOSED') && !jc.checkedOutAt;
   const readyAt = jc.readyForCollectionAt;
   return {
-    kind: 'jc', id: jc.id, number: jc.jobNumber, status, info: jobCardStatusFor(status, Boolean(approvedAt), jc.estimate?.customerApprovedVia), phase: jobCardPhase(status),
+    kind: 'jc', id: jc.id, number: jc.jobNumber, status, info: jobCardStatusFor(status, wentAhead(jc.estimate), jc.estimate?.customerApprovedVia), phase: jobCardPhase(status),
     step: jobCardStep(status), steps: JOB_CARD_STEPS,
     vehicle: { id: jc.vehicle.id, label: vehicleLabel(jc.vehicle), plate: jc.vehicle.plateNumber ?? jc.vehicle.workshopNumber },
     branchName: jc.branch?.name ?? null,
@@ -208,7 +208,7 @@ export function jobCardItem(jc: JobCardRow, now = new Date(), sent: SentEstimate
     nextServiceFrom: due?.from ?? null,
     isServiceJobCard: jc.isService,
     // Stage 5: a free rework started without the customer's approval (nothing to approve) is not shown as their answer.
-    answer: jc.estimate && jc.estimate.customerApprovedVia !== 'FREE_REWORK' && (jc.estimate.customerApprovedAt || jc.estimate.customerDeclinedAt) ? { approvedAt: jc.estimate.customerApprovedAt, via: jc.estimate.customerApprovedVia, declinedAt: jc.estimate.customerDeclinedAt, declineNote: jc.estimate.customerDeclineNote } : null,
+    answer: jc.estimate && goAheadHow(jc.estimate) !== 'free' && (wentAhead(jc.estimate) || jc.estimate.customerDeclinedAt) ? { approvedAt: jc.estimate.customerApprovedAt, via: jc.estimate.customerApprovedVia, declinedAt: jc.estimate.customerDeclinedAt, declineNote: jc.estimate.customerDeclineNote } : null,
     invoice: jc.invoice ? { id: jc.invoice.id, number: jc.invoice.invoiceNumber, issuedAt: jc.invoice.issuedAt, total: num(jc.invoice.total), credits: jc.invoice.creditNotes.map((c) => ({ number: c.creditNoteNumber ?? 'Credit note', amount: num(c.amount) })) } : null,
   };
 }
@@ -281,7 +281,8 @@ export function balanceLine(i: ServiceItem): string {
   const deposit = i.money.depositDue ?? 0;
   if (i.awaitingApproval) {
     if (i.answer?.approvedAt) {
-      const said = goAheadOf(i.answer.via) === 'recorded' ? 'You agreed to the estimate (recorded by the workshop).' : 'You approved the estimate.';
+      const g = goAheadOf(i.answer.via);
+      const said = g === 'payment' ? 'The work went ahead on your payment.' : g === 'recorded' ? 'You agreed to the estimate (recorded by the workshop).' : 'You approved the estimate.';
       return deposit > 0 ? `${said} Waiting for your deposit of ${naira(deposit)}` : `${said} Work starts soon`;
     }
     return deposit > 0 ? `Waiting for your approval and the deposit of ${naira(deposit)}` : 'Waiting for your approval';

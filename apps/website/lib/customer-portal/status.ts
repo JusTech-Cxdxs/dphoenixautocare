@@ -3,6 +3,7 @@
  * the customer, in plain, reassuring English. Pure (no database), shared by
  * every customer portal page so a status always reads the same way.
  */
+import { goAheadHow } from '@ejo/utils/go-ahead';
 
 export type Tone = 'info' | 'progress' | 'attention' | 'success' | 'neutral' | 'danger';
 
@@ -47,9 +48,9 @@ export const APPROVED_AWAITING_DEPOSIT: StatusInfo = { label: 'Approved: waiting
  */
 export type GoAhead = 'approved' | 'recorded' | 'payment';
 export function goAheadOf(via: string | null | undefined): GoAhead {
-  if (via === 'DEPOSIT') return 'payment';
-  if (via === 'PHONE' || via === 'WHATSAPP' || via === 'IN_PERSON') return 'recorded';
-  return 'approved';
+  // The one answer, shared with the staff portal (@ejo/utils/go-ahead); a free rework is never shown as an answer.
+  const how = goAheadHow({ customerApprovedAt: new Date(0), customerApprovedVia: via ?? null });
+  return how === 'payment' ? 'payment' : how === 'recorded' ? 'recorded' : 'approved';
 }
 /** "Thank you — you approved the estimate on 28 Dec." in the right words for how the go-ahead was given. */
 export function goAheadSentence(via: string | null | undefined, date: string): string {
@@ -62,7 +63,7 @@ const RECORDED_AWAITING_DEPOSIT: StatusInfo = { ...APPROVED_AWAITING_DEPOSIT, la
 
 /** The job's status for the customer, once they have answered: an approved estimate never reads "Waiting for your approval". */
 export function jobCardStatusFor(s: string, approved: boolean, via?: string | null): StatusInfo {
-  if (s !== 'AWAITING_CUSTOMER_APPROVAL' || !approved) return jobCardStatus(s);
+  if (s !== 'AWAITING_CUSTOMER_APPROVAL' || !approved || goAheadOf(via) === 'payment') return jobCardStatus(s);
   return goAheadOf(via) === 'recorded' ? RECORDED_AWAITING_DEPOSIT : APPROVED_AWAITING_DEPOSIT;
 }
 export function serviceStatus(s: string): StatusInfo {

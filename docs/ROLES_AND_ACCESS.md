@@ -429,8 +429,20 @@ see Prepare the invoice or Issue invoice, and the server refuses them on every
 route that issues one: Issue invoice, Prepare the invoice (save and issue),
 Use the estimate as it is (job and release pages), check-out, a close and its
 decision, and leaving on credit. The MD always may, so a release by the MD
-never waits for anyone else. The invoice issued by itself when the work is
-completed (the price agreed) is the system's step and is unchanged.
+never waits for anyone else.
+
+The invoice a step issues by itself (completing the work on an agreed price, or
+the MD's rework decision on finished work) follows the same switch:
+
+- switched on (the MD always): issued in that person's name, and emailed;
+- a role the switch is not for (it does not handle the job's money, such as a
+  supervisor completing the work): issued and emailed, and every copy says
+  "Issued automatically when the job was completed" (or "when the rework was
+  decided"), never as that person's act;
+- a money role the MD switched off: the step is saved, nothing is issued or
+  emailed, and the job shows **Invoice waiting**, on the job and on the
+  to-do list of the MD and of everyone switched on, until one of them issues
+  it. The vehicle still never leaves without its invoice.
 
 ### Bringing records in and taking them out
 
