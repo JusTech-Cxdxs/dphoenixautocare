@@ -138,6 +138,10 @@ export const mailTools: StaffTool[] = [
         // Only one of the person's own messages (the reader refuses any other).
         const original = await getMessageForCompose(id).catch(() => null);
         if (!original) return { ok: false, message: 'That message was not found in this person\'s mailbox. Search for it again with mail_search.' };
+        // The reply goes to a private client: refused up front, with the same words as a new email to them.
+        const own = original.ownAddress.trim().toLowerCase();
+        const replyTo = [original.fromAddress, ...(args.reply_all === true ? [...original.to, ...original.cc].map((a) => a.address) : [])].filter((a) => a && a.trim().toLowerCase() !== own);
+        try { await assertMayEmailAddresses(replyTo); } catch (err) { return { ok: false, message: err instanceof Error ? err.message : 'That address cannot be written to from here.' }; }
         const href = `${composeHref({ inReplyTo: original.id, replyAll: args.reply_all === true, body })}&source=enyo`;
         return draftResult({
           kind: 'mail', title: args.reply_all === true ? 'Reply all ready to check' : 'Reply ready to check',

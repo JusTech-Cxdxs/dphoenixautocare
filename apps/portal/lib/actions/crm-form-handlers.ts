@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { throwIfRefused } from '@/lib/private-customers';
 import { redirect } from 'next/navigation';
 import { friendlyError } from '@/lib/errors';
 import { findOrCreateCustomer } from './workshop';
@@ -74,7 +75,7 @@ export async function sendCustomerSetPasswordLinkFormAction(f: FormData) {
   const id = str(f, 'customerId');
   let status = 'link_sent';
   try {
-    const r = await sendCustomerSetPasswordLink(id);
+    const r = throwIfRefused(await sendCustomerSetPasswordLink(id));
     if (!r.sent) status = 'link_failed';
   } catch (err) {
     back(page(id), err, 'Could not send the link.');

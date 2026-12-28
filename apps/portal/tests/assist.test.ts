@@ -116,8 +116,8 @@ test('the wiring: business rules run as the colleague, every audit row names the
   const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
   const ws = read('lib/actions/workshop.ts');
   assert.match(ws, /export async function requireUser\(\)[\s\S]{0,400}setAuditActor\(acting\.id, 'portal', acting\.organisationId, acting\.assist \?/);
-  assert.match(ws, /const actingForRequest = cache\([\s\S]{0,600}activeAssistFor\(session\.user\.id, session\.session\.id\)/);
-  assert.match(read('lib/authz/server.ts'), /export const getPrincipal = cache\(async \(\): Promise<Principal> => \{\s*const user = await requireUser\(\);/);
+  assert.match(ws, /const actingForRequest = perRequest\('actingForRequest', [\s\S]{0,600}activeAssistFor\(session\.user\.id, session\.session\.id\)/);
+  assert.match(read('lib/authz/server.ts'), /export const getPrincipal = perRequest\('getPrincipal', async \(\): Promise<Principal> => \{\s*const user = await requireUser\(\);/);
   assert.match(read('lib/workshop-core.ts'), /actor\?\.assistedBy && actor\.userId === params\.userId/);
   assert.match(read('app/(app)/profile/page.tsx'), /Not available during an assisted session/);
   assert.match(read('lib/actions/notifications.ts'), /export async function setNotificationsMuted[\s\S]{0,120}refuseDuringAssist/);

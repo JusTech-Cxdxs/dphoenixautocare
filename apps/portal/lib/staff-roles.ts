@@ -48,6 +48,31 @@ export function frontDeskMayGiveRole(slug: string, grantedKeys: readonly string[
   return !PEOPLE_KEYS.some((k) => k in defaults || grantedKeys.includes(k));
 }
 
+/**
+ * Phase 4, round 2: the Front Desk (anyone who does not manage people) gives no role wider than
+ * Technician, as a person's main role or under "Also does", with or without a login. A role is no
+ * wider than Technician when everything it allows, Technician allows too, as widely: its own defaults
+ * (ROLE_GRANTS) and anything added on the Roles page (`grantedKeys`, counted as organisation-wide).
+ * Technician's own additions on the Roles page count for Technician the same way.
+ */
+const SCOPE_RANK: Record<string, number> = { OWN: 1, ASSIGNED: 1, DEPARTMENT: 2, BRANCH: 3, ALL: 4 };
+function effectiveGrants(slug: string, grantedKeys: readonly string[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const [k, scope] of Object.entries(ROLE_GRANTS[slug] ?? {})) out.set(k, SCOPE_RANK[String(scope)] ?? 4);
+  for (const k of grantedKeys) out.set(k, 4);
+  return out;
+}
+export function noWiderThanTechnician(slug: string, grantedKeys: readonly string[] = [], technicianGrantedKeys: readonly string[] = []): boolean {
+  if (slug === 'technician') return true;
+  if (!frontDeskMayGiveRole(slug, grantedKeys)) return false;
+  const tech = effectiveGrants('technician', technicianGrantedKeys);
+  for (const [k, rank] of effectiveGrants(slug, grantedKeys)) {
+    const t = tech.get(k);
+    if (t === undefined || rank > t) return false;
+  }
+  return true;
+}
+
 export type CandidateRole = { slug: string; name: string; isSuperAdmin: boolean; organisationId: string | null; grantedKeys?: readonly string[] };
 
 /**

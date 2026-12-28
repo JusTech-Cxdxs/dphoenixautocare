@@ -1,4 +1,6 @@
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { ListPager } from '@/components/ListPager';
+import { readPaging } from '@/lib/list-paging';
 import { PageRedirect } from '@/components/PageRedirect';
 import { FormJumpLink } from '@/components/ui/FormJumpLink';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
@@ -29,11 +31,12 @@ const STATUS_MESSAGES: Record<string, { kind: 'success' | 'warning'; message: st
 export default async function WorkshopCustomersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string; error?: string; customer?: string }>;
+  searchParams: Promise<{ q?: string; status?: string; error?: string; customer?: string; page?: string; size?: string }>;
 }) {
   const refused = await layoutGuardRoute('/workshop/customers');
   if (refused) return refused;
-  const { q, status, error, customer: createdId } = await searchParams;
+  const sp = await searchParams;
+  const { q, status, error, customer: createdId } = sp;
   const justCreated = Boolean(createdId) && (status === 'customer_created_emailed' || status === 'customer_created_no_email' || status === 'customer_created_no_portal' || status === 'customer_created_private');
   const canManageCustomers = (await allows('workshop.customer.manage')) || (await allows('crm.manage'));
   // The Customers (CRM) hub is the home of customers now — this address leads there.
@@ -42,11 +45,15 @@ export default async function WorkshopCustomersPage({
     if (justCreated) return <PageRedirect to={`/crm/customers/${encodeURIComponent(createdId!)}?status=${status === 'customer_created_emailed' ? 'registered' : status === 'customer_created_no_portal' ? 'registered_no_portal' : status === 'customer_created_private' ? 'registered_private' : 'registered_no_email'}`} />;
     const qs = new URLSearchParams();
     if (q) qs.set('q', q);
+    // The page and the page size go along too (/workshop/customers?page=2 opens page 2 of the hub).
+    if (sp.page) qs.set('page', String(sp.page).slice(0, 6));
+    if (sp.size) qs.set('size', String(sp.size).slice(0, 3));
     if (status) qs.set('status', status);
     if (error) qs.set('error', error);
     return <PageRedirect to={`/crm${qs.size ? `?${qs.toString()}` : ''}`} />;
   }
-  const customers = await listCustomers(q);
+  // One page at a time (25 or 50), read from the database with the real total; the page and the search in the address.
+  const { rows: customers, paging, total } = await listCustomers(q, readPaging(sp));
   const canPrivate = await canRevealPrivate();
   const statusInfo = status ? STATUS_MESSAGES[status] : undefined;
   // "Send the welcome on WhatsApp" beside the welcome email, when their phone can take it.
@@ -88,6 +95,7 @@ export default async function WorkshopCustomersPage({
 
       {canManageCustomers ? <FormJumpLink target="add-customer" startOpen={Boolean(error)}>Add a new customer</FormJumpLink> : null}
       <div className={canManageCustomers ? 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]' : 'grid gap-6'}>
+        <div className="min-w-0">
         <ResponsiveTable className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]">
           {customers.length === 0 ? (
             <div className="p-8 text-center text-sm text-[var(--ejo-text-muted)]">
@@ -124,6 +132,8 @@ export default async function WorkshopCustomersPage({
             </table>
           )}
         </ResponsiveTable>
+        <ListPager basePath="/workshop/customers" params={{ q }} paging={paging} total={total} noun="customers" testId="customers-pager" />
+        </div>
 
         {canManageCustomers ? (
         <div id="add-customer" data-panel=""{...(error ? { "data-open": "" } : {})} className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">

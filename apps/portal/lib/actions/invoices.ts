@@ -1,6 +1,6 @@
 'use server';
 
-import { assertMayContactJobCard, presentPrivate } from '@/lib/private-customers';
+import { presentPrivate, privateContactRefusalJobCard, type ContactRefused } from '@/lib/private-customers';
 import { prisma } from '@ejo/database';
 import { allows, authorize, seeJobCard } from '@/lib/authz/server';
 import { ensureInvoice, sendInvoiceEmail, INVOICEABLE_STATUSES, INVOICE_DOCUMENT_SELECT } from '@/lib/invoices';
@@ -48,12 +48,13 @@ export async function issueInvoice(jobCardId: string): Promise<{ id: string; inv
 }
 
 /** Sends the invoice (with its PDF) to the customer again. */
-export async function emailInvoice(invoiceId: string): Promise<void> {
+export async function emailInvoice(invoiceId: string): Promise<void | ContactRefused> {
   const inv = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { id: true, invoiceNumber: true, branchId: true, jobCardId: true, customer: { select: { email: true } } } });
   if (!inv) throw new InvoiceActionError('Invoice not found.');
   await seeJobCard(inv.jobCardId, 'emailInvoice');
   const user = await requireBiller(inv.branchId, 'emailInvoice');
-  await assertMayContactJobCard(inv.jobCardId);
+  const refused = await privateContactRefusalJobCard(inv.jobCardId);
+  if (refused) return refused;
   if (!inv.customer.email) throw new InvoiceActionError('This customer has no email address on file — print the invoice instead.');
   if (!(await sendInvoiceEmail(inv.id))) throw new InvoiceActionError('The invoice email could not be sent just now — try again in a moment.');
   await writeAuditLog({ userId: user.id, action: 'invoice.emailed', entityType: 'JobCard', entityId: inv.jobCardId, metadata: { invoiceNumber: inv.invoiceNumber } });

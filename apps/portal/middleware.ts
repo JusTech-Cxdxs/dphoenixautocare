@@ -111,8 +111,12 @@ export async function middleware(request: NextRequest) {
 
   if (isAuthPage) {
     // Already signed in and revisiting /login etc. — send straight to the
-    // dashboard instead of showing the form again.
-    if (sessionCookie) {
+    // dashboard instead of showing the form again. Not a password link
+    // (/reset-password): it always shows its own page, so a person who opens a
+    // used or expired link learns that it can't be used, even with an old
+    // session cookie still in the browser (round 8; before, they went to the
+    // dashboard and then to sign-in, and never learned it).
+    if (sessionCookie && !pathname.startsWith('/reset-password')) {
       return tagged(NextResponse.redirect(new URL('/dashboard', request.url)), requestId);
     }
     return pass(request, requestId);

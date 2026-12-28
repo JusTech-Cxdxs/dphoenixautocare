@@ -27,7 +27,7 @@ const SENDS = new RegExp(
     String.raw`\b(sendInvoiceEmail|sendCreditNoteEmail|sendCustomerAccessEmail|prepareCustomerAccessWhatsApp|sendServiceReminder|sendCheckInSummary|issueCustomerSetPasswordLink)\(`,
   ].join('|'),
 );
-const GUARD = /\bassertMayContact(Customer|JobCard|VehicleService|VehicleOwner)\(/;
+const GUARD = /\b(assertMayContact(Customer|JobCard|VehicleService|VehicleOwner)|privateContactRefusal(JobCard|VehicleService|VehicleOwner)?)\(/;
 
 /**
  * Actions that send to a customer as a step of the workflow itself, or on a schedule the owner set, and are not

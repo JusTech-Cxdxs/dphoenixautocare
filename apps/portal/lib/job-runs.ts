@@ -41,15 +41,21 @@ export type JobStatus = { key: string; name: string; when: string; does: string;
 /** Last run and 7-day count per job, plus email delivery health. */
 export async function jobStatuses(): Promise<{ jobs: JobStatus[]; emails7d: { sent: number; failed: number; lastError: string | null } }> {
   const since = new Date(Date.now() - 7 * 86400000);
-  const jobs = await Promise.all(
-    JOBS.map(async (j) => {
-      const [last, runs7d] = await Promise.all([
-        prisma.auditLog.findFirst({ where: { action: 'system.job_run', entityType: 'ScheduledJob', entityId: j.key }, orderBy: { createdAt: 'desc' }, select: { createdAt: true, metadata: true } }),
-        prisma.auditLog.count({ where: { action: 'system.job_run', entityType: 'ScheduledJob', entityId: j.key, createdAt: { gte: since } } }),
-      ]);
-      return { ...j, lastRun: last?.createdAt ?? null, lastResult: (last?.metadata as Record<string, unknown> | null) ?? null, runs7d };
-    }),
-  );
+  // Two queries for every job at once (not two per job): the last run of each, and the runs of the last 7 days.
+  const keys = JOBS.map((j) => j.key);
+  const [lastRuns, counts] = await Promise.all([
+    prisma.$queryRaw<{ entityId: string; createdAt: Date; metadata: unknown }[]>`
+      SELECT DISTINCT ON ("entityId") "entityId", "createdAt", "metadata" FROM "audit_logs"
+      WHERE "action" = 'system.job_run' AND "entityType" = 'ScheduledJob' AND "entityId" = ANY(${keys})
+      ORDER BY "entityId", "createdAt" DESC`,
+    prisma.auditLog.groupBy({ by: ['entityId'], where: { action: 'system.job_run', entityType: 'ScheduledJob', entityId: { in: keys }, createdAt: { gte: since } }, _count: { _all: true } }),
+  ]);
+  const lastOf = new Map(lastRuns.map((r) => [r.entityId, r]));
+  const countOf = new Map(counts.map((c: { entityId: string | null; _count: { _all: number } }) => [c.entityId, c._count._all]));
+  const jobs = JOBS.map((j) => {
+    const last = lastOf.get(j.key);
+    return { ...j, lastRun: last?.createdAt ?? null, lastResult: (last?.metadata as Record<string, unknown> | null) ?? null, runs7d: countOf.get(j.key) ?? 0 };
+  });
   const [sent, failed, lastFail] = await Promise.all([
     prisma.securityEmailLog.count({ where: { sent: true, createdAt: { gte: since } } }),
     prisma.securityEmailLog.count({ where: { sent: false, createdAt: { gte: since } } }),

@@ -20,7 +20,8 @@ import { authorize, authorizeOnJobCard, authorizeOnService, branchWithinReach, s
  * Both start only once the deposit has moved the job to IN_PROGRESS.
  */
 
-import { prisma, getAuditActor } from '@ejo/database';
+import { prisma, getAuditActor, type Prisma } from '@ejo/database';
+import { clampPaging, type Paging } from '@/lib/list-paging';
 import { assertJobStillOpen } from '@/lib/sourcing-lifecycle';
 import { claimed as claimedOrStale, lockExisting, lockRows, StaleStateError } from '@/lib/integrity';
 import { retryOnNumberClash } from '@/lib/integrity-core';
@@ -515,25 +516,35 @@ async function getPartRequestSlipRaw(id: string) {
   };
 }
 
-export async function listPartRequestSlips(branchId: string, search?: string) {
+export async function listPartRequestSlips(branchId: string, search?: string, o: { type?: 'JOB_CARD' | 'VEHICLE_SERVICE'; paging?: Paging } = {}) {
   await requireUser();
   branchId = await branchWithinReach('store.view', branchId);
   const q = search?.trim();
-  return prisma.partRequestSlip.findMany({
-    take: 500, // newest 500; search reaches older records
-    where: {
-      branchId,
-      ...(q
-        ? {
-            OR: [
-              { referenceNumber: { contains: q, mode: 'insensitive' } },
-              { jobCard: { jobNumber: { contains: q, mode: 'insensitive' } } },
-              { vehicleService: { serviceNumber: { contains: q, mode: 'insensitive' } } },
-            ],
-          }
-        : {}),
-    },
-    orderBy: { createdAt: 'desc' },
+  const where: Prisma.PartRequestSlipWhereInput = {
+    branchId,
+    ...(q
+      ? {
+          OR: [
+            { referenceNumber: { contains: q, mode: 'insensitive' } },
+            { jobCard: { jobNumber: { contains: q, mode: 'insensitive' } } },
+            { vehicleService: { serviceNumber: { contains: q, mode: 'insensitive' } } },
+          ],
+        }
+      : {}),
+  };
+  const typed: Prisma.PartRequestSlipWhereInput = o.type === 'JOB_CARD' ? { AND: [where, { jobCardId: { not: null } }] } : o.type === 'VEHICLE_SERVICE' ? { AND: [where, { vehicleServiceId: { not: null } }] } : where;
+  // One page from the database (round 2), with the real counts behind both tabs.
+  const [total, jobCards, services] = await Promise.all([
+    prisma.partRequestSlip.count({ where: typed }),
+    prisma.partRequestSlip.count({ where: { AND: [where, { jobCardId: { not: null } }] } }),
+    prisma.partRequestSlip.count({ where: { AND: [where, { vehicleServiceId: { not: null } }] } }),
+  ]);
+  const paging = clampPaging(o.paging ?? { page: 1, size: 500, skip: 0, take: 500 }, total);
+  const rows = await prisma.partRequestSlip.findMany({
+    where: typed,
+    skip: paging.skip,
+    take: paging.take,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     include: {
       jobCard: { select: { id: true, jobNumber: true } },
       vehicleService: { select: { id: true, serviceNumber: true } },
@@ -541,6 +552,7 @@ export async function listPartRequestSlips(branchId: string, search?: string) {
       lines: { select: { id: true } },
     },
   });
+  return { rows, total, paging, jobCards, services };
 }
 
 /** getExternalProcurementRequest: a private customer's contact details and a private vehicle's plate and VIN are blank for a person who may not see them. */
@@ -583,26 +595,32 @@ async function getExternalProcurementRequestRaw(id: string) {
   });
 }
 
-export async function listExternalProcurementRequests(branchId: string, search?: string) {
+export async function listExternalProcurementRequests(branchId: string, search?: string, pageAsked?: Paging) {
   await requireUser();
   branchId = await branchWithinReach('store.view', branchId);
   const q = search?.trim();
-  return prisma.externalProcurementRequest.findMany({
-    take: 500, // newest 500; search reaches older records
-    where: {
-      branchId,
-      ...(q
-        ? {
-            OR: [
-              { referenceNumber: { contains: q, mode: 'insensitive' } },
-              { jobCard: { jobNumber: { contains: q, mode: 'insensitive' } } },
-            ],
-          }
-        : {}),
-    },
-    orderBy: { createdAt: 'desc' },
+  const where: Prisma.ExternalProcurementRequestWhereInput = {
+    branchId,
+    ...(q
+      ? {
+          OR: [
+            { referenceNumber: { contains: q, mode: 'insensitive' } },
+            { jobCard: { jobNumber: { contains: q, mode: 'insensitive' } } },
+          ],
+        }
+      : {}),
+  };
+  // One page from the database, with the real total (round 2).
+  const total = await prisma.externalProcurementRequest.count({ where });
+  const paging = clampPaging(pageAsked ?? { page: 1, size: 500, skip: 0, take: 500 }, total);
+  const rows = await prisma.externalProcurementRequest.findMany({
+    where,
+    skip: paging.skip,
+    take: paging.take,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     include: { jobCard: { select: { id: true, jobNumber: true } }, requestedBy: { select: { fullName: true } } },
   });
+  return { rows, total, paging };
 }
 
 /** Store Part lines on this Job Card that are matched to a catalogue part

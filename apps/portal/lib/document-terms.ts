@@ -1,4 +1,5 @@
 import { prisma, type Prisma } from '@ejo/database';
+import { organisationOfBranchId } from '@/lib/branch-org';
 import { checklistOf, documentTermsOf, type ChecklistItem, type DocumentTerms } from '@ejo/utils/document-terms';
 
 /**
@@ -24,8 +25,8 @@ export async function currentTermsVersion(organisationId: string | null | undefi
 
 /** The organisation a Job Card belongs to (through its branch). */
 export async function organisationOfJobCard(jobCardId: string, db: Db = prisma): Promise<string | null> {
-  const j = await db.jobCard.findUnique({ where: { id: jobCardId }, select: { branch: { select: { businessUnit: { select: { organisationId: true } } } } } });
-  return j?.branch.businessUnit.organisationId ?? null;
+  const j = await db.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true } });
+  return organisationOfBranchId(j?.branchId);
 }
 
 /** One saved version, for printing; null for no version (nothing prints). */

@@ -295,9 +295,9 @@ export async function listJobStaffFor(jobCardId: string, step: 'examine' | 'qc' 
     },
     orderBy: { fullName: 'asc' },
     take: 300,
-    select: { id: true, fullName: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
+    select: { id: true, fullName: true, employeeId: true, department: { select: { name: true } }, employeeProfile: { select: { jobTitle: true } } },
   });
-  return rows.map((r) => ({ id: r.id, fullName: r.fullName, department: r.department?.name ?? null, jobTitle: r.employeeProfile?.jobTitle ?? null }));
+  return rows.map((r) => ({ id: r.id, fullName: r.fullName, employeeId: r.employeeId, department: r.department?.name ?? null, jobTitle: r.employeeProfile?.jobTitle ?? null }));
 }
 
 /** The roles of the catalogue that hold any of these permissions. */

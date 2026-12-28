@@ -76,3 +76,56 @@ export function leaksPrivate(value: unknown, needles: string[]): boolean {
   const text = JSON.stringify(value) ?? '';
   return needles.some((n) => n && text.includes(n));
 }
+
+/**
+ * Search and filters (Phase 4, round 2): what a search may match for someone who may (find = true) or may
+ * not find private customers. See privateSearchFence in lib/private-customers.ts.
+ */
+export type PrivateSearchFence = {
+  customer: { isPrivate?: false };
+  vehicle: { isPrivate?: false; NOT?: { customer: { isPrivate: true } } };
+};
+export function searchFenceFor(find: boolean): PrivateSearchFence {
+  return find ? { customer: {}, vehicle: {} } : { customer: { isPrivate: false }, vehicle: { isPrivate: false, NOT: { customer: { isPrivate: true } } } };
+}
+
+/** The private-client number typed into a search ("P-0001", "p12", "P 7"), or null. */
+export function typedPrivateNumber(q: string | null | undefined): number | null {
+  const m = /^p[-\s]?0*(\d{1,6})$/i.exec(String(q ?? '').trim());
+  return m && Number(m[1]) > 0 ? Number(m[1]) : null;
+}
+
+/** A customer condition for the P-number typed into a search: none when nothing like one was typed. */
+export function privateNumberMatch(q: string | null | undefined): { isPrivate: true; privateNumber: number }[] {
+  const n = typedPrivateNumber(q);
+  return n ? [{ isPrivate: true, privateNumber: n }] : [];
+}
+
+/**
+ * The same rule for a search done in code, over rows already loaded (round 3): the Service Tracker, Fleet, the
+ * gate lists. `open` holds what anyone may search by (name, phone, email, plate, VIN, fleet name); `own` holds the
+ * record's own numbers (Job Card or service number, workshop number). For someone who may not find private
+ * customers, a private row matches by its own numbers or its P-number only, never by `open`, whatever the page
+ * shows them. Every in-memory search over customer or vehicle fields goes through this (tests/private-search.test.ts).
+ */
+export type SearchRow = {
+  isPrivate: boolean;
+  privateNumber?: number | null;
+  open: readonly (string | null | undefined)[];
+  own?: readonly (string | null | undefined)[];
+};
+export function searchRowMatches(query: string | null | undefined, row: SearchRow, find: boolean): boolean {
+  const q = String(query ?? '').trim().toLowerCase();
+  if (!q) return true;
+  const has = (xs: readonly (string | null | undefined)[] | undefined) => (xs ?? []).some((x) => (x ?? '').toLowerCase().includes(q));
+  if (has(row.own)) return true;
+  if (row.isPrivate && !find) {
+    const n = typedPrivateNumber(q);
+    return n !== null && row.privateNumber === n;
+  }
+  if (row.isPrivate) {
+    const n = typedPrivateNumber(q);
+    if (n !== null && row.privateNumber === n) return true;
+  }
+  return has(row.open);
+}

@@ -336,7 +336,7 @@ export function sortCrmRows<T extends CrmRow>(rows: T[], sort: string | undefine
   return copy;
 }
 
-export const CRM_PAGE_SIZE = 24;
+export const CRM_PAGE_SIZE = 25;
 
 export function paginate<T>(rows: T[], page: number | string | undefined, size = CRM_PAGE_SIZE): { items: T[]; page: number; pages: number; total: number } {
   const pages = Math.max(1, Math.ceil(rows.length / size));

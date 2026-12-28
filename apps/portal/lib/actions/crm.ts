@@ -3,21 +3,21 @@
 import { looksLikePhone, plateKey } from '@ejo/utils/match-keys';
 import { customerIdsByPhone, vehicleIdsByPlate } from '@/lib/match-keys-server';
 import { prisma, Prisma } from '@ejo/database';
-import { isFiltered, matchesSource, parseSourceFilter, type SOURCE_PARAMS } from '@/lib/source-filter';
+import { isFiltered, parseSourceFilter, type SOURCE_PARAMS } from '@/lib/source-filter';
 import { importIdsFor } from '@/lib/source-filter-server';
 import { requireUser } from './workshop';
 import { allows, authorize, getPrincipal, orgWhere, reachWhere, myOrganisationId, NOT_AVAILABLE, refuse, refuseDuringAssist } from '@/lib/authz/server';
 import { owedOnInvoices } from '@/lib/credit';
 import { creditLimitOf, isOnCredit } from '@/lib/credit-core';
 import { writeAuditLog } from '@/lib/workshop-core';
-import { assertMayContactCustomer, canFindPrivate, canRevealPrivate, nextPrivateNumber, withoutPrivateCustomers } from '@/lib/private-customers';
+import { canFindPrivate, canRevealPrivate, nextPrivateNumber, withoutPrivateCustomers, privateNumberMatch, privateContactRefusal, type ContactRefused } from '@/lib/private-customers';
 import { cleanTitle } from '@ejo/utils/customer-name';
 import { vehicleRef } from '@ejo/utils/vehicle-ref';
 import { billingOf, jobCardTotals, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT } from '@/lib/estimate-billing';
 import { prepareCustomerAccessWhatsApp, sendCustomerAccessEmail, withdrawCustomerSetPasswordLinks, type CustomerWhatsAppResult } from '@/lib/customer-access';
 import {
-  applyCrmFilters, cleanEmail, cleanName, cleanOptional, cleanOptionalEmail, cleanPhone, cleanPrimaryAddress, customerMoney, diffChanges, isOpenJob, lagosMonthStart,
-  lagosYearStart, monthlySpend, normaliseTags, paginate, profileGaps, sortCrmRows, type CrmJob, type CrmRow,
+  cleanEmail, cleanName, cleanOptional, cleanOptionalEmail, cleanPhone, cleanPrimaryAddress, customerMoney, diffChanges, isOpenJob, lagosMonthStart,
+  lagosYearStart, monthlySpend, normaliseTags, profileGaps, CRM_PAGE_SIZE, CRM_SORTS, type CrmJob, type CrmRow,
 } from '@/lib/crm';
 
 /**
@@ -58,8 +58,6 @@ async function singleBranch(): Promise<string | null> {
 }
 
 // ── The hub ────────────────────────────────────────────────────────────
-
-type StatRow = { id: string; openJobs: number; lastVisit: Date | null; netPaid: number; netYear: number; vehicles: number; lastSession: Date | null; hasAccount: boolean };
 
 /** Per-customer figures for one organisation in one statement (the list,
  * the filters and the KPIs). Jobs and money limited to `branchId` if given. */
@@ -147,29 +145,25 @@ export async function getCrmHub(params: CrmHubParams = {}, opts: { all?: boolean
     looksLikePhone(q) ? customerIdsByPhone(q, keyOrg, allowPrivate, 200) : [],
     /^[A-Za-z0-9 -]+$/.test(q) && plateKey(q).length >= 3 ? vehicleIdsByPlate(q, keyOrg, allowPrivate, 200) : [],
   ]) : [[], []];
-  const [customers, stats, matches, branch] = await Promise.all([
-    prisma.customer.findMany({
-      // Private customers are left out of the Customers list unless the person may find them (the MD).
-      where: { ...fence, ...(await withoutPrivateCustomers()) },
-      select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, phone: true, altPhone: true, address: true, customerType: true, tags: true, isActive: true, createdAt: true, customerSince: true, lastLoginAt: true, importJobId: true, externalId: true },
-    }),
-    prisma.$queryRaw<StatRow[]>(hubStatsSql(fence.organisationId ?? null, branchId, lagosYearStart(now), params.history !== 'exclude')),
+  const [matches, branch] = await Promise.all([
     // Search runs in the database: name, email, either phone, or a vehicle's plate / chassis.
     q
       ? prisma.customer.findMany({
           where: {
             ...fence,
-            ...(await withoutPrivateCustomers()),
             OR: [
-              { fullName: { contains: q, mode: 'insensitive' } },
-              { email: { contains: q, mode: 'insensitive' } },
-              { phone: { contains: q, mode: 'insensitive' } },
-              { altPhone: { contains: q, mode: 'insensitive' } },
-              { vehicles: { some: { OR: [{ plateNumber: { contains: q, mode: 'insensitive' } }, { chassisNumber: { contains: q, mode: 'insensitive' } }] } } },
-              ...(phoneIds.length ? [{ id: { in: phoneIds } }] : []),
-              // The MD finds a private customer by their number: "P-0001".
-              ...(allowPrivate && /^p-?\d{1,6}$/i.test(q) ? [{ isPrivate: true, privateNumber: Number(q.replace(/\D/g, '')) }] : []),
-              ...(plateIds.length ? [{ vehicles: { some: { id: { in: plateIds } } } }] : []),
+              // A private customer's name, phone, email or plate never matches for anyone who may not find them (round 2).
+              { AND: [await withoutPrivateCustomers(), { OR: [
+                { fullName: { contains: q, mode: 'insensitive' } },
+                { email: { contains: q, mode: 'insensitive' } },
+                { phone: { contains: q, mode: 'insensitive' } },
+                { altPhone: { contains: q, mode: 'insensitive' } },
+                { vehicles: { some: { OR: [{ plateNumber: { contains: q, mode: 'insensitive' } }, { chassisNumber: { contains: q, mode: 'insensitive' } }] } } },
+                ...(phoneIds.length ? [{ id: { in: phoneIds } }] : []),
+                ...(plateIds.length ? [{ vehicles: { some: { id: { in: plateIds } } } }] : []),
+              ] }] },
+              // The MD finds a private customer by their number: "P-0001" (anyone else sees no private customer here).
+              ...(allowPrivate ? privateNumberMatch(q) : []),
             ],
           },
           select: { id: true },
@@ -179,51 +173,95 @@ export async function getCrmHub(params: CrmHubParams = {}, opts: { all?: boolean
     branchId ? prisma.branch.findUnique({ where: { id: branchId }, select: { name: true } }) : Promise.resolve(null),
   ]);
 
-  const byId = new Map(stats.map((s) => [s.id, s]));
+  // Phase 4, round 2: the list is filtered, sorted and paged by the database (one page of rows, never every
+  // customer), with the real total; the KPIs are worked out there too, over every customer (filters never change them).
   type Row = CrmRow & { title: string | null; isPrivate: boolean; privateNumber: number | null; email: string | null; altPhone: string | null; lastSignIn: Date | null; netYear: number; importJobId: string | null; externalId: string | null };
-  const all: Row[] = customers.map((c: (typeof customers)[number]) => {
-    const s = byId.get(c.id);
-    const lastSession = s?.lastSession ? new Date(s.lastSession) : null;
-    const lastSignIn = [c.lastLoginAt, lastSession].filter((d): d is Date => Boolean(d)).sort((a, b) => +b - +a)[0] ?? null;
-    return {
-      id: c.id, title: c.title, isPrivate: c.isPrivate, privateNumber: c.privateNumber, fullName: c.fullName, email: c.email, customerType: c.customerType, tags: c.tags ?? [], isActive: c.isActive, createdAt: c.createdAt, customerSince: c.customerSince, importJobId: c.importJobId, externalId: c.externalId,
-      address: c.address, phone: c.phone, altPhone: c.altPhone, hasPortalAccount: Boolean(s?.hasAccount), lastLoginAt: lastSignIn, lastSignIn,
-      vehicles: num(s?.vehicles), openJobs: num(s?.openJobs), netPaid: num(s?.netPaid), netYear: num(s?.netYear), lastVisit: s?.lastVisit ? new Date(s.lastVisit) : null,
-    };
-  });
-
-  // KPIs — always over every customer (filters never change them).
-  const d90 = +now - 90 * 86400000;
-  const monthStart = lagosMonthStart(now);
-  const kpis = {
-    total: all.length,
-    active90: all.filter((r) => r.lastVisit && +r.lastVisit >= d90).length,
-    // New to the business, not new to the system: a customer imported from SAP counts from their SAP creation date.
-    newThisMonth: all.filter((r) => +(r.customerSince ?? r.createdAt) >= +monthStart).length,
-    withPortal: all.filter((r) => r.isActive && r.hasPortalAccount).length,
-    signedIn: all.filter((r) => r.lastSignIn).length,
-    neverSignedIn: all.filter((r) => r.isActive && !r.lastSignIn).length,
-    portalOff: all.filter((r) => !r.isActive).length,
-    profileGaps: all.filter((r) => profileGaps(r).length > 0).length,
-    spendThisYear: Math.round(all.reduce((s, r) => s + r.netYear, 0) * 100) / 100,
-    withOpenJobs: all.filter((r) => r.openJobs > 0).length,
-  };
-  const topSpenders = [...all].filter((r) => r.netYear > 0).sort((a, b) => b.netYear - a.netYear).slice(0, 5).map((r) => ({ id: r.id, title: r.title, fullName: r.fullName, isPrivate: r.isPrivate, privateNumber: r.privateNumber, netYear: r.netYear }));
-  const tags = [...new Set(all.flatMap((r) => r.tags))].sort((a, b) => a.localeCompare(b));
-
-  const matched = matches ? new Set(matches.map((m: { id: string }) => m.id)) : null;
+  const stats = hubStatsSql(fence.organisationId ?? null, branchId, lagosYearStart(now), params.history !== 'exclude');
+  const base = Prisma.sql`FROM (${stats}) s JOIN customers c ON c.id = s.id`;
+  const lastSignIn = Prisma.sql`GREATEST(c."lastLoginAt", s."lastSession")`;
+  const conds: Prisma.Sql[] = [];
+  // Private customers are left out of the Customers list unless the person may find them (the MD).
+  if (!allowPrivate) conds.push(Prisma.sql`c."isPrivate" = false`);
+  const kpiWhere = conds.length ? Prisma.sql`WHERE ${Prisma.join(conds, ' AND ')}` : Prisma.empty;
+  if (matches) conds.push(matches.length ? Prisma.sql`c.id IN (${Prisma.join(matches.map((m: { id: string }) => m.id))})` : Prisma.sql`FALSE`);
+  if (params.type === 'INDIVIDUAL' || params.type === 'ORGANIZATION') conds.push(Prisma.sql`c."customerType"::text = ${params.type}`);
+  if (params.tag) conds.push(Prisma.sql`EXISTS (SELECT 1 FROM unnest(c.tags) t WHERE lower(t) = lower(${params.tag.slice(0, 60)}))`);
+  if (params.status === 'active') conds.push(Prisma.sql`c."isActive"`);
+  if (params.status === 'off') conds.push(Prisma.sql`NOT c."isActive"`);
+  if (params.open === 'yes') conds.push(Prisma.sql`s."openJobs" > 0`);
+  if (params.open === 'no') conds.push(Prisma.sql`s."openJobs" = 0`);
+  if (params.portal === 'signed_in') conds.push(Prisma.sql`${lastSignIn} IS NOT NULL`);
+  if (params.portal === 'never') conds.push(Prisma.sql`${lastSignIn} IS NULL AND c."isActive"`);
+  if (params.portal === 'off') conds.push(Prisma.sql`NOT c."isActive"`);
+  if (params.gaps === 'yes') conds.push(Prisma.sql`COALESCE(btrim(c.phone), '') = ''`);
   // Where each customer came from, and when (created in EJO or imported; entered EJO; customer since).
   const sf = parseSourceFilter(params);
-  const ids = isFiltered(sf) ? await importIdsFor(fence.organisationId ?? (await myOrganisationId()), sf) : { bySource: null, byNumber: null };
-  const sets = { bySource: ids.bySource ? new Set(ids.bySource) : null, byNumber: ids.byNumber ? new Set(ids.byNumber) : null };
-  const bySource = (rows: Row[]) => (isFiltered(sf) ? rows.filter((r) => matchesSource({ importJobId: r.importJobId, createdAt: r.createdAt, original: r.customerSince }, sf, sets)) : rows);
-  const filtered = sortCrmRows(bySource(applyCrmFilters(matched ? all.filter((r) => matched.has(r.id)) : all, params)), params.sort);
-  const page = paginate(filtered, params.page);
+  if (isFiltered(sf)) {
+    const ids = await importIdsFor(fence.organisationId ?? (await myOrganisationId()), sf);
+    const inIds = (list: string[] | null) => (list && list.length ? Prisma.sql`c."importJobId" IN (${Prisma.join(list)})` : Prisma.sql`FALSE`);
+    if (sf.source === 'ejo') conds.push(Prisma.sql`c."importJobId" IS NULL`);
+    if (sf.source === 'sap' || sf.source === 'legacy') conds.push(inIds(ids.bySource));
+    if (sf.imp) conds.push(inIds(ids.byNumber));
+    if (sf.enteredFrom) conds.push(Prisma.sql`c."createdAt" >= ${sf.enteredFrom}`);
+    if (sf.enteredTo) conds.push(Prisma.sql`c."createdAt" < ${sf.enteredTo}`);
+    if (sf.originalFrom) conds.push(Prisma.sql`c."customerSince" IS NOT NULL AND c."customerSince" >= ${sf.originalFrom}`);
+    if (sf.originalTo) conds.push(Prisma.sql`c."customerSince" IS NOT NULL AND c."customerSince" < ${sf.originalTo}`);
+  }
+  const where = conds.length ? Prisma.sql`WHERE ${Prisma.join(conds, ' AND ')}` : Prisma.empty;
+  const sortKey = (CRM_SORTS as readonly string[]).includes(params.sort ?? '') ? params.sort : 'recent';
+  const order = sortKey === 'name' ? Prisma.sql`lower(c."fullName"), c.id`
+    : sortKey === 'spend' ? Prisma.sql`s."netPaid" DESC, lower(c."fullName"), c.id`
+    : sortKey === 'last_visit' ? Prisma.sql`s."lastVisit" DESC NULLS LAST, lower(c."fullName"), c.id`
+    : Prisma.sql`COALESCE(c."customerSince", c."createdAt") DESC, c.id`;
+
+  const d90 = new Date(+now - 90 * 86400000);
+  const monthStart = lagosMonthStart(now);
+  type KpiRow = { total: number; active90: number; newThisMonth: number; withPortal: number; signedIn: number; neverSignedIn: number; portalOff: number; profileGaps: number; spendThisYear: number; withOpenJobs: number };
+  const [[matchingRow], [k], top, tagRows] = await Promise.all([
+    prisma.$queryRaw<{ n: number }[]>`SELECT COUNT(*)::int AS n ${base} ${where}`,
+    prisma.$queryRaw<KpiRow[]>`SELECT COUNT(*)::int AS total,
+        COUNT(*) FILTER (WHERE s."lastVisit" >= ${d90})::int AS "active90",
+        COUNT(*) FILTER (WHERE COALESCE(c."customerSince", c."createdAt") >= ${monthStart})::int AS "newThisMonth",
+        COUNT(*) FILTER (WHERE c."isActive" AND s."hasAccount")::int AS "withPortal",
+        COUNT(*) FILTER (WHERE ${lastSignIn} IS NOT NULL)::int AS "signedIn",
+        COUNT(*) FILTER (WHERE c."isActive" AND ${lastSignIn} IS NULL)::int AS "neverSignedIn",
+        COUNT(*) FILTER (WHERE NOT c."isActive")::int AS "portalOff",
+        COUNT(*) FILTER (WHERE COALESCE(btrim(c.phone), '') = '')::int AS "profileGaps",
+        COALESCE(SUM(s."netYear"), 0)::float8 AS "spendThisYear",
+        COUNT(*) FILTER (WHERE s."openJobs" > 0)::int AS "withOpenJobs"
+      ${base} ${kpiWhere}`,
+    prisma.$queryRaw<{ id: string; title: string | null; fullName: string; isPrivate: boolean; privateNumber: number | null; netYear: number }[]>`SELECT c.id, c.title, c."fullName", c."isPrivate", c."privateNumber", s."netYear" ${base} WHERE ${allowPrivate ? Prisma.sql`TRUE` : Prisma.sql`c."isPrivate" = false`} AND s."netYear" > 0 ORDER BY s."netYear" DESC, c.id LIMIT 5`,
+    prisma.$queryRaw<{ tag: string }[]>`SELECT DISTINCT unnest(c.tags) AS tag ${base} ${kpiWhere}`,
+  ]);
+  const matching = matchingRow?.n ?? 0;
+  const pages = Math.max(1, Math.ceil(matching / CRM_PAGE_SIZE));
+  const pageNo = Math.min(pages, Math.max(1, Math.floor(Number(params.page) || 1)));
+  const limit = opts.all ? Prisma.empty : Prisma.sql`LIMIT ${CRM_PAGE_SIZE} OFFSET ${(pageNo - 1) * CRM_PAGE_SIZE}`;
+  type RawRow = { id: string; title: string | null; isPrivate: boolean; privateNumber: number | null; fullName: string; email: string | null; phone: string | null; altPhone: string | null; address: string | null; customerType: string; tags: string[] | null; isActive: boolean; createdAt: Date; customerSince: Date | null; importJobId: string | null; externalId: string | null; lastSignIn: Date | null; hasAccount: boolean; vehicles: number; openJobs: number; netPaid: number; netYear: number; lastVisit: Date | null };
+  const raw = await prisma.$queryRaw<RawRow[]>`SELECT c.id, c.title, c."isPrivate", c."privateNumber", c."fullName", c.email, c.phone, c."altPhone", c.address, c."customerType"::text AS "customerType", c.tags, c."isActive", c."createdAt", c."customerSince", c."importJobId", c."externalId",
+      ${lastSignIn} AS "lastSignIn", s."hasAccount", s.vehicles, s."openJobs", s."netPaid", s."netYear", s."lastVisit"
+    ${base} ${where} ORDER BY ${order} ${limit}`;
+  const rows: Row[] = raw.map((c) => {
+    const signedIn = c.lastSignIn ? new Date(c.lastSignIn) : null;
+    return {
+      id: c.id, title: c.title, isPrivate: c.isPrivate, privateNumber: c.privateNumber, fullName: c.fullName, email: c.email, customerType: c.customerType, tags: c.tags ?? [], isActive: c.isActive, createdAt: c.createdAt, customerSince: c.customerSince, importJobId: c.importJobId, externalId: c.externalId,
+      address: c.address, phone: c.phone, altPhone: c.altPhone, hasPortalAccount: Boolean(c.hasAccount), lastLoginAt: signedIn, lastSignIn: signedIn,
+      vehicles: num(c.vehicles), openJobs: num(c.openJobs), netPaid: num(c.netPaid), netYear: num(c.netYear), lastVisit: c.lastVisit ? new Date(c.lastVisit) : null,
+    };
+  });
+  const kpis = {
+    total: num(k?.total), active90: num(k?.active90), newThisMonth: num(k?.newThisMonth), withPortal: num(k?.withPortal), signedIn: num(k?.signedIn),
+    neverSignedIn: num(k?.neverSignedIn), portalOff: num(k?.portalOff), profileGaps: num(k?.profileGaps),
+    spendThisYear: Math.round(num(k?.spendThisYear) * 100) / 100, withOpenJobs: num(k?.withOpenJobs),
+  };
+  const topSpenders = top.map((r) => ({ id: r.id, title: r.title, fullName: r.fullName, isPrivate: r.isPrivate, privateNumber: r.privateNumber, netYear: num(r.netYear) }));
+  const tags = [...new Set(tagRows.map((t) => t.tag).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const page = { page: pageNo, pages, total: matching };
 
   const [canManage, canRegister] = await Promise.all([allows('crm.manage'), allows('workshop.customer.manage')]);
   return {
     kpis, topSpenders, tags,
-    rows: opts.all ? filtered : page.items, page: page.page, pages: page.pages, matching: page.total,
+    rows, page: page.page, pages: page.pages, matching: page.total,
     scope: branchId ? { branchOnly: true as const, branchName: branch?.name ?? 'your branch' } : { branchOnly: false as const, branchName: null },
     canManage, canRegister: canRegister || canManage, isPlatformTeam: p.isSuperAdmin,
   };
@@ -647,12 +685,15 @@ export async function setCustomerPortalAccess(customerId: string, active: boolea
 }
 
 /** Email a new set-password link (72 hours; earlier links stop working). */
-export async function sendCustomerSetPasswordLink(customerId: string): Promise<{ sent: boolean; reason?: string }> {
+export async function sendCustomerSetPasswordLink(customerId: string): Promise<{ sent: boolean; reason?: string } | ContactRefused> {
   await authorize('crm.manage', undefined, 'sendCustomerSetPasswordLink', 'Only front desk, managers and administrators can send portal links.');
   const me = await requireUser();
-  const c = await fencedCustomer(customerId);
-  await assertMayContactCustomer(c);
-  if (!c.isActive) throw new CrmError('Their portal access is switched off — switch it on first.');
+  // Called directly (not only through its button), a record the person may not see is a plain refusal, never an error page.
+  const c = await fencedCustomer(customerId).catch((err) => { if (err instanceof CrmError) return null; throw err; });
+  if (!c) return { ok: false, message: NOT_AVAILABLE };
+  const refused = await privateContactRefusal(c);
+  if (refused) return refused;
+  if (!c.isActive) return { ok: false, message: 'Their portal access is switched off — switch it on first.' };
   return sendCustomerAccessEmail(c.id, 'access', me.id);
 }
 
@@ -664,7 +705,7 @@ export async function sendCustomerSetPasswordLink(customerId: string): Promise<{
  * (the front desk, as findOrCreateCustomer); the link sent again needs
  * crm.manage, as the email does.
  */
-export async function sendCustomerAccessOnWhatsApp(customerId: string, kind: 'welcome' | 'access'): Promise<CustomerWhatsAppResult> {
+export async function sendCustomerAccessOnWhatsApp(customerId: string, kind: 'welcome' | 'access'): Promise<CustomerWhatsAppResult | ContactRefused> {
   await refuseDuringAssist('sendCustomerAccessOnWhatsApp');
   if (kind === 'welcome') {
     if (!(await allows('workshop.customer.manage'))) await authorize('crm.manage', undefined, 'sendCustomerAccessOnWhatsApp', 'Only front desk, managers and administrators can send portal links.');
@@ -672,9 +713,11 @@ export async function sendCustomerAccessOnWhatsApp(customerId: string, kind: 'we
     await authorize('crm.manage', undefined, 'sendCustomerAccessOnWhatsApp', 'Only front desk, managers and administrators can send portal links.');
   }
   const me = await requireUser();
-  const c = await fencedCustomer(customerId);
-  await assertMayContactCustomer(c);
-  if (!c.isActive) throw new CrmError('Their portal access is switched off — switch it on first.');
+  const c = await fencedCustomer(customerId).catch((err) => { if (err instanceof CrmError) return null; throw err; });
+  if (!c) return { ok: false, message: NOT_AVAILABLE };
+  const refused = await privateContactRefusal(c);
+  if (refused) return refused;
+  if (!c.isActive) return { ok: false, message: 'Their portal access is switched off — switch it on first.' };
   return prepareCustomerAccessWhatsApp(c.id, kind, me.id);
 }
 

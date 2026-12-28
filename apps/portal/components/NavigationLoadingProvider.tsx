@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, useTransition, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useTransition, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { PageLoading } from './PageLoading';
@@ -25,9 +25,12 @@ export function NavigationLoadingProvider({ children }: { children: ReactNode })
   const [area, setArea] = useState<HTMLElement | null>(null);
   useEffect(() => { setArea(contentArea()); }, []);
 
-  function navigate(href: string) {
+  const navigate = useCallback((href: string) => {
     startTransition(() => router.push(href));
-  }
+  }, [router]);
+  // The same value until a navigation starts (round 6): a new value on every render (the overlay's target is found
+  // just after the page appears) made React throw away and redraw the part of the page not yet live, typing and all.
+  const value = useMemo(() => ({ isPending, navigate }), [isPending, navigate]);
 
   // Covers only the working area: the menu, header and ticker stay in place.
   const overlay = (
@@ -37,7 +40,7 @@ export function NavigationLoadingProvider({ children }: { children: ReactNode })
   );
 
   return (
-    <NavigationLoadingContext.Provider value={{ isPending, navigate }}>
+    <NavigationLoadingContext.Provider value={value}>
       <div className="ejo-page relative min-w-0 flex-1">
         {isPending ? (area ? createPortal(overlay, area) : overlay) : null}
         {children}

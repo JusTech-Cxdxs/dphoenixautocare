@@ -50,7 +50,7 @@ test('with no Workshop Supervisor, the MD of the organisation is offered before 
   const src = read('lib/actions/workshop.ts');
   const body = src.slice(src.indexOf('async function listEligibleSupervisorsForDepartmentId'), src.indexOf('export async function listEligibleSupervisorsForVehicleType'));
   assert.ok(body.indexOf('mdSupervisorWhere') > 0 && body.indexOf('mdSupervisorWhere') < body.indexOf('masterAdmins'), 'the MD comes before the stand-in');
-  assert.match(body, /if \(mds\.length > 0\) return \{ supervisors: mds, usingFallback: false \}/);
+  assert.match(body, /if \(mds\.length > 0\) return \{ supervisors: mds\.map\(pickRow\), usingFallback: false \}/);
 });
 
 test('the technician and "Examined by" pickers never list the platform team, and show job titles', () => {
@@ -64,7 +64,8 @@ test('the technician and "Examined by" pickers never list the platform team, and
   assert.ok(flow.slice(flow.indexOf('export async function listJobStaff')).includes(NOT));
   const exam = read('lib/actions/examination.ts');
   assert.ok(exam.slice(exam.indexOf('export async function listJobStaffFor')).includes(NOT), 'the examination and QC list too (Stage 3)');
-  assert.match(read('components/JobFlowPanel.tsx'), /\[p\.jobTitle, p\.department\]\.filter\(Boolean\)/);
+  assert.match(read('components/JobFlowPanel.tsx'), /staffOptionLabel\(p\)/);
+  assert.match(read('lib/staff-label.ts'), /\[s\.jobTitle, s\.department\]/);
 });
 
 test('release refusals in workshop words, and the invitation names the company', () => {

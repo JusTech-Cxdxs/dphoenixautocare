@@ -17,23 +17,23 @@ export type Fence = { organisationId?: string };
 export type Reach = { branchId?: string | { in: string[] } };
 
 const COMPANY_SELECT = {
-  id: true, fullName: true, email: true, phone: true, altPhone: true, organisationId: true, isActive: true,
+  id: true, fullName: true, email: true, phone: true, altPhone: true, organisationId: true, isActive: true, isPrivate: true, privateNumber: true,
   customerCompany: { select: { companyName: true, paymentTermsDays: true, creditLimit: true } },
   contacts: { orderBy: { createdAt: 'asc' as const }, select: { id: true, title: true, name: true, email: true, phone: true, role: true } },
 } as const;
 
-type Company = { id: string; fullName: string; email: string | null; phone: string | null; altPhone: string | null; organisationId: string; isActive: boolean; customerCompany: { companyName: string; paymentTermsDays: number | null; creditLimit: unknown } | null; contacts: { id: string; title?: string | null; name: string; email: string | null; phone: string | null; role: string | null }[] };
+type Company = { id: string; isPrivate: boolean; privateNumber: number | null; fullName: string; email: string | null; phone: string | null; altPhone: string | null; organisationId: string; isActive: boolean; customerCompany: { companyName: string; paymentTermsDays: number | null; creditLimit: unknown } | null; contacts: { id: string; title?: string | null; name: string; email: string | null; phone: string | null; role: string | null }[] };
 
-export type FleetSummary = { id: string; name: string; contact: FleetContact; rows: FleetVehicleRow[]; totals: FleetTotals; active: boolean };
+export type FleetSummary = { id: string; name: string; contact: FleetContact; rows: FleetVehicleRow[]; totals: FleetTotals; active: boolean; isPrivate: boolean; privateNumber: number | null };
 
 function summarise(c: Company, d: FleetData, now: Date): FleetSummary {
   const rows = fleetVehicleRows(d.vehicles, d.services, d.jobs, d.past);
-  return { id: c.id, name: c.customerCompany?.companyName?.trim() || c.fullName, contact: fleetContactOf(c, c.contacts), rows, totals: fleetTotals(rows, d.jobs, d.past, now), active: c.isActive };
+  return { id: c.id, name: c.customerCompany?.companyName?.trim() || c.fullName, contact: fleetContactOf(c, c.contacts), rows, totals: fleetTotals(rows, d.jobs, d.past, now), active: c.isActive, isPrivate: c.isPrivate, privateNumber: c.privateNumber };
 }
 
 /** Every client company with at least one vehicle, the ones needing attention first. */
 export async function listFleets(fence: Fence, reach: Reach, now: Date = new Date()): Promise<FleetSummary[]> {
-  return (await listFleetsWithData(fence, reach, now)).map((f) => ({ id: f.id, name: f.name, contact: f.contact, rows: f.rows, totals: f.totals, active: f.active }));
+  return (await listFleetsWithData(fence, reach, now)).map((f) => ({ id: f.id, name: f.name, contact: f.contact, rows: f.rows, totals: f.totals, active: f.active, isPrivate: f.isPrivate, privateNumber: f.privateNumber }));
 }
 
 /** The same, each fleet with what it was worked out from (its vehicles' rows and its jobs), for the lists behind the figures. */

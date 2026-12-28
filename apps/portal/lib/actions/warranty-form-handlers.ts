@@ -2,6 +2,7 @@
 
 
 import { friendlyError } from '@/lib/errors';
+import { throwIfRefused } from '@/lib/private-customers';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import {
@@ -300,7 +301,7 @@ export async function declineWarrantyProviderDeletionFormAction(formData: FormDa
 export async function sendWarrantyCertificateEmailFormAction(formData: FormData) {
   const id = str(formData, 'warrantyId');
   try {
-    await sendWarrantyCertificateEmail(id);
+    throwIfRefused(await sendWarrantyCertificateEmail(id));
   } catch (err) {
     fail(`/warranty/${id}`, err, 'Could not email the certificate.');
   }
@@ -312,7 +313,7 @@ export async function sendWarrantyExpiryReminderFormAction(formData: FormData) {
   const id = str(formData, 'warrantyId');
   const back = str(formData, 'returnTo') === 'register' ? '/warranty?filter=reminder' : `/warranty/${id}`;
   try {
-    await sendWarrantyExpiryReminder(id);
+    throwIfRefused(await sendWarrantyExpiryReminder(id));
   } catch (err) {
     fail(back, err, 'Could not send the reminder.');
   }

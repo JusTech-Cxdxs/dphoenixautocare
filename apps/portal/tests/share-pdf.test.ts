@@ -62,7 +62,7 @@ test('the message inside a wa.me address, and the PDF address', () => {
 test('"Send estimate": the email with the PDF and the WhatsApp message in one step, with one approval link', () => {
   const ws = src('lib/actions/workshop.ts');
   const fn = body(ws, 'notifyCustomerOfApprovedEstimate');
-  assert.match(fn, /Promise<EstimateSent>/);
+  assert.match(fn, /Promise<EstimateSent( \| ContactRefused)?>/);
   // One approval link is made, and both the email and the WhatsApp message carry it.
   assert.equal(fn.split('issueApprovalLink(').length - 1, 1);
   assert.match(fn, /sent\.whatsAppUrl = await estimateShareUrl\([\s\S]*\{ url: approvalUrl, expiresAt: approval\?\.expiresAt \?\? null/);

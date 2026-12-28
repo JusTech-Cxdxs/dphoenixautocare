@@ -8,8 +8,10 @@ import { newRef } from '@/lib/errors';
  * app/global-error.tsx). When Next.js's own router fails (for example React
  * error #310 while a "Page not found" page loads), neither of our screens can
  * show: Next.js puts up its built-in "Application error: a client-side
- * exception has occurred" page instead. This watches for that page and puts
- * the same plain message as our own screens over it: "Go back", a link
+ * exception has occurred" page instead. This watches for that page. The first
+ * time on an address it loads the page again, the plain way (round 7: a page
+ * whose router failed opens normally when loaded afresh); if it fails again
+ * within a minute, it puts the same plain message as our own screens over it: "Go back", a link
  * home and "Try again", with a reference reported to /api/error-report (the
  * details go to the log, never on screen). Mounted once in the root layout;
  * it keeps watching after the app's own components are gone.
@@ -36,14 +38,50 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, style: string, text?:
   return e;
 }
 
+/** Remembers the one automatic reload per address (a minute), so a page that fails every time is never reloaded in a loop. */
+const RELOADED_KEY = 'ejo.crash-net.reloaded';
+
+/**
+ * The first time on an address: load the page again, the plain way. When the router itself fails (round 7: a
+ * refresh of a "Page not found" page, React error #310), the page is fine when opened afresh; the app behind the
+ * built-in error page has already stopped, so a reload loses nothing more. Returns false when it already did that
+ * for this address in the last minute (then the message is shown).
+ */
+function reloadOnce(): boolean {
+  const here = window.location.pathname + window.location.search;
+  try {
+    const raw = window.sessionStorage.getItem(RELOADED_KEY);
+    const last = raw ? (JSON.parse(raw) as { at?: string; t?: number }) : null;
+    if (last && last.at === here && typeof last.t === 'number' && Date.now() - last.t < 60_000) return false;
+    window.sessionStorage.setItem(RELOADED_KEY, JSON.stringify({ at: here, t: Date.now() }));
+  } catch {
+    return false; // storage blocked: no way to stop a loop, so show the message
+  }
+  window.location.reload();
+  return true;
+}
+
+function reloadOnceAllowed(): boolean {
+  const here = window.location.pathname + window.location.search;
+  try {
+    const raw = window.sessionStorage.getItem(RELOADED_KEY);
+    const last = raw ? (JSON.parse(raw) as { at?: string; t?: number }) : null;
+    return !(last && last.at === here && typeof last.t === 'number' && Date.now() - last.t < 60_000);
+  } catch {
+    return false;
+  }
+}
+
 function cover(): void {
   if (covered() || !document.body) return;
   const ref = newRef();
+  const reloadFirst = reloadOnceAllowed();
   try {
-    fetch('/api/error-report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ref, name: 'FrameworkError', message: 'The built-in Next.js error page was shown (the router failed).', path: window.location.pathname }), keepalive: true }).catch(() => undefined);
+    fetch('/api/error-report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ref, name: 'FrameworkError', message: reloadFirst ? 'The built-in Next.js error page was shown (the router failed); the page was loaded again.' : 'The built-in Next.js error page was shown (the router failed).', path: window.location.pathname }), keepalive: true }).catch(() => undefined);
   } catch { /* reporting is best effort */ }
   // Hide the built-in page (React still owns it), then add ours beside it.
   for (const c of Array.from(document.body.children)) (c as HTMLElement).style.display = 'none';
+  if (reloadFirst && reloadOnce()) return;
   const dark = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
   const fg = dark ? '#e2e8f0' : '#0f172a';
   const muted = dark ? '#94a3b8' : '#475569';

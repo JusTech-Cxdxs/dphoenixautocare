@@ -1,9 +1,10 @@
 import { SubmitButton } from '@/components/SubmitButton';
+import { staffOptionLabel } from '@/lib/staff-label';
 import { FormPendingOverlay } from '@/components/FormPendingOverlay';
 import { acceptTechnicianAssignmentFormAction, assignTechnicianFormAction, rejectTechnicianAssignmentFormAction } from '@/lib/actions/workshop-form-handlers';
 import { firstName, technicianStatusWords } from '@/lib/workshop/on-behalf';
 
-export type TechnicianOption = { id: string; fullName: string; department: string | null; jobTitle: string | null; verified: boolean };
+export type TechnicianOption = { id: string; fullName: string; department: string | null; jobTitle: string | null; verified: boolean; employeeId?: string | null };
 
 const input = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
 const primary = 'min-h-11 w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-4 py-2 text-sm font-semibold text-white hover:opacity-90';
@@ -89,7 +90,7 @@ export function TechnicianBox({
           <select data-search="person" id="technician-pick" name="technicianId" required={!technician} defaultValue={technician?.id ?? ''} className={input}>
             <option value="">{technician ? 'No technician for now' : 'Search the staff list…'}</option>
             {staff.map((s) => (
-              <option key={s.id} value={s.id}>{s.fullName}{s.jobTitle || s.department ? ` (${[s.jobTitle, s.department].filter(Boolean).join(', ')})` : ''}</option>
+              <option key={s.id} value={s.id}>{staffOptionLabel(s)}</option>
             ))}
           </select>
           <SubmitButton label={technician ? 'Save' : 'Assign'} pendingLabel="Saving…" className={secondary} />

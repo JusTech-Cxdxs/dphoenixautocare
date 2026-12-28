@@ -11,6 +11,9 @@ build/
 coverage/
 .turbo/
 
+# Playwright's results and traces
+/test-results/
+
 # Compiled unit tests (apps/portal: npm run test)
 .test-out/
 

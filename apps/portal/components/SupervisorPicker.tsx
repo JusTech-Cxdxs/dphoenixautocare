@@ -1,5 +1,6 @@
 'use client';
 
+import { staffOptionLabel } from '@/lib/staff-label';
 import { useEffect, useRef, useState } from 'react';
 import { LoadingLink } from './LoadingLink';
 import { listEligibleSupervisorsForVehicleType, type EligibleSupervisor } from '@/lib/actions/workshop';
@@ -70,7 +71,7 @@ export function SupervisorPicker({ vehicleType, defaultSupervisorId }: { vehicle
         >
           <option value="" disabled>Select a supervisor…</option>
           {supervisors.map((s) => (
-            <option key={s.id} value={s.id}>{s.fullName}</option>
+            <option key={s.id} value={s.id}>{staffOptionLabel(s)}</option>
           ))}
         </select>
       )}

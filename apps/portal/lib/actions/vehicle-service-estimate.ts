@@ -1,6 +1,6 @@
 'use server';
 
-import { assertMayContactCustomer } from '@/lib/private-customers';
+import { privateContactRefusal, type ContactRefused } from '@/lib/private-customers';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
 import type { CustomerNameFields } from '@ejo/utils/customer-name';
 import { portalBaseUrl, websiteBaseUrl } from '@/lib/portal-url';
@@ -761,7 +761,7 @@ export async function approveServiceEstimateAsManager(estimateId: string): Promi
 /** Sends the Manager-approved estimate to the customer, with the estimate
  * PDF (and the inspection PDF when there is one). Only the service's
  * creator or a Master Admin, and only after Manager approval. */
-export async function notifyCustomerOfApprovedServiceEstimate(estimateId: string): Promise<void> {
+export async function notifyCustomerOfApprovedServiceEstimate(estimateId: string): Promise<void | ContactRefused> {
   await assertServiceNotEscalated({ estimateId });
   const estimate = await prisma.serviceEstimate.findUnique({
     where: { id: estimateId },
@@ -808,7 +808,8 @@ export async function notifyCustomerOfApprovedServiceEstimate(estimateId: string
   if (user.id !== estimate.vehicleService.createdById && !isMasterAdmin) {
     return refuse('workshop.customer.notify', 'notifyCustomerOfApprovedServiceEstimate', 'Only whoever created this Vehicle Service can notify the customer.');
   }
-  await assertMayContactCustomer(estimate.vehicleService.customer);
+  const refused = await privateContactRefusal(estimate.vehicleService.customer);
+  if (refused) return refused;
   if (estimate.customerNotifiedAt) {
     throw new ServiceEstimateActionError('The customer has already been notified about this estimate.');
   }

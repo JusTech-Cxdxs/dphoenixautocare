@@ -1,4 +1,5 @@
 import { VehicleRecordLink } from '@/components/VehicleRecordLink';
+import { PaymentMethodChoice } from '@/components/PaymentMethodChoice';
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
@@ -1300,18 +1301,11 @@ export default async function VehicleServiceDetailPage({
                             ]
                       }
                     />
-                    <select aria-label="Payment method"
-                      name="method"
-                      required
-                      defaultValue="BANK_TRANSFER"
-                      className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-2 py-2 text-xs text-[var(--ejo-text)]"
-                    >
-                      <option value="BANK_TRANSFER">Bank Transfer</option>
-                      <option value="CASH">Cash</option>
-                    </select>
+                    <PaymentMethodChoice />
                     <input
                       name="notes"
-                      placeholder="Reference / notes (optional)"
+                      placeholder="Transfer reference or note (optional)"
+                      aria-label="Transfer reference or note (optional)"
                       className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-2 py-2 text-xs text-[var(--ejo-text)]"
                     />
                     <SubmitButton
