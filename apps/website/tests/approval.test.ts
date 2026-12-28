@@ -53,6 +53,9 @@ test('the approval link is never kept in the visit counts', () => {
 test('an approval that starts the work at once keeps its thanks on the visit page', () => {
   const detail = read('components/customer/ServiceDetail.tsx');
   assert.match(detail, /JUST_APPROVED_MS = 30 \* 60 \* 1000/);
-  assert.match(detail, /data-testid="estimate-just-approved">Thank you — you approved the estimate/);
+  // Stage 5: worded by how the go-ahead was given (lib/customer-portal/status goAheadSentence).
+  assert.match(detail, /data-testid="estimate-just-approved">\{goAheadSentence\(item\.answer\.via, fmtDate\(item\.answer\.approvedAt\)\)\}/);
+  const status = read('lib/customer-portal/status.ts');
+  assert.match(status, /return `Thank you — you approved the estimate on \$\{date\}\.`;/, 'their own approval keeps its thanks');
   assert.match(detail, /We have started the work\./);
 });

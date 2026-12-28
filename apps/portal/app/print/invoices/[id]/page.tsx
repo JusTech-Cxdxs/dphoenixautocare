@@ -12,6 +12,7 @@ import { bankDetailsFor } from '@/lib/workshop-core';
 import { DocumentHeader, DocumentFooter } from '@/components/print/DocumentHeader';
 import { DocumentTermsBlock } from '@/components/print/DocumentTerms';
 import { termsForVersion } from '@/lib/document-terms';
+import { asksToAgree } from '@ejo/utils/document-terms';
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { pluralizeWord } from '@/lib/utils/pluralize';
 import { orNotFound } from '@/lib/or-not-found';
@@ -151,7 +152,7 @@ export default async function PrintInvoicePage({ params }: { params: Promise<{ i
         <div style={{ fontSize: '10px', color: '#94A3B8', marginTop: '6px' }}>Issued by {inv.issuedBy.fullName} on {invoiceDate(inv.issuedAt)}.</div>
       </div>
 
-      <DocumentTermsBlock terms={await termsForVersion(inv.organisationId, inv.termsVersion)} agreeLine />
+      <DocumentTermsBlock terms={await termsForVersion(inv.organisationId, inv.termsVersion)} agreeLine={asksToAgree(inv.jobCard.continuedWithoutCustomerHow)} />
       <DocumentFooter organisation={inv.organisation} />
     </div>
   );

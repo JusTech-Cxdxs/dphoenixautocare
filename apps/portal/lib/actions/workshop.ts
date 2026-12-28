@@ -51,6 +51,7 @@ import { readQcAnswers } from '@/lib/workshop/qc-checklist';
 import { isCustomerLine, coveredLabel, vatSettingFor, BILLING_SETTINGS_SELECT, jobCardTotals, billingOf, paidInFull, balanceDue, depositDueOn, depositFractionFor, paymentApproves, discountNeedsManager, discountPercent, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT, type BillingTotals } from '@/lib/estimate-billing';
 import { creditedOnJobCard, ensureInvoice, gateJobOf, invoiceBeforeLeaving, sendInvoiceEmail, setInvoiceDueDate, setInvoiceDueNow } from '@/lib/invoices';
 import { invoiceIssuesItself } from '@/lib/invoice-gate-core';
+import { STARTED_ON_PAYMENT_ACTION, STARTED_ON_PAYMENT_VIA, paymentGoesAhead } from '@/lib/started-on-payment-core';
 import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT, receiptMoney } from '@/lib/receipt-money';
 import { findReworkOriginal, mdPeopleOf, type ReworkOriginal } from '@/lib/workshop/rework';
 import { creditStanding } from '@/lib/credit';
@@ -122,6 +123,12 @@ import { answerLine, REASON_MAX, type AssignmentAnswer } from '@/lib/workshop/on
 
 /** Stage 5: in the words of the rule: paid in full, or released by the MD once the set share is paid. */
 const PAY_BEFORE_LEAVING = 'The balance must be paid before the vehicle leaves: record the payment under Payments first. The MD can release it with part paid once the share set for release is paid (Release), and the job closes with the release.';
+/** Stage 5: with the release share at 100% nothing leaves part paid, so the refusal never offers it. */
+async function payBeforeLeaving(jobCardId: string): Promise<string> {
+  const jc = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branch: { select: { businessUnit: { select: { organisation: { select: { releaseMinPaidPercent: true } } } } } } } });
+  const share = jc?.branch.businessUnit.organisation.releaseMinPaidPercent ?? 80;
+  return share >= 100 ? 'The balance must be paid in full before the vehicle leaves: record the payment under Payments first.' : PAY_BEFORE_LEAVING;
+}
 
 class WorkshopActionError extends Error {}
 
@@ -1447,7 +1454,7 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
       await leaveOnCredit(id, balanceDue(totalEstimate, totalPaid), user.id, {
         // Always checked (Stage 5): over the limit only after the MD's own tick at release (CREDIT_OVER_LIMIT), never because a Manager closed it.
         checkLimit: true,
-        refusal: PAY_BEFORE_LEAVING,
+        refusal: await payBeforeLeaving(id),
       });
     }
   }
@@ -3962,9 +3969,13 @@ async function recordPaymentNow(
     const afterNow = Math.round((paidNow + roundedAmount) * 100) / 100;
     const metDeposit = depositNow > 0 && !paidInFull(paidNow, depositNow) && paidInFull(afterNow, depositNow);
     const metTotal = !paidInFull(paidNow, totalNow) && paidInFull(afterNow, totalNow);
-    // Paying at the counter while the estimate awaits the customer is their go-ahead.
-    const approvesNow = now.status === JobCardStatus.AWAITING_CUSTOMER_APPROVAL && Boolean(now.estimate) && !now.estimate!.customerApprovedAt
-      && paymentApproves({ total: totalNow, deposit: depositNow, paidBefore: paidNow, paidAfter: afterNow });
+    // A payment while the estimate awaits the customer: the go-ahead (the owner's rule, lib/started-on-payment-core),
+    // never worded as the customer's approval: "Started on a payment".
+    const ahead = paymentGoesAhead({
+      waiting: now.status === JobCardStatus.AWAITING_CUSTOMER_APPROVAL && Boolean(now.estimate) && !now.estimate!.customerApprovedAt,
+      qualifies: paymentApproves({ total: totalNow, deposit: depositNow, paidBefore: paidNow, paidAfter: afterNow }),
+    });
+    const approvesNow = ahead.goesAhead;
     // Stage 5: a payment that is the customer's go-ahead counts only for the total on the colleague's screen, to the
     // kobo (the estimate changed since the page opened, or a page from before this check: refused, nothing recorded).
     if (approvesNow && !shownMatches(shownTotalKobo, jobCardTotals(now.estimate, billingOf(now)).total)) throw new WorkshopActionError(ESTIMATE_CHANGED_STAFF);
@@ -3987,10 +3998,10 @@ async function recordPaymentNow(
       const agreed = (await tx.estimate.findUnique({ where: { id: now.estimate!.id }, select: { termsVersion: true } }))?.termsVersion ?? termsVersion;
       claimed(await tx.estimate.updateMany({
         where: { id: now.estimate!.id, customerApprovedAt: null },
-        data: { customerApprovedAt: new Date(), customerApprovedVia: 'DEPOSIT', customerDeclinedAt: null, customerDeclineNote: null, customerApprovedTermsVersion: agreed },
+        data: { customerApprovedAt: new Date(), customerApprovedVia: STARTED_ON_PAYMENT_VIA, customerApprovedByStaffId: user.id, customerDeclinedAt: null, customerDeclineNote: null, customerApprovedTermsVersion: agreed },
       }));
-      // Stage 5: paying the deposit agrees to the estimate's price as it stands.
-      await keepApprovedPrice(tx, now.estimate!.id, estimatePrice);
+      // Stage 5: the price as it stands is held (the owner's rule, PAYMENT_WHILE_WAITING).
+      if (ahead.holdsPrice) await keepApprovedPrice(tx, now.estimate!.id, estimatePrice);
       await revokeApprovalLinks(tx, now.estimate!.id);
     }
     // Approved (now or earlier) and any deposit paid: work starts — the same
@@ -4029,7 +4040,7 @@ async function recordPaymentNow(
     metadata: { receiptNumber: settled.receiptNumber, jobCardId, jobNumber: jobCard.jobNumber, amount: roundedAmount },
   });
   if (settled.approvedByPayment) {
-    await writeAuditLog({ userId: user.id, action: 'estimate.customer_approved', entityType: 'JobCard', entityId: jobCardId, metadata: { via: 'DEPOSIT', receiptNumber: settled.receiptNumber, workStarted: shouldAutoApprove } });
+    await writeAuditLog({ userId: user.id, action: STARTED_ON_PAYMENT_ACTION, entityType: 'JobCard', entityId: jobCardId, metadata: { via: STARTED_ON_PAYMENT_VIA, amount: roundedAmount, receiptNumber: settled.receiptNumber, workStarted: shouldAutoApprove } });
   }
   if (shouldAutoApprove) {
     await writeAuditLog({
@@ -4642,7 +4653,7 @@ async function requestJobCardCloseNow(jobCardId: string, opts?: { alone?: boolea
   if (!paidInFull(totalPaid, totalEstimate)) {
     await leaveOnCredit(jobCardId, balanceDue(totalEstimate, totalPaid), user.id, {
       checkLimit: false,
-      refusal: PAY_BEFORE_LEAVING,
+      refusal: await payBeforeLeaving(jobCardId),
     });
   }
 

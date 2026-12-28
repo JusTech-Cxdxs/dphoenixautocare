@@ -386,7 +386,7 @@ const estimates: ExportKind = {
         branch: JOB_CARD_BILLING_SELECT.branch,
         customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, customerCompany: { select: { companyName: true } } } },
         vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, make: true, model: true } },
-        estimate: { select: { status: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerDeclinedAt: true, lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, billTo: true, discountAmount: true } } } },
+        estimate: { select: { status: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerApprovedVia: true, customerDeclinedAt: true, lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, billTo: true, discountAmount: true } } } },
       },
     }), from)) {
       yield {
@@ -397,7 +397,7 @@ const estimates: ExportKind = {
           const t = jobCardTotals(e, billingOf(jc));
           return e.lineItems.map((li, i) => ({
             jobCardId: jc.id, jobNumber: jc.jobNumber, openedAt: jc.createdAt, status: ESTIMATE_STATUS[e.status] ?? words(e.status),
-            answer: e.customerDeclinedAt ? 'Declined' : e.customerApprovedAt ? 'Approved' : '',
+            answer: e.customerDeclinedAt ? 'Declined' : e.customerApprovedAt ? (e.customerApprovedVia === 'DEPOSIT' ? 'Started on a payment' : 'Approved') : '',
             customer: jc.customer?.customerCompany?.companyName ?? jc.customer?.fullName, plate: jc.vehicle?.plateNumber, vehicle: [jc.vehicle?.make, jc.vehicle?.model].filter(Boolean).join(' '), mileage: jc.mileageAtCheckIn,
             line: i + 1, type: lineTypeWord(li.type), description: li.description, quantity: lineQuantity(li), unitPrice: n(li.unitPrice), amount: n(li.amount),
             ...(i === 0 ? { subtotal: t.subtotal, discount: t.discountAmount, vatRate: t.vatRate, vat: t.vatAmount, total: t.total } : { subtotal: null, discount: null, vatRate: null, vat: null, total: null }),

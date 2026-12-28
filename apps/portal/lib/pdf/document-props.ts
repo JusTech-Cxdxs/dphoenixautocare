@@ -16,7 +16,7 @@ import { groupBySection, hasSections } from '@ejo/utils/estimate-sections';
 import { CUSTOMER_COVER_LABEL, billingTotals, coveredLabel, depositOf, depositPercentOf, isCustomerLine, type BillTo, type VatSetting } from '../estimate-billing';
 import { pluralizeWord } from '../utils/pluralize';
 import type { EstimatePdfProps, InspectionPdfProps, InvoicePdfProps, ReceiptPdfProps } from './document-types';
-import type { DocumentTerms } from '@ejo/utils/document-terms';
+import { WENT_AHEAD, asksToAgree, MD_INSTRUCTION, type DocumentTerms } from '@ejo/utils/document-terms';
 
 export type Letterhead = Pick<EstimatePdfProps, 'organisation' | 'branch' | 'logoUrl'>;
 export type Bank = { bankName: string; accountName: string; accountNumber: string };
@@ -89,6 +89,8 @@ export type EstimateAnswerState = {
   extraWorkAdded?: boolean;
   /** Lines the extra work waiting for the customer would take off. */
   takenOffIfApproved?: string[];
+  /** Stage 5: how the job continued without waiting for the customer (MD_INSTRUCTION: no approval asked or claimed). */
+  continuedHow?: string | null;
 };
 
 /** "A; B and C" */
@@ -106,6 +108,8 @@ const listOf = (items: readonly string[]) => {
  */
 export function estimateApprovalBox(a: EstimateAnswerState | null | undefined): { title: string; box: { eyebrow: string; note: string } | null } {
   const title = a?.revised ? 'Revised estimate' : 'Estimate';
+  // Stage 5: done on the MD's instruction: never "Work begins once you approve", never "You approved".
+  if (!a?.approved && a?.continuedHow === MD_INSTRUCTION) return { title, box: { eyebrow: WENT_AHEAD.eyebrow, note: WENT_AHEAD.note } };
   if (!a?.approved) return { title, box: null };
   const waitingOff = listOf(a.takenOffIfApproved ?? []);
   if (a.extraWorkWaiting) return { title, box: { eyebrow: 'EXTRA WORK TO APPROVE', note: `We found extra work on your vehicle. This estimate shows the work you have already approved. Please approve the extra work with the link in our email or in your client portal, or call us. ${waitingOff ? `If you approve it, these lines from the work you approved before are taken off: ${waitingOff}.` : 'The work you approved before is not affected.'}` } };
@@ -168,6 +172,7 @@ export function jobEstimatePdfProps(p: {
     // Payment reference: number, vehicle, plate.
     paymentRemarkSuggestion: [p.jobNumber, vehicleDescription, p.vehicle.plateNumber ?? p.vehicle.workshopNumber].filter(Boolean).join(' '),
     terms: p.terms ?? null,
+    agreeLine: asksToAgree(p.answer?.continuedHow),
   };
 }
 
@@ -289,6 +294,8 @@ export function invoicePdfProps(p: {
   proforma?: boolean;
   /** Phase 3: the Terms of the version the invoice was issued with (none: nothing prints). */
   terms?: DocumentTerms | null;
+  /** Stage 5: how the job continued without the customer (MD_INSTRUCTION: no "By approving you agree"). */
+  continuedHow?: string | null;
 }): InvoicePdfProps {
   const total = money(p.figures.total);
   const vatRate = Number(p.figures.vatRate ?? 0);
@@ -338,6 +345,7 @@ export function invoicePdfProps(p: {
     paymentRemarkSuggestion: [p.invoiceNumber, p.jobNumber, p.vehicle.plateNumber ?? p.vehicle.workshopNumber].filter(Boolean).join(' '),
     closing: `Thank you for choosing ${p.letterhead.organisation.name}.`,
     terms: p.terms ?? null,
+    agreeLine: asksToAgree(p.continuedHow),
   };
 }
 

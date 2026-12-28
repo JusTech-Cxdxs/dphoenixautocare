@@ -16,6 +16,9 @@ import { nextServiceText, RELEASE_STATEMENT } from '@/lib/workshop/examination';
 import { SaveForm } from '@/components/SaveForm';
 import { issuePreparedInvoiceFormAction } from '@/lib/actions/prepare-invoice-form-handlers';
 import { shownKobo } from '@ejo/utils/billing';
+import { prisma } from '@ejo/database';
+import { loadPrepareJob } from '@/lib/prepare-original';
+import { preparedStateOf, preparedVersion } from '@/lib/prepare-invoice-core';
 const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const input = 'min-h-11 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
@@ -50,6 +53,8 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
   if (!(await allows('workshop.vehicle.release', { branchId: jobCard.branchId }))) notFound();
   const v = await getReleaseView(id);
   if (!v) notFound();
+  // Stage 5: "Use the estimate as it is" issues exactly the estimate this page shows (refused once someone changes it).
+  const preparedVersionShown = v.invoiceFirst && v.money.total > 0 ? preparedVersion(preparedStateOf((await loadPrepareJob(prisma, id))?.estimate)) : '';
   // The free one-tap WhatsApp: the feedback request from the MD's own phone, until the customer has answered.
   const feedback = v.released && !v.released.feedbackRating ? await feedbackWhatsApp(id) : null;
   const askFeedback = typeof feedback === 'string' ? feedback : null;
@@ -123,6 +128,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
               <input type="hidden" name="jobCardId" value={id} />
               <input type="hidden" name="back" value="job" />
               <input type="hidden" name="shownTotalKobo" value={shownKobo(v.money.total)} />
+              <input type="hidden" name="version" value={preparedVersionShown} />
               <SubmitButton label={`Use the estimate as it is (${naira(v.money.total)})`} pendingLabel="Issuing…" className="min-h-11 rounded-full border border-[var(--ejo-border)] px-4 text-sm font-medium" />
             </SaveForm>
           ) : null}

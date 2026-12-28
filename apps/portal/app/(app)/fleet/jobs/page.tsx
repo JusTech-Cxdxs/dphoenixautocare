@@ -124,16 +124,16 @@ export default async function FleetJobsPage({ searchParams }: { searchParams: Pr
                       <li key={`${l.source}-${l.id}`} data-testid="fleet-list-row" className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] p-3">
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <Link href={lineHref(l)} prefetch={false} className="text-base font-semibold text-[var(--ejo-primary)] hover:underline">{l.number}</Link>
+                            <Link href={lineHref(l)} prefetch={false} className="inline-flex min-h-11 items-center text-base font-semibold text-[var(--ejo-primary)] hover:underline">{l.number}</Link>
                             <p className="text-xs text-[var(--ejo-text-muted)]">{words.date} {dayText(l.at)}</p>
                           </div>
                           <StatusChip l={l} />
                         </div>
                         <p className="mt-2 break-words text-sm text-[var(--ejo-text)]">{l.summary}</p>
                         <p className="mt-1 break-words text-xs text-[var(--ejo-text-muted)]">
-                          {l.vehicleId ? <Link href={`/fleet/vehicles/${l.vehicleId}`} prefetch={false} className="hover:text-[var(--ejo-primary)]">{l.plate}</Link> : l.plate}
+                          {l.vehicleId ? <Link href={`/fleet/vehicles/${l.vehicleId}`} prefetch={false} className="inline-flex min-h-11 items-center hover:text-[var(--ejo-primary)]">{l.plate}</Link> : l.plate}
                           {' · '}
-                          <Link href={`/fleet/${l.fleetId}`} prefetch={false} className="hover:text-[var(--ejo-primary)]">{l.fleetName}</Link>
+                          <Link href={`/fleet/${l.fleetId}`} prefetch={false} className="inline-flex min-h-11 items-center hover:text-[var(--ejo-primary)]">{l.fleetName}</Link>
                         </p>
                         {withMoney ? <p className="mt-2 text-sm"><span className="text-[var(--ejo-text-muted)]">{words.amount}: </span><span className="font-semibold tabular-nums text-[var(--ejo-text)]">{naira(l.amount)}</span></p> : null}
                       </li>

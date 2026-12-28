@@ -376,6 +376,8 @@ export function mayContinueWithoutApprovalBeSwitched(slug: string): boolean {
 }
 /** The roles of a person that the organisation's list switches on for it. */
 export function continuesWithoutApproval(roleSlugs: readonly string[], listed: readonly string[] | null | undefined): boolean {
+  // A person who also works on the vehicle (a technician's role beside a switched-on one) never holds it; the MD holds it by role.
+  if (roleSlugs.some((s) => NEVER_CONTINUES_WITHOUT_APPROVAL.includes(s))) return false;
   const on = listed ?? ['front-desk-admin'];
   return roleSlugs.some((s) => on.includes(s) && mayContinueWithoutApprovalBeSwitched(s));
 }

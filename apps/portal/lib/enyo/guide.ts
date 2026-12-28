@@ -121,7 +121,7 @@ export const GUIDE: GuideEntry[] = [
       'Open the Job Card and go to Payments.',
       'Enter the amount (the suggestions fill in the deposit when one applies, the full amount or the remaining balance) and choose Bank transfer or Cash.',
       'Add the transfer reference or receipt number in the notes, then press "Record payment".',
-      'While the estimate waits for the customer, paying at the counter counts as their approval: the deposit when one applies, otherwise any payment. The Job Card then moves to In Progress by itself.',
+      'While the estimate waits for the customer, a payment (the deposit when one applies, otherwise any payment) starts the work: the Job Card moves to In Progress by itself. It is not the customer’s approval: the job shows “Started on a payment”, with the amount and who recorded it.',
       'An organisation on credit can leave with a balance once its invoice is issued; record its payments here until it is paid.',
     ],
   },

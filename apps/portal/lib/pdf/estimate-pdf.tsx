@@ -271,7 +271,7 @@ export function EstimatePdf(props: EstimatePdfProps) {
         </>) : null}
 
         {/* Phase 3: the Terms of the version this estimate was issued with, and what approving means. */}
-        <PdfDocumentFoot organisation={organisation} terms={props.terms} agreeLine />
+        <PdfDocumentFoot organisation={organisation} terms={props.terms} agreeLine={props.agreeLine !== false} />
       </Page>
     </Document>
   );

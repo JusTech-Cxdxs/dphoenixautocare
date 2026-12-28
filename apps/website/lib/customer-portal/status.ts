@@ -40,9 +40,30 @@ export function jobCardStatus(s: string): StatusInfo {
 /** Approved by the customer, still waiting for the deposit before work starts. */
 export const APPROVED_AWAITING_DEPOSIT: StatusInfo = { label: 'Approved: waiting for the deposit', tone: 'attention', explain: 'Thank you for approving the estimate. Work starts as soon as the deposit is paid.' };
 
+/**
+ * Stage 5: how the go-ahead was given, in the customer's words. Only their own answer (by the link or in the portal)
+ * is "you approved"; one the workshop recorded (by phone, WhatsApp or in person) says so; a payment that started the
+ * work is never called an approval.
+ */
+export type GoAhead = 'approved' | 'recorded' | 'payment';
+export function goAheadOf(via: string | null | undefined): GoAhead {
+  if (via === 'DEPOSIT') return 'payment';
+  if (via === 'PHONE' || via === 'WHATSAPP' || via === 'IN_PERSON') return 'recorded';
+  return 'approved';
+}
+/** "Thank you — you approved the estimate on 28 Dec." in the right words for how the go-ahead was given. */
+export function goAheadSentence(via: string | null | undefined, date: string): string {
+  const g = goAheadOf(via);
+  if (g === 'payment') return `The work went ahead on your payment of ${date}.`;
+  if (g === 'recorded') return `Thank you. The workshop recorded on ${date} that you agreed to the estimate.`;
+  return `Thank you — you approved the estimate on ${date}.`;
+}
+const RECORDED_AWAITING_DEPOSIT: StatusInfo = { ...APPROVED_AWAITING_DEPOSIT, label: 'Agreed: waiting for the deposit', explain: 'The workshop recorded that you agreed to the estimate. Work starts as soon as the deposit is paid.' };
+
 /** The job's status for the customer, once they have answered: an approved estimate never reads "Waiting for your approval". */
-export function jobCardStatusFor(s: string, approved: boolean): StatusInfo {
-  return s === 'AWAITING_CUSTOMER_APPROVAL' && approved ? APPROVED_AWAITING_DEPOSIT : jobCardStatus(s);
+export function jobCardStatusFor(s: string, approved: boolean, via?: string | null): StatusInfo {
+  if (s !== 'AWAITING_CUSTOMER_APPROVAL' || !approved) return jobCardStatus(s);
+  return goAheadOf(via) === 'recorded' ? RECORDED_AWAITING_DEPOSIT : APPROVED_AWAITING_DEPOSIT;
 }
 export function serviceStatus(s: string): StatusInfo {
   return SERVICE_STATUS[s] ?? { label: titleCase(s), tone: 'neutral', explain: '' };

@@ -87,7 +87,7 @@ export function jobFlowSteps(j: FlowJob): FlowStep[] {
   // Stage 5: the MD's instruction is never shown as the customer's approval; it is a step gone past, with its reason.
   const mdInstruction = !approved && j.continuedWithoutCustomerHow === 'MD_INSTRUCTION';
   push('approved', approved || mdInstruction, e?.customerApprovedAt ?? null,
-    approved ? (e?.customerApprovedVia === 'FREE_REWORK' ? 'Not needed: a free rework (nothing is charged)' : e?.customerApprovedVia === 'IN_PERSON' ? 'Customer agreed by phone or in person' : 'The customer approved')
+    approved ? (e?.customerApprovedVia === 'FREE_REWORK' ? 'Not needed: a free rework (nothing is charged)' : e?.customerApprovedVia === 'IN_PERSON' ? 'Customer agreed by phone or in person' : e?.customerApprovedVia === 'DEPOSIT' ? 'Started on a payment (not the customer’s approval)' : 'The customer approved')
       : mdInstruction ? 'Continued on the MD’s instruction (no customer approval)' : sent ? "Waiting for the customer's answer" : null,
     mdInstruction);
   push('work', working, j.workStartedAt, j.technicianName ? `Technician: ${j.technicianName}` : null);

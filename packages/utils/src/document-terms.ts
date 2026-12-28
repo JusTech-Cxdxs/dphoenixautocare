@@ -25,6 +25,17 @@ export type DocumentTerms = {
 /** The line on estimates, invoices, their emails and the approval screen. */
 export const TERMS_AGREE_LINE = 'By approving you agree to our Terms and Conditions.';
 
+/**
+ * Stage 5: a job that went ahead on the MD's instruction, with no approval from the customer. Its documents never
+ * ask the customer to approve, never say they did, and never say "By approving you agree" (the Terms still print).
+ */
+export const MD_INSTRUCTION = 'MD_INSTRUCTION';
+export function asksToAgree(continuedHow: string | null | undefined): boolean {
+  return continuedHow !== MD_INSTRUCTION;
+}
+/** The estimate's box (and status) on such a job, in place of "Work begins once you approve this estimate". */
+export const WENT_AHEAD = { status: 'Work gone ahead', eyebrow: 'WORK UNDER WAY', note: 'The work on your vehicle has gone ahead. The final price is on your invoice.' } as const;
+
 export const LIMITS = { points: 40, pointLength: 600, notes: 10, noteLength: 400, line: 200, checklist: 20, checklistLength: 300 } as const;
 
 const oneLine = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');

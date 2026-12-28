@@ -186,11 +186,11 @@ test('Prepare the invoice: only with no price agreed and no invoice; issued exac
   assert.ok(!PREPARED_STATUSES.includes('IN_PROGRESS'), 'issued once the work is finished');
   const a = read('portal/lib/actions/prepare-invoice.ts');
   assert.match(a, /export async function savePreparedLines[\s\S]{0,900}requirePreparer\(first\.branchId, 'savePreparedLines'\)[\s\S]{0,200}lockExisting\(tx, 'jobCard'/);
-  assert.match(a, /const original = await keepOriginal\(tx, j, user\.id\);/);
+  assert.match(a, /const original = nothing \? false : await keepOriginal\(tx, j, userId\);/);
   assert.match(a, /was already requested from the Store or bought, so it stays on the invoice/);
-  assert.match(a, /if \(!shownMatches\(shownTotalKobo, t\.total\)\) throw new PrepareError\(PREPARED_CHANGED\);/);
-  assert.match(a, /\(lines\.length === 0 \|\| toKobo\(t\.total\) === 0\) && !confirmZero\) throw new PrepareError\(CONFIRM_ZERO\)/);
-  assert.match(a, /ensureInvoice\(jobCardId, user\.id, \{ totalKobo: Number\(shownTotalKobo\), changed: PREPARED_CHANGED \}\)/);
+  assert.match(a, /if \(!shownMatches\(o\.shownTotalKobo, t\.total\)\) throw new PrepareError\(PREPARED_CHANGED\);/);
+  assert.match(a, /\(lines\.length === 0 \|\| toKobo\(t\.total\) === 0\) && !o\.confirmZero\) throw new PrepareError\(CONFIRM_ZERO\)/);
+  assert.match(a, /issueInvoiceIn\(tx, jobCardId, user\.id, \{ totalKobo: Number\(o\.shownTotalKobo\), changed: PREPARED_CHANGED \}\)/);
   assert.match(a, /action: 'estimate\.approved_at_invoice'/);
   // The check is made again under the lock the invoice is frozen in.
   assert.match(read('portal/lib/invoices.ts'), /if \(expect && toKobo\(t\.total\) !== expect\.totalKobo\) throw new Error\(expect\.changed\);/);

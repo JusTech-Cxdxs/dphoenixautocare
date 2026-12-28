@@ -2,7 +2,7 @@ import { invoiceFigures, paidNet } from '@ejo/utils/billing';
 import type { ReactNode } from 'react';
 import { DocumentHeader, SignatureBlock, DocumentFooter } from '@/components/print/DocumentHeader';
 import { DocumentTermsBlock } from '@/components/print/DocumentTerms';
-import type { DocumentTerms } from '@ejo/utils/document-terms';
+import { MD_INSTRUCTION, WENT_AHEAD, asksToAgree, type DocumentTerms } from '@ejo/utils/document-terms';
 import { humanizeAction } from '@/lib/humanize-action';
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { pluralize, pluralizeWord } from '@/lib/utils/pluralize';
@@ -96,7 +96,8 @@ const ESTIMATE_AUDIT_LABEL: Record<string, string> = {
   'service_estimate.customer_notified': 'Customer notified of approved estimate',
   'service_estimate.cancelled': 'Estimate cancelled',
   'payment.recorded': 'Payment recorded',
-  'payment.approved': 'Approved by the customer, any deposit paid — work can proceed',
+  'payment.approved': 'Work can proceed: the go-ahead and any deposit are in',
+  'estimate.started_on_payment': 'Started on a payment (not the customer’s approval)',
   'estimate.customer_approved': 'The customer approved the estimate',
   'estimate.customer_declined': 'The customer declined the estimate',
 };
@@ -214,6 +215,7 @@ export function EstimatePrintDocument({
   proforma = false,
   original = false,
   terms = null,
+  continuedHow = null,
 }: {
   isOrgCopy: boolean;
   organisation: OrganisationInfo;
@@ -254,7 +256,10 @@ export function EstimatePrintDocument({
   original?: boolean;
   /** Phase 3: the Terms of the version the estimate was issued with (none: nothing prints). */
   terms?: DocumentTerms | null;
+  /** Stage 5: how the job continued without the customer (MD_INSTRUCTION: never "approved", never "approve"). */
+  continuedHow?: string | null;
 }) {
+  const wentAhead = continuedHow === MD_INSTRUCTION;
   const charged = (l: EstimatePrintLine) => !l.billTo || l.billTo === 'CUSTOMER';
   const total = billing ? billing.total : lines.reduce((sum, l) => sum + (l.amount ?? 0), 0);
   const discounts = billing ? Math.round((billing.lineDiscounts + billing.discountAmount) * 100) / 100 : 0;
@@ -309,7 +314,7 @@ export function EstimatePrintDocument({
         logoUrl={logoUrl}
         documentTitle={original ? 'Original estimate' : proforma ? 'Proforma Invoice' : isOrgCopy ? `${kindLabel} Estimate — Organisation Copy` : 'Customer Estimate'}
         referenceNumber={referenceNumber}
-        statusLabel={original ? 'Kept as it was' : proforma ? 'Not a tax invoice' : 'Approved'}
+        statusLabel={original ? 'Kept as it was' : proforma ? 'Not a tax invoice' : wentAhead ? WENT_AHEAD.status : 'Approved'}
         accentColor="#D6890B"
       />
 
@@ -458,7 +463,12 @@ export function EstimatePrintDocument({
         </tbody>
       </table>
 
-      {proforma || original ? null : minimumDeposit > 0 ? (
+      {proforma || original ? null : wentAhead ? (
+        <div style={{ marginTop: '16px', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '12px 16px' }} data-testid="went-ahead">
+          <div style={{ fontSize: '10px', fontWeight: 700, color: '#475569', letterSpacing: '0.04em' }}>{WENT_AHEAD.eyebrow}</div>
+          <div style={{ fontSize: '11px', color: '#334155', marginTop: '4px' }}>{WENT_AHEAD.note}</div>
+        </div>
+      ) : minimumDeposit > 0 ? (
         <div style={{ marginTop: '16px', backgroundColor: '#FEF3C7', border: '1px solid #FDE68A', borderRadius: '8px', padding: '12px 16px' }}>
           <div style={{ fontSize: '10px', fontWeight: 700, color: '#B45309', letterSpacing: '0.04em' }}>
             DEPOSIT BEFORE WORK STARTS ({Math.round(minimumDepositFraction * 100)}%)
@@ -574,7 +584,7 @@ export function EstimatePrintDocument({
         collectorName={null}
       />
 
-      <DocumentTermsBlock terms={terms} agreeLine />
+      <DocumentTermsBlock terms={terms} agreeLine={asksToAgree(continuedHow)} />
       <DocumentFooter organisation={organisation} />
     </div>
   );
