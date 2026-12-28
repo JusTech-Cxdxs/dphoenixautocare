@@ -7,8 +7,8 @@ import { as, expectHealthy, open, uniq } from './helpers';
  * The full run caught a technician opening a vehicle they are not on (/vehicles/<vin>) and getting "Something went
  * wrong on this page". Cause: the live counts had changed since the last page (the technician's earlier pages), so
  * the page refreshed itself as it opened, and a refresh of a "Page not found" page in a section without its own
- * loading screen breaks Next's router (React error #310). Forced here every time: the counts kept from the last
- * page are made out of date before the vehicle is opened.
+ * loading screen breaks Next's router (React error #310). Forced here every time: the page is refreshed just
+ * after it has loaded.
  *
  * Fixed: every record page that can say "not found" has its own loading screen, like the Job Card and customer
  * pages; the background checks are plain GET routes, and a self-refresh waits until the page has loaded; and the
@@ -22,30 +22,27 @@ const errors = (page: Page) => {
   return seen;
 };
 
-test('a technician opens a vehicle they are not on while the counts are out of date: the page refreshes itself and still says "Page not found"', async ({ page }) => {
+test('a technician opens a vehicle they are not on and the page refreshes itself as it opens: it still says "Page not found"', async ({ page }) => {
   const seen = errors(page);
   await as(page, 'technician');
   await open(page, '/dashboard');
-  const vin = `E2ENOSUCH${uniq()}`;
-  // The counts kept from the last page no longer match: the next page to open refreshes itself.
-  const stale = await page.evaluate(() => {
-    let n = 0;
-    for (const k of Object.keys(sessionStorage)) {
-      if (!k.startsWith('ejo.notifications.v1.')) continue;
-      const v = JSON.parse(sessionStorage.getItem(k) ?? '{}') as { signature?: string };
-      v.signature = `out-of-date-${Date.now()}`;
-      sessionStorage.setItem(k, JSON.stringify(v));
-      n += 1;
-    }
-    return n;
+  // The refresh the live counts make, made here every time, 0.4 s after the page has loaded (the counts need about
+  // that long). Not left to the counts themselves: "Page not found" has no menu around it, so the part that counts
+  // goes away a moment after the page opens and only sometimes refreshes it first (6 of 18 loads). At this moment the
+  // version before the fix broke on 3 of 5 loads. Next keeps its router on window.next.
+  await page.addInitScript(() => {
+    window.addEventListener('load', () => setTimeout(() => {
+      (window as unknown as { next: { router: { refresh: () => void } } }).next.router.refresh();
+    }, 400));
   });
-  expect(stale, 'the counts kept from the last page').toBeGreaterThan(0);
-
-  const refreshed = page.waitForResponse((r) => r.url().includes(`/vehicles/${vin}`) && r.url().includes('_rsc='));
-  await page.goto(`/vehicles/${vin}`);
-  await refreshed; // the page refreshed itself
-  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
-  await expectHealthy(page);
+  for (let i = 0; i < 5; i += 1) {
+    const vin = `E2ENOSUCH${uniq()}${i}`;
+    const refreshed = page.waitForResponse((r) => r.url().includes(`/vehicles/${vin}`) && r.url().includes('_rsc='));
+    await page.goto(`/vehicles/${vin}`);
+    await refreshed; // the page refreshed itself
+    await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+    await expectHealthy(page);
+  }
   expect(seen.filter((e) => /#310|Rendered more hooks/.test(e)), 'the router did not fail').toEqual([]);
 });
 
