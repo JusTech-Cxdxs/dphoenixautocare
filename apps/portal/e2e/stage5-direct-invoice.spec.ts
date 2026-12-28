@@ -171,7 +171,7 @@ test('a technician never issues one, on screen or by a forged request; a recepti
   await open(page, '/dashboard');
   await expect(page.getByRole('link', { name: 'Direct invoice' })).toHaveCount(0);
   await open(page, '/workshop/invoices/new');
-  await expect(page.getByText(/You don.t have access to this page/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: /You don.t have access to this page/ })).toBeVisible();
   const forge = async () => {
     // The same press with a new page token (so it is not a repeat of the Front Desk's).
     const body = CAPTURED!.postDataBuffer()!.toString('utf8').replace(/"token":"[^"]+"/, `"token":"forged-${Date.now().toString(36)}-abcdefgh"`);
@@ -183,7 +183,7 @@ test('a technician never issues one, on screen or by a forged request; a recepti
   // The receptionist: off by default.
   await as(page, RECEPTIONIST);
   await open(page, '/workshop/invoices/new');
-  await expect(page.getByText(/You don.t have access to this page/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: /You don.t have access to this page/ })).toBeVisible();
   await forge();
   expect(await db().invoice.count()).toBe(before);
   // The MD switches it on for the receptionist (recorded); a technician's role is never in the list.
