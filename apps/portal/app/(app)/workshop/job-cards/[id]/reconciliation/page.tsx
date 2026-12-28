@@ -30,9 +30,9 @@ export default async function ReconciliationPage({ params }: { params: Promise<{
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-8">
-      <BackLink href={`/workshop/job-cards/${id}`} label={<>Back to Job Card {data.jobNumber}</>} className="mb-4" />
+      <BackLink href={`/workshop/job-cards/${id}`} label={<>Back to {data.label}</>} className="mb-4" />
       <PageTitle icon="file">Reconciliation and profit</PageTitle>
-      <p className="mb-5 mt-1 text-sm text-[var(--ejo-text-muted)]">Job Card {data.jobNumber} · the MD only. {data.invoiced ? 'Invoiced.' : 'Not invoiced yet: the figures are the approved estimate’s.'} VAT is left out.</p>
+      <p className="mb-5 mt-1 text-sm text-[var(--ejo-text-muted)]">{data.label} · the MD only. {data.invoiced ? 'Invoiced.' : 'Not invoiced yet: the figures are the approved estimate’s.'} VAT is left out.</p>
 
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="recon-figures">
         <Figure label="Charged" value={nairaText(p.charged)} hint={p.deductions ? `after ${nairaText(p.deductions)} discount and credit` : undefined} testId="recon-charged" />

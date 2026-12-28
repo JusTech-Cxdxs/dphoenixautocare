@@ -61,7 +61,7 @@ export default async function PurchaseSlipPage({ params }: { params: Promise<{ i
       <DocumentHeader organisation={organisation} branch={branch} logoUrl={`${portalBaseUrl()}/images/logo/logo.png`} documentTitle="Purchase Slip" referenceNumber={r.referenceNumber} statusLabel="Cash given" accentColor="#D6890B" />
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px 24px', marginTop: '20px' }}>
-        <Field label="JOB CARD NO." value={r.job.jobNumber} testId="slip-job" />
+        <Field label={r.job.direct ? 'INVOICE NO. (DIRECT INVOICE)' : 'JOB CARD NO.'} value={r.job.ref} testId="slip-job" />
         <Field label="VEHICLE" value={[r.job.plate, r.job.vehicle].filter(Boolean).join(' · ') || '—'} />
         <Field label="ITEM" value={`${purchaseTypeLabel(r.purchaseType)}: ${r.description}`} testId="slip-item" />
         <Field label="AMOUNT GIVEN" value={nairaText(r.cashGiven)} testId="slip-amount" />

@@ -10,6 +10,16 @@ export const DIRECT_CHANGED = 'The total has changed since this page worked it o
 
 export const DIRECT_LABEL = 'Direct invoice';
 
+/** How a job is named in money lists: a direct invoice by its invoice number, every other job by its Job Card number. */
+/** "Job Card JC-…", or "Direct invoice INV-…": how a purchase or a message names the job. */
+export function jobLabel(j: { jobNumber: string; directInvoice?: boolean | null; invoice?: { invoiceNumber: string } | null }): string {
+  return j.directInvoice && j.invoice?.invoiceNumber ? `${DIRECT_LABEL} ${j.invoice.invoiceNumber}` : `Job Card ${j.jobNumber}`;
+}
+
+export function jobRef(j: { jobNumber: string; directInvoice?: boolean | null; invoice?: { invoiceNumber: string } | null }): string {
+  return j.directInvoice && j.invoice?.invoiceNumber ? j.invoice.invoiceNumber : j.jobNumber;
+}
+
 /** The page's token: 16 to 64 letters, digits, - or _ (a random id made when the page opened). */
 export function directInvoiceToken(raw: unknown): string | null {
   const t = typeof raw === 'string' ? raw.trim() : '';

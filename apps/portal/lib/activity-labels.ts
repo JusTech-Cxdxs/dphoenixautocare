@@ -92,6 +92,7 @@ export const WORKSHOP_ACTION_LABEL: Record<string, string> = {
   'invoice.prepared': 'Invoice prepared from the work done',
   'estimate.original_kept': 'Original estimate kept',
   'estimate.approved_at_invoice': 'Estimate approved when the invoice was issued',
+  'estimate.customer_approval_set_aside': 'The customer’s approval set aside: they are asked again at the new price',
   'invoice.issued_prepared': 'Prepared invoice issued',
   // Phase 5: the direct invoice.
   'invoice.direct_issued': 'Direct invoice issued',

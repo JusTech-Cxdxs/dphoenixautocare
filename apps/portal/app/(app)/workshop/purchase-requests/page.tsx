@@ -72,7 +72,7 @@ export default async function PurchaseRequestsPage({ searchParams }: { searchPar
                     <Link href={`/workshop/purchase-requests/${q.id}`} className="text-sm font-semibold text-[var(--ejo-primary)] after:absolute after:inset-0 after:rounded-[var(--ejo-radius-lg)] after:content-[''] hover:underline" data-testid="purchase-row-link">{q.referenceNumber}</Link>
                     <p className="text-sm text-[var(--ejo-text)]">{purchaseTypeLabel(q.purchaseType)}: {q.description}</p>
                     <p className="text-xs text-[var(--ejo-text-muted)]">
-                      <Link href={`/workshop/job-cards/${q.job.id}/purchases`} className="relative z-10 inline-flex min-h-11 items-center hover:underline">Job Card {q.job.jobNumber}</Link> · {q.job.plate ?? 'no plate'} · {formatDateTimeCompact(q.createdAt)}{q.collectedByName ? ` · cash with ${q.collectedByName}` : ''}
+                      <Link href={`/workshop/job-cards/${q.job.id}/purchases`} className="relative z-10 inline-flex min-h-11 items-center hover:underline">{q.job.label}</Link> · {q.job.plate ?? 'no plate'} · {formatDateTimeCompact(q.createdAt)}{q.collectedByName ? ` · cash with ${q.collectedByName}` : ''}
                     </p>
                   </div>
                   <PurchaseFigures q={q} />

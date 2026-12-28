@@ -186,8 +186,8 @@ the table for any other page.
 | `/workshop/job-cards/[id]` | Opens | Opens | Opens | Opens | – | Opens | Opens | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/check-in` | Opens | Opens | – | – | – | Opens | – | – | – | Opens | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/examination` | Opens | Opens | – | – | – | – | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – |
-| `/workshop/job-cards/[id]/purchases` | Opens | Opens | – | – | – | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/invoice` | Opens | Opens | – | – | – | Opens | – | – | Opens | – | – | – | – | – | – | – | – | – | – |
+| `/workshop/job-cards/[id]/purchases` | Opens | Opens | – | – | – | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/qc` | Opens | Opens | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/reconciliation` | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/job-cards/[id]/release` | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
@@ -475,6 +475,16 @@ inspection, QC or release.
   number); a fleet counts it in spend and what is owed, never as a job or a
   visit. Enyo never learns estimates or turnaround from it, and it is not an
   approval in the decisions insight.
+- Profit and cash (Stage 6, the MD only): profit by job lists it under its
+  invoice number, marked "Direct invoice", and profit by vehicle, customer and
+  month count it. Its lines have no cost price unless one is entered; a part
+  bought outside for it is a Purchase Request like on any job (raised by the
+  Front Desk, approved by the MD, cash given, retired), even though the
+  direct invoice is closed, and its cost is the cash given until it is
+  retired. The daily cash reads "Payment on direct invoice INV-…" and the
+  cash for its purchases; what the collector still holds is in cash
+  outstanding. The Purchases page, the request, the Purchase Slip and the
+  messages name it by its invoice number.
 - A ₦0 invoice asks for a tick first. Two taps on Issue (or the page sent
   twice) make one invoice. A mistake is put right with a full credit note.
 - A discount follows the usual rule: above the organisation's percentage it is

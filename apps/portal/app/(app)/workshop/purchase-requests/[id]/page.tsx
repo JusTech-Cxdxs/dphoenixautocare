@@ -57,7 +57,7 @@ export default async function PurchaseRequestPage({ params, searchParams }: { pa
         <StatusChip tone={r.tone}>{r.statusLabel}</StatusChip>
       </div>
       <p className="mb-5 mt-1 text-sm text-[var(--ejo-text-muted)]">
-        <Link href={`/workshop/job-cards/${r.job.id}/purchases`} className="text-[var(--ejo-primary)] hover:underline">Job Card {r.job.jobNumber}</Link> · {r.job.plate ?? 'no plate'}{r.job.vehicle ? ` · ${r.job.vehicle}` : ''} · {r.job.customer}
+        <Link href={`/workshop/job-cards/${r.job.id}/purchases`} className="text-[var(--ejo-primary)] hover:underline">{r.job.label}</Link> · {r.job.plate ?? 'no plate'}{r.job.vehicle ? ` · ${r.job.vehicle}` : ''} · {r.job.customer}
       </p>
 
       {sp.error ? <FormFeedbackBanner kind="error" message={sp.error} /> : null}

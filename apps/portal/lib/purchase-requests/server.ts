@@ -8,6 +8,7 @@ import { everyRow, inGroups } from '@/lib/every-row';
 import type { SearchRow } from '@/lib/private-mask';
 import { customerName } from '@ejo/utils/customer-name';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { DIRECT_LABEL, jobLabel, jobRef } from '@/lib/direct-invoice-core';
 import {
   dailyCash, holdsPrice, jobProfit, lagosDayOf, lagosMonth, lineCostFor, lineSellingPrice, outstandingByPerson, outstandingOf,
   purchaseStatusLabel, purchaseStatusTone, reconRow, reportPeriod, sumProfits, type CashKind, type JobProfit, type ReconRow,
@@ -47,7 +48,7 @@ export const PURCHASE_SELECT = {
   excessStatus: true, excessDecidedAt: true, excessDecidedById: true, excessNote: true,
   goodsReceivedAt: true,
   lines: { select: { estimateLineItemId: true, description: true, quantity: true, unitOfMeasure: true, amount: true }, take: 1 },
-  jobCard: { select: { id: true, jobNumber: true, status: true, branchId: true, vehicle: { select: { plateNumber: true, workshopNumber: true, isPrivate: true, make: true, model: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true } } } },
+  jobCard: { select: { id: true, jobNumber: true, status: true, branchId: true, directInvoice: true, invoice: { select: { invoiceNumber: true } }, vehicle: { select: { plateNumber: true, workshopNumber: true, isPrivate: true, make: true, model: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true } } } },
   cashMovements: { orderBy: { at: 'asc' }, select: { id: true, kind: true, amount: true, personName: true, method: true, at: true, note: true } },
 } satisfies Prisma.ExternalProcurementRequestSelect;
 type Row = Prisma.ExternalProcurementRequestGetPayload<{ select: typeof PURCHASE_SELECT }>;
@@ -78,7 +79,7 @@ export function toPurchaseView(r: Row, reveal: boolean) {
     excessStatus: r.excessStatus, excessDecidedAt: r.excessDecidedAt, excessNote: r.excessNote,
     lineId: r.lines[0]?.estimateLineItemId ?? null,
     quantity: r.lines[0] ? Number(r.lines[0].quantity) : null, unitOfMeasure: r.lines[0]?.unitOfMeasure ?? null,
-    job: { id: r.jobCard.id, jobNumber: r.jobCard.jobNumber, status: r.jobCard.status as string, plate: vehicleTag(r.jobCard.vehicle, reveal), vehicle: [r.jobCard.vehicle.make, r.jobCard.vehicle.model].filter(Boolean).join(' '), customer: customerName(r.jobCard.customer, reveal), private: r.jobCard.customer.isPrivate || r.jobCard.vehicle.isPrivate, privateNumber: r.jobCard.customer.privateNumber ?? null, workshopNumber: r.jobCard.vehicle.workshopNumber ?? null },
+    job: { id: r.jobCard.id, jobNumber: r.jobCard.jobNumber, direct: r.jobCard.directInvoice, ref: jobRef(r.jobCard), label: jobLabel(r.jobCard), status: r.jobCard.status as string, plate: vehicleTag(r.jobCard.vehicle, reveal), vehicle: [r.jobCard.vehicle.make, r.jobCard.vehicle.model].filter(Boolean).join(' '), customer: customerName(r.jobCard.customer, reveal), private: r.jobCard.customer.isPrivate || r.jobCard.vehicle.isPrivate, privateNumber: r.jobCard.customer.privateNumber ?? null, workshopNumber: r.jobCard.vehicle.workshopNumber ?? null },
     movements: r.cashMovements.map((m) => ({ id: m.id, kind: m.kind, amount: Number(m.amount), personName: m.personName, method: m.method, at: m.at, note: m.note })),
     outstanding,
     statusLabel: purchaseStatusLabel(state),
@@ -219,7 +220,7 @@ export async function profitReport(o: { gte: Date; lt: Date; reach: JobReach; by
       creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } },
       jobCard: {
         select: {
-          jobNumber: true, vehicleId: true, customerId: true,
+          jobNumber: true, vehicleId: true, customerId: true, directInvoice: true,
           vehicle: { select: { plateNumber: true, workshopNumber: true, isPrivate: true, make: true, model: true } },
           customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true } },
           estimate: { select: { lineItems: { select: { id: true, type: true, amount: true, discountAmount: true, billTo: true, cost: { select: { costAmount: true, source: true } } } } } },
@@ -245,14 +246,15 @@ export async function profitReport(o: { gte: Date; lt: Date; reach: JobReach; by
     const plate = vehicleTag(v, reveal);
     const who = customerName(i.jobCard.customer, reveal);
     const [key, label, sub, href]: [string, string, string | null, string | null] =
-      o.by === 'job' ? [i.jobCardId, i.jobCard.jobNumber, [plate, who].filter(Boolean).join(' · '), `/workshop/job-cards/${i.jobCardId}/reconciliation`]
+      // Phase 5: a direct invoice by its invoice number, said to be one.
+      o.by === 'job' ? [i.jobCardId, i.jobCard.directInvoice ? i.invoiceNumber : i.jobCard.jobNumber, [i.jobCard.directInvoice ? DIRECT_LABEL : null, plate, who].filter(Boolean).join(' · '), `/workshop/job-cards/${i.jobCardId}/reconciliation`]
       : o.by === 'vehicle' ? [i.jobCard.vehicleId, plate ?? ([v.make, v.model].filter(Boolean).join(' ') || 'Vehicle'), [v.make, v.model].filter(Boolean).join(' ') || null, `/workshop/vehicles/${i.jobCard.vehicleId}`]
       : o.by === 'customer' ? [i.jobCard.customerId, who, null, `/crm/customers/${i.jobCard.customerId}`]
       : [lagosMonth(i.issuedAt), lagosMonth(i.issuedAt), null, null];
     const c = i.jobCard.customer;
     const search: SearchRow = o.by === 'month'
       ? { isPrivate: false, open: [label] }
-      : { isPrivate: c.isPrivate || v.isPrivate, privateNumber: c.privateNumber ?? null, own: [o.by === 'job' ? i.jobCard.jobNumber : null, v.workshopNumber], open: [plate, who, v.make, v.model] };
+      : { isPrivate: c.isPrivate || v.isPrivate, privateNumber: c.privateNumber ?? null, own: [o.by === 'job' ? i.jobCard.jobNumber : null, o.by === 'job' ? i.invoiceNumber : null, v.workshopNumber], open: [plate, who, v.make, v.model] };
     const g = groups.get(key) ?? { label, sub, href, items: [] as JobProfit[], search };
     g.items.push(profit);
     groups.set(key, g);
@@ -262,6 +264,10 @@ export async function profitReport(o: { gte: Date; lt: Date; reach: JobReach; by
   else if (o.by !== 'job') rows.sort((a, b) => b.profit.profit - a.profit.profit);
   return { rows, total: sumProfits(perJob.map((p) => p.profit)), jobs: perJob.length };
 }
+
+/** Phase 5: how a job is named in the daily cash: "Payment on direct invoice INV-…"; any other job by its Job Card number. */
+const JOB_REF_SELECT = { jobNumber: true, directInvoice: true, invoice: { select: { invoiceNumber: true } } } as const;
+const cashRef = (j: { jobNumber: string; directInvoice: boolean; invoice: { invoiceNumber: string } | null }) => (j.directInvoice ? `${DIRECT_LABEL.toLowerCase()} ${jobRef(j)}` : j.jobNumber);
 
 export type CashEntry = { day: string; kind: CashKind; amount: number; at: Date; what: string; who: string | null; method: string | null };
 
@@ -273,16 +279,16 @@ export type CashEntry = { day: string; kind: CashKind; amount: number; at: Date;
 export async function dailyCashReport(o: { gte: Date; lt: Date; jobs: JobReach; jobsOrServices: Prisma.PaymentWhereInput; cashOnly: boolean }) {
   const range = { gte: o.gte, lt: o.lt };
   const [payments, refunds, moves] = await Promise.all([
-    everyRow((page) => prisma.payment.findMany({ ...page, where: { recordedAt: range, ...o.jobsOrServices, ...(o.cashOnly ? { method: 'CASH' } : {}) }, select: { id: true, amount: true, recordedAt: true, method: true, jobCard: { select: { jobNumber: true } }, vehicleService: { select: { serviceNumber: true } } } })),
-    everyRow((page) => prisma.refund.findMany({ ...page, where: { recordedAt: range, ...(o.jobsOrServices as Prisma.RefundWhereInput), ...(o.cashOnly ? { method: 'CASH' } : {}) }, select: { id: true, amount: true, recordedAt: true, method: true, paidToName: true, jobCard: { select: { jobNumber: true } }, vehicleService: { select: { serviceNumber: true } } } })),
-    everyRow((page) => prisma.purchaseCashMovement.findMany({ ...page, where: { at: range, request: { jobCard: o.jobs }, ...(o.cashOnly ? { method: 'CASH' } : {}) }, select: { id: true, kind: true, amount: true, at: true, method: true, personName: true, request: { select: { referenceNumber: true, jobCard: { select: { jobNumber: true } } } } } })),
+    everyRow((page) => prisma.payment.findMany({ ...page, where: { recordedAt: range, ...o.jobsOrServices, ...(o.cashOnly ? { method: 'CASH' } : {}) }, select: { id: true, amount: true, recordedAt: true, method: true, jobCard: { select: JOB_REF_SELECT }, vehicleService: { select: { serviceNumber: true } } } })),
+    everyRow((page) => prisma.refund.findMany({ ...page, where: { recordedAt: range, ...(o.jobsOrServices as Prisma.RefundWhereInput), ...(o.cashOnly ? { method: 'CASH' } : {}) }, select: { id: true, amount: true, recordedAt: true, method: true, paidToName: true, jobCard: { select: JOB_REF_SELECT }, vehicleService: { select: { serviceNumber: true } } } })),
+    everyRow((page) => prisma.purchaseCashMovement.findMany({ ...page, where: { at: range, request: { jobCard: o.jobs }, ...(o.cashOnly ? { method: 'CASH' } : {}) }, select: { id: true, kind: true, amount: true, at: true, method: true, personName: true, request: { select: { referenceNumber: true, jobCard: { select: JOB_REF_SELECT } } } } })),
   ]);
   const entries: CashEntry[] = [
-    ...payments.map((p) => ({ day: lagosDayOf(p.recordedAt), kind: 'FROM_CUSTOMER' as const, amount: Number(p.amount), at: p.recordedAt, what: `Payment on ${p.jobCard?.jobNumber ?? p.vehicleService?.serviceNumber ?? 'a job'}`, who: null, method: p.method })),
-    ...refunds.map((r) => ({ day: lagosDayOf(r.recordedAt), kind: 'REFUND' as const, amount: Number(r.amount), at: r.recordedAt, what: `Refund on ${r.jobCard?.jobNumber ?? r.vehicleService?.serviceNumber ?? 'a job'}`, who: r.paidToName, method: r.method })),
+    ...payments.map((p) => ({ day: lagosDayOf(p.recordedAt), kind: 'FROM_CUSTOMER' as const, amount: Number(p.amount), at: p.recordedAt, what: `Payment on ${p.jobCard ? cashRef(p.jobCard) : p.vehicleService?.serviceNumber ?? 'a job'}`, who: null, method: p.method })),
+    ...refunds.map((r) => ({ day: lagosDayOf(r.recordedAt), kind: 'REFUND' as const, amount: Number(r.amount), at: r.recordedAt, what: `Refund on ${r.jobCard ? cashRef(r.jobCard) : r.vehicleService?.serviceNumber ?? 'a job'}`, who: r.paidToName, method: r.method })),
     ...moves.filter((m) => m.kind === 'CASH_GIVEN' || m.kind === 'CHANGE_RETURNED' || m.kind === 'EXTRA_PAID').map((m) => ({
       day: lagosDayOf(m.at), kind: m.kind as CashKind, amount: Number(m.amount), at: m.at,
-      what: `${m.kind === 'CASH_GIVEN' ? 'Cash for' : m.kind === 'CHANGE_RETURNED' ? 'Change back on' : 'Extra paid on'} ${m.request.referenceNumber} (${m.request.jobCard.jobNumber})`,
+      what: `${m.kind === 'CASH_GIVEN' ? 'Cash for' : m.kind === 'CHANGE_RETURNED' ? 'Change back on' : 'Extra paid on'} ${m.request.referenceNumber} (${cashRef(m.request.jobCard)})`,
       who: m.personName, method: m.method,
     })),
   ].sort((a, b) => b.at.getTime() - a.at.getTime());
