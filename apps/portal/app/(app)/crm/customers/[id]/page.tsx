@@ -11,7 +11,7 @@ import { RecycleBinPanel } from '@/components/RecycleBinPanel';
 import {
   setCustomerPortalAccessFormAction, sendCustomerSetPasswordLinkFormAction, customerAddressFormAction, customerContactFormAction, customerNoteFormAction,
 } from '@/lib/actions/crm-form-handlers';
-import { CUSTOMER_ACTION_LABEL, JOB_STATUS_LABEL, WARRANTY_STATUS_LABEL, customerActionLabel, describeChanges, jobTone, naira } from '@/lib/crm';
+import { CUSTOMER_ACTION_LABEL, JOB_STATUS_LABEL, WARRANTY_STATUS_LABEL, customerActionLabel, describeChanges, gapsText, jobTone, naira } from '@/lib/crm';
 import { CLAIM_STATUS_LABEL } from '@/lib/warranty-claim-status';
 import { humanizeAction } from '@/lib/humanize-action';
 import { formatDateOnly, formatDateTime, formatDateTimeCompact } from '@/lib/utils/format-date';
@@ -189,7 +189,7 @@ export default async function Customer360Page({ params, searchParams }: { params
         </section>
       ) : null}
       {c.gaps.length ? (
-        <NoticeBox n={{ kind: 'warning', title: `Profile gap: no ${c.gaps.join(' or ')}`, text: can.manage ? <><Link href={`${base}?edit=1`} className="font-medium text-[var(--ejo-primary)] hover:underline">Add {c.gaps.length > 1 ? 'them' : 'it'} now</Link> — nothing else is blocked meanwhile.</> : 'Registration now requires both — ask front desk to complete the profile.' }} />
+        <NoticeBox n={{ kind: 'warning', title: `Details missing: ${gapsText(c.gaps)}`, text: can.manage ? <><Link href={`${base}?edit=1`} className="font-medium text-[var(--ejo-primary)] hover:underline">Add {c.gaps.length > 1 ? 'them' : 'it'} when you have {c.gaps.length > 1 ? 'them' : 'it'}</Link>. Nothing waits for it: without an email nothing is emailed, without a phone there is no WhatsApp; printing works either way.</> : 'Nothing waits for it. The front desk can add it later.' }} />
       ) : null}
 
       {editing ? (

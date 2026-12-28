@@ -227,7 +227,7 @@ export async function getCrmHub(params: CrmHubParams = {}, opts: { all?: boolean
         COUNT(*) FILTER (WHERE ${lastSignIn} IS NOT NULL)::int AS "signedIn",
         COUNT(*) FILTER (WHERE c."isActive" AND ${lastSignIn} IS NULL)::int AS "neverSignedIn",
         COUNT(*) FILTER (WHERE NOT c."isActive")::int AS "portalOff",
-        COUNT(*) FILTER (WHERE COALESCE(btrim(c.phone), '') = '')::int AS "profileGaps",
+        COUNT(*) FILTER (WHERE COALESCE(btrim(c.phone), '') = '' OR COALESCE(btrim(c.address), '') = '')::int AS "profileGaps",
         COALESCE(SUM(s."netYear"), 0)::float8 AS "spendThisYear",
         COUNT(*) FILTER (WHERE s."openJobs" > 0)::int AS "withOpenJobs"
       ${base} ${kpiWhere}`,
@@ -647,7 +647,8 @@ export async function updateCustomer(input: UpdateCustomerInput): Promise<{ chan
     // A customer without an email may stay without one (or get one now); an email already on
     // file can be changed but never removed, since the customer signs in to the portal with it.
     email: before.email ? cleanEmail(input.email) : cleanOptionalEmail(input.email),
-    phone: cleanPhone(input.phone, { required: true, label: 'Phone number' }),
+    // Only the name is compulsory: a phone can be removed or added later ("details missing" shows until it is).
+    phone: cleanPhone(input.phone, { required: false, label: 'Phone number' }),
     altPhone: cleanPhone(input.altPhone, { required: false, label: 'Second phone number' }),
     address: cleanPrimaryAddress(input.address),
     tags: normaliseTags(input.tags),
@@ -846,7 +847,7 @@ export type ContactInput = { title?: string; name: string; role?: string; phone?
 function cleanContact(c: ContactInput) {
   const email = c.email?.trim() ? cleanEmail(c.email) : null;
   const phone = cleanPhone(c.phone, { required: false, label: 'Contact phone' });
-  if (!email && !phone) throw new CrmError('Give the contact person a phone number or an email address.');
+  // Only the contact's name is needed; a phone or email can be added later.
   return { title: cleanTitle(c.title), name: cleanName(c.name, 'Contact name'), role: cleanOptional(c.role, 60, 'Role'), phone, email };
 }
 

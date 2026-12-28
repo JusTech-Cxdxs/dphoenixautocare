@@ -17,6 +17,8 @@ import { readPaging } from '@/lib/list-paging';
 import { getWorkshopBranchId } from '@/lib/workshop-core';
 import { JOB_STATES, isJobState } from '@/lib/job-card-states';
 import { createJobCardFormAction } from '@/lib/actions/workshop-form-handlers';
+import { OneTapResend } from '@/components/OneTapWarning';
+import { readDraft } from '@/lib/skips-core';
 import { SubmitButton } from '@/components/SubmitButton';
 import { FormPendingOverlay } from '@/components/FormPendingOverlay';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
@@ -56,12 +58,14 @@ const VISIT_DOT = 'h-4 w-4 shrink-0 rounded-full border-2 border-[var(--ejo-bord
 export default async function WorkshopJobCardsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; size?: string; q?: string; type?: string; state?: string; status?: string; error?: string; outcome?: string; binned?: string; prefill?: string; customerId?: string; vehicleId?: string; complaint?: string | string[]; mileage?: string; service?: string; vehicle?: string; rework?: string }>;
+  searchParams: Promise<{ draft?: string; page?: string; size?: string; q?: string; type?: string; state?: string; status?: string; error?: string; outcome?: string; binned?: string; prefill?: string; customerId?: string; vehicleId?: string; complaint?: string | string[]; mileage?: string; service?: string; vehicle?: string; rework?: string }>;
 }) {
   const refused = await layoutGuardRoute('/workshop/job-cards');
   if (refused) return refused;
   const reveal = await canRevealPrivate();
   const sp = await searchParams;
+  // A press that answered with a one-tap warning (a second open Job Card on the vehicle): Continue sends it again.
+  const oneTap = readDraft(sp.draft);
   const { q, type, error, outcome: rawOutcome, binned } = sp;
   const canCreateJobCard = await allows('workshop.job_card.create');
   // A form prepared by Enyo is only resolved for people who may open a Job Card.
@@ -111,6 +115,7 @@ export default async function WorkshopJobCardsPage({
         </p>
       ) : null}
       {error ? <FormFeedbackBanner kind="error" message={error} /> : null}
+      {oneTap && canCreateJobCard ? <div id="one-tap" className="scroll-mt-24"><OneTapResend action={createJobCardFormAction} draft={oneTap} /></div> : null}
       {sp.status === 'technician-declined' ? <FormFeedbackBanner kind="success" message="You declined the job. It goes back to the supervisor to assign someone else, and leaves your list." /> : null}
       <PageHeader
         icon="clipboard"
@@ -242,7 +247,7 @@ export default async function WorkshopJobCardsPage({
             </fieldset>
             <CustomerVehiclePicker initialCustomer={prefill?.customer} initialVehicleId={prefill?.vehicleId} runsAlone={runsAlone} staff={technicianStaff} />
             <div>
-              <label htmlFor="job-card-mileage" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Mileage at check-in (km) <span className="font-normal">— needed for a service</span></label>
+              <label htmlFor="job-card-mileage" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Mileage at check-in (km) <span className="font-normal">— for a service, the next service by km is worked out from it</span></label>
               <input id="job-card-mileage" name="mileageAtCheckIn" type="number" defaultValue={prefill?.mileage ?? undefined} className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]" />
             </div>
             <details className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-2" open={Boolean(reworkFill)} data-testid="rework-field">
@@ -253,7 +258,7 @@ export default async function WorkshopJobCardsPage({
             </details>
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">
-                Complaints / reasons for visit <span className="text-[var(--ejo-error)]">*</span>
+                Complaints / reasons for visit <span className="font-normal">(optional: the job card shows &ldquo;No complaint written&rdquo; until one is)</span>
               </label>
               <ComplaintListInput initial={prefill?.complaints} />
             </div>

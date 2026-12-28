@@ -3,8 +3,8 @@
 import { flashPaymentError } from '@/lib/payment-flash';
 import { throwIfRefused } from '@/lib/private-customers';
 import { jobsAssignedOnly } from '@/lib/authz/server';
-import { customerFormValues, customerInputFrom } from './customer-form-input';
 import { friendlyError } from '@/lib/errors';
+import { NeedsConfirmation, confirmedKinds, draftParam } from '@/lib/skips-core';
 
 /**
  * <form action={...}> wrappers around lib/actions/workshop.ts: FormData in,
@@ -18,7 +18,6 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { JobCardStatus } from '@ejo/database';
 import {
-  findOrCreateCustomer,
   createVehicle,
   updateVehicle,
   createJobCard,
@@ -70,27 +69,6 @@ function num(formData: FormData, key: string): number | undefined {
   if (!raw) return undefined;
   const parsed = Number(raw);
   return Number.isFinite(parsed) ? parsed : undefined;
-}
-
-export async function createCustomerFormAction(formData: FormData) {
-  let query: string;
-  try {
-    const { customer, wasExisting, welcomeEmailSent, portal } = await findOrCreateCustomer(customerInputFrom(customerFormValues(formData)));
-    revalidatePath('/workshop/customers');
-    if (wasExisting) {
-      query = 'status=customer_existing';
-    } else if (portal === 'no_email') {
-      query = `status=customer_created_no_portal&customer=${encodeURIComponent(customer.id)}`;
-    } else if (welcomeEmailSent) {
-      query = `status=customer_created_emailed&customer=${encodeURIComponent(customer.id)}`;
-    } else {
-      query = `status=customer_created_no_email&customer=${encodeURIComponent(customer.id)}`;
-    }
-  } catch (err) {
-    const message = friendlyError(err, 'Could not add customer.', 'workshop-form-handlers');
-    redirect(`/workshop/customers?error=${encodeURIComponent(message)}`);
-  }
-  redirect(`/workshop/customers?${query}`);
 }
 
 export async function createVehicleFormAction(formData: FormData) {
@@ -147,6 +125,7 @@ export async function updateVehicleFormAction(formData: FormData) {
 
 export async function createJobCardFormAction(formData: FormData) {
   let jobCardId: string;
+  const confirmed = confirmedKinds(formData);
   try {
     const jobCard = await createJobCard({
       customerId: str(formData, 'customerId'),
@@ -159,9 +138,11 @@ export async function createJobCardFormAction(formData: FormData) {
       isService: str(formData, 'visitType') === 'SERVICE',
       // Stage 5: "This is a rework (comeback) of job card …".
       reworkOfJobNumber: str(formData, 'reworkOfJobNumber') || undefined,
+      confirmed,
     });
     jobCardId = jobCard.id;
   } catch (err) {
+    if (err instanceof NeedsConfirmation) redirect(`/workshop/job-cards?draft=${draftParam(formData, err.warning, confirmed)}#one-tap`);
     const message = friendlyError(err, 'Could not open Job Card.', 'workshop-form-handlers');
     redirect(`/workshop/job-cards?error=${encodeURIComponent(message)}`);
   }

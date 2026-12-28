@@ -131,9 +131,12 @@ test('spend by Lagos calendar month: 00:30 on the 1st is the new month', () => {
 
 test('profile gaps, open jobs and the hub filters, sort and pages', () => {
   // The address is optional (under "More details") and is no gap; the phone is the one contact needed.
-  assert.deepEqual(profileGaps({ address: null, phone: '0803' }), []);
-  assert.deepEqual(profileGaps({ address: ' ', phone: null }), ['phone']);
-  assert.deepEqual(profileGaps({ address: 'Lagos', phone: '0803' }), []);
+  // Only the name is compulsory: a missing phone, email or address is a "details missing" note.
+  assert.deepEqual(profileGaps({ phone: '0803' }), []);
+  assert.deepEqual(profileGaps({ address: null, phone: '0803' }), ['address']);
+  assert.deepEqual(profileGaps({ address: ' ', phone: null }), ['phone', 'address']);
+  assert.deepEqual(profileGaps({ address: 'Lagos', phone: '0803', email: null }), ['email']);
+  assert.deepEqual(profileGaps({ address: 'Lagos', phone: '0803', email: 'a@b.ng' }), []);
   assert.equal(isOpenJob('JC', 'IN_PROGRESS'), true);
   assert.equal(isOpenJob('JC', 'CHECKED_OUT'), false);
   assert.equal(isOpenJob('SV', 'SCHEDULED'), false, 'a booking is not open work');
@@ -219,7 +222,7 @@ test('CRM actions: authorised, fenced to the organisation, audited — and the t
   const reg = ws.slice(ws.indexOf('export async function findOrCreateCustomer('), ws.indexOf('// VEHICLES'));
   const core = read('lib/register-customer.ts');
   assert.match(core, /cleanPrimaryAddress\(input\.address\)/);
-  assert.match(core, /cleanPhone\(input\.phone, \{ required: true/);
+  assert.match(core, /cleanPhone\(input\.phone, \{ required: false/, 'only the name is compulsory');
   assert.match(core + reg, /already registered on the platform/);
   assert.doesNotMatch(reg, /temporaryPassword|generateSecurePassword/, 'no password is ever emailed');
 });

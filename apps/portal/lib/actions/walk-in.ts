@@ -12,7 +12,8 @@ import { customerIdsByPhone, vehicleWithPlate } from '@/lib/match-keys-server';
 import { customerName } from '@ejo/utils/customer-name';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { looksLikePhone } from '@ejo/utils/match-keys';
-import { createJobCard, createVehicle, findOrCreateCustomer, requireUser } from './workshop';
+import { createJobCard, createVehicle, findOrCreateCustomer, requireUser, searchCustomers } from './workshop';
+import { NeedsConfirmation, confirmedKinds } from '@/lib/skips-core';
 import type { WalkInFormState, WalkInCustomerHit } from '@/lib/walk-in-state';
 import { customerFormValues, customerInputFrom } from './customer-form-input';
 
@@ -34,15 +35,19 @@ async function mayCheckIn(): Promise<boolean> {
 }
 
 /**
- * A returning customer, found by phone (however it was typed: spaces, a leading 0 or +234): who they are and the vehicles
- * they already have here, to pick from before anything new is made. A private customer is offered only to someone who may find them.
+ * A returning customer, found by phone (however it was typed: spaces, a leading 0 or +234), or by name, plate, system
+ * number, company or job number (the same search as the customer picker): who they are and the vehicles they already
+ * have here, to pick from before anything new is made. A private customer is offered only to someone who may find them.
  */
-export async function findWalkInCustomers(phone: string): Promise<WalkInCustomerHit[]> {
+export async function findWalkInCustomers(query: string): Promise<WalkInCustomerHit[]> {
   await requireUser();
   if (!(await mayCheckIn())) return [];
-  if (!looksLikePhone(String(phone ?? ''))) return [];
+  const q = String(query ?? '').trim();
+  if (q.length < 2) return [];
   const fence = await orgWhere();
-  const ids = await customerIdsByPhone(String(phone), fence.organisationId ?? null, await canFindPrivate(), 5);
+  const ids = looksLikePhone(q)
+    ? await customerIdsByPhone(q, fence.organisationId ?? null, await canFindPrivate(), 5)
+    : (await searchCustomers(q)).slice(0, 5).map((c) => c.id);
   if (!ids.length) return [];
   const reveal = await canRevealPrivate();
   const rows = await prisma.customer.findMany({
@@ -88,7 +93,10 @@ async function runWalkIn(_prev: WalkInFormState, f: FormData): Promise<WalkInFor
   const complaints = f.getAll('complaints').map((v) => String(v).trim());
   let savedCustomerId = s(f, 'savedCustomerId');
   let savedVehicleId = s(f, 'savedVehicleId');
-  const keep = (error: string): WalkInFormState => ({ error, values, complaints, savedCustomerId, savedVehicleId });
+  const confirmed = confirmedKinds(f);
+  const keep = (error: string): WalkInFormState => ({ error, values, complaints, savedCustomerId, savedVehicleId, confirmed });
+  // A one-tap warning (someone with this name is already here; a second open Job Card): nothing is lost, Continue goes on.
+  const warn = (err: NeedsConfirmation): WalkInFormState => ({ ...keep(''), error: null, warning: err.warning });
   const me = await requireUser();
   if (!(await mayCheckIn())) return keep('You do not have permission to check a vehicle in.');
   // Phase 3: every required tick box is ticked with the customer before anything is saved (the server's own check).
@@ -119,16 +127,17 @@ async function runWalkIn(_prev: WalkInFormState, f: FormData): Promise<WalkInFor
       const fence = await orgWhere();
       const mine = await prisma.customerVehicle.findFirst({ where: { id: owner.id, customer: fence }, select: { id: true, customerId: true } });
       if (mine && savedCustomerId && mine.customerId === savedCustomerId) savedVehicleId = mine.id;
-      else return keep(`The plate ${typedPlate} is already registered to a customer. Nothing has been saved. Look the customer up by their phone number above and choose their vehicle, or check the plate.`);
+      else return keep(`The plate ${typedPlate} is already registered to a customer. Nothing has been saved. Look the customer up above (by phone, name or plate) and choose their vehicle, or check the plate.`);
     }
   }
 
   // 1. The customer.
   if (!savedCustomerId) {
     try {
-      const { customer } = await findOrCreateCustomer(customerInputFrom(values));
+      const { customer } = await findOrCreateCustomer(customerInputFrom(values, confirmed));
       savedCustomerId = customer.id;
     } catch (err) {
+      if (err instanceof NeedsConfirmation) return warn(err);
       return keep(friendlyError(err, 'Could not save the customer.', 'walk-in'));
     }
   }
@@ -165,9 +174,11 @@ async function runWalkIn(_prev: WalkInFormState, f: FormData): Promise<WalkInFor
       mileageAtCheckIn: Number.isFinite(mileage) ? mileage : undefined,
       technicianId: values.technicianId || undefined,
       isService: values.visitType === 'SERVICE',
+      confirmed,
     });
     jobCardId = jobCard.id;
   } catch (err) {
+    if (err instanceof NeedsConfirmation) return warn(err);
     return keep(`The customer and the vehicle are saved. The Job Card could not be opened: ${friendlyError(err, 'Could not open the Job Card.', 'walk-in')} Press the button again, or open the Job Card from Job Cards.`);
   }
   // The ticks are kept on the Job Card with their wording as it stood, and who ticked them. The Job Card is

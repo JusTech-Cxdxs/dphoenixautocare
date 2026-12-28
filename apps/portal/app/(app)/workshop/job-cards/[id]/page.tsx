@@ -1164,8 +1164,8 @@ export default async function JobCardDetailPage({
                       ))}
                     </ol>
                   ) : jobCard.complaints.length === 0 ? (
-                    // Job Cards created before per-item complaints only have the old `complaint` field.
-                    <p className="mt-2 text-sm text-[var(--ejo-text)]">{jobCard.complaint}</p>
+                    // Job Cards created before per-item complaints only have the old `complaint` field; a complaint is not compulsory.
+                    jobCard.complaint ? <p className="mt-2 text-sm text-[var(--ejo-text)]">{jobCard.complaint}</p> : <p className="mt-2 inline-flex rounded-full bg-[var(--ejo-warning)]/10 px-2 py-0.5 text-xs font-medium text-[var(--ejo-text)]" data-testid="no-complaint">No complaint written</p>
                   ) : (
                     <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">No complaints recorded. See the inspection findings below.</p>
                   )}

@@ -25,6 +25,8 @@ import { CONTINUE_WITHOUT_APPROVAL, INVOICE_ISSUE, givesFinalEstimateWord } from
 import { ASK_FOR_CONTINUE, USE_CONTINUE_CONTROL, skipsTheCustomersAnswer } from '@/lib/continue-without-approval-core';
 import { registerCustomerCore, registerVehicleCore, checkVehicleFields, normalizePlate } from '@/lib/register-customer';
 import { canFindPrivate, canRevealPrivate, isContactRefused, nextWorkshopNumber, presentPrivate, withoutPrivateCustomers, privateContactRefusal, privateContactRefusalJobCard, privateNumberMatch, privateSearchFence, type ContactRefused, type PrivateSearchFence } from '@/lib/private-customers';
+import { NeedsConfirmation, type SkipKind } from '@/lib/skips-core';
+import { recordSkip } from '@/lib/skips';
 import { sendCustomerAccessEmail } from '@/lib/customer-access';
 import { withdrawOpenSourcing } from '@/lib/sourcing-lifecycle';
 import { ESCALATION_CLAIM_MS } from '@/lib/vehicle-service-cycle';
@@ -454,14 +456,26 @@ const PICKER_SELECT = { id: true, title: true, fullName: true, isPrivate: true, 
 
 /**
  * Conditions that find a customer by what a phone says rather than how it was typed ("08037911001" for "0803 791 1001"),
- * and, for the MD alone, a private customer by their number ("P-0006"). Private customers are still left out of the
- * query itself for everyone who may not find them (withoutPrivateCustomers).
+ * by a vehicle's plate however it is spaced, its system (workshop) number, the company name and a job number, and, for
+ * the MD alone, a private customer by their number ("P-0006"). Private customers are still left out of the query itself
+ * for everyone who may not find them (withoutPrivateCustomers), and a private customer's vehicle is never matched for them.
  */
 async function customerKeyMatches(q: string, organisationId: string | null): Promise<Prisma.CustomerWhereInput[]> {
   const mayFind = await canFindPrivate();
   const phoneIds = looksLikePhone(q) ? await customerIdsByPhone(q, organisationId, mayFind) : [];
+  const plateIds = q.trim().length >= 3 ? await vehicleIdsByPlate(q, organisationId, mayFind, 20) : [];
   const privateNo = mayFind ? /^p-?(\d{1,6})$/i.exec(q.trim()) : null;
-  return [...(phoneIds.length ? [{ id: { in: phoneIds } }] : []), ...(privateNo ? [{ isPrivate: true, privateNumber: Number(privateNo[1]) }] : [])];
+  const vehicleFence = mayFind ? {} : { isPrivate: false };
+  return [
+    ...(phoneIds.length ? [{ id: { in: phoneIds } }] : []),
+    ...(plateIds.length ? [{ vehicles: { some: { id: { in: plateIds } } } }] : []),
+    ...(q.trim().length >= 2 ? [
+      { vehicles: { some: { ...vehicleFence, workshopNumber: { contains: q.trim(), mode: 'insensitive' as const } } } },
+      { customerCompany: { is: { companyName: { contains: q.trim(), mode: 'insensitive' as const } } } },
+      { jobCards: { some: { jobNumber: { equals: q.trim(), mode: 'insensitive' as const } } } },
+    ] : []),
+    ...(privateNo ? [{ isPrivate: true, privateNumber: Number(privateNo[1]) }] : []),
+  ];
 }
 
 /**
@@ -519,8 +533,8 @@ export type CreateCustomerInput = {
   address?: string;
   /** Optional: with none there is no Client Portal account and no welcome email. */
   email?: string;
-  /** Primary phone: the one contact a customer needs. */
-  phone: string;
+  /** Primary phone: optional (only the name is compulsory); missing shows as "details missing". */
+  phone?: string;
   altPhone?: string;
   tags?: string[];
   /** The customer agrees to receive updates on WhatsApp (the registration tick box; recorded with who and when). */
@@ -529,11 +543,13 @@ export type CreateCustomerInput = {
   isPrivate?: boolean;
   /** A fleet's contact person (title, name, phone). */
   contact?: { title?: string; name?: string; phone?: string };
+  /** The warnings already continued past with one tap (lib/skips-core.ts), e.g. 'same-name'. */
+  confirmed?: SkipKind[];
 };
 
 /** Returns the existing customer with this email (or, with no email, this name and phone), or
- * creates one, so a returning customer never gets a duplicate record. New customers need a
- * phone; a new customer WITH an email receives a welcome email with a one-time set-password
+ * creates one, so a returning customer never gets a duplicate record. Only the name is
+ * compulsory; someone else with the same name is a one-tap warning ('same-name'). A new customer WITH an email receives a welcome email with a one-time set-password
  * link (never a password); one without an email, and a private customer, get no portal and no
  * welcome. Front desk registers customers; CRM managers and administrators may too. */
 export async function findOrCreateCustomer(input: CreateCustomerInput) {
@@ -542,7 +558,7 @@ export async function findOrCreateCustomer(input: CreateCustomerInput) {
   if (input.isPrivate && !(await canRevealPrivate())) throw new WorkshopActionError('Only the MD and the Administrator can mark a customer as private.');
   const organisationId = (await myOrganisationId()) ?? (await organisationOfBranchId(await getWorkshopBranchId()));
   if (!organisationId) throw new WorkshopActionError('The workshop could not be found.');
-  const { customer, wasExisting, portal } = await registerCustomerCore(currentUser.id, { ...input, organisationId });
+  const { customer, wasExisting, portal } = await registerCustomerCore(currentUser.id, { ...input, organisationId, canFindPrivate: await canFindPrivate() });
   if (wasExisting && !(await inMyOrganisation(customer.organisationId))) throw new WorkshopActionError('That email address is already registered on the platform — use a different email for this customer.');
   // The welcome email only when there is an address of the customer's own and the customer is not private.
   const welcome = !wasExisting && portal === 'welcome' ? await sendCustomerAccessEmail(customer.id, 'welcome', currentUser.id) : null;
@@ -707,7 +723,7 @@ export async function createVehicle(input: CreateVehicleInput) {
   if (owner.isPrivate && !(await canRevealPrivate())) throw new WorkshopActionError('That customer could not be found.');
   // Make and model are enough to start; the plate, the chassis number (VIN) and the year are optional.
   // With no plate (and for every private customer) the vehicle gets the workshop's own number.
-  return registerVehicleCore(currentUser.id, { ...input, make: input.make ?? '', model: input.model ?? '' }, cleanColour(input.colour));
+  return registerVehicleCore(currentUser.id, input, cleanColour(input.colour));
 }
 
 export type UpdateVehicleInput = {
@@ -1030,6 +1046,8 @@ export type CreateJobCardInput = {
   isService?: boolean;
   /** Stage 5: a rework (comeback) of this earlier, finished Job Card on the same vehicle. */
   reworkOfJobNumber?: string;
+  /** The warnings already continued past with one tap, e.g. 'second-open-job' (lib/skips-core.ts). */
+  confirmed?: SkipKind[];
 };
 
 
@@ -1053,9 +1071,10 @@ export async function createJobCard(input: CreateJobCardInput) {
     await authorize('workshop.job_card.create', undefined, 'createJobCard');
   }
   const user = await requireUser();
+  // Flexible but documented: a complaint is not compulsory (the job card shows "No complaint written" until one is).
   const complaints = input.complaints.map((c) => c.trim()).filter((c) => c.length > 0);
-  if (!input.customerId || !input.vehicleId || complaints.length === 0) {
-    throw new WorkshopActionError('Customer, vehicle, and at least one complaint are required to open a Job Card.');
+  if (!input.customerId || !input.vehicleId) {
+    throw new WorkshopActionError('Choose the customer and the vehicle to open a Job Card.');
   }
   if (input.mileageAtCheckIn !== undefined && input.mileageAtCheckIn !== null && (!Number.isInteger(input.mileageAtCheckIn) || input.mileageAtCheckIn < 0 || input.mileageAtCheckIn > 5_000_000)) {
     throw new WorkshopActionError('Enter the mileage as a whole number of kilometres.');
@@ -1063,16 +1082,14 @@ export async function createJobCard(input: CreateJobCardInput) {
   if (complaints.some((c) => c.length > 500)) {
     throw new WorkshopActionError('Keep each complaint under 500 characters.');
   }
-  // A service visit starts the next-service clock from this reading.
-  if (input.isService === true && (input.mileageAtCheckIn === undefined || input.mileageAtCheckIn === null)) {
-    throw new WorkshopActionError('Enter the mileage at check-in: the next service is worked out from it.');
-  }
+  // A service visit starts the next-service clock from this reading; without one only the next-service mileage is
+  // unknown (the date still counts), so it is not compulsory.
 
   // The department is derived from the vehicle's recorded type, never from
   // client input. The vehicle must belong to this organisation.
   const vehicle = await prisma.customerVehicle.findFirst({
     where: { id: input.vehicleId, customer: await orgWhere() },
-    select: { vehicleType: true, make: true, model: true, plateNumber: true, customerId: true },
+    select: { vehicleType: true, make: true, model: true, plateNumber: true, workshopNumber: true, customerId: true },
   });
   if (!vehicle) {
     throw new WorkshopActionError('That vehicle could not be found.');
@@ -1081,10 +1098,12 @@ export async function createJobCard(input: CreateJobCardInput) {
   if (vehicle.customerId !== input.customerId) {
     throw new WorkshopActionError('That vehicle belongs to a different customer — choose the customer again.');
   }
+  // A vehicle brought in with no Passenger or Commercial on file is taken as Passenger and saved so (one tap to change
+  // it on the vehicle), as new vehicles already are.
   if (!vehicle.vehicleType) {
-    throw new WorkshopActionError(
-      'This vehicle has no Passenger/Commercial type on file yet — set it on the Vehicles page before opening a Job Card for it.',
-    );
+    await prisma.customerVehicle.updateMany({ where: { id: input.vehicleId, vehicleType: null }, data: { vehicleType: 'PASSENGER' } });
+    await writeAuditLog({ userId: user.id, action: 'vehicle.updated', entityType: 'CustomerVehicle', entityId: input.vehicleId, metadata: { changes: { vehicleType: { from: null, to: 'PASSENGER' } }, why: 'Taken as Passenger when the job card was opened; change it on the vehicle if it is commercial.' } });
+    vehicle.vehicleType = 'PASSENGER';
   }
   const department = await getWorkshopDepartmentForVehicleType(vehicle.vehicleType);
   const branchId = await getWorkshopBranchId();
@@ -1133,12 +1152,18 @@ export async function createJobCard(input: CreateJobCardInput) {
   // run once, outside the retry loop.
   async function attemptCreate(jobNumber: string) {
     return prisma.$transaction(async (tx) => {
-    // One open Job Card per vehicle: the vehicle row is locked while this is
-    // decided, so a double click (or two desks at once) opens exactly one.
+    // A second open Job Card on one vehicle is a one-tap warning naming the open one (flexible but documented). The
+    // vehicle row is locked while this is decided, so a double click (or two desks at once) opens exactly one.
     await lockExisting(tx, 'customerVehicle', [input.vehicleId], 'That vehicle could not be found.');
-    const open = await tx.jobCard.findFirst({ where: { vehicleId: input.vehicleId, status: { notIn: [JobCardStatus.CANCELLED, JobCardStatus.CLOSED, JobCardStatus.CHECKED_OUT] } }, select: { jobNumber: true } });
-    if (open) throw new WorkshopActionError(`This vehicle already has an open Job Card (${open.jobNumber}) — continue on that one.`);
-    return tx.jobCard.create({
+    const open = await tx.jobCard.findFirst({ where: { vehicleId: input.vehicleId, directInvoice: false, status: { notIn: [JobCardStatus.CANCELLED, JobCardStatus.CLOSED, JobCardStatus.CHECKED_OUT] } }, orderBy: { createdAt: 'desc' }, select: { id: true, jobNumber: true, createdAt: true, createdById: true } });
+    if (open && Date.now() - open.createdAt.getTime() < 20_000 && open.createdById === user.id) {
+      // The same press arriving twice: one Job Card.
+      throw new WorkshopActionError(`This vehicle's Job Card ${open.jobNumber} was opened just now — open it from Job Cards.`);
+    }
+    if (open && !(input.confirmed ?? []).includes('second-open-job')) {
+      throw new NeedsConfirmation({ kind: 'second-open-job', fact: open.jobNumber, message: `This vehicle already has an open Job Card, ${open.jobNumber}. Continue to open a second one, or carry on with ${open.jobNumber}.` });
+    }
+    const made = await tx.jobCard.create({
       data: {
         jobNumber,
         branchId,
@@ -1168,6 +1193,8 @@ export async function createJobCard(input: CreateJobCardInput) {
         complaints: { orderBy: { sequenceNumber: 'asc' } },
       },
     });
+    if (open) await recordSkip(tx, { kind: 'second-open-job', userId: user.id, organisationId: await organisationOfBranchId(branchId), jobCardId: made.id, customerId: input.customerId, vehicleId: input.vehicleId, fact: open.jobNumber, detail: { openJobNumber: open.jobNumber } });
+    return made;
     });
   }
 

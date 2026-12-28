@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation';
 import { friendlyError } from '@/lib/errors';
 import { findOrCreateCustomer } from './workshop';
 import { customerFormValues, customerInputFrom } from './customer-form-input';
+import { NeedsConfirmation, confirmedKinds, type StepWarning } from '@/lib/skips-core';
 import {
   updateCustomer, setCustomerPortalAccess, sendCustomerSetPasswordLink, addCustomerAddress, updateCustomerAddress, removeCustomerAddress,
   addCustomerContact, updateCustomerContact, removeCustomerContact, addCustomerNote, setCustomerNotePinned, deleteCustomerNote, setCustomerCreditTerms, setCustomerPrivate, setPrivateReminders,
@@ -24,20 +25,23 @@ function done(path: string, status: string): never {
   redirect(`${path}${path.includes('?') ? '&' : '?'}status=${status}`);
 }
 
-export type CustomerFormState = { error: string | null; values: Record<string, string> };
+export type CustomerFormState = { error: string | null; values: Record<string, string>; warning?: StepWarning | null; confirmed?: string[] };
 
-/** Register a customer — what was typed stays when something is wrong. */
+/** Register a customer — what was typed stays when something is wrong, and a warning is one tap ("Continue"). */
 export async function registerCustomerAction(_prev: CustomerFormState, f: FormData): Promise<CustomerFormState> {
   const values = customerFormValues(f);
+  const confirmed = confirmedKinds(f);
   let target = '';
   try {
-    const r = await findOrCreateCustomer(customerInputFrom(values));
+    const r = await findOrCreateCustomer(customerInputFrom(values, confirmed));
     const status = r.wasExisting ? 'existing' : r.portal === 'no_email' ? 'registered_no_portal' : r.welcomeEmailSent ? 'registered' : 'registered_no_email';
     target = `${page(r.customer.id)}?status=${status}`;
   } catch (err) {
-    return { error: friendlyError(err, 'Could not register the customer.', 'crm-form-handlers'), values };
+    if (err instanceof NeedsConfirmation) return { error: null, values, warning: err.warning, confirmed };
+    return { error: friendlyError(err, 'Could not register the customer.', 'crm-form-handlers'), values, confirmed };
   }
   revalidatePath('/crm');
+  revalidatePath('/workshop/customers');
   redirect(target);
 }
 

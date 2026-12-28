@@ -483,7 +483,7 @@ test('consent: the registration tick box (ticked once a phone is typed), recorde
   assert.match(field, /name="whatsappOptIn"/);
   assert.match(read('components/crm/CustomerFields.tsx'), /<WhatsAppConsentField /, 'one set of fields for every registration form');
   assert.match(read('components/crm/RegisterCustomerForm.tsx'), /<CustomerFields /);
-  assert.match(read('app/(app)/workshop/customers/page.tsx'), /<CustomerFields /, 'the front desk too');
+  assert.match(read('app/(app)/workshop/customers/page.tsx'), /<RegisterCustomerForm /, 'the front desk too');
   assert.match(read('lib/actions/crm-form-handlers.ts'), /whatsappOptIn: values\.whatsappOptIn === 'yes',/);
   assert.match(read('lib/actions/customer-form-input.ts'), /whatsappOptIn: values\.whatsappOptIn === 'yes',/);
   const core = read('lib/register-customer.ts');
