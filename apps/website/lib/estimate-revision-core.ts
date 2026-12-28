@@ -1,7 +1,8 @@
 import 'server-only';
 import { after } from 'next/server';
 import { prisma, answerEstimateRevision, revisionPrices, revisionRemovals, RevisionAnswerRefused, type Prisma } from '@ejo/database';
-import { ESTIMATE_CHANGED, estimatePrice, shownMatches } from '@ejo/utils/billing';
+import { ESTIMATE_CHANGED, estimatePrice, shownKobo, shownMatches } from '@ejo/utils/billing';
+import type { ShownNow } from '@/lib/estimate-answer-words';
 import { hashApprovalToken, isApprovalToken } from '@ejo/utils/approval-link';
 import { sendEmail, websiteBaseUrl } from '@/lib/email';
 import { portalBaseUrl } from '@/lib/site-urls';
@@ -122,7 +123,7 @@ export async function waitingRevisionFor(jobCardId: string, customerId: string):
   return r ? viewOf(r) : null;
 }
 
-export type RevisionOutcome = { ok: true; answer: 'approve' | 'decline'; /** This answer was already recorded (a second press, or two at once): nothing changed or sent again. */ repeat?: boolean } | { ok: false; reason: keyof typeof REVISION_PROBLEM };
+export type RevisionOutcome = { ok: true; answer: 'approve' | 'decline'; /** This answer was already recorded (a second press, or two at once): nothing changed or sent again. */ repeat?: boolean } | { ok: false; reason: keyof typeof REVISION_PROBLEM; /** 'changed': the figures that apply now. */ now?: ShownNow };
 
 /**
  * Records the customer's answer. By LINK: `token` (claimed once,
@@ -191,7 +192,11 @@ export async function recordRevisionAnswer(o: {
     return { ok: true, answer: o.answer };
   } catch (err) {
     if (err instanceof Stop) return { ok: false, reason: err.reason };
-    if (err instanceof RevisionAnswerRefused) return { ok: false, reason: err.reason === 'not-found' ? 'not-found' : err.reason === 'line-in-use' ? 'line-in-use' : err.reason === 'answered' ? 'answered' : err.reason === 'changed' ? 'changed' : 'not-waiting' };
+    if (err instanceof RevisionAnswerRefused) {
+      // 'changed': with the change and the new total that apply now, so the customer's page shows them at once.
+      if (err.reason === 'changed') return { ok: false, reason: 'changed', ...(err.now ? { now: { kind: 'revision', change: err.now.change, newTotal: err.now.after, fields: { changeKobo: shownKobo(err.now.change), newTotalKobo: shownKobo(err.now.after) } } } : {}) };
+      return { ok: false, reason: err.reason === 'not-found' ? 'not-found' : err.reason === 'line-in-use' ? 'line-in-use' : err.reason === 'answered' ? 'answered' : 'not-waiting' };
+    }
     throw err;
   }
 }

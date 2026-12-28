@@ -1046,19 +1046,26 @@ test('every approval route compares what was shown under the Job Card lock, befo
   // After the lock and the link claim (undone with the rest when refused), before the approval is written.
   const lock = answer.indexOf('FOR UPDATE');
   const claim = answer.indexOf('estimateApprovalLink.updateMany({ where: { tokenHash');
-  const check = answer.indexOf("throw new Refused('changed')");
+  const check = answer.indexOf("throw new Refused('changed'");
   const write = answer.indexOf('tx.estimate.updateMany({\n          where: { id: estimateId, status: \'MANAGER_APPROVED\'');
   assert.ok(lock > 0 && claim > lock && check > claim && write > check, 'lock, claim, check, write');
   assert.match(answer, /if \(o\.answer === 'approve' && jc\.estimate\?\.customerApprovedAt\) return \{[^}]*repeat: true/, 'a repeated press still gets the same thanks');
   assert.match(answer, /shownTermsMatch\(o\.shown\.termsVersion, agreed\)/, 'the Terms on the page must be the version recorded');
   assert.match(web, /changed: ESTIMATE_CHANGED,/);
   const actions = readRepo('apps/website/lib/estimate-approval.ts');
-  assert.match(actions, /const changed = \(message: string\): AnswerState => \(\{ ok: false, message, reload: true \}\);/);
+  // The refusal itself carries the figures that apply now (read under the lock), so nothing depends on a refresh.
+  assert.match(actions, /const changed = \(message: string, now: ShownNow \| undefined\): AnswerState => \(\{ ok: false, message, reload: true, \.\.\.\(now \? \{ now \} : \{\}\) \}\);/);
+  assert.equal((actions.match(/changed\((LINK|REVISION)_PROBLEM\.changed, r?v?\.now\)/g) ?? []).length, 4, 'every route sends the figures back');
+  assert.match(answer, /throw new Refused\('changed', \{ kind: 'estimate', total, fields: \{ totalKobo: shownKobo\(total\), termsVersion: shownTermsVersion\(agreed\) \} \}\);/);
+  assert.match(readRepo('packages/database/src/estimate-revision.ts'), /throw new RevisionAnswerRefused\('changed', prices \? \{ change: prices\.change, after: prices\.after \} : undefined\);/);
   const form = readRepo('apps/website/components/EstimateAnswerForm.tsx');
-  assert.match(form, /if \(!reload\) return;\s*const refused = shownNow\.current;\s*router\.refresh\(\);\s*setRound\(\(n\) => n \+ 1\);/, 'the page is read again with the new price, and the figures drawn afresh');
-  // A refresh overtaken by another update of the page is tried again until the refused figures are gone (a few times).
-  assert.match(form, /if \(shownNow\.current !== refused \|\| \+\+tries > 6\) \{ clearInterval\(again\); return; \}\s*router\.refresh\(\);/);
-  assert.match(form, /<Fragment key=\{round\}><input type="hidden" name="shownTotalKobo"/);
+  assert.match(form, /const fields = now\?\.fields \?\? shown;/, 'the next Approve carries the figures the refusal returned');
+  assert.match(form, /data-testid="estimate-changed-now"/, 'and the customer reads them at once');
+  // The page is still read again, a few times, until the page as drawn (an effect: after the commit) shows them.
+  assert.match(form, /if \(!reload \|\| shownKey === nowKey\) return;\s*router\.refresh\(\);/);
+  assert.match(form, /if \(\+\+tries > 5\) clearInterval\(again\); else router\.refresh\(\);/);
+  assert.doesNotMatch(form, /\.current = JSON\.stringify\(shown/, 'never a figure written while drawing');
+  assert.match(form, /<Fragment key=\{JSON\.stringify\(fields\)\}><input type="hidden" name="shownTotalKobo" value=\{fields\.totalKobo\}/);
   assert.match(form, /\{hidden\}\{shownFields\}<input type="hidden" name="answer" value="approve" \/>\s*<button/);
   assert.doesNotMatch(form, /\{hidden\}\{shownFields\}<input type="hidden" name="answer" value="decline"/, 'a decline carries no figure');
   // The revision: checked inside answerEstimateRevision, before the new lines go on.
