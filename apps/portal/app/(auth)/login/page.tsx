@@ -50,7 +50,6 @@ function LoginForm() {
     : ARRIVAL[params.get('error') ?? ''];
 
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [state, setState] = useState<'idle' | 'working' | 'success'>('idle');
@@ -58,6 +57,8 @@ function LoginForm() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (state !== 'idle') return;
+    // The password is read from its box (it is not kept anywhere else; see PasswordField).
+    const password = ((e.currentTarget as HTMLFormElement).elements.namedItem('password') as HTMLInputElement | null)?.value ?? '';
     setError(null);
     const cleanEmail = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) { setError('Enter a valid work email address.'); return; }
@@ -102,7 +103,7 @@ function LoginForm() {
             className={authInput}
           />
         </div>
-        <PasswordField id="password" label="Password" value={password} onChange={setPassword} autoComplete="current-password" invalid={Boolean(error)} />
+        <PasswordField id="password" name="password" label="Password" autoComplete="current-password" invalid={Boolean(error)} />
 
         <div className="flex items-center justify-between text-sm">
           <label className="flex cursor-pointer select-none items-center gap-2 text-[var(--ejo-text-muted)]">

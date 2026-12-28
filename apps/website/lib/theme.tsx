@@ -61,5 +61,5 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 export function useTheme(): ThemeContextValue {
   const store = useContext(ThemeContext);
   if (!store) throw new Error('useTheme must be used within ThemeProvider');
-  return useSyncExternalStore(store.subscribe, store.get, store.get);
+  return useSyncExternalStore(store.subscribe, store.get, store.getFirst);
 }

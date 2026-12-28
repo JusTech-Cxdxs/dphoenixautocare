@@ -161,3 +161,124 @@ test('Client Portal sign-in: typed before the page is live, the customer is sign
   await form.getByRole('button', { name: 'Sign in' }).click();
   await page.waitForURL(/\/customer-portal\/dashboard/);
 });
+
+/**
+ * Watches what the early-typing script does: every event the page is sent that the person did not make (the
+ * script tells the page by sending such events), and whether its 100 ms check is running.
+ */
+async function watchTheScript(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __made: string[]; __checks: number; __checking: number };
+    w.__made = []; w.__checks = 0; w.__checking = 0;
+    for (const type of ['input', 'change', 'click']) {
+      window.addEventListener(type, (e) => {
+        const t = e.target as HTMLInputElement;
+        if (!e.isTrusted && t && t.tagName) w.__made.push(`${type} ${t.name || t.id || t.tagName}`);
+      }, true);
+    }
+    const set = window.setInterval.bind(window);
+    const clear = window.clearInterval.bind(window);
+    const ids = new Set<number>();
+    window.setInterval = ((fn: TimerHandler, ms?: number, ...rest: unknown[]) => {
+      const id = set(fn, ms, ...rest);
+      if (typeof fn === 'function' && fn.name === 'tick') { ids.add(id); w.__checks++; w.__checking++; }
+      return id;
+    }) as typeof window.setInterval;
+    window.clearInterval = ((id?: number) => {
+      if (id !== undefined && ids.delete(id)) w.__checking--;
+      clear(id);
+    }) as typeof window.clearInterval;
+  });
+  return async () => page.evaluate(() => {
+    const w = window as unknown as { __made: string[]; __checks: number; __checking: number; __ejoEarlyTyping?: () => number };
+    return { made: [...w.__made], checks: w.__checks, checking: w.__checking, noted: w.__ejoEarlyTyping ? w.__ejoEarlyTyping() : -1 };
+  });
+}
+
+test('Nobody types before the page is live: the early-typing script does nothing at all', async ({ page }) => {
+  const seen = await watchTheScript(page);
+  await page.goto('/login');
+  const emailField = page.getByLabel('Work email');
+  await expect.poll(() => isLive(emailField), { timeout: 30_000 }).toBe(true);
+  await emailField.pressSequentially(who('receptionist').email);
+  await page.getByLabel('Password', { exact: true }).pressSequentially(E2E_PASSWORD);
+  expect(await seen(), 'sign-in: no check started, nothing noted, no event sent').toEqual({ made: [], checks: 0, checking: 0, noted: 0 });
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.waitForURL(/\/dashboard/);
+
+  await page.goto('/crm?register=1');
+  const form = page.locator('#register').filter({ visible: true });
+  const nameField = form.locator('input[name="fullName"]');
+  await expect.poll(() => isLive(nameField), { timeout: 30_000 }).toBe(true);
+  await nameField.pressSequentially(`Late Customer ${uniq()}`);
+  await form.locator('input[name="phone"]').pressSequentially('0800 000 0793');
+  await expect(form.getByTestId('whatsapp-consent'), 'the page itself follows the phone').toBeChecked();
+  await form.getByTestId('whatsapp-consent').uncheck();
+  expect(await seen(), 'no check started, nothing noted, no event sent').toEqual({ made: [], checks: 0, checking: 0, noted: 0 });
+});
+
+test('Once the early typing is handed over, the script does nothing more', async ({ page }) => {
+  const tag = uniq();
+  await signIn(page, who('receptionist').email, E2E_PASSWORD);
+  const seen = await watchTheScript(page);
+  const held = await holdScripts(page, /\/_next\/static\/chunks\/app\/\(app\)\/crm\/page-/);
+  const pulse = page.waitForResponse((r) => r.url().includes('/api/live/pulse'));
+  await page.goto('/crm?register=1', { waitUntil: 'commit' });
+  const form = page.locator('#register').filter({ visible: true });
+  const nameField = form.locator('input[name="fullName"]');
+  await expect(nameField).toBeVisible();
+  expect(await isLive(nameField), 'the form is on screen but not live yet').toBe(false);
+  await nameField.pressSequentially(`Settled Customer ${tag}`);
+  await form.locator('input[name="phone"]').pressSequentially('0800 000 0794');
+  await pulse;
+  held.release();
+  await untilLive(page, nameField);
+  await expect(form.getByTestId('whatsapp-consent'), 'the tick follows the phone typed early').toBeChecked();
+
+  const handedOver = await seen();
+  expect(handedOver.checks, 'one check, started by the early typing').toBe(1);
+  expect(handedOver.checking, 'and stopped once it was handed over').toBe(0);
+  expect(handedOver.noted).toBe(0);
+
+  // The page is live and settled: typing, ticking and choosing now is the page's alone.
+  await nameField.press('End');
+  await nameField.pressSequentially(' Jr');
+  await form.locator('input[name="email"]').pressSequentially(`settled.${tag.toLowerCase()}@e2e.test`);
+  await form.getByTestId('whatsapp-consent').uncheck();
+  await form.locator('input[name="phone"]').fill('0800 000 0795');
+  expect(await seen(), 'nothing more after it let go').toEqual(handedOver);
+  await expect(nameField).toHaveValue(`Settled Customer ${tag} Jr`);
+});
+
+test('Sign in: a password the browser fills in before the page is live signs in, and the script keeps no copy of it', async ({ page }) => {
+  const seen = await watchTheScript(page);
+  const logged: string[] = [];
+  page.on('console', (m) => logged.push(m.text()));
+  const held = await holdScripts(page, /\/_next\/static\/chunks\/app\/\(auth\)\/login\/page-/);
+  const asked = page.waitForRequest((r) => decodeURIComponent(r.url()).includes('/app/(auth)/login/page-'));
+  await page.goto('/login', { waitUntil: 'commit' });
+  const emailField = page.getByLabel('Work email');
+  const passwordField = page.getByLabel('Password', { exact: true });
+  await expect(emailField).toBeVisible();
+  expect(await isLive(emailField), 'the form is on screen but not live yet').toBe(false);
+  // As a browser's own autofill does: both boxes filled at once, each with an input and a change event.
+  await page.evaluate(([email, password]) => {
+    for (const [sel, value] of [['#email', email], ['#password', password]] as const) {
+      const el = document.querySelector<HTMLInputElement>(sel)!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }, [who('receptionist').email, E2E_PASSWORD]);
+  await asked;
+  held.release();
+  await untilLive(page, emailField);
+  await expect(emailField).toHaveValue(who('receptionist').email);
+  await expect(passwordField).toHaveValue(E2E_PASSWORD);
+  expect((await seen()).checking, 'the script let go').toBe(0);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.waitForURL(/\/dashboard/);
+  expect(logged.filter((l) => l.includes(E2E_PASSWORD)), 'the password is never logged').toEqual([]);
+  const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
+  expect(stored.includes(E2E_PASSWORD), 'nor kept in the browser').toBe(false);
+});

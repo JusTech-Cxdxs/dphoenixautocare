@@ -91,7 +91,7 @@ const STARTING: Ctx = { summary: EMPTY, loaded: false, state: 'loading', muted: 
 const NotificationContext = createContext<LiveStore<Ctx>>(createLiveStore(STARTING));
 export function useNotifications(): Ctx {
   const store = useContext(NotificationContext);
-  return useSyncExternalStore(store.subscribe, store.get, store.get);
+  return useSyncExternalStore(store.subscribe, store.get, store.getFirst);
 }
 
 /**

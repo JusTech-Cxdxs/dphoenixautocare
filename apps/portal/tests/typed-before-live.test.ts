@@ -34,7 +34,7 @@ test('the store: one value, subscribers told of a change once, not of the same v
 test('the providers around every page hand down a store, and nothing hands down a fresh object as a context value', () => {
   const notif = read('apps/portal/components/NotificationProvider.tsx');
   assert.match(notif, /<NotificationContext\.Provider value=\{store\}>/);
-  assert.match(notif, /useSyncExternalStore\(store\.subscribe, store\.get, store\.get\)/);
+  assert.match(notif, /useSyncExternalStore\(store\.subscribe, store\.get, store\.getFirst\)/);
   const theme = read('apps/website/lib/theme.tsx');
   assert.match(theme, /<ThemeContext\.Provider value=\{store\}>/);
   assert.match(read('apps/portal/components/NavigationLoadingProvider.tsx'), /<NavigationLoadingContext\.Provider value=\{value\}>/);
