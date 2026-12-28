@@ -12,9 +12,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { EVERYONE, RECORD_PAGES, ruleFor } from '../lib/authz/page-areas';
+import { EVERYONE, RECORD_PAGES, SWITCHED_BY_MD, ruleFor } from '../lib/authz/page-areas';
 import { opensFor, opensForRoles, renderPageTable, TABLE_ROLES } from '../lib/authz/page-table';
-import { decide, PERMISSIONS, withheldFor, type PermissionKey } from '../lib/authz/catalogue';
+import { decide, NEVER_CONTINUES_WITHOUT_APPROVAL, PERMISSIONS, withheldFor, type PermissionKey } from '../lib/authz/catalogue';
 
 const portal = join(__dirname, '..', '..');
 const root = join(portal, 'app', '(app)');
@@ -177,6 +177,9 @@ test('a person with several roles gets what their roles allow together (the unio
       // Known, and narrower rather than wider: "own jobs" pages for a role that sees only its own jobs, paired with a role that
       // sees every job card but not the page (Accounts): the pair sees no vehicle page rather than every vehicle's.
       if (url === '/vehicles/[vin]' && [a, b].some((r) => opensFor(r, url) === 'own jobs')) continue;
+      // The owner's rule, narrower on purpose: a page the MD switches for each role (the direct invoice) never opens for
+      // someone who also holds a role that works on the vehicle (a technician, the IT administrator), whatever else they hold.
+      if (SWITCHED_BY_MD[url] && [a, b].some((r) => NEVER_CONTINUES_WITHOUT_APPROVAL.includes(r))) continue;
       lostPages.push(`${a} + ${b}: ${url}`);
     }
   }

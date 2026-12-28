@@ -25,6 +25,11 @@ test('the permission: the MD always, the Front Desk by default, a role the MD sw
   assert.equal(c.issuesDirectInvoices(['front-desk-admin'], []), false, 'the MD switched the Front Desk off');
   assert.equal(c.issuesDirectInvoices(['receptionist'], ['front-desk-admin', 'receptionist']), true, 'switched on for the receptionist');
   for (const t of ['technician', 'qc-inspector', 'pdi-inspector', 'store-manager']) assert.equal(c.issuesDirectInvoices([t], [t]), false, `${t} never holds it, even if listed`);
+  // Nor a technician who also holds a role that does (the server's rule and the page table's).
+  assert.equal(c.issuesDirectInvoices(['technician', 'front-desk-admin'], undefined), false, 'a technician with the Front Desk role: never');
+  const { opensForRoles } = await import('../lib/authz/page-table');
+  assert.equal(opensForRoles(['technician', 'front-desk-admin'], '/workshop/invoices/new'), false);
+  assert.equal(opensForRoles(['front-desk-admin'], '/workshop/invoices/new'), true);
   // The Front Desk holds admin.roles.manage, so switching for a role is its own permission: the MD's alone.
   assert.ok(c.isOwnerOnlyKey('admin.approval_switches.set'));
   assert.equal(c.ROLE_GRANTS['front-desk-admin']?.['admin.approval_switches.set'], undefined);
