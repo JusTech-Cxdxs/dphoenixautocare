@@ -299,7 +299,8 @@ test('whoever may release finishes the release: the close is part of it, checked
   const release = read('lib/actions/release.ts');
   assert.match(release, /closeJobAlone\(job\.id, overLimitTick, \{ byRelease: true \}\)/);
   const w = read('lib/actions/workshop.ts');
-  const alone = w.slice(w.indexOf('export async function closeJobAlone'), w.indexOf('export async function closeJobAlone') + 1400);
+  // Stage 5: closeJobAlone holds the company's credit lock and runs closeJobAloneNow inside it.
+  const alone = w.slice(w.indexOf('async function closeJobAloneNow'), w.indexOf('async function closeJobAloneNow') + 1400);
   assert.match(alone, /authorize\(opts\?\.byRelease \? 'workshop\.vehicle\.release' : 'workshop\.job\.run_alone'/);
   const req = w.slice(w.indexOf('export async function requestJobCardClose'));
   assert.match(req, /opts\?\.byRelease && \(await allows\('workshop\.vehicle\.release', \{ branchId: jobCard\.branchId \}\)\) \? await requireUser\(\) : await requireJobCardCreatorOrSupervisor\(jobCard\)/);
@@ -332,7 +333,8 @@ test('every way to release checks the release permission on the server, not only
   assert.match(rel, /if \(!\(await allows\('workshop\.vehicle\.release', rec\)\)\) await refuse\('workshop\.vehicle\.release'/);
   const w = read('lib/actions/workshop.ts');
   // The plain status change to Checked Out.
-  assert.match(w, /status === JobCardStatus\.CHECKED_OUT && priorStatus !== JobCardStatus\.CANCELLED\) \{\s*if \(!\(await allows\('workshop\.vehicle\.release'/);
+  // Checked first (Stage 5), before any money rule, so the refusal says nothing about money.
+  assert.match(w, /status === JobCardStatus\.CHECKED_OUT && jobCard\.status !== JobCardStatus\.CANCELLED\) \{\s*if \(!\(await allows\('workshop\.vehicle\.release'/);
   // Closing at release: authorised on the release permission itself, and the self-approval bypass only with it.
   assert.match(w, /await authorize\(opts\?\.byRelease \? 'workshop\.vehicle\.release' : 'workshop\.job\.run_alone'/);
   assert.match(w, /opts\?\.byRelease && \(await allows\('workshop\.vehicle\.release', \{ branchId: jobCard\.branchId \}\)\) \? await requireUser\(\) : await requireJobCardCreatorOrSupervisor/);

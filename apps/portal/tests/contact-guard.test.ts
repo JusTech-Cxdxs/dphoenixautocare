@@ -45,6 +45,10 @@ const AUTOMATIC: Record<string, string> = {
   recordPayment: 'the receipt follows the payment',
   recordRefund: 'the refund notice follows the refund',
   issueInvoice: 'the invoice is emailed when it is first issued',
+  // Stage 5: Prepare the invoice issues it once; the email follows, as for any invoice.
+  issuePreparedInvoice: 'the invoice is emailed when it is first issued',
+  // Phase 5: the direct invoice is emailed once, when it is issued, as for any invoice.
+  issueDirectInvoice: 'the invoice is emailed when it is first issued',
   requestJobCardClose: 'workflow step',
   // Vehicle Services: the same steps
   updateVehicleServiceStatus: 'status emails to the customer follow the step',

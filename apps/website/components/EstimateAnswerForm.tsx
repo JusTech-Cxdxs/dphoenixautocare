@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
 import { answerByLink, answerInPortal, answerRevisionInPortal, type AnswerState } from '@/lib/estimate-approval';
 import { naira } from '@/lib/customer-portal/format';
 import { TAKING_LONG, useSave, type NoAnswer } from '@/components/useSave';
@@ -47,11 +48,34 @@ const btn = 'inline-flex min-h-12 items-center justify-center rounded-xl px-5 te
  * customer reads one message, never two, and the answer stays when the
  * page refreshes around it.
  */
-export function EstimateAnswerForm({ token, jobCardId, revisionId, declined, answered = false, className = '', approveLabel = 'Approve the estimate', declineLabel = 'Decline the estimate', mayPay = false, note, terms }: { token?: string; jobCardId?: string; revisionId?: string; declined?: boolean; /** Already approved: nothing to show unless the answer was just given here. */ answered?: boolean; className?: string; approveLabel?: string; declineLabel?: string; /** Show "Approve and pay" (individual customers; never fleet customers, who approve without paying). */ mayPay?: boolean; /** The page's own words, shown until this form has an answer of its own. */ note?: ReactNode;
-  /** Phase 3: "By approving you agree to our Terms and Conditions", with the Terms (the estimate's version) above the buttons. */ terms?: DocumentTerms | null }) {
+export function EstimateAnswerForm({ token, jobCardId, revisionId, declined, answered = false, className = '', approveLabel = 'Approve the estimate', declineLabel = 'Decline the estimate', mayPay = false, note, terms, shown }: { token?: string; jobCardId?: string; revisionId?: string; declined?: boolean; /** Already approved: nothing to show unless the answer was just given here. */ answered?: boolean; className?: string; approveLabel?: string; declineLabel?: string; /** Show "Approve and pay" (individual customers; never fleet customers, who approve without paying). */ mayPay?: boolean; /** The page's own words, shown until this form has an answer of its own. */ note?: ReactNode;
+  /** Phase 3: "By approving you agree to our Terms and Conditions", with the Terms (the estimate's version) above the buttons. */ terms?: DocumentTerms | null;
+  /** Stage 5: the figures this page shows, sent back with Approve so the server counts the approval only for them
+   * (whole kobo as digits): the estimate's total and Terms version, or a revision's change and new total. */
+  shown?: { totalKobo: string; termsVersion: string } | { changeKobo: string; newTotalKobo: string } }) {
   const hydrated = useHydrated();
   const { state, onSubmit, pending, fallback } = useSave<AnswerState>(token ? answerByLink : revisionId ? answerRevisionInPortal : answerInPortal, null, notSent, CHECK);
   const [declining, setDeclining] = useState(false);
+  const router = useRouter();
+  // The estimate changed since the page opened: nothing was recorded, and the message stays above the buttons.
+  const reload = Boolean(state && !state.ok && state.reload);
+  // The refusal carries the figures that apply now (read under the Job Card's lock): the form shows them and its next
+  // Approve agrees to them, whether or not the page around it has been read again yet. Nothing depends on a refresh.
+  const now = state && !state.ok && state.reload ? state.now : undefined;
+  const fields = now?.fields ?? shown;
+  // The rest of the page (its lines and totals) is read again as well. A refresh can be overtaken by another update of
+  // the page (the notification bell's), so it is asked again a few times, until the page as drawn shows the figures the
+  // refusal returned (the props compared here are the committed ones: an effect runs after the page is drawn).
+  const shownKey = JSON.stringify(shown ?? null);
+  const nowKey = now ? JSON.stringify(now.fields) : null;
+  useEffect(() => {
+    if (!reload || shownKey === nowKey) return;
+    router.refresh();
+    if (!nowKey) return;
+    let tries = 0;
+    const again = setInterval(() => { if (++tries > 5) clearInterval(again); else router.refresh(); }, 1500);
+    return () => clearInterval(again);
+  }, [reload, state, router, shownKey, nowKey]);
   if (state?.ok) {
     return (
       <div className={`space-y-3 ${note === undefined ? className : ''}`}>
@@ -73,23 +97,41 @@ export function EstimateAnswerForm({ token, jobCardId, revisionId, declined, ans
     );
   }
   if (answered && !state) return note ? <>{note}</> : null;
+  // A new key whenever the figures change, so the form always carries what it now shows.
+  const shownFields = fields
+    ? 'totalKobo' in fields
+      ? <Fragment key={JSON.stringify(fields)}><input type="hidden" name="shownTotalKobo" value={fields.totalKobo} /><input type="hidden" name="shownTermsVersion" value={fields.termsVersion} /></Fragment>
+      : <Fragment key={JSON.stringify(fields)}><input type="hidden" name="shownChangeKobo" value={fields.changeKobo} /><input type="hidden" name="shownNewTotalKobo" value={fields.newTotalKobo} /></Fragment>
+    : null;
   const hidden = token ? <input type="hidden" name="token" value={token} /> : revisionId ? <input type="hidden" name="revisionId" value={revisionId} /> : <input type="hidden" name="jobCardId" value={jobCardId} />;
   return (
     <>
       {note}
       <div className={`space-y-4 ${className}`} data-testid="estimate-answer">
-        {state && !state.ok ? <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700">{state.message}</p> : null}
+        {state && !state.ok ? (
+          <div role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+            <p data-testid={state.reload ? 'estimate-changed' : undefined}>{state.message}</p>
+            {/* Stage 5: the figures that apply now, the ones Approve agrees to. */}
+            {now ? (
+              <p className="mt-1 font-semibold text-red-800" data-testid="estimate-changed-now">
+                {now.kind === 'estimate'
+                  ? <>Your new total: <span className="tabular-nums">{naira(now.total)}</span></>
+                  : <>Change to your total: <span className="tabular-nums">{now.change < 0 ? '−' : '+'}{naira(Math.abs(now.change))}</span>. Your new total: <span className="tabular-nums">{naira(now.newTotal)}</span></>}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         {terms ? <TermsBlock terms={terms} agreeLine /> : null}
         {declined ? <p className="text-sm text-[var(--ejo-text-muted,#475569)]">You told us you do not want this work. Changed your mind? You can still approve it below.</p> : null}
         {!declining ? (
           <div className={`grid gap-3 ${mayPay && !revisionId ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
             <form action={fallback} onSubmit={onSubmit}>
-              {hidden}<input type="hidden" name="answer" value="approve" />
+              {hidden}{shownFields}<input type="hidden" name="answer" value="approve" />
               <button type="submit" disabled={pending || !hydrated} className={`${btn} w-full bg-[var(--ejo-primary)] text-white hover:brightness-110`}>{approveLabel}</button>
             </form>
             {mayPay && !revisionId ? (
               <form action={fallback} onSubmit={onSubmit}>
-                {hidden}<input type="hidden" name="answer" value="approve" /><input type="hidden" name="pay" value="1" />
+                {hidden}{shownFields}<input type="hidden" name="answer" value="approve" /><input type="hidden" name="pay" value="1" />
                 <button type="submit" disabled={pending || !hydrated} className={`${btn} w-full border-2 border-[var(--ejo-primary)] bg-white text-[var(--ejo-primary-dark,var(--ejo-primary))] hover:bg-[var(--ejo-primary)]/5`} data-testid="estimate-approve-pay">Approve and pay</button>
               </form>
             ) : null}

@@ -32,3 +32,4 @@ packages/ui/src/*.js
 # Playwright output (e2e results and traces), never committed
 apps/portal/e2e/report/
 apps/portal/test-results/
+/test-results/

@@ -162,7 +162,8 @@ test('a person with several roles gets what their roles allow together (the unio
   const keys = Object.keys(PERMISSIONS) as PermissionKey[];
   const offKeys: string[] = [];
   const lostPages: string[] = [];
-  const opensAlone = (slug: string, url: string) => !['no', 'off'].includes(opensFor(slug, url));
+  // "If MD" (Phase 5: only once the MD switches it on for the role) is not a page the role opens by itself.
+  const opensAlone = (slug: string, url: string) => !['no', 'off', 'switched'].includes(opensFor(slug, url));
   for (let i = 0; i < slugs.length; i++) for (let j = i + 1; j < slugs.length; j++) {
     const [a, b] = [slugs[i]!, slugs[j]!];
     // Every permission either role allows, the pair allows; nothing neither allows.

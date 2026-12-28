@@ -19,12 +19,12 @@ import { searchRowMatches } from './private-mask';
  * The daily run emails the newest stage reached, once per stage.
  */
 import { toKobo } from '@ejo/utils/billing';
+import { daysOverdue } from './credit-core';
 
 export const DEFAULT_RELEASE_MIN_PAID_PERCENT = 80;
 export const REMIND_DAYS_BEFORE = 3;
 export const FIRST_OVERDUE_REMINDER_DAYS = 3;
 export const OVERDUE_REMINDER_EVERY_DAYS = 7;
-const DAY = 86_400_000;
 
 export type ReleasePaymentKind = 'FULL' | 'CREDIT' | 'MIN_PAID' | 'BLOCKED';
 
@@ -78,10 +78,8 @@ export function releasePaymentText(p: ReleasePayment, naira: (n: number) => stri
 }
 
 /** Whole days from the due date to now (negative = days still to go), counted on Lagos calendar days. */
-export function daysOverdue(dueDate: Date, now = new Date()): number {
-  const day = (d: Date) => Math.floor((d.getTime() + 3_600_000) / DAY); // Lagos is UTC+1
-  return day(now) - day(dueDate);
-}
+// The one Lagos calendar-day rule, kept with the credit rules (lib/credit-core) so every page reads "overdue" the same way.
+export { daysOverdue };
 
 /** The reminder stage reached today, or null when none is due yet. */
 export function reminderStage(dueDate: Date, now = new Date()): string | null {
@@ -119,8 +117,10 @@ export function ageBand(days: number): 'Not yet due' | '1–30 days' | '31–60 
 }
 
 /** Rework: may this earlier job be the original of a comeback? Only a finished, collected job on the same vehicle. */
-export function mayBeReworkOf(original: { vehicleId: string; status: string } | null, vehicleId: string): string | null {
+export function mayBeReworkOf(original: { vehicleId: string; status: string; directInvoice?: boolean } | null, vehicleId: string): string | null {
   if (!original) return 'No job card with that number was found.';
+  // Phase 5: a direct invoice had no work in the workshop to come back for.
+  if (original.directInvoice) return 'That number is a direct invoice, not work done in the workshop: open a new job card for the vehicle.';
   if (original.vehicleId !== vehicleId) return 'That job card is for another vehicle. Rework is opened on the same vehicle.';
   if (!['CHECKED_OUT', 'CLOSED'].includes(original.status)) return 'That job is still open. Send it back for rework on the job itself instead of opening a new one.';
   return null;

@@ -1,3 +1,5 @@
+import { prisma } from '@ejo/database';
+import { paidNet } from '@ejo/utils/billing';
 import { printGuard } from '@/lib/authz/print-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
@@ -85,6 +87,10 @@ export default async function PrintVehicleServicePage({
   const lineItems = estimate?.lineItems ?? [];
   const totalEstimate = lineItems.reduce((sum: number, l: (typeof lineItems)[number]) => sum + (l.amount !== null ? Number(l.amount) : 0), 0);
   const totalPaid = payments.reduce((sum: number, p: (typeof payments)[number]) => sum + Number(p.amount), 0);
+  // Money returned: the kept figure is payments less refunds (the one rule, @ejo/utils/billing paidNet).
+  const refunds = await prisma.refund.findMany({ where: { vehicleServiceId: id }, select: { amount: true } });
+  const totalRefunded = refunds.reduce((sum: number, r: { amount: unknown }) => sum + Number(r.amount), 0);
+  const netPaid = paidNet(payments, refunds);
   const vehicleSummary = [service.vehicle.year, service.vehicle.make, service.vehicle.model, service.vehicle.engineType].filter(Boolean).join(' ') || 'No vehicle details on file';
   // Working days up to check-out (lib/visit-durations, as for Job Cards).
   const durations = visitDurations({
@@ -209,6 +215,18 @@ export default async function PrintVehicleServicePage({
             <td style={{ padding: '4px 0', color: '#475569' }}>Total Paid</td>
             <td style={{ padding: '4px 0', textAlign: 'right', fontWeight: 700 }}>{formatNaira(totalPaid)}</td>
           </tr>
+          {refunds.length > 0 ? (
+            <>
+              <tr>
+                <td style={{ padding: '4px 0', color: '#475569' }}>Total Refunded</td>
+                <td style={{ padding: '4px 0', textAlign: 'right', fontWeight: 700 }}>{formatNaira(totalRefunded)}</td>
+              </tr>
+              <tr style={{ borderTop: '1.5px solid #0F172A' }}>
+                <td style={{ padding: '6px 0', fontWeight: 700 }}>Net Paid (kept)</td>
+                <td style={{ padding: '6px 0', textAlign: 'right', fontWeight: 700 }} data-testid="vs-print-net-paid">{formatNaira(netPaid)}</td>
+              </tr>
+            </>
+          ) : null}
         </tbody>
       </table>
 

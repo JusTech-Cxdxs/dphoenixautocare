@@ -2,6 +2,7 @@
 
 import { addressee } from '@/lib/addressee';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { paidInFull, paidNet } from '@ejo/utils/billing';
 import { canRevealPrivate, presentPrivate, privateContactRefusal, privateContactRefusalVehicleService, type ContactRefused, privateSearchFence, privateNumberMatch } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
@@ -1185,10 +1186,11 @@ async function getVehicleServiceUnscoped(serviceId: string) {
 /** Whether recorded payments cover the estimate total (a service with no
  * priced estimate owes nothing). Computed from the figures, not from the
  * estimate status: a status check once let a vehicle be collected unpaid. */
-function servicePaymentPosition(service: { serviceEstimate: { lineItems: { amount: unknown }[] } | null; payments: { amount: unknown }[] }) {
+function servicePaymentPosition(service: { serviceEstimate: { lineItems: { amount: unknown }[] } | null; payments: { amount: unknown }[]; refunds: { amount: unknown }[] }) {
   const total = (service.serviceEstimate?.lineItems ?? []).reduce((sum: number, l: { amount: unknown }) => sum + (l.amount !== null ? Number(l.amount) : 0), 0);
-  const paid = service.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
-  return { total, paid, isPaidInFull: paid >= total };
+  // Paid: payments less refunds (the one rule, @ejo/utils/billing paidNet), so a refund is owed again before check-out or close.
+  const paid = paidNet(service.payments, service.refunds);
+  return { total, paid, isPaidInFull: paidInFull(paid, total) };
 }
 
 /** Who may take each step (the Vehicle Service version of
@@ -1206,12 +1208,13 @@ async function requireVehicleServiceStepRole(
   const allowed =
     step === 'COMPLETE' ? isSupervisor || isTechnician || isManager
       : step === 'SIGN_OFF' ? isSupervisor || isManager
-        : isSupervisor || isTechnician || isManager;
+        // Stage 5: whoever releases vehicles (the MD) checks a Vehicle Service out too.
+        : isSupervisor || isTechnician || isManager || (await allows('workshop.vehicle.release', { branchId: service.branchId }));
   if (!allowed) {
     const who =
       step === 'SIGN_OFF'
         ? "this Vehicle Service's supervisor or a Manager"
-        : "this Vehicle Service's supervisor, its assigned technician, or a Manager";
+        : step === 'CHECK_OUT' ? "this Vehicle Service's supervisor, its assigned technician, a Manager or the MD" : "this Vehicle Service's supervisor, its assigned technician, or a Manager";
     return refuse('workshop.job.work', 'requireVehicleServiceStepRole', `Only ${who} can take this step.`);
   }
 }
@@ -1241,6 +1244,7 @@ export async function updateVehicleServiceStatus(
       branch: { select: { businessUnit: { select: { organisation: { select: { id: true, primaryServiceIntervalKm: true, primaryServiceIntervalDays: true } } } } } },
       serviceEstimate: { select: { lineItems: { select: { amount: true } } } },
       payments: { select: { amount: true } },
+      refunds: { select: { amount: true } },
     },
   });
   if (!service) {
@@ -1672,6 +1676,7 @@ export async function approveVehicleServiceCancellationRequest(requestId: string
           vehicle: { select: { make: true, model: true } },
           department: { select: { name: true } },
           payments: { select: { amount: true } },
+          refunds: { select: { amount: true } },
         },
       },
     },
@@ -1684,7 +1689,8 @@ export async function approveVehicleServiceCancellationRequest(requestId: string
   }
   const user = await requireEligibleManager(service.branchId, 'workshop.close.approve');
   const now = new Date();
-  const paid = service.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
+  // The refund it authorises: what the customer has paid and not yet had back.
+  const paid = paidNet(service.payments, service.refunds);
   // All-or-nothing, each step only from the state it was decided on: a close
   // approved at the same moment, or a second click, changes nothing.
   let withdrawn: Awaited<ReturnType<typeof withdrawOpenSourcing>> | undefined;
@@ -1929,6 +1935,7 @@ export async function requestVehicleServiceClose(serviceId: string): Promise<voi
       department: { select: { name: true } },
       serviceEstimate: { select: { lineItems: { select: { amount: true } } } },
       payments: { select: { amount: true } },
+      refunds: { select: { amount: true } },
     },
   });
   if (!service) {
@@ -2011,6 +2018,7 @@ export async function approveVehicleServiceCloseRequest(requestId: string, decis
           department: { select: { name: true } },
           serviceEstimate: { select: { lineItems: { select: { amount: true } } } },
           payments: { select: { amount: true } },
+          refunds: { select: { amount: true } },
         },
       },
     },

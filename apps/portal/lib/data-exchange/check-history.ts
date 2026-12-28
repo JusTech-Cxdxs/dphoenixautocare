@@ -8,6 +8,7 @@ import { cellText, phoneKey, vinKey, type Checked, type Issue } from './check';
 import { parseAmount } from './check-inventory';
 import { lagosToday, parseDay } from './dates';
 import type { Mapping } from './fields';
+import { typedText } from '@ejo/utils/customer-name';
 
 export { lagosToday, parseDay };
 
@@ -83,7 +84,8 @@ export function checkInvoiceRow(cells: unknown[], mapping: Mapping, today = lago
 
   const custExt = get(cells, mapping, 'customerExternalId').replace(/^0+(?=\d)/, '') || null;
   const custPhone = phoneKey(get(cells, mapping, 'customerPhone'));
-  const custName = get(cells, mapping, 'customerName').slice(0, 160) || null;
+  // Stage 5: the same blank check as a name typed in the app, kept as written.
+  const custName = typedText(get(cells, mapping, 'customerName'), 160) || null;
   if (!custExt && !custPhone && !custName) fail('customer', 'Whose invoice is it? Give the customer number (Zoho Customer ID), the customer’s phone or their name.');
 
   // Zoho's status: a void or draft invoice was never owed, so it is not loaded.

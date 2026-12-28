@@ -39,6 +39,9 @@ export const maxDuration = 60;
 
 /** The shortcuts a person sees — only for what they may do. */
 const QUICK: { key: PermissionKey; label: string; href: string; icon: IconName }[] = [
+  // Phase 5: an invoice without the job card steps (the MD, the Front Desk, or a role the MD switches on). First, so the MD's
+  // shortcuts (at most eight) always hold it.
+  { key: 'workshop.invoice.direct', label: 'Direct invoice', href: '/workshop/invoices/new', icon: 'receipt' },
   // Customer care (the support department)
   { key: 'support.tickets.manage', label: 'Support centre', href: '/crm/support', icon: 'inbox' },
   { key: 'support.tickets.manage', label: 'Log a call or complaint', href: '/crm/support/new', icon: 'phone' },

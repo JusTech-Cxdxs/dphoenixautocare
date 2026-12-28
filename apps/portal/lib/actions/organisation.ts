@@ -4,7 +4,7 @@ import { cleanVehiclePrefix } from '@ejo/utils/vehicle-ref';
 import { prisma } from '@ejo/database';
 import { requireUser } from './workshop';
 import { writeAuditLog } from '@/lib/workshop-core';
-import { authorize, getPrincipal, inMyOrganisation } from '@/lib/authz/server';
+import { allows, authorize, getPrincipal, inMyOrganisation } from '@/lib/authz/server';
 
 // Not exported: a 'use server' file may only export async functions and
 // types (exporting a class breaks the build). Callers catch it as Error.
@@ -122,6 +122,11 @@ export async function updateBillingSettings(organisationId: string, input: Updat
     throw new OrganisationActionError('Enter the deposit as a whole percentage between 1 and 100.');
   }
   const releaseMinPaidPercent = input.releaseMinPaidPercent ?? before.releaseMinPaidPercent;
+  // The share paid before release is the MD's alone (finance.release_rule.set, owner-only): anyone else's form
+  // shows it as text, and a change sent anyway is refused (the same value, sent back unchanged, is not a change).
+  if (releaseMinPaidPercent !== before.releaseMinPaidPercent && !(await allows('finance.release_rule.set'))) {
+    throw new OrganisationActionError('Only the MD changes the share an individual customer pays before release.');
+  }
   if (!Number.isInteger(releaseMinPaidPercent) || releaseMinPaidPercent < 1 || releaseMinPaidPercent > 100) {
     throw new OrganisationActionError('Enter the share paid before release as a whole percentage between 1 and 100 (100 = in full).');
   }

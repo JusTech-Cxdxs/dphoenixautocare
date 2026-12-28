@@ -46,6 +46,15 @@ export function invoiceDueDate(issuedAt: Date, paymentTermsDays: number): Date {
 }
 
 /** Unpaid and past its due date. */
+const LAGOS_DAY = 86_400_000;
+
+/** Whole days past the due date on the Lagos calendar (UTC+1): 0 on the due date itself, 1 from the next day. Negative: still to go. */
+export function daysOverdue(dueDate: Date, now = new Date()): number {
+  const day = (d: Date) => Math.floor((d.getTime() + 3_600_000) / LAGOS_DAY); // Lagos is UTC+1
+  return day(now) - day(dueDate);
+}
+
+/** Overdue from the day after the due date (the Lagos calendar day, as on Owed and overdue), while something is owed. */
 export function isOverdue(inv: { dueDate: Date | null; balance: number }, now = new Date()): boolean {
-  return Boolean(inv.dueDate) && inv.dueDate!.getTime() < now.getTime() && toKobo(inv.balance) > 0;
+  return Boolean(inv.dueDate) && daysOverdue(inv.dueDate!, now) > 0 && toKobo(inv.balance) > 0;
 }

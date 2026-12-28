@@ -4,9 +4,11 @@ import { lineQuantity } from '@ejo/utils/billing';
 import { isCustomerLine } from '@/lib/estimate-billing';
 import { jobOrServiceReach, jobReach, type JobReach } from '@/lib/authz/server';
 import { canRevealPrivate } from '@/lib/private-customers';
+import { everyRow, inGroups } from '@/lib/every-row';
 import type { SearchRow } from '@/lib/private-mask';
 import { customerName } from '@ejo/utils/customer-name';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
+import { DIRECT_LABEL, jobLabel, jobRef } from '@/lib/direct-invoice-core';
 import {
   dailyCash, holdsPrice, jobProfit, lagosDayOf, lagosMonth, lineCostFor, lineSellingPrice, outstandingByPerson, outstandingOf,
   purchaseStatusLabel, purchaseStatusTone, reconRow, reportPeriod, sumProfits, type CashKind, type JobProfit, type ReconRow,
@@ -46,7 +48,7 @@ export const PURCHASE_SELECT = {
   excessStatus: true, excessDecidedAt: true, excessDecidedById: true, excessNote: true,
   goodsReceivedAt: true,
   lines: { select: { estimateLineItemId: true, description: true, quantity: true, unitOfMeasure: true, amount: true }, take: 1 },
-  jobCard: { select: { id: true, jobNumber: true, status: true, branchId: true, vehicle: { select: { plateNumber: true, workshopNumber: true, isPrivate: true, make: true, model: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true } } } },
+  jobCard: { select: { id: true, jobNumber: true, status: true, branchId: true, directInvoice: true, invoice: { select: { invoiceNumber: true } }, vehicle: { select: { plateNumber: true, workshopNumber: true, isPrivate: true, make: true, model: true } }, customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true } } } },
   cashMovements: { orderBy: { at: 'asc' }, select: { id: true, kind: true, amount: true, personName: true, method: true, at: true, note: true } },
 } satisfies Prisma.ExternalProcurementRequestSelect;
 type Row = Prisma.ExternalProcurementRequestGetPayload<{ select: typeof PURCHASE_SELECT }>;
@@ -77,7 +79,7 @@ export function toPurchaseView(r: Row, reveal: boolean) {
     excessStatus: r.excessStatus, excessDecidedAt: r.excessDecidedAt, excessNote: r.excessNote,
     lineId: r.lines[0]?.estimateLineItemId ?? null,
     quantity: r.lines[0] ? Number(r.lines[0].quantity) : null, unitOfMeasure: r.lines[0]?.unitOfMeasure ?? null,
-    job: { id: r.jobCard.id, jobNumber: r.jobCard.jobNumber, status: r.jobCard.status as string, plate: vehicleTag(r.jobCard.vehicle, reveal), vehicle: [r.jobCard.vehicle.make, r.jobCard.vehicle.model].filter(Boolean).join(' '), customer: customerName(r.jobCard.customer, reveal), private: r.jobCard.customer.isPrivate || r.jobCard.vehicle.isPrivate, privateNumber: r.jobCard.customer.privateNumber ?? null, workshopNumber: r.jobCard.vehicle.workshopNumber ?? null },
+    job: { id: r.jobCard.id, jobNumber: r.jobCard.jobNumber, direct: r.jobCard.directInvoice, ref: jobRef(r.jobCard), label: jobLabel(r.jobCard), status: r.jobCard.status as string, plate: vehicleTag(r.jobCard.vehicle, reveal), vehicle: [r.jobCard.vehicle.make, r.jobCard.vehicle.model].filter(Boolean).join(' '), customer: customerName(r.jobCard.customer, reveal), private: r.jobCard.customer.isPrivate || r.jobCard.vehicle.isPrivate, privateNumber: r.jobCard.customer.privateNumber ?? null, workshopNumber: r.jobCard.vehicle.workshopNumber ?? null },
     movements: r.cashMovements.map((m) => ({ id: m.id, kind: m.kind, amount: Number(m.amount), personName: m.personName, method: m.method, at: m.at, note: m.note })),
     outstanding,
     statusLabel: purchaseStatusLabel(state),
@@ -92,6 +94,14 @@ export async function purchaseById(id: string): Promise<PurchaseView | null> {
 
 export async function purchasesWhere(where: Prisma.ExternalProcurementRequestWhereInput, take = 200): Promise<PurchaseView[]> {
   const rows = await prisma.externalProcurementRequest.findMany({ where, orderBy: { createdAt: 'desc' }, take, select: PURCHASE_SELECT });
+  const reveal = await canRevealPrivate();
+  return rows.map((r) => toPurchaseView(r, reveal));
+}
+
+/** Every Purchase Request that matches, newest first: for lists whose counts and pages must be complete. */
+export async function purchasesAll(where: Prisma.ExternalProcurementRequestWhereInput): Promise<PurchaseView[]> {
+  const rows = await everyRow((page) => prisma.externalProcurementRequest.findMany({ where, ...page, select: PURCHASE_SELECT }));
+  rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : -1));
   const reveal = await canRevealPrivate();
   return rows.map((r) => toPurchaseView(r, reveal));
 }
@@ -134,11 +144,17 @@ export const customerApproved = (e: { status: string; customerApprovedAt: Date |
 
 // ── Reconciliation and profit on one job (the MD) ─────────────────────
 
+/** Approved credit notes on an invoice, never more than its total: the rule Owed and the job card use (lib/unpaid-invoices). */
+function creditedOn(total: number, notes: readonly { amount: unknown }[]): number {
+  const k = notes.reduce((s, c) => s + Math.max(0, Math.round(Number(c.amount) * 100)), 0);
+  return Math.min(Math.max(0, Math.round(total * 100)), k) / 100;
+}
+
 async function deductionsOf(jobCardIds: string[]): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   if (!jobCardIds.length) return out;
-  const invoices = await prisma.invoice.findMany({ where: { jobCardId: { in: jobCardIds } }, select: { jobCardId: true, discountAmount: true, creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } } } });
-  for (const i of invoices) out.set(i.jobCardId, Number(i.discountAmount) + i.creditNotes.reduce((s, c) => s + Number(c.amount), 0));
+  const invoices = await prisma.invoice.findMany({ where: { jobCardId: { in: jobCardIds } }, select: { jobCardId: true, discountAmount: true, total: true, creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } } } });
+  for (const i of invoices) out.set(i.jobCardId, Number(i.discountAmount) + creditedOn(Number(i.total), i.creditNotes));
   return out;
 }
 
@@ -146,10 +162,10 @@ async function deductionsOf(jobCardIds: string[]): Promise<Map<string, number>> 
 async function openCashByLine(lineIds: string[]): Promise<Map<string, { cashGiven: number | null; actualCost: number | null; changeReturned: number | null }>> {
   const out = new Map<string, { cashGiven: number | null; actualCost: number | null; changeReturned: number | null }>();
   if (!lineIds.length) return out;
-  const rows = await prisma.externalProcurementRequestLine.findMany({
-    where: { estimateLineItemId: { in: lineIds }, request: { status: { not: 'REJECTED' } } },
+  const rows = (await Promise.all(inGroups([...new Set(lineIds)]).map((group) => prisma.externalProcurementRequestLine.findMany({
+    where: { estimateLineItemId: { in: group }, request: { status: { not: 'REJECTED' } } },
     select: { estimateLineItemId: true, request: { select: { disbursedAmount: true, actualCost: true, changeReturned: true, retiredAt: true } } },
-  });
+  })))).flat();
   for (const r of rows) {
     if (!r.estimateLineItemId) continue;
     const cur = out.get(r.estimateLineItemId) ?? { cashGiven: null, actualCost: null, changeReturned: null };
@@ -196,23 +212,23 @@ export type ProfitRow = { key: string; label: string; sub: string | null; href: 
  * its cost, less the whole-estimate discount and approved credit notes.
  */
 export async function profitReport(o: { gte: Date; lt: Date; reach: JobReach; by: ProfitBy }): Promise<{ rows: ProfitRow[]; total: JobProfit; jobs: number }> {
-  const invoices = await prisma.invoice.findMany({
+  const invoices = await everyRow((page) => prisma.invoice.findMany({
     where: { issuedAt: { gte: o.gte, lt: o.lt }, jobCard: o.reach },
-    orderBy: { issuedAt: 'desc' },
-    take: 5000,
+    ...page,
     select: {
-      jobCardId: true, issuedAt: true, invoiceNumber: true, discountAmount: true,
+      id: true, jobCardId: true, issuedAt: true, invoiceNumber: true, discountAmount: true, total: true,
       creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } },
       jobCard: {
         select: {
-          jobNumber: true, vehicleId: true, customerId: true,
+          jobNumber: true, vehicleId: true, customerId: true, directInvoice: true,
           vehicle: { select: { plateNumber: true, workshopNumber: true, isPrivate: true, make: true, model: true } },
           customer: { select: { title: true, isPrivate: true, privateNumber: true, fullName: true } },
           estimate: { select: { lineItems: { select: { id: true, type: true, amount: true, discountAmount: true, billTo: true, cost: { select: { costAmount: true, source: true } } } } } },
         },
       },
     },
-  });
+  }));
+  invoices.sort((a, b) => b.issuedAt.getTime() - a.issuedAt.getTime() || (a.id < b.id ? 1 : -1)); // newest first, as before
   const cash = await openCashByLine(invoices.flatMap((i) => i.jobCard.estimate?.lineItems.map((l) => l.id) ?? []));
   const perJob = invoices.map((i) => {
     const lines = (i.jobCard.estimate?.lineItems ?? []).map((l) => {
@@ -220,7 +236,7 @@ export async function profitReport(o: { gte: Date; lt: Date; reach: JobReach; by
       const k = lineCostFor({ costAmount: num(l.cost?.costAmount), costSource: l.cost?.source, openCashGiven: c && c.actualCost === null ? c.cashGiven : null });
       return { type: l.type, charged: isCustomerLine(l) ? lineSellingPrice(l) : 0, cost: k.cost, costSource: k.source };
     });
-    const deductions = Number(i.discountAmount) + i.creditNotes.reduce((s, c) => s + Number(c.amount), 0);
+    const deductions = Number(i.discountAmount) + creditedOn(Number(i.total), i.creditNotes);
     return { i, profit: jobProfit(lines, deductions) };
   });
   const groups = new Map<string, { label: string; sub: string | null; href: string | null; items: JobProfit[]; search: SearchRow }>();
@@ -230,14 +246,15 @@ export async function profitReport(o: { gte: Date; lt: Date; reach: JobReach; by
     const plate = vehicleTag(v, reveal);
     const who = customerName(i.jobCard.customer, reveal);
     const [key, label, sub, href]: [string, string, string | null, string | null] =
-      o.by === 'job' ? [i.jobCardId, i.jobCard.jobNumber, [plate, who].filter(Boolean).join(' · '), `/workshop/job-cards/${i.jobCardId}/reconciliation`]
+      // Phase 5: a direct invoice by its invoice number, said to be one.
+      o.by === 'job' ? [i.jobCardId, i.jobCard.directInvoice ? i.invoiceNumber : i.jobCard.jobNumber, [i.jobCard.directInvoice ? DIRECT_LABEL : null, plate, who].filter(Boolean).join(' · '), `/workshop/job-cards/${i.jobCardId}/reconciliation`]
       : o.by === 'vehicle' ? [i.jobCard.vehicleId, plate ?? ([v.make, v.model].filter(Boolean).join(' ') || 'Vehicle'), [v.make, v.model].filter(Boolean).join(' ') || null, `/workshop/vehicles/${i.jobCard.vehicleId}`]
       : o.by === 'customer' ? [i.jobCard.customerId, who, null, `/crm/customers/${i.jobCard.customerId}`]
       : [lagosMonth(i.issuedAt), lagosMonth(i.issuedAt), null, null];
     const c = i.jobCard.customer;
     const search: SearchRow = o.by === 'month'
       ? { isPrivate: false, open: [label] }
-      : { isPrivate: c.isPrivate || v.isPrivate, privateNumber: c.privateNumber ?? null, own: [o.by === 'job' ? i.jobCard.jobNumber : null, v.workshopNumber], open: [plate, who, v.make, v.model] };
+      : { isPrivate: c.isPrivate || v.isPrivate, privateNumber: c.privateNumber ?? null, own: [o.by === 'job' ? i.jobCard.jobNumber : null, o.by === 'job' ? i.invoiceNumber : null, v.workshopNumber], open: [plate, who, v.make, v.model] };
     const g = groups.get(key) ?? { label, sub, href, items: [] as JobProfit[], search };
     g.items.push(profit);
     groups.set(key, g);
@@ -247,6 +264,10 @@ export async function profitReport(o: { gte: Date; lt: Date; reach: JobReach; by
   else if (o.by !== 'job') rows.sort((a, b) => b.profit.profit - a.profit.profit);
   return { rows, total: sumProfits(perJob.map((p) => p.profit)), jobs: perJob.length };
 }
+
+/** Phase 5: how a job is named in the daily cash: "Payment on direct invoice INV-…"; any other job by its Job Card number. */
+const JOB_REF_SELECT = { jobNumber: true, directInvoice: true, invoice: { select: { invoiceNumber: true } } } as const;
+const cashRef = (j: { jobNumber: string; directInvoice: boolean; invoice: { invoiceNumber: string } | null }) => (j.directInvoice ? `${DIRECT_LABEL.toLowerCase()} ${jobRef(j)}` : j.jobNumber);
 
 export type CashEntry = { day: string; kind: CashKind; amount: number; at: Date; what: string; who: string | null; method: string | null };
 
@@ -258,16 +279,16 @@ export type CashEntry = { day: string; kind: CashKind; amount: number; at: Date;
 export async function dailyCashReport(o: { gte: Date; lt: Date; jobs: JobReach; jobsOrServices: Prisma.PaymentWhereInput; cashOnly: boolean }) {
   const range = { gte: o.gte, lt: o.lt };
   const [payments, refunds, moves] = await Promise.all([
-    prisma.payment.findMany({ where: { recordedAt: range, ...o.jobsOrServices, ...(o.cashOnly ? { method: 'CASH' } : {}) }, select: { amount: true, recordedAt: true, method: true, jobCard: { select: { jobNumber: true } }, vehicleService: { select: { serviceNumber: true } } }, take: 20_000 }),
-    prisma.refund.findMany({ where: { recordedAt: range, ...(o.jobsOrServices as Prisma.RefundWhereInput), ...(o.cashOnly ? { method: 'CASH' } : {}) }, select: { amount: true, recordedAt: true, method: true, paidToName: true, jobCard: { select: { jobNumber: true } }, vehicleService: { select: { serviceNumber: true } } }, take: 20_000 }),
-    prisma.purchaseCashMovement.findMany({ where: { at: range, request: { jobCard: o.jobs }, ...(o.cashOnly ? { method: 'CASH' } : {}) }, select: { kind: true, amount: true, at: true, method: true, personName: true, request: { select: { referenceNumber: true, jobCard: { select: { jobNumber: true } } } } }, take: 20_000 }),
+    everyRow((page) => prisma.payment.findMany({ ...page, where: { recordedAt: range, ...o.jobsOrServices, ...(o.cashOnly ? { method: 'CASH' } : {}) }, select: { id: true, amount: true, recordedAt: true, method: true, jobCard: { select: JOB_REF_SELECT }, vehicleService: { select: { serviceNumber: true } } } })),
+    everyRow((page) => prisma.refund.findMany({ ...page, where: { recordedAt: range, ...(o.jobsOrServices as Prisma.RefundWhereInput), ...(o.cashOnly ? { method: 'CASH' } : {}) }, select: { id: true, amount: true, recordedAt: true, method: true, paidToName: true, jobCard: { select: JOB_REF_SELECT }, vehicleService: { select: { serviceNumber: true } } } })),
+    everyRow((page) => prisma.purchaseCashMovement.findMany({ ...page, where: { at: range, request: { jobCard: o.jobs }, ...(o.cashOnly ? { method: 'CASH' } : {}) }, select: { id: true, kind: true, amount: true, at: true, method: true, personName: true, request: { select: { referenceNumber: true, jobCard: { select: JOB_REF_SELECT } } } } })),
   ]);
   const entries: CashEntry[] = [
-    ...payments.map((p) => ({ day: lagosDayOf(p.recordedAt), kind: 'FROM_CUSTOMER' as const, amount: Number(p.amount), at: p.recordedAt, what: `Payment on ${p.jobCard?.jobNumber ?? p.vehicleService?.serviceNumber ?? 'a job'}`, who: null, method: p.method })),
-    ...refunds.map((r) => ({ day: lagosDayOf(r.recordedAt), kind: 'REFUND' as const, amount: Number(r.amount), at: r.recordedAt, what: `Refund on ${r.jobCard?.jobNumber ?? r.vehicleService?.serviceNumber ?? 'a job'}`, who: r.paidToName, method: r.method })),
+    ...payments.map((p) => ({ day: lagosDayOf(p.recordedAt), kind: 'FROM_CUSTOMER' as const, amount: Number(p.amount), at: p.recordedAt, what: `Payment on ${p.jobCard ? cashRef(p.jobCard) : p.vehicleService?.serviceNumber ?? 'a job'}`, who: null, method: p.method })),
+    ...refunds.map((r) => ({ day: lagosDayOf(r.recordedAt), kind: 'REFUND' as const, amount: Number(r.amount), at: r.recordedAt, what: `Refund on ${r.jobCard ? cashRef(r.jobCard) : r.vehicleService?.serviceNumber ?? 'a job'}`, who: r.paidToName, method: r.method })),
     ...moves.filter((m) => m.kind === 'CASH_GIVEN' || m.kind === 'CHANGE_RETURNED' || m.kind === 'EXTRA_PAID').map((m) => ({
       day: lagosDayOf(m.at), kind: m.kind as CashKind, amount: Number(m.amount), at: m.at,
-      what: `${m.kind === 'CASH_GIVEN' ? 'Cash for' : m.kind === 'CHANGE_RETURNED' ? 'Change back on' : 'Extra paid on'} ${m.request.referenceNumber} (${m.request.jobCard.jobNumber})`,
+      what: `${m.kind === 'CASH_GIVEN' ? 'Cash for' : m.kind === 'CHANGE_RETURNED' ? 'Change back on' : 'Extra paid on'} ${m.request.referenceNumber} (${cashRef(m.request.jobCard)})`,
       who: m.personName, method: m.method,
     })),
   ].sort((a, b) => b.at.getTime() - a.at.getTime());
@@ -276,12 +297,8 @@ export async function dailyCashReport(o: { gte: Date; lt: Date; jobs: JobReach; 
 
 /** Cash outstanding per person: cash given and not yet accounted for (retired, or change brought back). */
 export async function outstandingReport(o: { jobs: JobReach }) {
-  const rows = await prisma.externalProcurementRequest.findMany({
-    where: { status: 'DISBURSED', jobCard: o.jobs },
-    orderBy: { disbursedAt: 'asc' },
-    take: 5000,
-    select: PURCHASE_SELECT,
-  });
+  const rows = await everyRow((page) => prisma.externalProcurementRequest.findMany({ where: { status: 'DISBURSED', jobCard: o.jobs }, ...page, select: PURCHASE_SELECT }));
+  rows.sort((a, b) => (a.disbursedAt?.getTime() ?? 0) - (b.disbursedAt?.getTime() ?? 0) || (a.id < b.id ? -1 : 1)); // oldest cash first, as before
   const reveal = await canRevealPrivate();
   const views = rows.map((r) => toPurchaseView(r, reveal)).filter((v) => v.outstanding > 0);
   const people = outstandingByPerson(views.map((v) => ({ personId: v.collectedById, personName: v.collectedByName, cashGiven: v.cashGiven, retired: Boolean(v.retiredAt), actualCost: v.actualCost, changeReturned: v.changeReturned, givenAt: v.givenAt })));

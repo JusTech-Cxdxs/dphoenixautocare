@@ -1314,7 +1314,7 @@ export async function requestRoadTest(input: RoadTestInput): Promise<{ id: strin
   if (!input.driverId) throw new SecurityError('Choose who will drive.');
   if (!Number.isInteger(input.expectedDurationMinutes) || input.expectedDurationMinutes < 5 || input.expectedDurationMinutes > 480) throw new SecurityError('Expected duration must be between 5 minutes and 8 hours.');
   const rec = input.jobCardId
-    ? await prisma.jobCard.findUnique({ where: { id: input.jobCardId }, select: { status: true, jobNumber: true, vehicleId: true } }).then((j: { status: string; jobNumber: string; vehicleId: string } | null) => j && { active: JC_ACTIVE.includes(j.status), number: j.jobNumber, vehicleId: j.vehicleId })
+    ? await prisma.jobCard.findUnique({ where: { id: input.jobCardId }, select: { status: true, jobNumber: true, vehicleId: true, directInvoice: true } }).then((j: { status: string; jobNumber: string; vehicleId: string; directInvoice: boolean } | null) => j && { active: JC_ACTIVE.includes(j.status) && !j.directInvoice, number: j.jobNumber, vehicleId: j.vehicleId })
     : await prisma.vehicleService.findUnique({ where: { id: input.vehicleServiceId! }, select: { status: true, serviceNumber: true, vehicleId: true } }).then((v: { status: string; serviceNumber: string; vehicleId: string } | null) => v && { active: VS_ACTIVE.includes(v.status), number: v.serviceNumber, vehicleId: v.vehicleId });
   if (!rec) throw new SecurityError('Record not found.');
   if (!(await canRequestRoadTestOn(input.jobCardId ? 'JOB_CARD' : 'VEHICLE_SERVICE', (input.jobCardId ?? input.vehicleServiceId)!))) {

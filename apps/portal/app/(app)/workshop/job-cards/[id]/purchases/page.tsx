@@ -48,9 +48,9 @@ export default async function JobPurchasesPage({ params, searchParams }: { param
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-8">
-      <BackLink href={`/workshop/job-cards/${id}`} label={<>Back to Job Card {jobCard.jobNumber}</>} className="mb-4" />
+      <BackLink href={`/workshop/job-cards/${id}`} label={<>Back to {data.job.label}</>} className="mb-4" />
       <PageTitle icon="file">Purchases and costs</PageTitle>
-      <p className="mb-5 mt-1 text-sm text-[var(--ejo-text-muted)]">Job Card {jobCard.jobNumber} · {vehicleTag(jobCard.vehicle, reveal) ?? 'no plate'} · {customerName(jobCard.customer, reveal)}. Staff only: customers never see cost prices or purchases.</p>
+      <p className="mb-5 mt-1 text-sm text-[var(--ejo-text-muted)]">{data.job.label} · {vehicleTag(jobCard.vehicle, reveal) ?? 'no plate'} · {customerName(jobCard.customer, reveal)}. Staff only: customers never see cost prices or purchases.</p>
 
       {sp.error ? <FormFeedbackBanner kind="error" message={sp.error} /> : null}
       {message ? <FormFeedbackBanner kind="success" message={message} /> : null}

@@ -64,6 +64,9 @@ export const PERMISSIONS = {
   'workshop.job_card.create': { module: 'Workshop', label: 'Open Job Cards and Vehicle Services (front desk)' },
   'workshop.customer.manage': { module: 'Workshop', label: 'Register customers and vehicles (front desk)' },
   'workshop.job.run_alone': { module: 'Workshop', label: 'Run a job alone: do any step of a Job Card that normally waits for a supervisor, a technician or a manager, or skip it with a short reason (recorded in the job’s history)' },
+  // Stage 5 (the owner's decision): one tap past the customer's answer. The MD always; the Front Desk by default; the MD switches it for each role (Roles). Never a technician.
+  'workshop.job.continue_without_approval': { module: 'Workshop', label: 'Continue a job without waiting for the customer: "Customer agreed by phone or in person" or "MD’s instruction" (the MD; the Front Desk unless switched off; another role only if switched on here)' },
+  'workshop.invoice.direct': { module: 'Workshop', label: 'Issue a direct invoice: a customer, a vehicle and the items, with no job card steps (the MD; the Front Desk unless switched off; another role only if switched on by the MD; never a technician)' },
   'workshop.job.supervise': { module: 'Workshop', label: 'Accept or turn down supervising a job — as its assigned supervisor' },
   'workshop.estimate.approve': { module: 'Workshop', label: 'Approve estimates — as the assigned supervisor of the job' },
   'workshop.estimate.final_approve': { module: 'Workshop', label: 'Give final approval to estimates (Manager)' },
@@ -83,6 +86,9 @@ export const PERMISSIONS = {
   'finance.receivables.view': { module: 'Finance', label: 'See what customers owe and what is overdue, and send payment reminders (the MD; another role only if switched on here)' },
   'workshop.rework.decide': { module: 'Workshop', label: 'Decide whether a rework (comeback) is free or charged (the MD; another role only if switched on here)' },
   // Stage 5 (the owner's decision): a company's credit terms are the MD's alone (OWNER_ONLY_KEYS: no other role, no grant).
+  'finance.release_rule.set': { module: 'Finance', label: 'Change the share an individual customer pays before the vehicle is released (the MD alone; never given to another role)' },
+  // Phase 5: who may continue a job without the customer, and who may issue a direct invoice, is the MD's to switch.
+  'admin.approval_switches.set': { module: 'Administration', label: 'Switch on or off, for each role, continuing a job without the customer and issuing a direct invoice (the MD alone; never given to another role)' },
   'finance.credit_terms.set': { module: 'Finance', label: 'Set, change or remove a company’s payment days and credit limit, and let a release go over the credit limit (the MD alone; never given to another role)' },
   // Customers (CRM)
   'crm.view': { module: 'Customers', label: 'See customers, their 360 pages, spend and history' },
@@ -138,9 +144,10 @@ export type PermissionKey = keyof typeof PERMISSIONS;
 export const PLATFORM_ONLY_KEYS: readonly PermissionKey[] = ['platform.owner.appoint'];
 /**
  * The MD's alone (role `owner`): never held through any other role, an added role permission or an access grant,
- * and never grantable on the Roles page. Stage 5: a company's credit terms decide who drives away owing money.
+ * and never grantable on the Roles page. Stage 5: a company's credit terms, and the share an individual pays before
+ * release, decide who drives away owing money.
  */
-export const OWNER_ONLY_KEYS: readonly PermissionKey[] = ['finance.credit_terms.set'];
+export const OWNER_ONLY_KEYS: readonly PermissionKey[] = ['finance.credit_terms.set', 'finance.release_rule.set', 'admin.approval_switches.set'];
 export function isOwnerOnlyKey(key: string): boolean {
   return (OWNER_ONLY_KEYS as readonly string[]).includes(key);
 }
@@ -344,6 +351,11 @@ export const ROLE_GRANTS: Record<string, Partial<Record<PermissionKey, Scope>>> 
   },
 };
 
+/** Stage 5: the one-tap way past the customer's answer (see continuesWithoutApproval below). */
+export const CONTINUE_WITHOUT_APPROVAL = 'workshop.job.continue_without_approval' as const;
+/** Phase 5: the direct invoice (a customer, a vehicle and lines, issued at once), switched per role like the above. */
+export const DIRECT_INVOICE = 'workshop.invoice.direct' as const;
+
 /**
  * The one-person workshop (the D'Phoenix Autocare edition): two people run
  * the business, the owner and one person at the front desk who is also the
@@ -359,7 +371,27 @@ const EVERYTHING: Partial<Record<PermissionKey, Scope>> = Object.fromEntries((Ob
 /** Owner / MD: everything. */
 ROLE_GRANTS.owner = { ...EVERYTHING };
 /** Front Desk (Admin): everything except reviewing integrity alerts about staff and finding private customers in search and lists, which are the owner's. */
-ROLE_GRANTS['front-desk-admin'] = Object.fromEntries(Object.entries(EVERYTHING).filter(([k]) => k !== 'integrity.review' && k !== 'customer.private.find' && !isOwnerOnlyKey(k)));
+ROLE_GRANTS['front-desk-admin'] = Object.fromEntries(Object.entries(EVERYTHING).filter(([k]) => k !== 'integrity.review' && k !== 'customer.private.find' && !isOwnerOnlyKey(k) && k !== CONTINUE_WITHOUT_APPROVAL && k !== DIRECT_INVOICE));
+
+/**
+ * Stage 5: continuing a job without the customer's approval. The MD holds it always (everything above); every other
+ * role holds it only while the organisation lists it (Organisation.continueWithoutApprovalRoles, the Front Desk by
+ * default), which the MD switches on the Roles screen. A role that works on the vehicle never holds it.
+ */
+export const NEVER_CONTINUES_WITHOUT_APPROVAL: readonly string[] = ['technician', 'line-operator', 'qc-inspector', 'qa-auditor', 'kit-inspector', 'pdi-supervisor', 'pdi-inspector', 'store-manager', 'it-administrator'];
+/** May this role be switched on for it (Roles)? Not the MD's own (always on), never a technician's. */
+export function mayContinueWithoutApprovalBeSwitched(slug: string): boolean {
+  return slug !== 'owner' && !NEVER_CONTINUES_WITHOUT_APPROVAL.includes(slug);
+}
+/** The roles of a person that the organisation's list switches on for it. */
+export function continuesWithoutApproval(roleSlugs: readonly string[], listed: readonly string[] | null | undefined): boolean {
+  const on = listed ?? ['front-desk-admin'];
+  return roleSlugs.some((s) => on.includes(s) && mayContinueWithoutApprovalBeSwitched(s));
+}
+/** Phase 5: the direct invoice follows the same per-role switch and the same never-list (a separate list on the organisation). */
+export function issuesDirectInvoices(roleSlugs: readonly string[], listed: readonly string[] | null | undefined): boolean {
+  return continuesWithoutApproval(roleSlugs, listed);
+}
 
 /** The roles this edition runs on; every other role is switched off until an organisation switches it on (Roles). */
 export const CORE_ROLES: readonly string[] = ['owner', 'front-desk-admin'];
@@ -443,8 +475,9 @@ export const MD_ONLY_KEYS: readonly PermissionKey[] = [
   // Stage 6: approving Purchase Requests, raising one before the customer's yes, a cost above the cash
   // given, the reconciliation and the profit and cash reports are the MD's.
   'procurement.epr.approve', 'procurement.epr.override', 'procurement.epr.excess_approve', 'finance.profit.view',
-  // The owner's decision: credit terms (and going over the limit at release) are the MD's alone.
-  'finance.credit_terms.set',
+  // The owner's decision: credit terms (and going over the limit at release) are the MD's alone, and so is the
+  // share an individual pays before release (the same money risk).
+  'finance.credit_terms.set', 'finance.release_rule.set',
   'dataexchange.import.run', 'dataexchange.import.approve', 'dataexchange.export.run', 'dataexchange.export.sensitive',
 ];
 

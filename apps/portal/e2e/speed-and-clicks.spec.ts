@@ -200,12 +200,11 @@ test('releasing a vehicle: the MD only, 2 taps (the collector’s name is filled
   await page.goto(`/workshop/job-cards/${C.jobId}`);
   const status = (await db().jobCard.findUniqueOrThrow({ where: { id: C.jobId }, select: { status: true } })).status;
   if (status === 'AWAITING_CUSTOMER_APPROVAL') {
-    await page.getByRole('link', { name: 'Move to another step, or skip one' }).filter({ visible: true }).click();
-    await page.waitForURL(/editStatus=true/);
-    const move = statusPanel(page).locator('form').filter({ has: page.getByLabel('New status') });
-    await move.getByLabel('New status').selectOption('IN_PROGRESS');
-    await move.getByLabel('Reason, if this skips a step').fill('Customer said yes on the phone');
-    await move.getByRole('button', { name: 'Update status' }).click();
+    // The owner's decision: past the customer's answer through "Continue without the customer" (the customer agreed by phone).
+    const panel = page.getByTestId('continue-without-customer');
+    await panel.getByLabel(/Customer agreed by phone or in person/).check();
+    await panel.getByLabel('Note (optional)').fill('Customer said yes on the phone');
+    await panel.getByRole('button', { name: 'Continue the job' }).click();
     await expectStatus(page, 'In Progress');
   }
   await page.goto(`/workshop/job-cards/${C.jobId}`);

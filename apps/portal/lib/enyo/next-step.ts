@@ -4,6 +4,18 @@
  * the pages enforce). Pure, so it is unit-tested.
  */
 import { featureOn, moduleIsOn } from '../modules';
+import { invoiceFigures } from '@ejo/utils/billing';
+
+/**
+ * Stage 5: the money on a Job Card as Enyo tells it, by the one balance rule (@ejo/utils/billing invoiceFigures, as
+ * Owed, the invoice and the job page read it): the total less approved credit notes (never below ₦0), less
+ * payments, plus refunds. `owed` is what the customer owes in all after credit notes; `balance` what is left.
+ */
+export function jobMoneyFigures(o: { total: number; creditNotes: readonly { amount: unknown }[]; payments: readonly { amount: unknown }[]; refunds: readonly { amount: unknown }[] }) {
+  const f = invoiceFigures({ total: o.total, creditNotes: o.creditNotes, payments: o.payments, refunds: o.refunds });
+  const sum = (xs: readonly { amount: unknown }[]) => Math.round(xs.reduce((s, x) => s + Number(x.amount ?? 0), 0) * 100) / 100;
+  return { total: o.total, credited: f.credited, owed: f.owed, paidIn: sum(o.payments), refunded: sum(o.refunds), netPaid: f.paidToDate, balance: f.balance };
+}
 
 export type JobState = {
   kind: 'JC' | 'SV';
@@ -13,7 +25,7 @@ export type JobState = {
   technicianAccepted: string | null;
   estimateStatus: string | null;
   customerNotified: boolean;
-  /** What the customer owes in total (customer lines only). */
+  /** What the customer owes in total (customer lines only, after discounts and VAT, less approved credit notes). */
   total: number;
   /** Paid, net of refunds. */
   paid: number;

@@ -151,7 +151,7 @@ export default async function BusinessAnalyticsPage({ searchParams }: { searchPa
         <Kpi icon="wrench" money label="Work in progress" value={a.position.wipValue} hint={`${pluralize(a.position.wipJobCards, 'Job Card')} · ${pluralize(a.position.wipServices, 'service')} open`} href="/workshop/custody" />
         <div className={card}>
           <T icon="clock" className="mb-2">Receivables</T>
-          <p className="text-2xl font-bold tabular-nums text-[var(--ejo-text)]">{naira(a.position.receivables)}</p>
+          <p className="text-2xl font-bold tabular-nums text-[var(--ejo-text)]" data-testid="analytics-receivables" data-amount={a.position.receivables}>{naira(a.position.receivables)}</p>
           <p className="text-[10px] text-[var(--ejo-text-muted)]">{pluralize(a.position.receivableJobs, 'finished job')} not fully paid</p>
           {a.position.organisationsOwed > 0 ? <p className="mt-1 text-[10px] text-[var(--ejo-text-muted)]" data-testid="owed-by-organisations">Owed by organisations {naira(a.position.organisationsOwed)}{a.position.organisationsOverdue > 0 ? <> · <span className="font-semibold text-[var(--ejo-error)]">overdue {naira(a.position.organisationsOverdue)}</span></> : null}</p> : null}
           <div className="mt-3 flex h-3 overflow-hidden rounded-full bg-[var(--ejo-bg)] ring-1 ring-inset ring-[var(--ejo-border)]">

@@ -102,3 +102,39 @@ export function salutation(c: { title?: string | null; fullName?: string | null;
   if (title) return `Dear ${title} ${lastWord(name)},`;
   return `Hello ${firstWord(name)},`;
 }
+
+/**
+ * Characters that show nothing: format and control characters, the default-ignorable ones (zero-width spaces and
+ * joiners, the soft hyphen, variation selectors, the combining grapheme joiner, the Hangul fillers U+115F, U+1160,
+ * U+3164 and U+FFA0) and the blank Braille pattern U+2800.
+ */
+const SHOWS_NOTHING = /[\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+
+/**
+ * Typed text as it reads: the characters that show nothing taken out, spaces collapsed, trimmed and capped. Blank
+ * ('') unless at least one letter or digit is left, so a reason or a name that only looks written is refused as empty.
+ */
+export function visibleText(raw: unknown, max = 10_000): string {
+  const v = String(raw ?? '').replace(SHOWS_NOTHING, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
+  return /[\p{L}\p{N}]/u.test(v) ? v : '';
+}
+
+/** The zero-width space, the soft hyphen, the byte-order mark and control characters (not tab or line breaks) taken out, leaving no space. */
+export function withoutStrayMarks(raw: unknown): string {
+  return String(raw ?? '').replace(/[\u200B\u00AD\uFEFF]|[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+}
+
+/**
+ * What the person typed, kept as typed: the blank check is visibleText's (a name or reason that only looks written
+ * is ''), but the text saved is the person's own, trimmed with its spaces collapsed. Only characters that never
+ * belong inside a word are taken out, without leaving a space: the zero-width space (U+200B), the soft hyphen
+ * (U+00AD), the byte-order mark (U+FEFF) and control characters. Joiners (U+200C, U+200D, U+2060) and variation
+ * selectors are never touched: joined emoji, the red heart's colour, Persian and Hindi words stay as written.
+ */
+export function typedText(raw: unknown, max = 10_000): string {
+  if (!visibleText(raw, max)) return '';
+  const v = withoutStrayMarks(raw).replace(/\s+/g, ' ').trim();
+  // Capped by whole characters (code points), so a surrogate pair is never cut in half.
+  const capped = Array.from(v).slice(0, max).join('').trim();
+  return capped;
+}

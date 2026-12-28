@@ -78,7 +78,7 @@ export async function withdrawEstimateRevisionFormAction(f: FormData) {
 export async function recordEstimateRevisionAnswerFormAction(f: FormData) {
   const id = str(f, 'jobCardId');
   const answer = str(f, 'answer') === 'decline' ? 'decline' : 'approve';
-  await run(id, () => recordEstimateRevisionAnswer(str(f, 'revisionId'), answer, str(f, 'via'), str(f, 'spokeWith'), str(f, 'note')), 'Could not record the answer.', answer === 'approve' ? 'customer-approved' : 'customer-declined');
+  await run(id, () => recordEstimateRevisionAnswer(str(f, 'revisionId'), answer, str(f, 'via'), str(f, 'spokeWith'), str(f, 'note'), { changeKobo: f.get('shownChangeKobo') ?? undefined, newTotalKobo: f.get('shownNewTotalKobo') ?? undefined }), 'Could not record the answer.', answer === 'approve' ? 'customer-approved' : 'customer-declined');
 }
 
 export type RevisionSendState = { ok: boolean; message: string; whatsAppUrl?: string | null; at: number } | null;

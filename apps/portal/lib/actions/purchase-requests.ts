@@ -14,6 +14,15 @@ import { searchRowMatches } from '@/lib/private-mask';
 import { pageOf, type Paging } from '@/lib/list-paging';
 import { emailColleaguesLater } from '@/lib/workflow-notify';
 import { assertJobStillOpen } from '@/lib/sourcing-lifecycle';
+import { DIRECT_LABEL, jobLabel, jobRef } from '@/lib/direct-invoice-core';
+
+/**
+ * Phase 5: a direct invoice is CLOSED from the start (no workshop steps), yet cash for a part sold on it (bought
+ * outside) is raised, approved and given as on any job. Every other finished job takes nothing more.
+ */
+async function purchasesStillTaken(job: { id: string; directInvoice: boolean }): Promise<void> {
+  if (!job.directInvoice) await assertJobStillOpen(prisma, { jobCardId: job.id });
+}
 import { lockExisting } from '@/lib/integrity';
 import { retryOnNumberClash } from '@/lib/integrity-core';
 import { lagosYear } from '@/lib/utils/format-date';
@@ -23,7 +32,7 @@ import {
   approveRefusal, changeTopUpRefusal, cleanAmount, cleanMoney, defaultPurchaseType, excessPaymentMethod, excessRefusal, expectedProfit, givenMethodOf, firstStatus, isPurchaseType,
   lineSellingPrice, outstandingOf, purchaseCost, purchaseTypeLabel, raiseCheck, requestProfit, retireCheck, type RequestProfit,
 } from '@/lib/purchase-requests/rules';
-import { customerApproved, jobLines, lockedLineIds, purchaseById, purchasesWhere, reconciliationOf, type JobLine, type PurchaseView, type Reconciliation } from '@/lib/purchase-requests/server';
+import { customerApproved, jobLines, lockedLineIds, purchaseById, purchasesAll, purchasesWhere, reconciliationOf, type JobLine, type PurchaseView, type Reconciliation } from '@/lib/purchase-requests/server';
 import { requireUser } from './workshop';
 import { listJobStaffFor } from './examination';
 
@@ -46,7 +55,7 @@ async function jobOf(jobCardId: string) {
   return prisma.jobCard.findUnique({
     where: { id: jobCardId },
     select: {
-      id: true, jobNumber: true, status: true, branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true,
+      id: true, jobNumber: true, status: true, branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true, directInvoice: true, invoice: { select: { invoiceNumber: true } },
       branch: { select: { businessUnit: { select: { organisationId: true, organisation: { select: { purchaseFinanceReview: true } } } } } },
     },
   });
@@ -107,7 +116,7 @@ async function fillLineCost(db: Pick<typeof prisma, 'estimateLineCost'>, lineId:
 // ── Reading ───────────────────────────────────────────────────────────
 
 export type JobPurchases = {
-  job: { id: string; jobNumber: string; status: string; open: boolean };
+  job: { id: string; jobNumber: string; label: string; status: string; open: boolean };
   customerApproved: boolean;
   financeReview: boolean;
   lines: (Omit<JobLine, 'cost' | 'costSource'> & { cost: number | null; costSource: string | null; locked: boolean; activeRequestId: string | null })[];
@@ -138,8 +147,8 @@ export async function getJobPurchases(jobCardId: string): Promise<JobPurchases> 
   const active = new Map<string, string>();
   for (const q of requests) if (q.lineId && q.status !== 'REJECTED' && !active.has(q.lineId)) active.set(q.lineId, q.id);
   return {
-    job: { id: job.id, jobNumber: job.jobNumber, status: job.status, open: !['CANCELLED', 'CLOSED', 'CHECKED_OUT'].includes(job.status) },
-    customerApproved: customerApproved(estimate),
+    job: { id: job.id, jobNumber: job.jobNumber, label: jobLabel(job), status: job.status, open: job.directInvoice || !['CANCELLED', 'CLOSED', 'CHECKED_OUT'].includes(job.status) },
+    customerApproved: job.directInvoice || customerApproved(estimate),
     financeReview: job.branch.businessUnit.organisation.purchaseFinanceReview,
     lines: lines.map((l) => ({ ...l, cost: seeCost ? l.cost : null, costSource: seeCost ? l.costSource : null, locked: active.has(l.id), activeRequestId: active.get(l.id) ?? null })),
     requests: requests.map((q) => ({ ...q, sellingPrice: seeCost ? q.sellingPrice : null, profit: reconcile ? requestProfit(q) : null })),
@@ -180,7 +189,7 @@ export async function listPurchaseRequests(show: PurchaseListShow = 'waiting', q
   const principalMay = (await Promise.all(PURCHASE_KEYS.map((k) => allows(k)))).some(Boolean);
   if (!principalMay) throw new PurchaseError(NOT_AVAILABLE);
   const [reach, find] = await Promise.all([jobReach(), canFindPrivate()]);
-  const all = await purchasesWhere({ jobCard: reach }, 5000);
+  const all = await purchasesAll({ jobCard: reach });
   const is: Record<PurchaseListShow, (q: PurchaseView) => boolean> = {
     waiting: (q) => q.status === 'PENDING_FINANCE_REVIEW' || q.status === 'PENDING_MANAGER_APPROVAL' || q.excessStatus === 'PENDING',
     cash: (q) => q.status === 'APPROVED',
@@ -195,7 +204,7 @@ export async function listPurchaseRequests(show: PurchaseListShow = 'waiting', q
   const words = q.trim().split(/\s+/).filter(Boolean);
   const matches = (r: PurchaseView) => {
     if (!words.length) return true;
-    const row = { isPrivate: r.job.private, privateNumber: r.job.privateNumber, own: [r.referenceNumber, r.description, r.job.jobNumber, r.job.workshopNumber, r.collectedByName], open: [r.job.plate, r.job.vehicle, r.job.customer] };
+    const row = { isPrivate: r.job.private, privateNumber: r.job.privateNumber, own: [r.referenceNumber, r.description, r.job.jobNumber, r.job.ref, r.job.workshopNumber, r.collectedByName], open: [r.job.plate, r.job.vehicle, r.job.customer] };
     return searchRowMatches(q, row, find) || words.every((w) => searchRowMatches(w, row, find));
   };
   const rows = all.filter(is[show]).filter(matches).map((r) => ({ ...r, sellingPrice: seeCost ? r.sellingPrice : null, profit: seeProfit ? requestProfit(r) : null }));
@@ -203,13 +212,13 @@ export async function listPurchaseRequests(show: PurchaseListShow = 'waiting', q
 }
 
 /** The reconciliation on a job: per line, customer price, cash given, actual cost, change, profit. The MD alone. */
-export async function getJobReconciliation(jobCardId: string): Promise<Reconciliation & { jobNumber: string }> {
+export async function getJobReconciliation(jobCardId: string): Promise<Reconciliation & { jobNumber: string; label: string }> {
   await requireUser();
   await seeJobCard(jobCardId, 'getJobReconciliation');
   await authorizeOnJobCard('finance.profit.view', jobCardId, 'getJobReconciliation');
   const job = await jobOf(jobCardId);
   if (!job) throw new PurchaseError(NOT_AVAILABLE);
-  return { ...(await reconciliationOf(jobCardId)), jobNumber: job.jobNumber };
+  return { ...(await reconciliationOf(jobCardId)), jobNumber: job.jobNumber, label: jobLabel(job) };
 }
 
 // ── Raising ───────────────────────────────────────────────────────────
@@ -231,9 +240,10 @@ export async function raisePurchaseRequest(input: { lineItemId: string; purchase
   await authorizeOnJobCard('procurement.epr.request', jobCardId, 'raisePurchaseRequest');
   const job = await jobOf(jobCardId);
   if (!job) throw new PurchaseError(NOT_AVAILABLE);
-  await assertJobStillOpen(prisma, { jobCardId });
+  await purchasesStillTaken(job);
   const record = rec(job);
-  const approved = customerApproved(line.estimate);
+  // A direct invoice is issued at its price (the customer is billed): its lines count as agreed.
+  const approved = job.directInvoice || customerApproved(line.estimate);
   const mayOverride = await allows('procurement.epr.override', record);
   const overrideReason = String(input.overrideReason ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
   const check = raiseCheck({ customerApproved: approved, mayOverride, overrideReason, priced: line.amount !== null });
@@ -279,10 +289,10 @@ export async function raisePurchaseRequest(input: { lineItemId: string; purchase
       branchId: job.branchId, userIds: await mdPeople(job.branch.businessUnit.organisationId), exceptUserId: user.id,
       path: `/workshop/purchase-requests/${created.id}`, where: 'purchase_request.raised',
       notice: {
-        subject: `Purchase Request to approve: ${created.referenceNumber} (Job Card ${job.jobNumber})`,
+        subject: `Purchase Request to approve: ${created.referenceNumber} (${jobLabel(job)})`,
         heading: 'A Purchase Request is waiting for your approval',
-        intro: `${purchaseTypeLabel(type)} for Job Card ${job.jobNumber}: ${line.description}.`,
-        facts: [['Request', created.referenceNumber], ['Job Card', job.jobNumber], ['Cash asked for', nairaText(amount)], ['Selling price', nairaText(sellingPrice)], ['Expected profit', nairaText(profit.profit)]],
+        intro: `${purchaseTypeLabel(type)} for ${jobLabel(job)}: ${line.description}.`,
+        facts: [['Request', created.referenceNumber], [job.directInvoice ? DIRECT_LABEL : 'Job Card', jobRef(job)], ['Cash asked for', nairaText(amount)], ['Selling price', nairaText(sellingPrice)], ['Expected profit', nairaText(profit.profit)]],
         next: 'Approve it, then Front Desk gives the cash.',
         status: { label: 'Waiting for the MD', tone: 'warning' },
         ctaLabel: 'Open the request',
@@ -317,7 +327,7 @@ export async function approvePurchaseRequest(requestId: string, note?: string): 
   await authorize('procurement.epr.approve', rec(job), 'approvePurchaseRequest', 'Only the MD approves a Purchase Request.');
   const why = approveRefusal({ mayApprove: true, status: r.status });
   if (why) throw new PurchaseError(why);
-  await assertJobStillOpen(prisma, { jobCardId: job.id });
+  await purchasesStillTaken(job);
   const moved = await prisma.externalProcurementRequest.updateMany({
     where: { id: r.id, status: 'PENDING_MANAGER_APPROVAL' },
     data: { status: 'APPROVED', approvedTotal: r.amount, managerApprovedById: user.id, managerApprovedAt: new Date(), managerNotes: String(note ?? '').trim().slice(0, 300) || null },
@@ -331,7 +341,7 @@ export async function approvePurchaseRequest(requestId: string, note?: string): 
     notice: {
       subject: `Purchase Request approved: ${r.referenceNumber}`,
       heading: 'The MD approved the Purchase Request',
-      intro: `${r.description} for Job Card ${job.jobNumber}.`,
+      intro: `${r.description} for ${jobLabel(job)}.`,
       facts: [['Request', r.referenceNumber], ['Cash to give', nairaText(r.amount)]],
       next: 'Give the cash, choose who collects it and print the Purchase Slip.',
       status: { label: 'Approved', tone: 'success' },
@@ -358,7 +368,7 @@ export async function rejectPurchaseRequest(requestId: string, reason: string): 
   emailColleaguesLater({
     branchId: job.branchId, userIds: [r.requestedById], exceptUserId: user.id,
     path: `/workshop/purchase-requests/${r.id}`, where: 'purchase_request.rejected',
-    notice: { subject: `Purchase Request turned down: ${r.referenceNumber}`, heading: 'The MD turned down the Purchase Request', intro: `${r.description} for Job Card ${job.jobNumber}. Reason: ${why}`, facts: [['Request', r.referenceNumber]], status: { label: 'Rejected', tone: 'danger' }, ctaLabel: 'Open the request' },
+    notice: { subject: `Purchase Request turned down: ${r.referenceNumber}`, heading: 'The MD turned down the Purchase Request', intro: `${r.description} for ${jobLabel(job)}. Reason: ${why}`, facts: [['Request', r.referenceNumber]], status: { label: 'Rejected', tone: 'danger' }, ctaLabel: 'Open the request' },
   });
   await partsStatus(job.id);
   done(job.id, r.id);
@@ -378,7 +388,7 @@ export async function givePurchaseCash(input: { requestId: string; method: strin
   const { r, job } = await requestWithJob(input.requestId, 'givePurchaseCash');
   await authorize('procurement.epr.disburse', rec(job), 'givePurchaseCash', 'Only Front Desk or the MD gives the cash for a Purchase Request.');
   if (r.status !== 'APPROVED') throw new PurchaseError(r.status === 'DISBURSED' ? 'The cash has already been given.' : 'The MD has not approved this request yet.');
-  await assertJobStillOpen(prisma, { jobCardId: job.id });
+  await purchasesStillTaken(job);
   const method = METHODS[String(input.method ?? '').toUpperCase()] ? String(input.method).toUpperCase() : null;
   if (!method) throw new PurchaseError('Choose how the cash was given.');
   const collector = await prisma.user.findFirst({ where: { id: String(input.collectorId ?? ''), organisationId: job.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true }, select: { id: true, fullName: true } });
@@ -452,9 +462,9 @@ export async function retirePurchase(f: FormData): Promise<RetireResult> {
         branchId: job.branchId, userIds: await mdPeople(job.branch.businessUnit.organisationId), exceptUserId: user.id,
         path: `/workshop/purchase-requests/${r.id}`, where: 'purchase_request.excess',
         notice: {
-          subject: `Cost above the cash given: ${r.referenceNumber} (Job Card ${job.jobNumber})`,
+          subject: `Cost above the cash given: ${r.referenceNumber} (${jobLabel(job)})`,
           heading: 'A purchase cost more than the cash given',
-          intro: `${r.description} for Job Card ${job.jobNumber} cost ${nairaText(actualCost!)}; the cash given was ${nairaText(r.cashGiven)}.`,
+          intro: `${r.description} for ${jobLabel(job)} cost ${nairaText(actualCost!)}; the cash given was ${nairaText(r.cashGiven)}.`,
           facts: [['Request', r.referenceNumber], ['Above the cash', nairaText(check.excess)], ['Collected by', r.collectedByName ?? 'Not recorded']],
           next: 'Approve the extra (it is paid to the collector) or decline it.',
           status: { label: 'Waiting for the MD', tone: 'warning' },

@@ -45,8 +45,8 @@ export async function owedOnJob(jobCardId: string): Promise<number> {
 export async function findReworkOriginal(jobNumberRaw: string, vehicleId: string): Promise<{ ok: true; original: ReworkOriginal } | { ok: false; error: string }> {
   const jobNumber = String(jobNumberRaw ?? '').trim().toUpperCase().slice(0, 40);
   if (!jobNumber) return { ok: false, error: 'Enter the number of the original job card.' };
-  const o = await prisma.jobCard.findFirst({ where: { jobNumber, customer: await orgWhere() }, select: { id: true, jobNumber: true, vehicleId: true, status: true } });
-  const refusal = mayBeReworkOf(o ? { vehicleId: o.vehicleId, status: String(o.status) } : null, vehicleId);
+  const o = await prisma.jobCard.findFirst({ where: { jobNumber, customer: await orgWhere() }, select: { id: true, jobNumber: true, vehicleId: true, status: true, directInvoice: true } });
+  const refusal = mayBeReworkOf(o ? { vehicleId: o.vehicleId, status: String(o.status), directInvoice: o.directInvoice } : null, vehicleId);
   if (refusal || !o) return { ok: false, error: refusal ?? 'No job card with that number was found.' };
   return { ok: true, original: { id: o.id, jobNumber: o.jobNumber, vehicleId: o.vehicleId, status: String(o.status), owed: await owedOnJob(o.id) } };
 }
@@ -56,7 +56,7 @@ export async function reworkPrefill(originalId: string | undefined): Promise<(Ch
   if (!originalId || !/^[A-Za-z0-9_-]{10,64}$/.test(originalId)) return null;
   if (!(await allows('workshop.job_card.create'))) return null;
   const o = await prisma.jobCard.findFirst({
-    where: { id: originalId, customer: await orgWhere(), status: { in: ['CHECKED_OUT', 'CLOSED'] } },
+    where: { id: originalId, customer: await orgWhere(), status: { in: ['CHECKED_OUT', 'CLOSED'] }, directInvoice: false },
     select: { jobNumber: true, vehicleId: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true } } },
   });
   if (!o) return null;

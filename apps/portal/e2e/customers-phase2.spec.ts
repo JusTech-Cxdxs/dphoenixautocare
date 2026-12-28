@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Request } from '@playwright/test';
 import { ORGANISATION_SLUG, P2_ADMIN, P2_MD, PORTAL_CUSTOMER, who } from './people';
 import { customerSignedIn, portal, websiteUp } from './customer';
 import { as, expectHealthy, latestMail, noSidewaysScroll, uniq } from './helpers';
@@ -710,9 +710,14 @@ test('N3: the "Send on WhatsApp" action is refused for a private customer’s in
   // The action's address belongs to this build: take it from the MD's own button press, then post the same action as each person.
   await as(page, P2_MD);
   await page.goto(`/workshop/job-cards/${N1.jobId}`);
-  const press = page.waitForRequest((r) => r.method() === 'POST' && Boolean(r.headers()['next-action']) && (r.postData() ?? '').includes(N1.invoiceId), { timeout: 60_000 });
-  await page.getByTestId('invoice-whatsapp').click();
-  const sample = await press;
+  // A tap that lands before the page is live sends nothing: tap again until the action goes out.
+  let sample: Request | undefined;
+  await expect(async () => {
+    const press = page.waitForRequest((r) => r.method() === 'POST' && Boolean(r.headers()['next-action']) && (r.postData() ?? '').includes(N1.invoiceId), { timeout: 10_000 });
+    await page.getByTestId('invoice-whatsapp').click();
+    sample = await press;
+  }).toPass({ timeout: 60_000 });
+  if (!sample) throw new Error('the WhatsApp action never went out');
   const actionId = sample.headers()['next-action']!;
   const phoneDigits = mobile.slice(1);
   const links = () => db().documentLink.count({ where: { recordId: { in: [N1.invoiceId, N1.paymentId] } } });

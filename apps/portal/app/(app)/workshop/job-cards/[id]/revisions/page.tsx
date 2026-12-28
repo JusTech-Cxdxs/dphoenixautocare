@@ -15,6 +15,7 @@ import { SubmitButton } from '@/components/SubmitButton';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { BackLink, PageTitle } from '@/components/ui';
 import { nairaText } from '@/lib/whatsapp-messages';
+import { shownKobo } from '@ejo/utils/billing';
 import { SaveForm } from '@/components/SaveForm';
 import { ENTRY_TYPES, ENTRY_TYPE_LABEL } from '@/lib/estimate-entry';
 import { revisionName } from '@/lib/workshop/revisions';
@@ -292,6 +293,14 @@ function OpenRevision({ rev, jobCardId, data }: { rev: RevisionView; jobCardId: 
             <RevisionSendPanel revisionId={rev.id} sentBefore={Boolean(rev.customerNotifiedAt)} />
             <SaveForm action={recordEstimateRevisionAnswerFormAction} className="grid gap-2 sm:grid-cols-2" data-testid="revision-record-answer">{hidden}
               <p className="text-sm font-medium text-[var(--ejo-text)] sm:col-span-2">The customer answered by phone or WhatsApp</p>
+              {/* Stage 5: what the customer is agreeing to, as they are told it; Yes counts only for these figures. */}
+              {rev.prices ? (
+                <p className="text-sm text-[var(--ejo-text)] sm:col-span-2" data-testid="revision-staff-prices">
+                  Change to the customer&apos;s total: <strong>{rev.prices.change < 0 ? '−' : '+'}{nairaText(Math.abs(rev.prices.change))}</strong>. Their new total: <strong data-testid="revision-staff-new-total">{nairaText(rev.prices.newTotal)}</strong> (discount and VAT included).
+                </p>
+              ) : null}
+              <input type="hidden" name="shownChangeKobo" value={rev.prices ? shownKobo(rev.prices.change) : ''} />
+              <input type="hidden" name="shownNewTotalKobo" value={rev.prices ? shownKobo(rev.prices.newTotal) : ''} />
               <div>
                 <label className={lbl} htmlFor="rv-via">How</label>
                 <select id="rv-via" name="via" className={input} defaultValue="PHONE"><option value="PHONE">By phone</option><option value="WHATSAPP">On WhatsApp</option></select>
