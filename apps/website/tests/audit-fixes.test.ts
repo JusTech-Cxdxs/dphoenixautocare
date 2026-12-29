@@ -14,7 +14,7 @@ const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
 test('a decline is a repeat only for the link that took it, or in the portal', () => {
   const core = read('lib/estimate-approval-core.ts');
   const same = core.slice(core.indexOf('export function sameAnswer('), core.indexOf('/** The work has started'));
-  assert.match(same, /return declineCounts && Boolean\(e\.customerDeclinedAt\) && !e\.customerApprovedAt;/, 'a decline counts only when the caller says it is the same link or the portal');
+  assert.match(same, /return declineCounts && Boolean\(e\.customerDeclinedAt\) && !wentAhead\(e\);/, 'a decline counts only when the caller says it is the same link or the portal');
 });
 
 test('the early "repeat" shortcut for a decline is for the client portal only', () => {

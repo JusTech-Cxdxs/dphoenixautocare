@@ -1,4 +1,5 @@
 import { toKobo } from '@ejo/utils/billing';
+import { goAheadHow } from '@ejo/utils/go-ahead';
 import { FREE_REWORK_VIA } from './money-rules';
 
 /**
@@ -81,8 +82,10 @@ export function agreedKobo(s: PriceState, beforeKobo: number): number | null {
 
 const naira = (kobo: number) => `₦${(kobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export const ABOVE_APPROVED_ORDINARY = (agreed: number, after: number) =>
-  `The customer approved ${naira(agreed)}, and this would make it ${naira(after)}. A higher price needs the customer’s approval: use "Extra work found" to ask them.`;
+/** Who set the limit: the customer's approval, or (a job a payment started) the estimate they were sent and paid on. */
+const agreedWords = (agreed: number, onPayment: boolean) => (onPayment ? `The work started on the customer’s payment against the estimate they were sent, ${naira(agreed)}` : `The customer approved ${naira(agreed)}`);
+export const ABOVE_APPROVED_ORDINARY = (agreed: number, after: number, onPayment = false) =>
+  `${agreedWords(agreed, onPayment)}, and this would make it ${naira(after)}. A higher price needs the customer’s approval: use "Extra work found" to ask them.`;
 /** Never says "the customer approved" unless they did, at a price on record; never offers "Extra work found" on a free rework (it is refused there). */
 export const REWORK_STARTED_ABOVE_APPROVED = (agreed: number, after: number, how: Agreement, free = false) =>
   how === 'approved' && !free
@@ -97,8 +100,10 @@ export const INVOICE_ABOVE_APPROVED = (agreed: number, after: number, how: Agree
     ? `This rework’s invoice would be ${naira(after)}, but the customer approved ${naira(agreed)}. Nothing is invoiced above what the customer agreed to: ask the MD to check the rework decision.`
     : `This rework’s invoice would be ${naira(after)}, but no price the customer agreed to is on record for it, so nothing can be invoiced. Ask the MD to check the rework decision.`;
 
-export const INVOICE_ABOVE_APPROVED_ORDINARY = (agreed: number, after: number) =>
-  `This invoice would be ${naira(after)}, but the customer approved ${naira(agreed)}. Nothing is invoiced above what the customer approved: use "Extra work found" to ask them, or bring the estimate back within it.`;
+export const INVOICE_ABOVE_APPROVED_ORDINARY = (agreed: number, after: number, onPayment = false) =>
+  onPayment
+    ? `This invoice would be ${naira(after)}, but the work started on the customer’s payment against the estimate they were sent, ${naira(agreed)}. Nothing is invoiced above it without their approval: use "Extra work found" to ask them, or bring the estimate back within it.`
+    : `This invoice would be ${naira(after)}, but the customer approved ${naira(agreed)}. Nothing is invoiced above what the customer approved: use "Extra work found" to ask them, or bring the estimate back within it.`;
 
 /**
  * May the price go from `beforeKobo` to `afterKobo` here?
@@ -115,8 +120,8 @@ export function priceVerdict(s: PriceState, o: { beforeKobo: number; afterKobo: 
   // The invoice is the last check, under the lock it is frozen in: never above the price the customer agreed to, on a
   // rework or an ordinary job (Stage 5). After the MD's instruction there is no agreed price (agreed is null above).
   if (o.change === 'invoice' && !s.rework && s.mdInstruction) return { ok: true, agreedKobo: agreed, clearApproval: false };
-  if (o.change === 'invoice') return { ok: false, agreedKobo: agreed, reason: s.rework ? INVOICE_ABOVE_APPROVED(agreed, o.afterKobo, agreementOf(s)) : INVOICE_ABOVE_APPROVED_ORDINARY(agreed, o.afterKobo) };
-  if (!s.rework) return { ok: false, agreedKobo: agreed, reason: ABOVE_APPROVED_ORDINARY(agreed, o.afterKobo) };
+  if (o.change === 'invoice') return { ok: false, agreedKobo: agreed, reason: s.rework ? INVOICE_ABOVE_APPROVED(agreed, o.afterKobo, agreementOf(s)) : INVOICE_ABOVE_APPROVED_ORDINARY(agreed, o.afterKobo, goAheadHow({ customerApprovedAt: s.approvedAt, customerApprovedVia: s.approvedVia }) === 'payment') };
+  if (!s.rework) return { ok: false, agreedKobo: agreed, reason: ABOVE_APPROVED_ORDINARY(agreed, o.afterKobo, goAheadHow({ customerApprovedAt: s.approvedAt, customerApprovedVia: s.approvedVia }) === 'payment') };
   if (workHasStarted(s)) return { ok: false, agreedKobo: agreed, reason: REWORK_STARTED_ABOVE_APPROVED(agreed, o.afterKobo, agreementOf(s), s.free) };
   return { ok: true, agreedKobo: agreed, clearApproval: Boolean(s.approvedAt) };
 }

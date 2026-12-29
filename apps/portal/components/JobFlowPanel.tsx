@@ -35,7 +35,8 @@ export const FLOW_STATUS_MESSAGE: Record<string, string> = {
   'flow-people': 'Saved.',
   'flow-signed': 'Recorded on their behalf. The reason is in the job history.',
   'flow-work': 'Work in progress.',
-  'flow-ready': 'Ready for collection. The invoice is issued.',
+  // Stage 5: the invoice panel says whether the invoice is issued, prepared or waiting (never assumed here).
+  'flow-ready': 'Ready for collection.',
   'flow-collected': 'Released to the customer.',
   'flow-qc-sent': 'Sent to QC. It is in the QC queue and the person who does QC has been told.',
   'qc-saved': 'QC saved.',

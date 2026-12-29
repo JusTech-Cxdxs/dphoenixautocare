@@ -1,5 +1,6 @@
 'use server';
 
+import { wentAhead } from '@ejo/utils/go-ahead';
 import { organisationOfBranchId } from '@/lib/branch-org';
 import { withCompanyCreditLock, withJobCreditLock } from '@/lib/credit-lock';
 import { vehicleWithPlate, customerIdsByPhone, vehicleIdsByPlate } from '@/lib/match-keys-server';
@@ -51,7 +52,7 @@ import { unstable_cache } from 'next/cache';
 import { notifyGateOfRelease } from '@/lib/security-notify';
 import { readQcAnswers } from '@/lib/workshop/qc-checklist';
 import { isCustomerLine, coveredLabel, vatSettingFor, BILLING_SETTINGS_SELECT, jobCardTotals, billingOf, paidInFull, balanceDue, depositDueOn, depositFractionFor, discountNeedsManager, discountPercent, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT, type BillingTotals } from '@/lib/estimate-billing';
-import { creditedOnJobCard, ensureInvoice, gateJobOf, invoiceBeforeLeaving, sendInvoiceEmail, setInvoiceDueDate, setInvoiceDueNow } from '@/lib/invoices';
+import { creditedOnJobCard, ensureInvoice, gateJobOf, invoiceBeforeLeaving, issueAfterStep, sendInvoiceEmail, setInvoiceDueDate, setInvoiceDueNow } from '@/lib/invoices';
 import { INVOICE_FIRST_SWITCHED_OFF, invoiceIssuesItself } from '@/lib/invoice-gate-core';
 import { STARTED_ON_PAYMENT_ACTION, STARTED_ON_PAYMENT_VIA, paymentGoesAhead, sentFigures } from '@/lib/started-on-payment-core';
 import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT, receiptMoney } from '@/lib/receipt-money';
@@ -1420,8 +1421,8 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
   // Stage 5 (the owner's decision): past the customer's answer before they gave it only through "Continue without
   // the customer" (the choice and who made it are recorded there); running the job alone is no longer enough.
   if (jobCard.status !== status) {
-    const answer = await prisma.estimate.findUnique({ where: { jobCardId: id }, select: { customerApprovedAt: true } });
-    if (skipsTheCustomersAnswer(String(jobCard.status), String(status), Boolean(answer?.customerApprovedAt))) {
+    const answer = await prisma.estimate.findUnique({ where: { jobCardId: id }, select: { customerApprovedAt: true, customerApprovedVia: true } });
+    if (skipsTheCustomersAnswer(String(jobCard.status), String(status), wentAhead(answer))) {
       throw new WorkshopActionError((await allows(CONTINUE_WITHOUT_APPROVAL, { branchId: jobCard.branchId })) ? USE_CONTINUE_CONTROL : ASK_FOR_CONTINUE);
     }
   }
@@ -1564,11 +1565,12 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
   // Job Card page catches up.
   // Stage 5: only where the price is settled (the customer approved, or a free rework). Work that went ahead
   // without the customer's approval is invoiced from "Prepare the invoice", after the real work and price.
+  // Stage 5 (N3): by the MD's invoice switch: issued by this person, issued automatically (the switch is not for
+  // their role), or waiting for someone who issues invoices (switched off for their role: nothing is emailed).
   const issuesItself = status === JobCardStatus.COMPLETED && priorStatus !== JobCardStatus.COMPLETED ? await gateJobOf(id).then((g) => Boolean(g && invoiceIssuesItself(g))) : false;
   if (issuesItself) {
     try {
-      const issued = await ensureInvoice(id, user.id);
-      if (issued?.created) await sendInvoiceEmail(issued.invoice.id);
+      await issueAfterStep(id, user.id, 'JOB_COMPLETED');
     } catch (err) {
       logFailure('Failed to issue the invoice on completion', id, err);
     }
@@ -5254,6 +5256,7 @@ export async function sendApprovalReminder(jobCardId: string): Promise<void | Co
           id: true,
           customerNotifiedAt: true,
           customerApprovedAt: true,
+          customerApprovedVia: true,
           ...ESTIMATE_TOTALS_SELECT,
         },
       },
@@ -5296,7 +5299,7 @@ export async function sendApprovalReminder(jobCardId: string): Promise<void | Co
     where: { entityId: jobCardId, action: 'approval.reminder_sent' },
   });
   // Not answered yet: a fresh approval link (the older one stops working).
-  const approvalUrl = jobCard.estimate.customerApprovedAt
+  const approvalUrl = wentAhead(jobCard.estimate)
     ? null
     : await issueApprovalLink(jobCard.estimate.id, user.id).then((l) => approvalLinkUrl(websiteUrl, l.token)).catch((err) => { logFailure('Failed to make the estimate approval link', jobCardId, err); return null; });
 

@@ -80,7 +80,9 @@ async function applyEntry(tx: Prisma.TransactionClient, j: Job, entry: Entry, us
   const kept = diff.removed.filter((l) => linked.get(l.id));
   if (kept.length) throw new PrepareError(`“${kept[0]!.description}” was already requested from the Store or bought, so it stays on the invoice: change its quantity or price instead.`);
   const freeIds = new Set(existing.filter((l) => !isCustomerLine(l)).map((l) => l.id));
-  const totals = entryTotals({ lines: entry.lines.filter((l) => !l.id || !freeIds.has(l.id)), discountAmount: entry.discountAmount, vatOn: entry.vatOn }, settings);
+  // Lines from the Store are not changed here but are in the customer's total (as on the screen).
+  const store = existing.filter((l) => l.type === 'STORE_PART' && isCustomerLine(l)).map((l) => ({ type: 'EXTERNAL_PART' as const, description: l.description, quantity: 1, unitPrice: Number(l.amount ?? 0) }));
+  const totals = entryTotals({ lines: [...entry.lines.filter((l) => !l.id || !freeIds.has(l.id)), ...store], discountAmount: entry.discountAmount, vatOn: entry.vatOn }, settings);
   if (entry.discountAmount > totals.subtotal) throw new PrepareError(`A discount can't be more than the customer's subtotal (${naira(totals.subtotal)}).`);
   const currentDiscount = j.estimate?.discountAmount == null ? 0 : Number(j.estimate.discountAmount);
   const discountChanged = currentDiscount !== entry.discountAmount || (entry.discountAmount > 0 && (j.estimate?.discountReason ?? '') !== entry.discountReason);

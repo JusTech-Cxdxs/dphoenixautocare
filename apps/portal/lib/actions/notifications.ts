@@ -1,4 +1,5 @@
 'use server';
+import { historyActionOf } from '@/lib/started-on-payment-core';
 import { logFailure } from '@/lib/log';
 
 import { cache } from 'react';
@@ -139,8 +140,8 @@ export async function getActivityFeed(opts: { unreadOnly?: boolean; take?: numbe
     return [{
       key: `audit:${r.id}`,
       id: r.id,
-      title: `${securityActionLabel(r.action)}${number ? ` — ${number}` : ''}`,
-      detail: securityActionDetail(r.action, meta),
+      title: `${securityActionLabel(historyActionOf(r))}${number ? ` — ${number}` : ''}`,
+      detail: securityActionDetail(historyActionOf(r), meta),
       area: areaOf(r.entityType),
       url: r.entityId && r.entityType === 'SupportTicket' && myHelp.has(r.entityId) ? `/support/help/${r.entityId}` : r.entityId ? resolved.get(`${r.entityType}:${r.entityId}`)?.url ?? recordUrl(r.entityType, r.entityId) : '/audit-logs',
       actor: r.userId ? actorLabel(name.get(r.userId) ?? null, meta) : 'System',

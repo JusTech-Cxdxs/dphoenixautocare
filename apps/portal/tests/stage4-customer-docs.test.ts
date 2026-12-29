@@ -292,7 +292,7 @@ test('the invoice is issued once, at completion, from the approved lines, and lo
   assert.match(readRepo('packages/database/prisma/schema.prisma'), /model Invoice \{[\s\S]*?jobCardId\s+String\s+@unique/);
   // Issued when the work is marked complete.
   // Stage 5: once, at completion, where it issues itself (the customer approved, or a free rework).
-  assert.match(read('lib/actions/workshop.ts'), /if \(issuesItself\) \{\s*try \{\s*const issued = await ensureInvoice\(id, user\.id\);/);
+  assert.match(read('lib/actions/workshop.ts'), /if \(issuesItself\) \{\s*try \{\s*await issueAfterStep\(id, user\.id, 'JOB_COMPLETED'\);/);
   // Locked: nothing rewrites an issued invoice (only a missing due date is filled in).
   const writes: string[] = [];
   for (const d of ['lib', 'app']) {
@@ -428,8 +428,8 @@ test('the fleet proforma is marked "Proforma: not a tax invoice", for organisati
   assert.equal(p.warrantyText, null);
   assert.equal(invoiceOf({ paid: 0 }).notice, null);
   const page = read('app/print/job-cards/[id]/estimate/page.tsx');
-  assert.match(page, /if \(proforma && \(jobCard\.customer\.customerType !== 'ORGANIZATION' \|\| !estimate\.customerApprovedAt \|\| \(await getJobCardInvoice\(id\)\.catch\(\(\) => null\)\)\)\) notFound\(\);/, 'only once the customer approved the estimate');
-  assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /estimate\.status === 'MANAGER_APPROVED' && estimate\.customerApprovedAt && jobCard\.customer\.customerType === 'ORGANIZATION' && !invoice \? \(/);
+  assert.match(page, /if \(proforma && \(jobCard\.customer\.customerType !== 'ORGANIZATION' \|\| !wentAhead\(estimate\) \|\| \(await getJobCardInvoice\(id\)\.catch\(\(\) => null\)\)\)\) notFound\(\);/, 'only once the customer approved the estimate');
+  assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /estimate\.status === 'MANAGER_APPROVED' && wentAhead\(estimate\) && jobCard\.customer\.customerType === 'ORGANIZATION' && !invoice \? \(/);
   const doc = read('components/print/EstimatePrintDocument.tsx');
   assert.match(doc, /data-testid="proforma-notice"[\s\S]*?Proforma: not a tax invoice\./);
   assert.match(doc, /\{proforma( \|\| original)? \? null : (wentAhead \? \([\s\S]{0,900}\) : )?minimumDeposit > 0 \?/, 'no deposit box on the proforma');

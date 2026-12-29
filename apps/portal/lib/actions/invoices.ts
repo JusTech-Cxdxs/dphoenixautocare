@@ -1,5 +1,6 @@
 'use server';
 
+import { goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
 import { presentPrivate, privateContactRefusalJobCard, type ContactRefused } from '@/lib/private-customers';
 import { prisma } from '@ejo/database';
 import { allows, authorize, seeJobCard } from '@/lib/authz/server';
@@ -41,12 +42,12 @@ export async function canIssueInvoices(branchId: string): Promise<boolean> {
  * invoice already issued is returned as it is.
  */
 export async function issueInvoice(jobCardId: string): Promise<{ id: string; invoiceNumber: string }> {
-  const jc = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true, status: true, workStartedAt: true, reworkOfId: true, reworkCharge: true, estimate: { select: { status: true, customerApprovedAt: true } } } });
+  const jc = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true, status: true, workStartedAt: true, reworkOfId: true, reworkCharge: true, estimate: { select: { status: true, customerApprovedAt: true, customerApprovedVia: true } } } });
   if (!jc) throw new InvoiceActionError('Job Card not found.');
   await seeJobCard(jobCardId, 'issueInvoice');
   const user = await requireBiller(jc.branchId, 'issueInvoice');
   // Stage 5: no price agreed with the customer: the invoice is prepared from the work done (or the estimate used as it is, one tap).
-  if (prepareRefusal({ status: String(jc.status), workStartedAt: jc.workStartedAt, reworkOfId: jc.reworkOfId, reworkCharge: jc.reworkCharge ? String(jc.reworkCharge) : null, invoiced: false, approved: Boolean(jc.estimate?.customerApprovedAt) }) === null) {
+  if (prepareRefusal({ status: String(jc.status), workStartedAt: jc.workStartedAt, reworkOfId: jc.reworkOfId, reworkCharge: jc.reworkCharge ? String(jc.reworkCharge) : null, invoiced: false, approved: wentAhead(jc.estimate), how: goAheadHow(jc.estimate) }) === null) {
     throw new InvoiceActionError('No price was agreed with the customer for this job: open “Prepare the invoice” on the job, or use the estimate as it is.');
   }
   if (!(INVOICEABLE_STATUSES as readonly string[]).includes(jc.status)) throw new InvoiceActionError('An invoice is issued once the work is completed.');

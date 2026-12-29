@@ -139,7 +139,7 @@ test('the server: the Job Card lock before the link is claimed; a repeat gives t
   const fn = core.slice(core.indexOf('export async function recordEstimateAnswer('), core.indexOf('export function bankOnFile('));
   assert.ok(fn.indexOf('FOR UPDATE') > 0 && fn.indexOf('FOR UPDATE') < fn.indexOf('estimateApprovalLink.updateMany({ where: { tokenHash'), 'lock order: the Job Card, then the link (never a deadlock with a payment)');
   assert.match(fn, /if \(l && sameAnswer\(jc, o\.answer, Boolean\(l\.usedAt\)\)\) return \{[^}]*repeat: true/);
-  assert.match(fn, /if \(o\.answer === 'approve' && jc\.estimate\?\.customerApprovedAt\) return \{[^}]*repeat: true/);
+  assert.match(fn, /if \(o\.answer === 'approve' && wentAhead\(jc\.estimate\)\) return \{[^}]*repeat: true/);
   assert.match(fn, /where: \{ id: estimateId, status: 'MANAGER_APPROVED', customerApprovedAt: null \}/, 'compare-and-set: one approval');
   assert.match(fn, /const firstStart = workStarted && !jc\.workStartedAt;/);
   assert.match(fn, /if \(!done\.repeat\) tellStaff\(/);

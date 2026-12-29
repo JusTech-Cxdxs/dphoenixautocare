@@ -14,13 +14,16 @@ import { invoiceFigures, jobTotalAt, receiptFigures, shownToCustomer, type KeptO
  * (PDF, print, email, WhatsApp) reads it from here.
  */
 
+/** Stage 5: the estimate the customer was last sent, kept when "Prepare the invoice" first changed it (shownToCustomer). */
+export const KEPT_ORIGINAL_SELECT = { where: { kind: 'ORIGINAL' }, select: { kind: true, lines: true, discountAmount: true, vatRate: true } } as const;
+
 /** The estimate as the receipt needs it: its lines, and the lines each approved revision replaced. */
 export const ESTIMATE_RECEIPT_SELECT = {
   discountAmount: true, vatRate: true,
   lineItems: { select: { amount: true, billTo: true, discountAmount: true } },
   revisions: { where: { status: 'APPROVED' }, select: { customerApprovedAt: true, before: true } },
   // Stage 5: before the invoice, a job whose invoice was being prepared reads the estimate the customer was sent.
-  snapshots: { where: { kind: 'ORIGINAL' }, select: { kind: true, lines: true, discountAmount: true, vatRate: true } },
+  snapshots: KEPT_ORIGINAL_SELECT,
 } as const;
 
 /** The invoice as the receipt needs it: its frozen total and its approved credit notes. */

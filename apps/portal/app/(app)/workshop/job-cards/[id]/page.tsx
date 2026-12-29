@@ -1,4 +1,6 @@
 import { addressee } from '@/lib/addressee';
+import { INVOICE_WAITING, INVOICE_WAITING_NOTE } from '@/lib/invoice-gate-core';
+import { goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
 import { PaymentMethodChoice } from '@/components/PaymentMethodChoice';
 import { VehicleRecordLink } from '@/components/VehicleRecordLink';
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
@@ -9,7 +11,8 @@ import { actorLabel } from '@/lib/assist/rules';
 import { readPaymentError } from '@/lib/payment-flash';
 import { getReworkView } from '@/lib/actions/rework';
 import { ReworkPanel } from '@/components/workshop/ReworkPanel';
-import { balanceDue, lineQuantity, paidNet, shownKobo, shownTermsVersion } from '@ejo/utils/billing';
+import { balanceDue, lineQuantity, paidNet, shownKobo, shownTermsVersion, shownToCustomer, type KeptOriginal } from '@ejo/utils/billing';
+import { KEPT_ORIGINAL_SELECT } from '@/lib/receipt-money';
 import { agreedTermsVersion } from '@/lib/document-terms';
 import { canRequestRoadTestOn } from '@/lib/actions/security';
 import { jobCardVisible, can, allows, getPrincipal } from '@/lib/authz/server';
@@ -23,7 +26,7 @@ import { LoadingLink } from '@/components/LoadingLink';
 import { depositDueOn, vatIsFixed, discountNeedsManager, discountPercent, isCustomerLine, jobCardTotals, paidInFull } from '@/lib/estimate-billing';
 import { creditStanding } from '@/lib/credit';
 import { APPROVED_VIA_LABEL } from '@/lib/customer-approval';
-import { PAYMENT_RECORDED_CONTINUE, PAYMENT_RECORDED_STILL_WAITING, historyActionOf, startedOnPayment, startedOnPaymentWords } from '@/lib/started-on-payment-core';
+import { PAYMENT_RECORDED_CONTINUE, PAYMENT_RECORDED_STILL_WAITING, historyActionOf, startedOnPaymentWords } from '@/lib/started-on-payment-core';
 import { ApprovalLinkPanel } from '@/components/ApprovalLinkPanel';
 import { recordCustomerApprovalByPhoneFormAction } from '@/lib/actions/customer-approval-form-handlers';
 import { canIssueInvoices, getJobCardInvoice } from '@/lib/actions/invoices';
@@ -189,6 +192,7 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
   'estimate.line_discount_removed': 'Discount on a line removed',
   'estimate.discount_approved': 'Discount approved by the Manager',
   'invoice.issued': 'Invoice issued',
+  'invoice.waiting': 'Invoice waiting (invoices switched off for this role)',
   'invoice.emailed': 'Invoice emailed to the customer',
   'whatsapp.prepared': 'Message prepared for WhatsApp (sent from staff phone)',
   'cancellation.requested': 'Cancellation requested',
@@ -281,8 +285,12 @@ function formatAuditDetail(entry: { action: string; metadata: unknown }): string
     case 'estimate.discount_approved':
       return typeof meta.amount === 'number' ? `${formatNaira(meta.amount)}${typeof meta.percentOfSubtotal === 'number' ? ` (${meta.percentOfSubtotal}%)` : ''}` : null;
     case 'invoice.issued':
+      // Stage 5: issued by the step itself (no person): said so, with the number.
+      return typeof meta.invoiceNumber === 'string' ? `${meta.invoiceNumber}${typeof meta.automatic === 'string' ? ` · ${meta.automatic}` : ''}` : null;
     case 'invoice.emailed':
       return typeof meta.invoiceNumber === 'string' ? meta.invoiceNumber : null;
+    case 'invoice.waiting':
+      return typeof meta.reason === 'string' ? meta.reason : null;
     case 'job_card.created_from_vehicle_service':
       return typeof meta.serviceNumber === 'string' ? `From Vehicle Service ${meta.serviceNumber}` : null;
     case 'job_card.step_skipped':
@@ -734,8 +742,16 @@ export default async function JobCardDetailPage({
   // "Send on WhatsApp" next to the emails: the message is written here, the colleague sends it from their own phone.
   const asOrganisation = jobCard.customer.customerType === 'ORGANIZATION';
   const waVehicle = { make: jobCard.vehicle.make, model: jobCard.vehicle.model, plateNumber: vehicleTag(jobCard.vehicle, reveal) };
+  // Stage 5 (N2): before the invoice is issued the customer is told only what they were last sent (the kept original
+  // once "Prepare the invoice" changed the lines), never the half-prepared figure.
+  const keptForCustomer = mayMoney && jobCard.status === 'READY_FOR_COLLECTION' && estimate && !invoice
+    ? await prisma.estimateSnapshot.findMany({ where: { estimateId: estimate.id, ...KEPT_ORIGINAL_SELECT.where }, select: KEPT_ORIGINAL_SELECT.select })
+    : [];
+  const customerOutstanding = keptForCustomer.length && estimate
+    ? balanceDue(Math.max(0, Math.round((jobCardTotals(shownToCustomer(estimate, { snapshots: keptForCustomer as KeptOriginal[], invoiced: false }), billingSettings).total - creditedHere) * 100) / 100), paidTotal)
+    : outstanding;
   const readyWhatsApp = mayMoney && jobCard.status === 'READY_FOR_COLLECTION'
-    ? customerWhatsAppUrl(jobCard.customer, readyForCollectionMessage({ ...addressed, organisation: asOrganisation, vehicle: waVehicle, jobNumber: jobCard.jobNumber, balance: outstanding, onCredit: Boolean(credit?.onCredit), workshop: workshopContact }))
+    ? customerWhatsAppUrl(jobCard.customer, readyForCollectionMessage({ ...addressed, organisation: asOrganisation, vehicle: waVehicle, jobNumber: jobCard.jobNumber, balance: customerOutstanding, onCredit: Boolean(credit?.onCredit), workshop: workshopContact }))
     : null;
   // The estimate, the invoice and each receipt go with their PDF (a secure
   // link): the button asks the server to prepare the message, as the email
@@ -782,14 +798,21 @@ export default async function JobCardDetailPage({
   // Stage 5: "Continue without the customer", while waiting for them (the estimate sent or not yet).
   const continueOffered = mayContinueHere && !isCancelled && mayContinue({
     status: jobCard.status, reworkOfId: jobCard.reworkOfId, reworkCharge: jobCard.reworkCharge ? String(jobCard.reworkCharge) : null,
-    estimate: estimate ? { status: estimate.status, approved: Boolean(estimate.customerApprovedAt), lines: estimate.lineItems.length } : null,
+    estimate: estimate ? { status: estimate.status, approved: wentAhead(estimate), lines: estimate.lineItems.length } : null,
   });
   // Stage 5: a job that went ahead with no price agreed is invoiced through "Prepare the invoice".
-  // Stage 5: the payment that went ahead while the estimate waited (the last one recorded by then): never "the customer approved".
-  const startPayment = startedOnPayment(estimate?.customerApprovedVia) && estimate?.customerApprovedAt
-    ? [...payments].filter((p) => new Date(p.recordedAt).getTime() <= new Date(estimate.customerApprovedAt!).getTime() + 1000).pop() ?? null
+  // Stage 5: the payments that reached the deposit while the estimate waited (all received by then, less refunds by then;
+  // recorded by whoever recorded the last one): never "the customer approved".
+  const startPayment = goAheadHow(estimate) === 'payment' && estimate?.customerApprovedAt
+    ? (() => {
+        const by = new Date(estimate.customerApprovedAt!).getTime() + 1000;
+        const paid = [...payments].filter((p) => new Date(p.recordedAt).getTime() <= by);
+        if (paid.length === 0) return null;
+        const back = refunds.filter((r: (typeof refunds)[number]) => new Date(r.recordedAt).getTime() <= by).reduce((sum: number, r: (typeof refunds)[number]) => sum + Number(r.amount), 0);
+        return { amount: paid.reduce((sum, p) => sum + Number(p.amount), 0) - back, recordedBy: paid[paid.length - 1]!.recordedBy };
+      })()
     : null;
-  const needsPrepare = mayMoney && mayInvoice && !invoice && prepareRefusal({ status: jobCard.status, workStartedAt: jobCard.workStartedAt, reworkOfId: jobCard.reworkOfId, reworkCharge: jobCard.reworkCharge ? String(jobCard.reworkCharge) : null, invoiced: false, approved: Boolean(estimate?.customerApprovedAt) }) === null;
+  const needsPrepare = mayMoney && mayInvoice && !invoice && prepareRefusal({ status: jobCard.status, workStartedAt: jobCard.workStartedAt, reworkOfId: jobCard.reworkOfId, reworkCharge: jobCard.reworkCharge ? String(jobCard.reworkCharge) : null, invoiced: false, approved: wentAhead(estimate), how: goAheadHow(estimate) }) === null;
   // Stage 5: "Use the estimate as it is" issues exactly the estimate this page shows (refused once someone changes it).
   const preparedVersionShown = needsPrepare && !invoice ? preparedVersion(preparedStateOf((await loadPrepareJob(prisma, jobCard.id))?.estimate)) : '';
   const continueAgreedTotal = mayMoney && estimate?.status === 'MANAGER_APPROVED' && estimate.lineItems.length > 0 ? formatNaira(estimateTotal) : null;
@@ -1222,7 +1245,7 @@ export default async function JobCardDetailPage({
                       align="right"
                     />
                   ) : null}
-                  {mayMoney && estimate.status === 'MANAGER_APPROVED' && estimate.customerApprovedAt && jobCard.customer.customerType === 'ORGANIZATION' && !invoice ? (
+                  {mayMoney && estimate.status === 'MANAGER_APPROVED' && wentAhead(estimate) && jobCard.customer.customerType === 'ORGANIZATION' && !invoice ? (
                     // Stage 4: the fleet customer's proforma invoice (not a tax invoice), from the estimate the customer approved.
                     <a href={`/print/job-cards/${jobCard.id}/estimate?variant=proforma`} target="_blank" rel="noopener" data-testid="proforma-print"
                       className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-xs font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]">
@@ -1233,7 +1256,7 @@ export default async function JobCardDetailPage({
               ) : null}
             </div>
 
-            {mayMoney && estimate && estimate.status === 'MANAGER_APPROVED' && estimate.customerApprovedAt ? (() => {
+            {mayMoney && estimate && estimate.status === 'MANAGER_APPROVED' && wentAhead(estimate) ? (() => {
               // Stage 4: extra work found after the customer approved: a revision (approved lines never change).
               const openRev = estimate.revisions.find((r: { status: string }) => ['DRAFT', 'SUBMITTED', 'MD_APPROVED'].includes(r.status));
               return (
@@ -1661,14 +1684,14 @@ export default async function JobCardDetailPage({
             ) : null}
             {estimate?.status === 'MANAGER_APPROVED' && estimate.customerNotifiedAt ? (
               <div className="mt-3 space-y-3" data-testid="customer-approval">
-                {estimate.customerApprovedAt && estimate.customerApprovedVia === 'FREE_REWORK' ? (
+                {goAheadHow(estimate) === 'free' ? (
                   <p className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-info)]/40 bg-[var(--ejo-info)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]" data-testid="approval-not-needed">
-                    <span className="font-medium">No customer approval</span>: a free rework, started on {formatDateTime(estimate.customerApprovedAt)}{estimate.customerApprovedByStaff ? ` by ${estimate.customerApprovedByStaff.fullName}` : ''}. The customer did not approve anything and is charged nothing.
+                    <span className="font-medium">No customer approval</span>: a free rework, started on {formatDateTime(estimate.customerApprovedAt!)}{estimate.customerApprovedByStaff ? ` by ${estimate.customerApprovedByStaff.fullName}` : ''}. The customer did not approve anything and is charged nothing.
                   </p>
-                ) : estimate.customerApprovedAt ? (
+                ) : wentAhead(estimate) ? (
                   <p className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-success)]/40 bg-[var(--ejo-success)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]">
-                    {startedOnPayment(estimate.customerApprovedVia) ? <span className="font-medium" data-testid="started-on-payment">{startedOnPaymentWords(startPayment ? Number(startPayment.amount) : null, startPayment?.recordedBy?.fullName ?? estimate.customerApprovedByStaff?.fullName ?? null)}</span> : estimate.customerApprovedVia === IN_PERSON_VIA ? <span className="font-medium">{CONTINUE_CHOICE_WORDS.CUSTOMER_AGREED}{estimate.customerApprovedByStaff ? `, recorded by ${estimate.customerApprovedByStaff.fullName}` : ''}</span> : <><span className="font-medium">Approved by the customer</span> — {APPROVED_VIA_LABEL[estimate.customerApprovedVia ?? ''] ?? 'recorded'}</>}
-                    {(estimate.customerApprovedVia === 'PHONE' || estimate.customerApprovedVia === 'WHATSAPP') && estimate.customerApprovedByStaff ? ` (taken by ${estimate.customerApprovedByStaff.fullName})` : ''} on {formatDateTime(estimate.customerApprovedAt)}.
+                    {goAheadHow(estimate) === 'payment' ? <span className="font-medium" data-testid="started-on-payment">{startedOnPaymentWords(startPayment ? Number(startPayment.amount) : null, startPayment?.recordedBy?.fullName ?? estimate.customerApprovedByStaff?.fullName ?? null)}</span> : estimate.customerApprovedVia === IN_PERSON_VIA ? <span className="font-medium">{CONTINUE_CHOICE_WORDS.CUSTOMER_AGREED}{estimate.customerApprovedByStaff ? `, recorded by ${estimate.customerApprovedByStaff.fullName}` : ''}</span> : <><span className="font-medium">Approved by the customer</span> — {APPROVED_VIA_LABEL[estimate.customerApprovedVia ?? ''] ?? 'recorded'}</>}
+                    {(estimate.customerApprovedVia === 'PHONE' || estimate.customerApprovedVia === 'WHATSAPP') && estimate.customerApprovedByStaff ? ` (taken by ${estimate.customerApprovedByStaff.fullName})` : ''} on {formatDateTime(estimate.customerApprovedAt!)}.
                     {estimate.customerApprovalNote ? ` ${estimate.customerApprovalNote}` : ''}
                     {jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' && minimumDeposit > 0 ? ` The work starts once the deposit (${formatNaira(minimumDeposit)}) is recorded.` : ''}
                   </p>
@@ -1722,7 +1745,7 @@ export default async function JobCardDetailPage({
 
           {WARRANTY_ON ? <WarrantyList warranties={warranties} title="Warranties issued" /> : null}
 
-          {mayMoney && (invoice || (invoiceable && mayInvoice) || needsPrepare) ? (
+          {mayMoney && (invoice || invoiceable || needsPrepare) ? (
             <div id="invoice" className="scroll-mt-20 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6" data-testid="invoice-panel">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Invoice</h2>
@@ -1771,11 +1794,17 @@ export default async function JobCardDetailPage({
                     ) : null}
                   </div>
                 </div>
+              ) : !mayInvoice ? (
+                // Stage 5 (N3): invoices are switched off for this person's role: the job's invoice waits for the MD or
+                // someone who issues invoices (it is on their to-do list). Nothing was emailed.
+                <p className="mt-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/40 bg-[var(--ejo-warning)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]" data-testid="invoice-waiting">
+                  <span className="font-semibold">{INVOICE_WAITING}.</span> {INVOICE_WAITING_NOTE}
+                </p>
               ) : (
                 <SaveForm action={issueInvoiceFormAction} className="mt-2">
                   <FormPendingOverlay />
                   <input type="hidden" name="jobCardId" value={jobCard.id} />
-                  <p className="mb-2 text-xs text-[var(--ejo-text-muted)]">The work is finished but no invoice has been issued yet. Issuing one fixes its figures as they are now and emails the customer a copy.</p>
+                  <p className="mb-2 text-xs text-[var(--ejo-text-muted)]"><span className="font-semibold text-[var(--ejo-text)]" data-testid="invoice-waiting">{INVOICE_WAITING}.</span> The work is finished but no invoice has been issued yet. Issuing one fixes its figures as they are now and emails the customer a copy.</p>
                   <SubmitButton label="Issue invoice" pendingLabel="Issuing…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white hover:opacity-90" />
                 </SaveForm>
               )}

@@ -8,6 +8,7 @@ import { KeepCodes } from './ui';
 import { playChime, primeSound } from '@/lib/customer-portal/sound';
 import { markAllNoticesRead, markNoticeRead } from '@/lib/customer-portal/actions';
 import { timeAgo } from '@/lib/customer-portal/format';
+import { pageIsLeaving, watchPageLeaving, whenPageStays } from '@ejo/utils/page-leaving';
 
 type Item = { key: string; title: string; body: string; at: string; href: string; icon: string; tone: string; read: boolean };
 
@@ -42,7 +43,13 @@ export function NotificationBell({ initialUnread, onUnreadChange }: { initialUnr
   const poll = useCallback(async () => {
     try {
       const res = await fetch('/api/customer/pulse', { cache: 'no-store', credentials: 'same-origin' });
-      if (res.status === 401) { window.location.assign('/customer-portal/session-ended?reason=expired'); return; }
+      // The session ended: to the "session ended" page, unless the page is being left (the customer's own
+      // navigation wins; if the page stays after all, the next check decides). Round 4.
+      if (res.status === 401) {
+        if (pageIsLeaving()) { whenPageStays(() => { void poll(); }); return; }
+        window.location.assign('/customer-portal/session-ended?reason=expired');
+        return;
+      }
       if (!res.ok) return;
       const data = (await res.json()) as { unread: number; latestKeys: string[]; items: Item[] };
       setUnread(data.unread);
@@ -61,6 +68,7 @@ export function NotificationBell({ initialUnread, onUnreadChange }: { initialUnr
   }, [router]);
 
   useEffect(() => { onUnreadChange?.(unread); }, [unread, onUnreadChange]);
+  useEffect(() => watchPageLeaving(), []);
 
   useEffect(() => {
     primeSound();

@@ -1,5 +1,6 @@
 'use server';
 
+import { wentAhead } from '@ejo/utils/go-ahead';
 import { prisma, JobCardStatus, keepApprovedPrice } from '@ejo/database';
 import { estimatePrice, shownMatches, shownTermsMatch } from '@ejo/utils/billing';
 import { customerNameForStaffText, typedText } from '@ejo/utils/customer-name';
@@ -68,7 +69,7 @@ export async function continueWithoutCustomer(
     }
     if (jc.continuedWithoutCustomerHow) throw new ContinueError(`${jc.continuedWithoutCustomerHow === 'MD_INSTRUCTION' ? 'This job already continues on the MD’s instruction' : 'The customer’s agreement is already recorded on this job'} — refresh the page.`);
     if (!BEFORE_WORK.includes(String(jc.status))) throw new ContinueError('This job has already moved on (the work has started) — refresh the page.');
-    const refusal = continueRefusal({ choice, status: String(jc.status), reworkOfId: jc.reworkOfId, reworkCharge: jc.reworkCharge ? String(jc.reworkCharge) : null, estimate: jc.estimate ? { status: String(jc.estimate.status), approved: Boolean(jc.estimate.customerApprovedAt), lines: jc.estimate.lineItems.length } : null });
+    const refusal = continueRefusal({ choice, status: String(jc.status), reworkOfId: jc.reworkOfId, reworkCharge: jc.reworkCharge ? String(jc.reworkCharge) : null, estimate: jc.estimate ? { status: String(jc.estimate.status), approved: wentAhead(jc.estimate), lines: jc.estimate.lineItems.length } : null });
     if (refusal) throw new ContinueError(refusal);
     const firstStart = !jc.workStartedAt;
     const marked = { continuedWithoutCustomerAt: new Date(), continuedWithoutCustomerHow: choice, continuedWithoutCustomerById: user.id };

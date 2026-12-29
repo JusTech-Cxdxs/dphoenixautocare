@@ -1,4 +1,5 @@
 import 'server-only';
+import { customerApproved, wentAhead } from '@ejo/utils/go-ahead';
 import { after } from 'next/server';
 import { prisma, Prisma, keepApprovedPrice } from '@ejo/database';
 import { ESTIMATE_CHANGED, estimatePrice, shownToCustomer, shownKobo, shownMatches, shownTermsMatch, shownTermsVersion } from '@ejo/utils/billing';
@@ -68,7 +69,7 @@ const JOB_SELECT = {
   refunds: { select: { amount: true } },
   estimate: {
     select: {
-      id: true, status: true, customerNotifiedAt: true, customerApprovedAt: true, customerDeclinedAt: true, discountAmount: true, vatRate: true,
+      id: true, status: true, customerNotifiedAt: true, customerApprovedAt: true, customerApprovedVia: true, customerDeclinedAt: true, discountAmount: true, vatRate: true,
       // Only the lines the customer pays for; never internal types, costs or who entered them.
       // In the order shown on the estimate (lines saved before that existed: the order they were added), with their headings.
       lineItems: { where: { billTo: 'CUSTOMER' as const }, orderBy: [{ position: { sort: 'asc' as const, nulls: 'last' as const } }, { createdAt: 'asc' as const }], select: { id: true, description: true, quantity: true, exactQuantity: true, unitOfMeasure: true, amount: true, discountAmount: true, section: true } },
@@ -121,12 +122,13 @@ async function revokedWhy(db: Pick<Prisma.TransactionClient, 'estimateApprovalLi
  */
 export async function viewApprovalLink(token: string, now = new Date()): Promise<LinkView> {
   if (!isApprovalToken(token)) return { state: 'not-found' };
-  const link = await prisma.estimateApprovalLink.findUnique({ where: { tokenHash: hashApprovalToken(token) }, select: { estimateId: true, createdAt: true, usedAt: true, revokedAt: true, expiresAt: true, estimate: { select: { jobCardId: true, customerApprovedAt: true, customerDeclinedAt: true } } } });
+  const link = await prisma.estimateApprovalLink.findUnique({ where: { tokenHash: hashApprovalToken(token) }, select: { estimateId: true, createdAt: true, usedAt: true, revokedAt: true, expiresAt: true, estimate: { select: { jobCardId: true, customerApprovedAt: true, customerApprovedVia: true, customerDeclinedAt: true } } } });
   if (!link) return { state: 'not-found' };
   // A used link says what was answered, so the customer is never left wondering.
   if (link.usedAt) {
     const e = link.estimate;
-    const answered = e.customerApprovedAt ? { answer: 'approved' as const, at: e.customerApprovedAt } : e.customerDeclinedAt ? { answer: 'declined' as const, at: e.customerDeclinedAt } : undefined;
+    // Only the customer's own approval reads "You approved" (@ejo/utils/go-ahead); a payment or a free rework says nothing here.
+    const answered = customerApproved(e) ? { answer: 'approved' as const, at: e.customerApprovedAt! } : e.customerDeclinedAt && !wentAhead(e) ? { answer: 'declined' as const, at: e.customerDeclinedAt } : undefined;
     return { state: 'used', answered };
   }
   if (link.revokedAt) return { state: await revokedWhy(prisma, link) };
@@ -134,7 +136,7 @@ export async function viewApprovalLink(token: string, now = new Date()): Promise
   const jc = await prisma.jobCard.findUnique({ where: { id: link.estimate.jobCardId }, select: JOB_SELECT });
   if (!jc || !awaitingAnswer(jc)) return { state: 'not-waiting' };
   return {
-    state: jc.estimate?.customerApprovedAt ? 'answered' : 'open',
+    state: wentAhead(jc.estimate) ? 'answered' : 'open',
     organisationName: jc.branch.businessUnit.organisation.name,
     branchName: jc.branch.name,
     jobNumber: jc.jobNumber,
@@ -216,12 +218,12 @@ export async function recordEstimateAnswer(o: {
         }
       }
       // Already approved (a second press, two at once, or another tab): the same thanks, nothing recorded or sent again.
-      if (o.answer === 'approve' && jc.estimate?.customerApprovedAt) return { jc, workStarted: workUnderWay(jc), figures: estimateFigures(jc), repeat: true, firstStart: false };
+      if (o.answer === 'approve' && wentAhead(jc.estimate)) return { jc, workStarted: workUnderWay(jc), figures: estimateFigures(jc), repeat: true, firstStart: false };
       // A repeated decline in the client portal (a double press, or another tab) is recognised before the waiting-state guard: the first decline leaves the job awaiting follow-up, not an open answer.
       // By a link, a double press was already caught where the link is claimed; a FRESH link sent after a decline is a new decline (its note is kept, staff are told, the other links stop).
       if (o.via === 'PORTAL' && o.answer === 'decline' && jc.estimate?.customerDeclinedAt && sameAnswer(jc, o.answer, true)) return { jc, workStarted: false, figures: estimateFigures(jc), repeat: true, firstStart: false };
       if (!awaitingAnswer(jc)) throw new Refused('not-waiting');
-      if (jc.estimate!.customerApprovedAt) throw new Refused('answered');
+      if (wentAhead(jc.estimate)) throw new Refused('answered');
       const estimateId = jc.estimate!.id;
       if (o.answer === 'approve') {
         // Phase 3: the approval notes the Terms version the customer agreed to (shown on the approval screen).
@@ -332,8 +334,8 @@ export async function answerOnRecord(o: { answer: EstimateAnswer; token?: string
 export function sameAnswer(jc: Pick<JobRow, 'estimate'>, answer: EstimateAnswer, declineCounts: boolean): boolean {
   const e = jc.estimate;
   if (!e) return false;
-  if (answer === 'approve') return Boolean(e.customerApprovedAt);
-  return declineCounts && Boolean(e.customerDeclinedAt) && !e.customerApprovedAt;
+  if (answer === 'approve') return wentAhead(e);
+  return declineCounts && Boolean(e.customerDeclinedAt) && !wentAhead(e);
 }
 
 /** The work has started (the approval, or a payment, moved the Job Card on). */

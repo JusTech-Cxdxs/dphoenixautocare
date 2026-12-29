@@ -35,6 +35,8 @@ export function asksToAgree(continuedHow: string | null | undefined): boolean {
 }
 /** The estimate's box (and status) on such a job, in place of "Work begins once you approve this estimate". */
 export const WENT_AHEAD = { status: 'Work gone ahead', eyebrow: 'WORK UNDER WAY', note: 'The work on your vehicle has gone ahead. The final price is on your invoice.' } as const;
+/** Stage 5: the work went ahead on the customer's payment (never "you approved"). */
+export const WENT_AHEAD_ON_PAYMENT = { status: 'Work gone ahead on your payment', eyebrow: 'WORK UNDER WAY', note: 'The work on your vehicle went ahead on your payment. The price on this estimate is the most you pay without a new approval.' } as const;
 
 export const LIMITS = { points: 40, pointLength: 600, notes: 10, noteLength: 400, line: 200, checklist: 20, checklistLength: 300 } as const;
 

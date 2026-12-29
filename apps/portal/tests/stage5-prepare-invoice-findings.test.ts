@@ -96,7 +96,7 @@ test('b: Issue saves the lines on the screen and issues the invoice in one trans
   assert.doesNotMatch(issue, /ensureInvoice\(/, 'never a second transaction');
   // The invoice is issued inside the caller's transaction.
   assert.match(read('portal/lib/invoices.ts'), /export async function issueInvoiceIn\(tx: Prisma\.TransactionClient, jobCardId: string, issuedById: string, expect\?:/);
-  assert.match(read('portal/lib/invoices.ts'), /prisma\.\$transaction\(async \(tx\) => issueInvoiceIn\(tx, jobCardId, issuedById, expect\)\)/);
+  assert.match(read('portal/lib/invoices.ts'), /prisma\.\$transaction\(async \(tx\) => issueInvoiceIn\(tx, jobCardId, issuedById, expect, automatic\)\)/);
   // The editor's Issue sends the lines on the screen, the version and the screen's total; no separate form that ignores typing.
   const e = read('portal/components/estimate/EstimateEditor.tsx');
   assert.match(e, /await issue\.action\(jobCardId, now\.entry, ver, shownKobo\(figures\.total\), zeroOk\)/);

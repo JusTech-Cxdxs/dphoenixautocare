@@ -1,5 +1,6 @@
 'use server';
 
+import { customerApproved, goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
 import { privateContactRefusal, type ContactRefused } from '@/lib/private-customers';
 import { addressee } from '@/lib/addressee';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
@@ -73,8 +74,8 @@ function assertAwaitingAnswer(jc: WaitingJobCard): asserts jc is WaitingJobCard 
   if (jc.status !== JobCardStatus.AWAITING_CUSTOMER_APPROVAL || jc.estimate?.status !== 'MANAGER_APPROVED' || !jc.estimate.customerNotifiedAt) {
     throw new CustomerApprovalError('This Job Card is not waiting for the customer to approve its estimate.');
   }
-  if (jc.estimate.customerApprovedAt) {
-    throw new CustomerApprovalError('The customer has already approved this estimate.');
+  if (wentAhead(jc.estimate)) {
+    throw new CustomerApprovalError(customerApproved(jc.estimate) ? 'The customer has already approved this estimate.' : goAheadHow(jc.estimate) === 'payment' ? 'The work already started on the customer’s payment: there is nothing to approve now.' : 'The work on this estimate has already gone ahead.');
   }
 }
 

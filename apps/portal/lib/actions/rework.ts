@@ -1,5 +1,6 @@
 'use server';
 
+import { customerApproved, wentAhead } from '@ejo/utils/go-ahead';
 import { revalidatePath } from 'next/cache';
 import { OPEN_REVISION_STATUSES, revisionFreezesWhoPays } from '@/lib/workshop/revisions';
 import { redirect } from 'next/navigation';
@@ -12,7 +13,7 @@ import { allows, authorize, refuseDuringAssist, seeJobCard } from '@/lib/authz/s
 import { writeAuditLog } from '@/lib/workshop-core';
 import { friendlyError } from '@/lib/errors';
 import { logFailure } from '@/lib/log';
-import { ensureInvoice, gateJobOf, reworkFreeNote, sendInvoiceEmail, INVOICEABLE_STATUSES } from '@/lib/invoices';
+import { gateJobOf, issueAfterStep, reworkFreeNote, INVOICEABLE_STATUSES } from '@/lib/invoices';
 import { invoiceIssuesItself } from '@/lib/invoice-gate-core';
 import { owedOnJob } from '@/lib/workshop/rework';
 import { FREE_REWORK_VIA, REWORK_CHARGE_LABEL } from '@/lib/money-rules';
@@ -157,9 +158,9 @@ export async function decideRework(jobCardId: string, charge: 'FREE' | 'CHARGED'
   // Stage 5: issued here only where it issues itself (lib/invoice-gate-core): free, or charged with the customer's approval.
   const gate = await gateJobOf(j.id);
   if ((INVOICEABLE_STATUSES as readonly string[]).includes(String(j.status)) && gate && invoiceIssuesItself(gate)) {
+    // Stage 5 (N3): the decision is saved either way; the invoice follows the MD's invoice switch (lib/invoices issueAfterStep).
     try {
-      const issued = await ensureInvoice(j.id, user.id);
-      if (issued?.created) await sendInvoiceEmail(issued.invoice.id);
+      await issueAfterStep(j.id, user.id, 'REWORK_DECIDED');
     } catch (err) {
       logFailure('Failed to issue the rework invoice after the decision', j.jobNumber, err);
     }
@@ -186,7 +187,7 @@ export async function startFreeRework(jobCardId: string): Promise<void> {
   if (j.estimate?.customerApprovedVia === FREE_REWORK_VIA) return;
   if (!j.reworkOf || j.reworkCharge !== 'FREE') throw new ReworkError('Only a rework the MD made free starts without the customer’s approval.');
   if (!j.estimate || j.estimate.status !== 'MANAGER_APPROVED') throw new ReworkError('Approve the estimate first.');
-  if (j.estimate.customerApprovedAt) throw new ReworkError('The customer has already approved this estimate.');
+  if (wentAhead(j.estimate)) throw new ReworkError(customerApproved(j.estimate) ? 'The customer has already approved this estimate.' : 'The work on this estimate has already gone ahead.');
   if (!FREE_START_FROM.includes(j.status)) throw new ReworkError('The work on this job has already started.');
   const estimateId = j.estimate.id;
   const freeNote = reworkFreeNote(j.reworkOf.jobNumber);

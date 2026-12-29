@@ -1,5 +1,6 @@
 'use server';
 
+import { goAheadHow, wentAhead, type GoAheadHow } from '@ejo/utils/go-ahead';
 import { privateContactRefusal, type ContactRefused } from '@/lib/private-customers';
 import { addressee } from '@/lib/addressee';
 import { customerNameForStaffText, typedText } from '@ejo/utils/customer-name';
@@ -122,6 +123,8 @@ export type RevisionsPage = {
   startRefusal: string | null;
   mayWrite: boolean; mayApprove: boolean; mayDesk: boolean;
   customerCanWhatsApp: boolean;
+  /** How the work went ahead on the estimate (@ejo/utils/go-ahead): only the customer's own approval says "approved". */
+  goAhead: GoAheadHow;
 };
 
 /** Every version of the estimate on a job, for the staff (the customer sees only what they are asked to approve). */
@@ -162,9 +165,10 @@ export async function getEstimateRevisions(jobCardId: string): Promise<Revisions
         prices: r.status === 'MD_APPROVED' ? await revisionPrices(prisma, r.id, estimatePrice).then((p) => (p ? { change: p.change, newTotal: p.after } : null)) : null,
       };
     })),
-    startRefusal: revisionRefusal({ estimateStatus: j.estimate.status, customerApproved: Boolean(j.estimate.customerApprovedAt), jobStatus: String(j.status), invoiced: Boolean(j.invoice), openRevision }),
+    startRefusal: revisionRefusal({ estimateStatus: j.estimate.status, customerApproved: wentAhead(j.estimate), jobStatus: String(j.status), invoiced: Boolean(j.invoice), openRevision }),
     mayWrite, mayApprove, mayDesk,
     customerCanWhatsApp: Boolean(customerWhatsAppUrl(j.customer, 'x')),
+    goAhead: goAheadHow(j.estimate),
   };
 }
 
@@ -179,7 +183,7 @@ export async function startEstimateRevision(jobCardId: string, reasonRaw: string
   // A free rework charges nothing, so extra work the customer should pay for goes on a new job card. (On any other job the
   // revision's own approval makes the new total the customer was shown the price they agreed to: lib/approved-price-core.)
   if (j.reworkOfId && j.reworkCharge === 'FREE') throw new RevisionError('This rework is free, so no extra work is added to it. Open a new job card for work the customer should pay for.');
-  const refusal = revisionRefusal({ estimateStatus: j.estimate.status, customerApproved: Boolean(j.estimate.customerApprovedAt), jobStatus: String(j.status), invoiced: Boolean(j.invoice), openRevision: j.estimate.revisions.some((r) => isOpenRevision(r.status)) });
+  const refusal = revisionRefusal({ estimateStatus: j.estimate.status, customerApproved: wentAhead(j.estimate), jobStatus: String(j.status), invoiced: Boolean(j.invoice), openRevision: j.estimate.revisions.some((r) => isOpenRevision(r.status)) });
   if (refusal) throw new RevisionError(refusal);
   // The first revision is number 2: the estimate the customer approved is version 1.
   const number = Math.max(j.estimate.version, ...j.estimate.revisions.map((r) => r.number)) + 1;
