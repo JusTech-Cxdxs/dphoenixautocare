@@ -73,6 +73,8 @@ export type EstimatePdfProps = {
   documentTitle?: string;
   /** Stage 4: once the customer has approved, this box replaces "Work begins once you approve this estimate". */
   approvalBox?: { eyebrow: string; note: string } | null;
+  /** Stage 5: false on a job done on the MD's instruction: no "By approving you agree" (the Terms still print). Default true. */
+  agreeLine?: boolean;
   /** Stage 4: false when nothing is owed on the job: "How to pay" is left out. Default shown. */
   showPayment?: boolean;
   /** Phase 3: the Terms and Conditions of the version the document was issued with (null: none print). */
@@ -174,6 +176,8 @@ export type InvoicePdfProps = {
   warrantyText?: string | null;
   /** Phase 3: the Terms and Conditions of the version the document was issued with (null: none print). */
   terms?: DocumentTerms | null;
+  /** Stage 5: false on a job done on the MD's instruction: no "By approving you agree" (the Terms still print). Default true. */
+  agreeLine?: boolean;
 };
 
 export type ReceiptPdfProps = {

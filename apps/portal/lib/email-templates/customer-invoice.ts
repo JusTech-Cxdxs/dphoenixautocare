@@ -28,6 +28,8 @@ export type CustomerInvoiceEmailOptions = {
   branchName: string;
   /** Phase 3: the Terms of the version the invoice was issued with: "By approving you agree…" and the Terms underneath. */
   terms?: DocumentTerms | null;
+  /** Stage 5: false on a job done on the MD's instruction (no "By approving you agree"). Default true. */
+  agreeLine?: boolean;
 };
 
 /**
@@ -64,7 +66,7 @@ export function renderCustomerInvoiceEmail(o: CustomerInvoiceEmailOptions): stri
       ['Payment reference', `${o.invoiceNumber} ${o.jobNumber}`],
     ]) : ''}
     ${para(`Thank you for choosing ${o.companyName}. Keep this email and the attached invoice for your records.`, 'small')}
-    ${termsSection(o.terms, { agreeLine: true })}`;
+    ${termsSection(o.terms, { agreeLine: o.agreeLine !== false })}`;
   return renderEmailLayout({
     previewText: `Invoice ${o.invoiceNumber} for job card ${o.jobNumber}: ${o.totalAmount}.`,
     companyName: o.companyName,

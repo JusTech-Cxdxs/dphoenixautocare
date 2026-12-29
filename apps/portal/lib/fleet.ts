@@ -1,4 +1,5 @@
 import { salutation } from '@ejo/utils/customer-name';
+import { invoiceFigures } from '@ejo/utils/billing';
 /**
  * Fleet: a client company and its vehicles in one view. The plain rules,
  * with nothing from the database, so the figures are tested as they are and
@@ -57,6 +58,8 @@ export type FleetJob = {
   billed: number;
   payments: Money[];
   refunds: Money[];
+  /** Its invoice, once issued: the balance is then the one rule Owed uses (@ejo/utils/billing invoiceFigures). */
+  invoice?: { total: number; credited: number } | null;
 };
 
 /** An invoice from the system used before: already settled there; it counts as spend on its date. */
@@ -69,6 +72,15 @@ export function vehicleName(v: Pick<FleetVehicle, 'make' | 'model' | 'year'>): s
 const sum = (xs: Money[]) => xs.reduce((s, x) => s + (Number.isFinite(x.amount) ? x.amount : 0), 0);
 const within = (at: Date, from: Date | null, to: Date | null) => (!from || +at >= +from) && (!to || +at < +to);
 const netPaid = (j: FleetJob) => sum(j.payments) - sum(j.refunds);
+/**
+ * Still owed on one finished job, never below nothing. Invoiced: the same balance as Owed and the invoice (its
+ * total, less the approved credit notes never above it, less payments less refunds, to the kobo). Not invoiced yet
+ * (finished, waiting to be released): what is billed less what was paid.
+ */
+export function owedOnJob(j: FleetJob): number {
+  if (j.invoice) return invoiceFigures({ total: j.invoice.total, creditNotes: [{ amount: j.invoice.credited }], payments: j.payments, refunds: j.refunds }).balance;
+  return Math.max(0, r2(j.billed - netPaid(j)));
+}
 
 /**
  * Spend in a window (from inclusive, to exclusive; null = no limit): money
@@ -265,7 +277,7 @@ export function jobsBehind(jobs: FleetJob[], past: PastInvoice[], show: JobShow,
   if (show === 'owed') {
     return jobs
       .filter((j) => j.source === 'JOB_CARD' && !j.cancelled && j.finishedAt)
-      .map((j) => line(j, Math.max(0, j.billed - netPaid(j)), j.finishedAt!))
+      .map((j) => line(j, owedOnJob(j), j.finishedAt!))
       .filter((l) => l.amount > 0)
       .sort((a, b) => +a.at - +b.at);
   }

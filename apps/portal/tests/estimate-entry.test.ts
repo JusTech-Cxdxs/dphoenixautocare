@@ -76,7 +76,8 @@ test('a save is checked in plain words, and blank rows are dropped', () => {
   bad({ lines: [line({ unitPrice: -1 })] }, /zero or more/);
   bad({ lines: [{ ...line(), type: 'STORE_PART' }] }, /Part, Labour or External/);
   bad({ lines: [line()], discountAmount: 500, discountReason: '' }, /reason for the discount/);
-  bad({ lines: [line()], discountAmount: 90001, discountReason: 'Loyal' }, /more than the subtotal/);
+  // The subtotal limit is the savers' (they know the Store's lines, which are not on this form).
+  assert.equal(cleanEntry({ lines: [line()], discountAmount: 90001, discountReason: 'Loyal' }).discountAmount, 90001);
   bad({ lines: [line()], mileage: 12.5 }, /whole number of kilometres/);
   bad({ lines: [line({ type: 'SUNDRY' }), line({ type: 'SUNDRY', description: 'Rags' })] }, /one Sundry line/);
   bad({ lines: Array.from({ length: MAX_LINES + 1 }, (_, i) => line({ description: `Part ${i}` })) }, /up to 60 lines/);

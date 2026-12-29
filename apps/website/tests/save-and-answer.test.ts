@@ -139,7 +139,7 @@ test('the server: the Job Card lock before the link is claimed; a repeat gives t
   const fn = core.slice(core.indexOf('export async function recordEstimateAnswer('), core.indexOf('export function bankOnFile('));
   assert.ok(fn.indexOf('FOR UPDATE') > 0 && fn.indexOf('FOR UPDATE') < fn.indexOf('estimateApprovalLink.updateMany({ where: { tokenHash'), 'lock order: the Job Card, then the link (never a deadlock with a payment)');
   assert.match(fn, /if \(l && sameAnswer\(jc, o\.answer, Boolean\(l\.usedAt\)\)\) return \{[^}]*repeat: true/);
-  assert.match(fn, /if \(o\.answer === 'approve' && jc\.estimate\?\.customerApprovedAt\) return \{[^}]*repeat: true/);
+  assert.match(fn, /if \(o\.answer === 'approve' && wentAhead\(jc\.estimate\)\) return \{[^}]*repeat: true/);
   assert.match(fn, /where: \{ id: estimateId, status: 'MANAGER_APPROVED', customerApprovedAt: null \}/, 'compare-and-set: one approval');
   assert.match(fn, /const firstStart = workStarted && !jc\.workStartedAt;/);
   assert.match(fn, /if \(!done\.repeat\) tellStaff\(/);
@@ -167,4 +167,18 @@ test('"Approve and pay" with no deposit and no bank account on file: the amount 
   assert.match(answerThanks({ ...base, amountLeft: 0 })!.message, /We will keep you posted\.$/);
   // The deposit case names the amount and the number too.
   assert.equal(answerThanks({ ...base, workStarted: false, depositDue: 22050 })!.message, 'Thank you — your estimate is approved. Work starts as soon as the deposit of ₦22,050.00 is received; please call the branch on 0800 000 0000 for how to pay it.');
+});
+
+test('Approve pressed on a page left open while a payment started the work: told so, never "your estimate is approved"', () => {
+  const base = { answer: 'approve' as const, workStarted: true, wantsToPay: false, pay: null, bankOnFile: true, depositDue: 0 };
+  const paid = answerThanks({ ...base, alreadyUnderWay: 'payment' })!;
+  assert.equal(paid.ok, true);
+  assert.match(paid.message, /already started on your payment, so there is nothing more to approve/);
+  const free = answerThanks({ ...base, alreadyUnderWay: 'free' })!;
+  assert.match(free.message, /already going ahead, so there is nothing to approve/);
+  for (const s of [paid, free, answerThanks({ ...base, wantsToPay: true, alreadyUnderWay: 'payment' })!]) assert.doesNotMatch(s.message, /is approved/);
+  assert.match(answerThanks(base)!.message, /your estimate is approved/, 'a real approval reads as before');
+  // Both ways back to a repeat (the answer itself, and "is it on record?") carry it.
+  assert.equal(read('lib/estimate-approval-core.ts').match(/\.\.\.underWayWithoutApproval\(/g)?.length, 2);
+  for (const a of ['approve', 'decline'] as const) assert.doesNotMatch(revisionThanks(a)!.message, /approved before/);
 });

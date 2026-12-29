@@ -20,6 +20,13 @@ import { logFailure } from '@/lib/log';
 import { whatsAppInvoice } from '@/lib/whatsapp/documents';
 import { invoiceMoney } from '@/lib/receipt-money';
 import { currentTermsVersion, termsForVersion } from '@/lib/document-terms';
+import { asksToAgree } from '@ejo/utils/document-terms';
+import { priceVerdict } from '@/lib/approved-price-core';
+import { toKobo } from '@ejo/utils/billing';
+import { AUTO_ISSUE_WORDS, INVOICE_FIRST, INVOICE_FIRST_SWITCHED_OFF, invoiceIssuesItself, invoiceMissing, selfIssuer, type AutoIssue, type GateJob, type SelfIssuer } from '@/lib/invoice-gate-core';
+import { allows } from '@/lib/authz/server';
+import { INVOICE_ISSUE } from '@/lib/authz/catalogue';
+import { isPlainMessage } from '@/lib/errors';
 
 /**
  * Invoices (server only, not a server action: the guarded actions are in
@@ -30,6 +37,57 @@ import { currentTermsVersion, termsForVersion } from '@/lib/document-terms';
 
 /** A Job Card whose work is finished can carry an invoice. */
 export const INVOICEABLE_STATUSES = ['COMPLETED', 'READY_FOR_COLLECTION', 'CHECKED_OUT', 'CLOSED'] as const;
+
+const GATE_SELECT = { status: true, reworkOfId: true, reworkCharge: true, invoice: { select: { id: true } }, estimate: { select: { customerApprovedAt: true, customerApprovedVia: true } } } as const;
+
+/** The job as the invoice gate reads it (lib/invoice-gate-core). */
+export async function gateJobOf(jobCardId: string, db: Pick<Prisma.TransactionClient, 'jobCard'> = prisma): Promise<GateJob | null> {
+  const j = await db.jobCard.findUnique({ where: { id: jobCardId }, select: GATE_SELECT });
+  return j ? { status: String(j.status), reworkOfId: j.reworkOfId, reworkCharge: j.reworkCharge ? String(j.reworkCharge) : null, invoiced: Boolean(j.invoice), estimate: j.estimate } : null;
+}
+
+/**
+ * Stage 5: before a release, close or check-out. Issues the invoice where it issues itself (lib/invoice-gate-core)
+ * and says what stops the vehicle leaving otherwise (null: nothing). Never lets a charged job leave with no invoice.
+ */
+export async function invoiceBeforeLeaving(jobCardId: string, issuedById: string): Promise<string | null> {
+  const j = await gateJobOf(jobCardId);
+  if (!j) return null;
+  const missing = invoiceMissing(j);
+  if (!missing || missing !== INVOICE_FIRST || !invoiceIssuesItself(j)) return missing;
+  // Stage 5: issued here by the person moving the vehicle on, so only if the MD has invoices switched on for them
+  // (the MD always: a release by the MD never waits for anyone else).
+  if (!(await allows(INVOICE_ISSUE))) return INVOICE_FIRST_SWITCHED_OFF;
+  try {
+    const issued = await ensureInvoice(jobCardId, issuedById);
+    if (issued?.created) await sendInvoiceEmail(issued.invoice.id);
+    return issued ? null : INVOICE_FIRST;
+  } catch (err) {
+    const m = err instanceof Error ? err.message : '';
+    // A price refusal is said in plain words (lib/approved-price-core); anything else is logged, and the vehicle waits.
+    if (m && isPlainMessage(m)) return m;
+    logFailure('The invoice could not be issued before the vehicle left', jobCardId, err);
+    return INVOICE_FIRST;
+  }
+}
+
+
+/**
+ * Stage 5 (N3): the invoice a step issues by itself (completing the work on an agreed price, the rework decision on
+ * finished work), by the MD's invoice switch (lib/invoice-gate-core selfIssuer). "wait": nothing is issued or emailed;
+ * the job shows "Invoice waiting" and so does the to-do list of the MD and of those who issue invoices.
+ */
+export async function issueAfterStep(jobCardId: string, userId: string, step: AutoIssue): Promise<SelfIssuer> {
+  const [issues, records, closes] = await Promise.all([allows(INVOICE_ISSUE), allows('workshop.payment.record'), allows('workshop.close.approve')]);
+  const who = selfIssuer({ issuesInvoices: issues, handlesMoney: records || closes });
+  if (who === 'wait') {
+    await writeAuditLog({ userId, action: 'invoice.waiting', entityType: 'JobCard', entityId: jobCardId, metadata: { reason: 'Preparing and issuing invoices is switched off for this role' } });
+    return who;
+  }
+  const issued = await ensureInvoice(jobCardId, userId, undefined, who === 'automatic' ? step : undefined);
+  if (issued?.created) await sendInvoiceEmail(issued.invoice.id);
+  return who;
+}
 
 /** INV-2026-000001 */
 async function nextInvoiceNumber(db: Pick<typeof prisma, 'invoice'>): Promise<string> {
@@ -50,69 +108,18 @@ const net = (rows: { amount: unknown }[]) => rows.reduce((s, r) => s + Number(r.
  * the same invoice (`created: false`). Null when there is nothing to invoice
  * yet (no Manager-approved estimate, or the work is not finished).
  */
-export async function ensureInvoice(jobCardId: string, issuedById: string): Promise<{ invoice: { id: string; invoiceNumber: string }; created: boolean } | null> {
+export type IssuedInvoice = { invoice: { id: string; invoiceNumber: string }; created: boolean };
+
+export async function ensureInvoice(jobCardId: string, issuedById: string, expect?: { totalKobo: number; changed: string }, automatic?: AutoIssue): Promise<IssuedInvoice | null> {
   const existing = await prisma.invoice.findUnique({ where: { jobCardId }, select: { id: true, invoiceNumber: true } });
   if (existing) return { invoice: existing, created: false };
   try {
-    const made = await retryOnNumberClash('invoiceNumber', () => prisma.$transaction(async (tx) => {
-      // Under the Job Card's lock, like a payment: the figures are read and frozen in one step.
-      await lockExisting(tx, 'jobCard', [jobCardId], 'This Job Card no longer exists — refresh the page.');
-      const already = await tx.invoice.findUnique({ where: { jobCardId }, select: { id: true, invoiceNumber: true } });
-      if (already) return { invoice: already, created: false };
-      const jc = await tx.jobCard.findUnique({
-        where: { id: jobCardId },
-        select: {
-          status: true, branchId: true, customerId: true,
-          customer: { select: { customerType: true, customerCompany: { select: { paymentTermsDays: true, creditApprovedAt: true } } } },
-          branch: { select: { businessUnit: { select: { organisationId: true, organisation: { select: { ...BILLING_SETTINGS_SELECT, invoiceWarrantyOn: true, invoiceWarrantyText: true } } } } } },
-          payments: { select: { amount: true } },
-          refunds: { select: { amount: true } },
-          estimate: {
-            select: {
-              status: true, discountAmount: true, discountReason: true, vatRate: true,
-              lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true } },
-            },
-          },
-        },
-      });
-      if (!jc || !(INVOICEABLE_STATUSES as readonly string[]).includes(jc.status) || jc.estimate?.status !== 'MANAGER_APPROVED') return null;
-      const settings = jc.branch.businessUnit.organisation;
-      const t = jobCardTotals(jc.estimate, settings);
-      // An organisation on credit pays by the due date (its payment terms); otherwise before collection.
-      const issuedAt = new Date();
-      const company = jc.customer.customerCompany;
-      const dueDate = isOnCredit(String(jc.customer.customerType), company) ? invoiceDueDate(issuedAt, company!.paymentTermsDays!) : null;
-      const invoice = await tx.invoice.create({
-        data: {
-          invoiceNumber: await nextInvoiceNumber(tx),
-          organisationId: jc.branch.businessUnit.organisationId,
-          branchId: jc.branchId,
-          jobCardId,
-          customerId: jc.customerId,
-          subtotal: t.subtotal,
-          lineDiscounts: t.lineDiscounts,
-          discountAmount: t.discountAmount,
-          discountReason: t.discountAmount > 0 ? jc.estimate.discountReason : null,
-          vatRate: t.vatRate,
-          vatAmount: t.vatAmount,
-          vatNumber: t.vatRate > 0 ? settings.vatNumber : null,
-          total: t.total,
-          amountPaidAtIssue: Math.max(0, Math.round((net(jc.payments) - net(jc.refunds)) * 100) / 100),
-          lines: invoiceLinesFrom(jc.estimate.lineItems) as unknown as Prisma.InputJsonValue,
-          issuedAt,
-          dueDate,
-          // The warranty wording is frozen at issue: an issued invoice is locked.
-          warrantyText: warrantyLineOf(settings),
-          // Phase 3: the Terms in force now are the invoice's for good (a reprint shows this version).
-          termsVersion: await currentTermsVersion(jc.branch.businessUnit.organisationId, tx),
-          issuedById,
-        },
-        select: { id: true, invoiceNumber: true },
-      });
-      return { invoice, created: true };
-    }));
+    const made = await retryOnNumberClash('invoiceNumber', () => prisma.$transaction(async (tx) => issueInvoiceIn(tx, jobCardId, issuedById, expect, automatic)));
     if (made?.created) {
-      await writeAuditLog({ userId: issuedById, action: 'invoice.issued', entityType: 'JobCard', entityId: jobCardId, metadata: { invoiceNumber: made.invoice.invoiceNumber, invoiceId: made.invoice.id } });
+      // Stage 5: issued by the step itself is never recorded as the person's act (they are named as whose step it followed).
+      await writeAuditLog(automatic
+        ? { userId: null, action: 'invoice.issued', entityType: 'JobCard', entityId: jobCardId, metadata: { invoiceNumber: made.invoice.invoiceNumber, invoiceId: made.invoice.id, automatic: AUTO_ISSUE_WORDS[automatic], stepBy: issuedById } }
+        : { userId: issuedById, action: 'invoice.issued', entityType: 'JobCard', entityId: jobCardId, metadata: { invoiceNumber: made.invoice.invoiceNumber, invoiceId: made.invoice.id } });
     }
     return made;
   } catch (err) {
@@ -123,6 +130,84 @@ export async function ensureInvoice(jobCardId: string, issuedById: string): Prom
     }
     throw err;
   }
+}
+
+/**
+ * The invoice issued inside the caller's transaction (the Job Card locked first). Stage 5: "Prepare the invoice"
+ * saves the lines on the screen and issues the invoice in one transaction through this.
+ */
+export async function issueInvoiceIn(tx: Prisma.TransactionClient, jobCardId: string, issuedById: string, expect?: { totalKobo: number; changed: string }, automatic?: AutoIssue): Promise<IssuedInvoice | null> {
+  // Under the Job Card's lock, like a payment: the figures are read and frozen in one step.
+  await lockExisting(tx, 'jobCard', [jobCardId], 'This Job Card no longer exists — refresh the page.');
+  const already = await tx.invoice.findUnique({ where: { jobCardId }, select: { id: true, invoiceNumber: true } });
+  if (already) return { invoice: already, created: false };
+  // Stage 5: a rework is invoiced only once the MD has decided free or charged; free means every line is covered by us.
+  const rw = await tx.jobCard.findUnique({ where: { id: jobCardId }, select: { reworkOfId: true, reworkCharge: true, reworkOf: { select: { jobNumber: true } } } });
+  if (rw?.reworkOfId && !rw.reworkCharge) return null;
+  if (rw?.reworkOfId && rw.reworkCharge === 'FREE') {
+    await tx.estimateLineItem.updateMany({ where: { estimate: { jobCardId }, billTo: 'CUSTOMER' }, data: { billTo: 'INTERNAL', billToNote: reworkFreeNote(rw.reworkOf?.jobNumber) } });
+  }
+  const jc = await tx.jobCard.findUnique({
+    where: { id: jobCardId },
+    select: {
+      status: true, workStartedAt: true, branchId: true, customerId: true, continuedWithoutCustomerHow: true,
+      customer: { select: { customerType: true, customerCompany: { select: { paymentTermsDays: true, creditLimit: true, creditApprovedAt: true } } } },
+      branch: { select: { businessUnit: { select: { organisationId: true, organisation: { select: { ...BILLING_SETTINGS_SELECT, invoiceWarrantyOn: true, invoiceWarrantyText: true } } } } } },
+      payments: { select: { amount: true } },
+      refunds: { select: { amount: true } },
+      estimate: {
+        select: {
+          status: true, discountAmount: true, discountReason: true, vatRate: true, customerApprovedAt: true, customerApprovedVia: true, customerApprovedTotal: true,
+          lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true } },
+        },
+      },
+    },
+  });
+  if (!jc || !(INVOICEABLE_STATUSES as readonly string[]).includes(jc.status) || jc.estimate?.status !== 'MANAGER_APPROVED') return null;
+  const settings = jc.branch.businessUnit.organisation;
+  const t = jobCardTotals(jc.estimate, settings);
+  // Where money leaves: a rework's invoice never charges more than the customer agreed to (lib/approved-price-core),
+  // however its work started: no approval, or one given while it was free, counts as ₦0.
+  const verdict = priceVerdict(
+    { rework: Boolean(rw?.reworkOfId), mdInstruction: jc.continuedWithoutCustomerHow === 'MD_INSTRUCTION', status: jc.status, workStartedAt: jc.workStartedAt, approvedAt: jc.estimate.customerApprovedAt, approvedVia: jc.estimate.customerApprovedVia, approvedTotal: jc.estimate.customerApprovedTotal },
+    { beforeKobo: toKobo(t.total), afterKobo: toKobo(t.total), change: 'invoice' },
+  );
+  if (!verdict.ok) throw new Error(verdict.reason);
+  // Stage 5: "Prepare the invoice" issues exactly the figures on the colleague's screen (checked under the same lock).
+  if (expect && toKobo(t.total) !== expect.totalKobo) throw new Error(expect.changed);
+  // An organisation on credit pays by the due date (its payment terms); otherwise before collection.
+  const issuedAt = new Date();
+  const company = jc.customer.customerCompany;
+  const dueDate = isOnCredit(String(jc.customer.customerType), company) ? invoiceDueDate(issuedAt, company!.paymentTermsDays!) : null;
+  const invoice = await tx.invoice.create({
+    data: {
+      invoiceNumber: await nextInvoiceNumber(tx),
+      organisationId: jc.branch.businessUnit.organisationId,
+      branchId: jc.branchId,
+      jobCardId,
+      customerId: jc.customerId,
+      subtotal: t.subtotal,
+      lineDiscounts: t.lineDiscounts,
+      discountAmount: t.discountAmount,
+      discountReason: t.discountAmount > 0 ? jc.estimate.discountReason : null,
+      vatRate: t.vatRate,
+      vatAmount: t.vatAmount,
+      vatNumber: t.vatRate > 0 ? settings.vatNumber : null,
+      total: t.total,
+      amountPaidAtIssue: Math.max(0, Math.round((net(jc.payments) - net(jc.refunds)) * 100) / 100),
+      lines: invoiceLinesFrom(jc.estimate.lineItems) as unknown as Prisma.InputJsonValue,
+      issuedAt,
+      dueDate,
+      // The warranty wording is frozen at issue: an issued invoice is locked.
+      warrantyText: warrantyLineOf(settings),
+      // Phase 3: the Terms in force now are the invoice's for good (a reprint shows this version).
+      termsVersion: await currentTermsVersion(jc.branch.businessUnit.organisationId, tx),
+      issuedById,
+      issuedAutomatically: automatic ?? null,
+    },
+    select: { id: true, invoiceNumber: true },
+  });
+  return { invoice, created: true };
 }
 
 /**
@@ -138,10 +223,15 @@ export async function setInvoiceDueDate(invoiceId: string, paymentTermsDays: num
 
 /** An organisation customer on credit now, whose invoice has no due date yet: it gets one (issued date + its terms). */
 async function dueDateIfOnCredit(invoiceId: string): Promise<void> {
-  const inv = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { dueDate: true, customer: { select: { customerType: true, customerCompany: { select: { paymentTermsDays: true, creditApprovedAt: true } } } } } });
+  const inv = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { dueDate: true, customer: { select: { customerType: true, customerCompany: { select: { paymentTermsDays: true, creditLimit: true, creditApprovedAt: true } } } } } });
   if (!inv || inv.dueDate) return;
   const company = inv.customer.customerCompany;
   if (isOnCredit(String(inv.customer.customerType), company)) await setInvoiceDueDate(invoiceId, company!.paymentTermsDays!);
+}
+
+/** Stage 5: an individual released with a balance owes it at once: the invoice is due on the day of release. */
+export async function setInvoiceDueNow(invoiceId: string): Promise<void> {
+  await prisma.invoice.updateMany({ where: { id: invoiceId, dueDate: null }, data: { dueDate: new Date() } });
 }
 
 /** Everything a printed or PDF invoice shows. */
@@ -150,10 +240,14 @@ export const INVOICE_DOCUMENT_SELECT = {
   vatRate: true, vatAmount: true, vatNumber: true, total: true, amountPaidAtIssue: true, lines: true, warrantyText: true,
   // Phase 3: the Terms of the version the invoice was issued with (lib/document-terms).
   organisationId: true, termsVersion: true,
+  // Issued by a step (completing the job), not by a person: every copy says so (issuedByWords).
+  issuedAutomatically: true,
   issuedBy: { select: { fullName: true } },
   jobCard: {
     select: {
       id: true, jobNumber: true, branchId: true, mileageAtCheckIn: true,
+      // Stage 5: done on the MD's instruction: its invoice never says "By approving you agree".
+      continuedWithoutCustomerHow: true,
       payments: { select: { amount: true } },
       refunds: { select: { amount: true } },
       vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
@@ -170,6 +264,9 @@ export type InvoiceDocument = Prisma.InvoiceGetPayload<{ select: typeof INVOICE_
 
 /** What the customer has paid towards the invoice now (payments less refunds): lib/receipt-money invoiceMoney. */
 export const paidTowards = (inv: InvoiceDocument) => invoiceMoney(inv).paidToDate;
+
+/** Stage 5: the reason on each line of a free rework. */
+export const reworkFreeNote = (original: string | null | undefined) => `Rework of job card ${original ?? 'an earlier job'}: free (our workmanship, the MD's decision)`;
 
 /** Stage 4: approved credit notes on a Job Card's invoice, added up (0 when none): what payments may not go beyond. Server only, not an action. */
 export async function creditedOnJobCard(jobCardId: string): Promise<number> {
@@ -211,6 +308,7 @@ export async function invoicePdfBuffer(inv: InvoiceDocument): Promise<Buffer> {
     amountPaid: paidTowards(inv),
     credits: inv.creditNotes.map((c) => ({ number: c.creditNoteNumber ?? 'pending', amount: Number(c.amount) })),
     terms: await termsForVersion(inv.organisationId, inv.termsVersion),
+    continuedHow: inv.jobCard.continuedWithoutCustomerHow,
     warrantyText: inv.warrantyText,
   })));
 }
@@ -261,6 +359,7 @@ export async function sendInvoiceEmail(invoiceId: string): Promise<boolean> {
         companyName: inv.organisation.name,
         branchName: inv.branch.name,
         terms: await termsForVersion(inv.organisationId, inv.termsVersion),
+        agreeLine: asksToAgree(inv.jobCard.continuedWithoutCustomerHow),
       }),
       attachments,
     );

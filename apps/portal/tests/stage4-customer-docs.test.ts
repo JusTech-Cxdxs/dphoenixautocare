@@ -191,7 +191,7 @@ test('approved lines are never overwritten: an approved estimate refuses edits, 
   // Only the approved removals (MD, then customer) leave the estimate, and never a line a purchase acts on.
   assert.match(fn, /deleteMany\(\{ where: \{ id: \{ in: removeIds \}, estimateId: rev\.estimate\.id \} \}\)/);
   assert.match(fn, /if \(inUse\) throw new RevisionAnswerRefused\('line-in-use'\);/);
-  assert.match(fn, /tx\.estimate\.update\(\{ where: \{ id: rev\.estimate\.id \}, data: \{ version: rev\.number \} \}\)/);
+  assert.match(fn, /tx\.estimate\.update\(\{ where: \{ id: rev\.estimate\.id \}, data: \{ version: rev\.number, customerApprovedTotal: agreed \} \}\)/);
   // Declined: marked, the estimate stays as it was.
   assert.match(fn, /status: 'DECLINED', customerDeclinedAt: now/);
   // Revisions are kept: nothing deletes one.
@@ -225,7 +225,7 @@ test('the revision message: what was found, what it adds, only the new items, on
   const m = revisionMessage({ customerName: 'Ada Example', vehicle: { make: 'Toyota', model: 'Hilux' }, jobNumber: 'JC-2026-000123', reason: 'Front brake discs worn below the limit.', added: 45000, removed: 0, approvalUrl: 'https://www.example.com/estimate/approve/x', workshop: { name: 'Lagos Fleet Services', phone: null } });
   assert.match(m, /we found something else that needs attention: Front brake discs worn below the limit\.\n/);
   assert.doesNotMatch(m, /\.\./);
-  assert.match(m, /You are only approving the new items; the work you approved before is not affected\./);
+  assert.match(m, /You are only approving the new items; the rest of the work stays as it is\./);
   const e = renderCustomerEstimateRevisionEmail({ customerName: 'Ada Example', companyName: 'Lagos Fleet Services', jobNumber: 'JC-2026-000123', vehicleDescription: 'Toyota Hilux', reason: 'Front brake discs worn.', added: '₦45,000.00', approvalUrl: 'https://www.example.com/a', expiresOn: 'Friday, 16 October 2026', portalUrl: 'https://www.example.com/p', logoUrl: 'https://www.example.com/l.png' });
   assert.equal(e.subject, 'Extra work found on your vehicle: job card JC-2026-000123');
   assert.doesNotMatch(htmlToText(e.html), /worn\.\./);
@@ -244,9 +244,10 @@ test('a recorded payment counts as approval: the first payment with no deposit, 
   assert.equal(paymentApproves({ total: 100000, deposit: 70000, paidBefore: 0, paidAfter: 100000 }), true, 'paid in full');
   const pay = read('lib/actions/workshop.ts');
   const rp = pay.slice(pay.indexOf('export async function recordPayment('), pay.indexOf('async function requireJobCardCreatorOrSupervisor('));
-  assert.match(rp, /const approvesNow = now\.status === JobCardStatus\.AWAITING_CUSTOMER_APPROVAL[\s\S]*paymentApproves\(/);
-  assert.match(rp, /customerApprovedVia: 'DEPOSIT'/);
-  assert.match(read('lib/customer-approval.ts'), /DEPOSIT: 'by paying at the counter'/);
+  // Stage 5: the owner's rule in one place (lib/started-on-payment-core paymentGoesAhead).
+  assert.match(rp, /const waiting = now\.status === JobCardStatus\.AWAITING_CUSTOMER_APPROVAL[^\n]*\n[\s\S]*const ahead = paymentGoesAhead\(\{\s*waiting,/);
+  assert.match(rp, /customerApprovedVia: STARTED_ON_PAYMENT_VIA/);
+  assert.match(read('lib/customer-approval.ts'), /DEPOSIT: 'started on a payment'/, 'never worded as the customer’s approval');
 });
 
 test('staff record "approved by phone / on WhatsApp", with the customer’s name and who took it', () => {
@@ -274,7 +275,7 @@ test('"Approve and pay" for individual customers; fleet customers approve withou
   const form = readRepo('apps/website/components/EstimateAnswerForm.tsx');
   assert.match(form, /\{mayPay && !revisionId \? \([\s\S]*data-testid="estimate-approve-pay">Approve and pay<\/button>/);
   assert.match(readRepo('apps/website/app/customer-portal/dashboard/services/jc/[id]/page.tsx'), /mayPay=\{me\.customerType !== 'ORGANIZATION'\}/);
-  assert.match(readRepo('apps/website/app/estimate/approve/[token]/page.tsx'), /<EstimateAnswerForm token=\{token\} mayPay=\{view\.mayPay\} \/>/);
+  assert.match(readRepo('apps/website/app/estimate/approve/[token]/page.tsx'), /<EstimateAnswerForm token=\{token\} mayPay=\{view\.mayPay\} shown=\{\{ totalKobo: shownKobo\(t\.total\), termsVersion: shownTermsVersion\(view\.terms\?\.version\) \}\} \/>/);
 });
 
 // ── The invoice ──────────────────────────────────────────────────────
@@ -282,14 +283,15 @@ test('"Approve and pay" for individual customers; fleet customers approve withou
 test('the invoice is issued once, at completion, from the approved lines, and locked after issue', () => {
   const inv = read('lib/invoices.ts');
   assert.match(inv, /export const INVOICEABLE_STATUSES = \['COMPLETED', 'READY_FOR_COLLECTION', 'CHECKED_OUT', 'CLOSED'\] as const;/);
-  const ensure = body(inv, 'ensureInvoice');
+  const ensure = body(inv, 'ensureInvoice') + body(inv, 'issueInvoiceIn');
   assert.match(ensure, /const existing = await prisma\.invoice\.findUnique\(\{ where: \{ jobCardId \}/);
   assert.match(ensure, /if \(existing\) return \{ invoice: existing, created: false \};/);
   assert.match(ensure, /jc\.estimate\?\.status !== 'MANAGER_APPROVED'\) return null;/);
   assert.match(ensure, /lines: invoiceLinesFrom\(jc\.estimate\.lineItems\)/, 'the lines are frozen on the invoice');
   assert.match(readRepo('packages/database/prisma/schema.prisma'), /model Invoice \{[\s\S]*?jobCardId\s+String\s+@unique/);
   // Issued when the work is marked complete.
-  assert.match(read('lib/actions/workshop.ts'), /if \(status === JobCardStatus\.COMPLETED && priorStatus !== JobCardStatus\.COMPLETED\) \{\s*try \{\s*const issued = await ensureInvoice\(id, user\.id\);/);
+  // Stage 5: once, at completion, where it issues itself (the customer approved, or a free rework).
+  assert.match(read('lib/actions/workshop.ts'), /if \(issuesItself\) \{\s*try \{\s*await issueAfterStep\(id, user\.id, 'JOB_COMPLETED'\);/);
   // Locked: nothing rewrites an issued invoice (only a missing due date is filled in).
   const writes: string[] = [];
   for (const d of ['lib', 'app']) {
@@ -302,7 +304,8 @@ test('the invoice is issued once, at completion, from the approved lines, and lo
     };
     walk(join(root, d));
   }
-  assert.deepEqual(writes, ["invoice.updateMany({ where: { id: invoiceId, dueDate: null }, data: { dueDate: invoiceDueDate(inv.issuedAt, paymentTermsDays) } });"]);
+  // Stage 5: an individual released owing (the 80% rule, or the MD's override) owes the rest at once.
+  assert.deepEqual(writes, ["invoice.updateMany({ where: { id: invoiceId, dueDate: null }, data: { dueDate: invoiceDueDate(inv.issuedAt, paymentTermsDays) } });", 'invoice.updateMany({ where: { id: invoiceId, dueDate: null }, data: { dueDate: new Date() } });']);
   // Extra work after the invoice is refused.
   assert.match(read('lib/actions/estimate-revisions.ts'), /'The invoice has been issued, so the estimate can no longer change\.'/);
 });
@@ -348,11 +351,18 @@ test('an approved credit note lowers what must be paid everywhere: the release, 
   assert.match(body(ws, 'updateJobCardStatus'), lowered, 'check-out');
   assert.match(body(ws, 'requestJobCardClose'), lowered, 'the close request');
   assert.match(ws, /const owedTotal = money \? Math\.max\(0, Math\.round\(\(jobCardTotals\(money\.estimate, billingOf\(money\)\)\.total - \(await creditedOnJobCard\(request\.jobCardId\)\)\)/, 'the close decision');
-  assert.match(read('lib/actions/release.ts'), /const total = Math\.max\(0, Math\.round\(\(jobCardTotals\(j\.estimate, billingOf\(j\)\)\.total - \(await creditedOnJobCard\(j\.id\)\)\)/, 'the release');
+  // Stage 5: the release passes the credited amount to the one payment rule (releasePayment), which takes it off.
+  const rel = read('lib/actions/release.ts');
+  assert.match(rel, /const credited = await creditedOnJobCard\(j\.id\);/, 'the release');
+  assert.match(rel, /releasePayment\(\{\s*customerType: String\(j\.customer\.customerType\), total, credited, paid,/, 'the release rule');
   const page = read('app/(app)/workshop/job-cards/[id]/page.tsx');
-  assert.match(page, /const owedTotal = Math\.max\(0, Math\.round\(\(estimateTotal - \(await creditedOnJobCard\(id\)\)\) \* 100\) \/ 100\);/);
-  assert.match(page, /const isPaidInFull = paidInFull\(paymentsTotal, owedTotal\);/);
-  assert.match(page, /const outstanding = Math\.max\(0, Math\.round\(\(owedTotal - paymentsTotal\) \* 100\) \/ 100\);/);
+  // The credited amount is read with the page's other lookups (one round), then taken off.
+  assert.match(page, /creditedHere[\s\S]*?creditedOnJobCard\(id\),/);
+  assert.match(page, /const owedTotal = Math\.max\(0, Math\.round\(\(estimateTotal - creditedHere\) \* 100\) \/ 100\);/);
+  // Paid is payments less refunds (paidNet), as everywhere (Stage 5).
+  assert.match(page, /const paidTotal = paidNet\(payments, refunds\);/);
+  assert.match(page, /const isPaidInFull = paidInFull\(paidTotal, owedTotal\);/);
+  assert.match(page, /const outstanding = balanceDue\(owedTotal, paidTotal\);/);
   // The Client Portal's balance on the job card follows it too.
   assert.match(readRepo('apps/website/lib/customer-portal/format.ts'), /balance: invoiceFigures\(\{ total, creditNotes: \[\{ amount: o\.credited \?\? 0 \}\], payments: o\.payments, refunds: o\.refunds \}\)\.balance/);
   assert.match(readRepo('apps/website/lib/customer-portal/data.ts'), /credited: round2\(\(jc\.invoice\?\.creditNotes \?\? \[\]\)/);
@@ -417,11 +427,11 @@ test('the fleet proforma is marked "Proforma: not a tax invoice", for organisati
   assert.equal(p.warrantyText, null);
   assert.equal(invoiceOf({ paid: 0 }).notice, null);
   const page = read('app/print/job-cards/[id]/estimate/page.tsx');
-  assert.match(page, /if \(proforma && \(jobCard\.customer\.customerType !== 'ORGANIZATION' \|\| !estimate\.customerApprovedAt \|\| \(await getJobCardInvoice\(id\)\.catch\(\(\) => null\)\)\)\) notFound\(\);/, 'only once the customer approved the estimate');
-  assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /estimate\.status === 'MANAGER_APPROVED' && estimate\.customerApprovedAt && jobCard\.customer\.customerType === 'ORGANIZATION' && !invoice \? \(/);
+  assert.match(page, /if \(proforma && \(jobCard\.customer\.customerType !== 'ORGANIZATION' \|\| !wentAhead\(estimate\) \|\| \(await getJobCardInvoice\(id\)\.catch\(\(\) => null\)\)\)\) notFound\(\);/, 'only once the customer approved the estimate');
+  assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /estimate\.status === 'MANAGER_APPROVED' && wentAhead\(estimate\) && jobCard\.customer\.customerType === 'ORGANIZATION' && !invoice \? \(/);
   const doc = read('components/print/EstimatePrintDocument.tsx');
   assert.match(doc, /data-testid="proforma-notice"[\s\S]*?Proforma: not a tax invoice\./);
-  assert.match(doc, /\{proforma \? null : minimumDeposit > 0 \?/, 'no deposit box on the proforma');
+  assert.match(doc, /\{proforma( \|\| original)? \? null : (wentAhead \? \([\s\S]{0,900}\) : )?(started === 'payment' \? \([\s\S]{0,900}\) : started \? null : )?minimumDeposit > 0 \?/, 'no deposit box on the proforma');
 });
 
 test('the warranty line on the invoice is a setting, off by default', () => {

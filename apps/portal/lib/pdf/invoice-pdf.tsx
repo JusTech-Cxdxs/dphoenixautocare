@@ -207,7 +207,7 @@ export function InvoicePdf(props: InvoicePdfProps) {
         {props.warrantyText ? <Text style={styles.note}>{props.warrantyText}</Text> : null}
 
         {/* Phase 3: the Terms of the version this invoice was issued with; the MD's closing message, else the usual thank-you. */}
-        <PdfDocumentFoot organisation={organisation} terms={props.terms} agreeLine closing={props.closing} />
+        <PdfDocumentFoot organisation={organisation} terms={props.terms} agreeLine={props.agreeLine !== false} closing={props.closing} />
       </Page>
     </Document>
   );

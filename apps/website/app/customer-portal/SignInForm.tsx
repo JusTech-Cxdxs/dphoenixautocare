@@ -45,7 +45,6 @@ export function CustomerSignInForm({ redirect, reset, reason }: { redirect: stri
     : ARRIVAL[reason ?? ''];
 
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [state, setState] = useState<'idle' | 'working' | 'success'>('idle');
@@ -53,6 +52,8 @@ export function CustomerSignInForm({ redirect, reset, reason }: { redirect: stri
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (state !== 'idle') return;
+    // The password is read from its box (it is not kept anywhere else; see PasswordField).
+    const password = ((e.currentTarget as HTMLFormElement).elements.namedItem('password') as HTMLInputElement | null)?.value ?? '';
     setError(null);
     const cleanEmail = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) { setError('Enter a valid email address.'); return; }
@@ -98,7 +99,7 @@ export function CustomerSignInForm({ redirect, reset, reason }: { redirect: stri
             className={authInput}
           />
         </div>
-        <PasswordField id="password" label="Password" value={password} onChange={setPassword} autoComplete="current-password" invalid={Boolean(error)} />
+        <PasswordField id="password" name="password" label="Password" autoComplete="current-password" invalid={Boolean(error)} />
 
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
           <label className="flex cursor-pointer select-none items-center gap-2.5 text-[var(--ejo-text)]">

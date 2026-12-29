@@ -1,6 +1,7 @@
 'use server';
 
 import { friendlyError } from '@/lib/errors';
+import { throwIfRefused } from '@/lib/private-customers';
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
@@ -176,7 +177,7 @@ export async function notifyCustomerOfApprovedServiceEstimateFormAction(formData
   const estimateId = str(formData, 'estimateId');
   const vehicleServiceId = str(formData, 'vehicleServiceId');
   try {
-    await notifyCustomerOfApprovedServiceEstimate(estimateId);
+    throwIfRefused(await notifyCustomerOfApprovedServiceEstimate(estimateId));
   } catch (err) {
     const message = friendlyError(err, 'Could not notify the customer.', 'vehicle-service-estimate-form-handlers');
     redirect(`/workshop/vehicle-service/${vehicleServiceId}?error=${encodeURIComponent(message)}`);

@@ -1,8 +1,10 @@
 import Link from 'next/link';
 import type { ServiceItem } from '@/lib/customer-portal/data';
+import { goAheadSentence } from '@/lib/customer-portal/status';
 import { fmtDate, fmtDateTime, itemKindLabel, naira, COLLECTION_FRIENDLY_NOTICE_DAYS } from '@/lib/customer-portal/format';
 import { EstimateAnswerForm } from '@/components/EstimateAnswerForm';
 import type { DocumentTerms } from '@ejo/utils/document-terms';
+import { shownKobo, shownTermsVersion } from '@ejo/utils/billing';
 import { Badge, BackLink, Card, KeyValue, Notice, SectionTitle, Stepper, Timeline, type TimelineEntry } from './ui';
 import { PayHow, bankUsable, type BankDetails } from './PayHow';
 import { Meter } from './Charts';
@@ -117,8 +119,9 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
         <Notice tone="attention" icon="receipt">
           <EstimateAnswerForm
             jobCardId={item.id} declined={Boolean(item.answer?.declinedAt)} answered={Boolean(item.answer?.approvedAt)} mayPay={mayPay} className="mt-4" terms={terms}
+            shown={{ totalKobo: shownKobo(m.estimateTotal ?? 0), termsVersion: shownTermsVersion(terms?.version) }}
             note={item.answer?.approvedAt ? (
-              <><strong>Thank you — you approved the estimate on {fmtDate(item.answer.approvedAt)}.</strong> Work starts as soon as the deposit of <strong>{naira(m.depositDue ?? 0)}</strong> ({m.depositPercent}% of the estimate) is received. {bankUsable(branch?.bank) ? 'Details on how to pay are below.' : `Please ${callBranch} for how to pay it.`}</>
+              <><strong>{goAheadSentence(item.answer.via, fmtDate(item.answer.approvedAt))}</strong> Work starts as soon as the deposit of <strong>{naira(m.depositDue ?? 0)}</strong> ({m.depositPercent}% of the estimate) is received. {bankUsable(branch?.bank) ? 'Details on how to pay are below.' : `Please ${callBranch} for how to pay it.`}</>
             ) : (
               <>
                 <strong>Your approval is needed.</strong> Please look over the estimate below and approve it{item.approvalDeadline ? <> by <strong>{fmtDate(item.approvalDeadline)}</strong></> : null}
@@ -134,7 +137,7 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
         <Notice tone="success" icon="receipt">
           <EstimateAnswerForm
             jobCardId={item.id} answered mayPay={mayPay} className="mt-4"
-            note={<><strong data-testid="estimate-just-approved">Thank you — you approved the estimate on {fmtDate(item.answer.approvedAt)}.</strong> We have started the work.{owe > 0 ? <> {bankUsable(branch?.bank) ? 'Details on how to pay are below.' : <>To pay the <strong>{naira(owe)}</strong>, please {callBranch} for how to pay it.</>}</> : null}</>}
+            note={<><strong data-testid="estimate-just-approved">{goAheadSentence(item.answer.via, fmtDate(item.answer.approvedAt))}</strong> We have started the work.{owe > 0 ? <> {bankUsable(branch?.bank) ? 'Details on how to pay are below.' : <>To pay the <strong>{naira(owe)}</strong>, please {callBranch} for how to pay it.</>}</> : null}</>}
           />
         </Notice>
       ) : item.awaitingApproval ? (

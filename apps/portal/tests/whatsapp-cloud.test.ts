@@ -441,7 +441,7 @@ test('wiring: the customer’s Job Card journey, reminders, refunds, the welcome
   assert.match(body(w, 'notifyOverdueCancelledVehicle'), /key: 'cancelled_vehicle_waiting'/);
   assert.match(body(w, 'sendReadyForCollectionReminder'), /key: 'ready_for_collection'/);
   assert.match(body(w, 'approveCancellationRequest'), /key: 'job_cancelled'/);
-  assert.match(body(w, 'approveCloseRequest'), /key: 'job_closed'/);
+  assert.match(body(w, 'approveCloseRequestNow'), /key: 'job_closed'/);
   assert.match(body(read('lib/actions/customer-approval.ts'), 'sendEstimateApprovalLink'), /key: 'estimate_approval_link'[\s\S]*link: url/);
   assert.match(read('lib/actions/refunds.ts'), /key: 'refund'/);
   const remind = body(read('lib/service-reminders-core.ts'), 'sendServiceReminder');

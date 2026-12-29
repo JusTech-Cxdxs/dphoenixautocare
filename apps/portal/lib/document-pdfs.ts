@@ -1,4 +1,5 @@
 import { titledName } from '@ejo/utils/customer-name';
+import { goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
 import { renderToBuffer } from '@react-pdf/renderer';
 import { prisma } from '@ejo/database';
 import { EstimatePdf } from '@/lib/pdf/estimate-pdf';
@@ -6,7 +7,7 @@ import { ReceiptPdf } from '@/lib/pdf/receipt-pdf';
 import { jobEstimatePdfProps, letterhead, receiptPdfProps, serviceEstimatePdfProps } from '@/lib/pdf/document-props';
 import { estimateLineOrder } from '@/lib/estimate-sections';
 import { BILLING_SETTINGS_SELECT, billingOf, depositFractionFor, jobCardTotals, vatSettingFor } from '@/lib/estimate-billing';
-import { invoiceFigures } from '@ejo/utils/billing';
+import { invoiceFigures, shownToCustomer } from '@ejo/utils/billing';
 import { revisionRemovals } from '@/lib/workshop/revisions';
 import { INVOICE_DOCUMENT_SELECT, invoicePdfBuffer } from '@/lib/invoices';
 import { bankDetailsFor } from '@/lib/workshop-core';
@@ -43,7 +44,7 @@ import { termsForVersion } from '@/lib/document-terms';
 export type DocumentPdf = { pdf: Buffer; fileName: string; number: string };
 
 const ESTIMATE_PDF_SELECT = {
-  id: true, jobNumber: true,
+  id: true, jobNumber: true, continuedWithoutCustomerHow: true,
   vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true, chassisNumber: true } },
   customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, address: true, customerType: true } },
   branch: {
@@ -54,8 +55,10 @@ const ESTIMATE_PDF_SELECT = {
   },
   estimate: {
     select: {
-      status: true, discountAmount: true, vatRate: true, customerApprovedAt: true, termsVersion: true,
+      status: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerApprovedVia: true, termsVersion: true,
       revisions: { select: { status: true, customerNotifiedAt: true, removals: true, _count: { select: { lines: true } } } },
+      // Stage 5: until the invoice is issued, the customer is sent only what they were last sent (the kept original).
+      snapshots: { where: { kind: 'ORIGINAL' }, select: { kind: true, lines: true, discountAmount: true, vatRate: true } },
       lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true, section: true, coveringWarranty: { select: { warrantyNumber: true } } } },
     },
   },
@@ -76,12 +79,14 @@ export async function estimatePdfFor(jobCardId: string, organisationId?: string,
   if (!jc?.estimate || jc.estimate.status !== 'MANAGER_APPROVED') return null;
   const org = jc.branch.businessUnit.organisation;
   if (organisationId && jc.branch.businessUnit.organisationId !== organisationId) return null;
-  const billing = { discountAmount: jc.estimate.discountAmount, vat: vatSettingFor(jc.estimate, org), depositFraction: depositFractionFor(org, String(jc.customer.customerType)) };
+  // Stage 5: a job whose invoice is being prepared shows the estimate the customer was sent, never the half-prepared lines.
+  const shown = shownToCustomer(jc.estimate, { snapshots: jc.estimate.snapshots, invoiced: Boolean(jc.invoice) });
+  const billing = { discountAmount: shown.discountAmount, vat: vatSettingFor(shown, org), depositFraction: depositFractionFor(org, String(jc.customer.customerType)) };
   const approvedRevisions = jc.estimate.revisions.filter((r) => r.status === 'APPROVED');
   const waiting = jc.estimate.revisions.find((r) => r.status === 'MD_APPROVED' && Boolean(r.customerNotifiedAt));
   // Owed today: the invoice (less credit notes) once issued, else the estimate; less what was paid.
   const owed = invoiceFigures({
-    total: jc.invoice ? jc.invoice.total : jobCardTotals(jc.estimate, billing.vat).total,
+    total: jc.invoice ? jc.invoice.total : jobCardTotals(shown, billing.vat).total,
     creditNotes: jc.invoice?.creditNotes ?? [],
     payments: jc.payments,
     refunds: jc.refunds,
@@ -93,17 +98,19 @@ export async function estimatePdfFor(jobCardId: string, organisationId?: string,
       jobNumber: jc.jobNumber,
       customer: jc.customer,
       vehicle: jc.vehicle,
-      lineItems: jc.estimate.lineItems,
+      lineItems: shown.lineItems,
       billing,
       // Once approved it never asks again: "Revised estimate", or approve only the extra work waiting.
       answer: {
-        approved: Boolean(jc.estimate.customerApprovedAt),
+        approved: wentAhead(jc.estimate),
+        how: goAheadHow(jc.estimate),
         revised: approvedRevisions.length > 0,
         extraWorkWaiting: Boolean(waiting),
         // What the revisions did, so the wording never says "unchanged" when an approved line came off.
         takenOff: approvedRevisions.flatMap((r) => revisionRemovals(r.removals).map((x) => x.description)),
         extraWorkAdded: approvedRevisions.some((r) => r._count.lines > 0),
         takenOffIfApproved: waiting ? revisionRemovals(waiting.removals).map((x) => x.description) : [],
+        continuedHow: jc.continuedWithoutCustomerHow,
       },
       owed,
       // Phase 3: the Terms of the version it was issued with (none for an estimate sent before the Terms existed).

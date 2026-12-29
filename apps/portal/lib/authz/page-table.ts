@@ -18,10 +18,18 @@ export const TABLE_ROLES: { slug: string; label: string }[] = [
 /** The platform team's own account: no role, the platform flag. */
 const PLATFORM = 'platform';
 
-const principalOf = (slug: string): Principal =>
-  slug === PLATFORM
-    ? { userId: 'x', isSuperAdmin: true, roleSlugs: [], branchId: 'b', departmentId: null }
-    : { userId: 'x', isSuperAdmin: false, roleSlugs: [slug], branchId: 'b', departmentId: null, withheld: withheldFor([slug], { frontDeskSeesMoney: true }, []) };
+const principalOf = (slug: string): Principal => (slug === PLATFORM ? { userId: 'x', isSuperAdmin: true, roleSlugs: [], branchId: 'b', departmentId: null } : principalOfRoles([slug]));
+
+/** A person holding these roles together (Phase 4: a person may hold several; they get what the roles allow together). */
+const principalOfRoles = (slugs: string[]): Principal =>
+  ({ userId: 'x', isSuperAdmin: false, roleSlugs: slugs, branchId: 'b', departmentId: null, withheld: withheldFor(slugs, { frontDeskSeesMoney: true }, []) });
+
+/** Whether a person holding all of these roles opens the page (the same answers as opensFor, for several roles). */
+export function opensForRoles(slugs: string[], url: string): boolean {
+  if (pageOffInEdition(url)) return false;
+  const p = principalOfRoles(slugs);
+  return EVERYONE.includes(url) || pageOpens(url, (k: PermissionKey) => !isOffPermission(k) && decide(p, k).allowed, p);
+}
 
 export type Opens = 'yes' | 'own jobs' | 'no' | 'off' | 'setting';
 

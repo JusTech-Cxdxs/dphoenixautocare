@@ -28,7 +28,7 @@ function Lines({ labels, series, caption }: { labels: string[]; series: Series[]
       <figcaption className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--ejo-text-muted)]">
         {series.map((s) => <span key={s.name} className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm" style={{ background: s.color }} />{s.name} · {s.values.reduce((a, b) => a + b, 0)}</span>)}
       </figcaption>
-      <table className="sr-only"><caption>{caption}</caption><thead><tr><th>Day</th>{series.map((s) => <th key={s.name}>{s.name}</th>)}</tr></thead><tbody>{labels.map((l, i) => <tr key={l + i}><th>{l}</th>{series.map((s) => <td key={s.name}>{s.values[i]}</td>)}</tr>)}</tbody></table>
+      <div className="sr-only"><table><caption>{caption}</caption><thead><tr><th>Day</th>{series.map((s) => <th key={s.name}>{s.name}</th>)}</tr></thead><tbody>{labels.map((l, i) => <tr key={l + i}><th>{l}</th>{series.map((s) => <td key={s.name}>{s.values[i]}</td>)}</tr>)}</tbody></table></div>
     </figure>
   );
 }

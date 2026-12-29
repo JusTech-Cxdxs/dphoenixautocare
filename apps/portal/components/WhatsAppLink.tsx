@@ -12,7 +12,7 @@ export function WhatsAppLink({ href, label = 'Send on WhatsApp', testId = 'send-
       target="_blank"
       rel="noopener noreferrer"
       data-testid={testId}
-      className={className ?? 'inline-flex items-center rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-3 py-1 text-xs font-medium text-white hover:opacity-90'}
+      className={className ?? 'inline-flex min-h-11 items-center rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-3 py-1 text-xs font-medium text-white hover:opacity-90 sm:min-h-9'}
     >
       {label}
     </a>

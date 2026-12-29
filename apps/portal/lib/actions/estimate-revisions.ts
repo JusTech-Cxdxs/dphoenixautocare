@@ -1,10 +1,14 @@
 'use server';
 
-import { assertMayContactCustomer } from '@/lib/private-customers';
+import { goAheadHow, wentAhead, type GoAheadHow } from '@ejo/utils/go-ahead';
+import { privateContactRefusal, type ContactRefused } from '@/lib/private-customers';
 import { addressee } from '@/lib/addressee';
-import { customerNameForStaffText } from '@ejo/utils/customer-name';
+import { customerNameForStaffText, typedText } from '@ejo/utils/customer-name';
 import { revalidatePath } from 'next/cache';
-import { prisma, answerEstimateRevision, RevisionAnswerRefused, type Prisma } from '@ejo/database';
+import { prisma, answerEstimateRevision, revisionPrices, RevisionAnswerRefused, type Prisma } from '@ejo/database';
+import { estimatePrice, shownMatches } from '@ejo/utils/billing';
+import { ESTIMATE_CHANGED_STAFF } from '@/lib/approved-price-core';
+import { isCustomerLine } from '@/lib/estimate-billing';
 import { APPROVAL_LINK_MS, approvalLinkUrl, newApprovalToken } from '@ejo/utils/approval-link';
 import { allows, authorize, authorizeOnJobCard, refuse, refuseDuringAssist, seeJobCard, NOT_AVAILABLE } from '@/lib/authz/server';
 import { writeAuditLog, workshopContactFor } from '@/lib/workshop-core';
@@ -39,18 +43,19 @@ class RevisionError extends Error {}
 const LINE_TYPES = ['EXTERNAL_PART', 'EXTERNAL_JOB', 'INTERNAL_JOB', 'LABOUR', 'SUNDRY'] as const;
 type RevisionLineType = (typeof LINE_TYPES)[number];
 
-const clean = (s: unknown, max: number) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+// A reason of invisible or filler characters is empty (@ejo/utils visibleText); what is saved is as typed (typedText).
+const clean = (s: unknown, max: number) => typedText(s, max);
 
 async function jobFor(jobCardId: string) {
   return prisma.jobCard.findUnique({
     where: { id: jobCardId },
     select: {
-      id: true, jobNumber: true, status: true, branchId: true, createdById: true, supervisorId: true, assignedTechnicianId: true, customerId: true,
+      id: true, jobNumber: true, status: true, branchId: true, createdById: true, supervisorId: true, assignedTechnicianId: true, customerId: true, reworkOfId: true, reworkCharge: true,
       invoice: { select: { id: true } },
       customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, email: true, phone: true, altPhone: true, customerType: true } },
       vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
       branch: { select: { name: true, businessUnit: { select: { organisationId: true } } } },
-      estimate: { select: { id: true, status: true, customerApprovedAt: true, version: true, revisions: { select: { id: true, status: true, number: true } } } },
+      estimate: { select: { id: true, status: true, customerApprovedAt: true, customerApprovedVia: true, version: true, revisions: { select: { id: true, status: true, number: true } } } },
     },
   });
 }
@@ -104,6 +109,8 @@ export type RevisionView = {
   lines: { id: string; type: string; group: string; description: string; quantity: number; unitOfMeasure: string | null; unitPrice: number; amount: number; section: string | null }[];
   removals: RevisionRemoval[];
   added: number; removed: number; net: number;
+  /** Stage 5: open and waiting for the customer: what it does to their total now (discount and VAT included), and the new total. */
+  prices: { change: number; newTotal: number } | null;
   before: { description: string; amount: number | null; revisionNumber: number }[] | null;
 };
 
@@ -116,6 +123,8 @@ export type RevisionsPage = {
   startRefusal: string | null;
   mayWrite: boolean; mayApprove: boolean; mayDesk: boolean;
   customerCanWhatsApp: boolean;
+  /** How the work went ahead on the estimate (@ejo/utils/go-ahead): only the customer's own approval says "approved". */
+  goAhead: GoAheadHow;
 };
 
 /** Every version of the estimate on a job, for the staff (the customer sees only what they are asked to approve). */
@@ -141,7 +150,7 @@ export async function getEstimateRevisions(jobCardId: string): Promise<Revisions
   return {
     jobCardId: j.id, jobNumber: j.jobNumber, jobStatus: String(j.status), version: j.estimate.version,
     approvedLines: lineItems.map((l) => ({ id: l.id, description: l.description, amount: Number(l.amount ?? 0), revisionNumber: l.revisionNumber, removable: l._count.requestSlipLines + l._count.externalProcurementRequests + l._count.externalProcurementRequestLines === 0 })),
-    revisions: revs.map((r) => {
+    revisions: await Promise.all(revs.map(async (r) => {
       const change = revisionChange(r.lines, r.removals);
       const before = Array.isArray(r.before) ? (r.before as { description?: unknown; amount?: unknown; revisionNumber?: unknown }[]).map((b) => ({ description: String(b.description ?? ''), amount: b.amount == null ? null : Number(b.amount), revisionNumber: Number(b.revisionNumber ?? 1) })) : null;
       return {
@@ -153,11 +162,13 @@ export async function getEstimateRevisions(jobCardId: string): Promise<Revisions
         customerDeclinedAt: r.customerDeclinedAt, customerDeclineNote: r.customerDeclineNote, withdrawnAt: r.withdrawnAt,
         lines: r.lines.map((l) => ({ id: l.id, type: l.type, group: customerGroupLabel(l.type), description: l.description, quantity: Number(l.exactQuantity), unitOfMeasure: l.unitOfMeasure, unitPrice: Number(l.unitPrice), amount: Number(l.amount), section: l.section })),
         removals: change.removals, added: change.added, removed: change.removed, net: change.net, before,
+        prices: r.status === 'MD_APPROVED' ? await revisionPrices(prisma, r.id, estimatePrice).then((p) => (p ? { change: p.change, newTotal: p.after } : null)) : null,
       };
-    }),
-    startRefusal: revisionRefusal({ estimateStatus: j.estimate.status, customerApproved: Boolean(j.estimate.customerApprovedAt), jobStatus: String(j.status), invoiced: Boolean(j.invoice), openRevision }),
+    })),
+    startRefusal: revisionRefusal({ estimateStatus: j.estimate.status, customerApproved: wentAhead(j.estimate), jobStatus: String(j.status), invoiced: Boolean(j.invoice), openRevision }),
     mayWrite, mayApprove, mayDesk,
     customerCanWhatsApp: Boolean(customerWhatsAppUrl(j.customer, 'x')),
+    goAhead: goAheadHow(j.estimate),
   };
 }
 
@@ -169,7 +180,10 @@ export async function startEstimateRevision(jobCardId: string, reasonRaw: string
   const user = await revisionWriter(j, 'startEstimateRevision');
   const reason = clean(reasonRaw, 300);
   if (reason.length < 3) throw new RevisionError('Say what was found (for example: "Front brake discs worn out").');
-  const refusal = revisionRefusal({ estimateStatus: j.estimate.status, customerApproved: Boolean(j.estimate.customerApprovedAt), jobStatus: String(j.status), invoiced: Boolean(j.invoice), openRevision: j.estimate.revisions.some((r) => isOpenRevision(r.status)) });
+  // A free rework charges nothing, so extra work the customer should pay for goes on a new job card. (On any other job the
+  // revision's own approval makes the new total the customer was shown the price they agreed to: lib/approved-price-core.)
+  if (j.reworkOfId && j.reworkCharge === 'FREE') throw new RevisionError('This rework is free, so no extra work is added to it. Open a new job card for work the customer should pay for.');
+  const refusal = revisionRefusal({ estimateStatus: j.estimate.status, customerApproved: wentAhead(j.estimate), jobStatus: String(j.status), invoiced: Boolean(j.invoice), openRevision: j.estimate.revisions.some((r) => isOpenRevision(r.status)) });
   if (refusal) throw new RevisionError(refusal);
   // The first revision is number 2: the estimate the customer approved is version 1.
   const number = Math.max(j.estimate.version, ...j.estimate.revisions.map((r) => r.number)) + 1;
@@ -240,14 +254,17 @@ export async function askToRemoveApprovedLine(revisionId: string, lineItemId: st
   if (reason.length < 3) throw new RevisionError('Say why this line should come off.');
   const line = await prisma.estimateLineItem.findFirst({
     where: { id: String(lineItemId ?? ''), estimate: { jobCardId: job.id } },
-    select: { id: true, description: true, amount: true, _count: { select: { requestSlipLines: true, externalProcurementRequests: true, externalProcurementRequestLines: true } } },
+    select: { id: true, description: true, amount: true, discountAmount: true, billTo: true, _count: { select: { requestSlipLines: true, externalProcurementRequests: true, externalProcurementRequestLines: true } } },
   });
   if (!line) throw new RevisionError(NOT_AVAILABLE);
   if (line._count.requestSlipLines + line._count.externalProcurementRequests + line._count.externalProcurementRequestLines > 0) {
     throw new RevisionError('A purchase has been raised for this line, so it cannot be removed here. Sort out the purchase first.');
   }
   const removals = revisionRemovals(rev.removals).filter((r) => r.id !== line.id);
-  removals.push({ id: line.id, description: line.description, amount: Number(line.amount ?? 0), reason });
+  // What the customer stops paying for it: a line covered by us, goodwill or a warranty was never on their bill (₦0), so
+  // replacing it with a charged line shows the customer the whole new price ("Extra work found" moving a cost to them).
+  const customerPays = isCustomerLine(line) ? Math.max(0, Math.round((Number(line.amount ?? 0) - Number(line.discountAmount ?? 0)) * 100) / 100) : 0;
+  removals.push({ id: line.id, description: line.description, amount: customerPays, reason });
   await prisma.estimateRevision.update({ where: { id: rev.id }, data: { removals: removals as unknown as Prisma.InputJsonValue } });
   await writeAuditLog({ userId: user.id, action: 'estimate.revision_removal_asked', entityType: 'JobCard', entityId: job.id, metadata: { revision: rev.number, line: line.description, reason } });
   done(job.id);
@@ -373,11 +390,12 @@ export type RevisionSent = { emailed: boolean; whatsAppUrl: string | null; expir
  * message for Front Desk to send from their own phone. The link is never
  * stored or written to the history.
  */
-export async function sendEstimateRevisionToCustomer(revisionId: string): Promise<RevisionSent> {
+export async function sendEstimateRevisionToCustomer(revisionId: string): Promise<RevisionSent | ContactRefused> {
   await refuseDuringAssist('sendEstimateRevisionToCustomer');
   const { rev, job } = await revisionWithJob(revisionId);
   const user = await revisionDesk(job, 'sendEstimateRevisionToCustomer');
-  await assertMayContactCustomer(job.customerId);
+  const refused = await privateContactRefusal(job.customerId);
+  if (refused) return refused;
   if (rev.status !== 'MD_APPROVED') throw new RevisionError(rev.status === 'SUBMITTED' ? 'The MD approves the extra work before the customer sees it.' : 'This revision is not waiting for the customer.');
   const { token, tokenHash } = newApprovalToken();
   const now = new Date();
@@ -429,7 +447,11 @@ export async function sendEstimateRevisionToCustomer(revisionId: string): Promis
  * The customer answered by phone or WhatsApp: Front Desk or the MD writes
  * it down, with who they spoke with. Yes adds the new lines to the estimate.
  */
-export async function recordEstimateRevisionAnswer(revisionId: string, answer: 'approve' | 'decline', viaRaw: string, spokeWithRaw: string, noteRaw?: string): Promise<void> {
+export async function recordEstimateRevisionAnswer(
+  revisionId: string, answer: 'approve' | 'decline', viaRaw: string, spokeWithRaw: string, noteRaw?: string,
+  /** Stage 5: the change and the new total the page showed (whole kobo); Yes counts only for them. */
+  shown?: { changeKobo: unknown; newTotalKobo: unknown } | null,
+): Promise<void> {
   await refuseDuringAssist('recordEstimateRevisionAnswer');
   const { rev, job } = await revisionWithJob(revisionId);
   const user = await revisionDesk(job, 'recordEstimateRevisionAnswer');
@@ -445,10 +467,11 @@ export async function recordEstimateRevisionAnswer(revisionId: string, answer: '
       await tx.$queryRaw`SELECT "id" FROM "job_cards" WHERE "id" = ${job.id} FOR UPDATE`;
       const inv = await tx.invoice.findUnique({ where: { jobCardId: job.id }, select: { id: true } });
       if (inv) throw new RevisionError('The invoice has been issued, so the estimate can no longer change.');
-      return answerEstimateRevision(tx, { revisionId: rev.id, answer, via, byStaffId: user.id, note });
+      return answerEstimateRevision(tx, { revisionId: rev.id, answer, via, byStaffId: user.id, note, priceOf: estimatePrice, shown, matches: shownMatches });
     });
   } catch (err) {
     if (err instanceof RevisionAnswerRefused) {
+      if (err.reason === 'changed') throw new RevisionError(ESTIMATE_CHANGED_STAFF);
       throw new RevisionError(err.reason === 'line-in-use' ? 'A purchase has been raised for a line this revision removes. Sort out the purchase first.' : 'This revision has already been answered or changed. Refresh the page.');
     }
     throw err;
@@ -462,7 +485,7 @@ export async function recordEstimateRevisionAnswer(revisionId: string, answer: '
       heading: answer === 'approve' ? 'The customer approved the extra work' : 'The customer declined the extra work',
       intro: `${customerNameForStaffText(job.customer)} ${answer === 'approve' ? 'approved' : 'declined'} ${revisionName(rev.number)} on Job Card ${job.jobNumber} (${via === 'WHATSAPP' ? 'on WhatsApp' : 'by phone'}).`,
       facts: [['Job Card', job.jobNumber], ['Spoke with', who]],
-      next: answer === 'approve' ? 'The new lines are on the estimate: the work can go ahead.' : 'Do only the work already approved.',
+      next: answer === 'approve' ? 'The new lines are on the estimate: the work can go ahead.' : 'Do only the work on the estimate, without the extra work.',
       status: answer === 'approve' ? { label: 'Approved', tone: 'success' } : { label: 'Declined', tone: 'warning' },
       ctaLabel: 'Open the Job Card',
     },

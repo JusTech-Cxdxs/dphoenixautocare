@@ -184,8 +184,8 @@ export function cleanEntry(raw: unknown): EstimateEntry {
   const discountAmount = Math.round(discount * 100) / 100;
   const discountReason = typeof r.discountReason === 'string' ? r.discountReason.trim().slice(0, 300) : '';
   if (discountAmount > 0 && !discountReason) throw new EstimateEntryError('Give the reason for the discount.');
-  const subtotal = entryTotals({ lines, discountAmount: 0, vatOn: false }, null).subtotal;
-  if (discountAmount > subtotal) throw new EstimateEntryError('The discount cannot be more than the subtotal.');
+  // "Never more than the subtotal" is checked by both savers (saveEstimate, prepare-invoice), who know every line the
+  // customer pays: the Store's lines are not on this form, so checking here refused a discount the screen allowed.
   let mileage: number | null = null;
   if (r.mileage !== null && r.mileage !== undefined && r.mileage !== '') {
     mileage = Number(r.mileage);

@@ -313,7 +313,7 @@ body {
   .ejo-stack > table > tbody > tr > td:empty,
   .ejo-stack > table > tbody > tr > td[data-hide-stacked] { display: none; }
   .ejo-stack > table > tbody > tr > td[data-actions] { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 0.5rem; }
-  .ejo-stack > table > tbody > tr > td[data-actions] > :is(a, button, form, div) { min-height: 2.5rem; display: inline-flex; align-items: center; }
+  .ejo-stack > table > tbody > tr > td[data-actions] > :is(a, button, form, div) { min-height: 2.75rem; display: inline-flex; align-items: center; }
 }
 /* The same, wherever a table measured itself wider than its box (ResponsiveTable
    sets data-stacked): no list ever scrolls sideways; it becomes cards instead. */
@@ -361,7 +361,7 @@ body {
 .ejo-stack[data-stacked] > table > tbody > tr > td:empty,
 .ejo-stack[data-stacked] > table > tbody > tr > td[data-hide-stacked] { display: none; }
 .ejo-stack[data-stacked] > table > tbody > tr > td[data-actions] { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 0.5rem; }
-.ejo-stack[data-stacked] > table > tbody > tr > td[data-actions] > :is(a, button, form, div) { min-height: 2.5rem; display: inline-flex; align-items: center; }
+.ejo-stack[data-stacked] > table > tbody > tr > td[data-actions] > :is(a, button, form, div) { min-height: 2.75rem; display: inline-flex; align-items: center; }
 
 /* Estimate lines (components/EstimateLinesTable.tsx): the same idea, laid out
    as a line card: type and amount on top, the description, quantity × price,
@@ -421,8 +421,11 @@ body {
   :is(input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="range"], [type="color"], [type="file"]), select) {
     min-height: 2.75rem;
   }
-  /* Form buttons (Submit, Approve, Record payment…) get the same thumb-sized height. */
-  .ejo-page form :is(button[type="submit"], button:not([type])) { min-height: 2.75rem; }
+  /* Every button on the page (Submit, Approve, Record payment, Edit, Remove, the menus' toggles…) and every
+     fold-out heading gets the same thumb-sized height (Phase 4: 44 px tap targets on a phone). */
+  .ejo-page :is(button, summary, [role="button"]) { min-height: 2.75rem; }
+  /* Room under the last control for the assistant's round button (bottom right), so nothing sits under it. */
+  .ejo-page { padding-bottom: 6rem; }
 }
 
 /* Keyboard focus: a clear green ring everywhere (in the base layer, so a

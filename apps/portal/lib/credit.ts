@@ -2,6 +2,7 @@ import 'server-only';
 import { prisma } from '@ejo/database';
 import { creditLimitOf, isOnCredit, isOverdue, withinCreditLimit } from '@/lib/credit-core';
 import { invoiceMoney } from '@/lib/receipt-money';
+import { unpaidInvoiceBalances } from '@/lib/unpaid-invoices';
 
 /**
  * Credit terms on the server (not a server action: the guarded action is
@@ -13,12 +14,17 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export type OwedInvoice = { id: string; invoiceNumber: string; jobCardId: string; jobNumber: string; issuedAt: Date; dueDate: Date | null; total: number; paid: number; balance: number; overdue: boolean };
 
-/** The customer's invoices with a balance, oldest first: what they owe now, and how much of it is overdue. */
+/**
+ * The customer's invoices with a balance, oldest first: what they owe now, and how much of it is overdue.
+ * The database picks the unpaid ones first, with no limit, so a long paid history never hides what is owed
+ * (the credit limit is checked against this at release).
+ */
 export async function owedOnInvoices(customerId: string, now = new Date()): Promise<{ owed: number; overdue: number; invoices: OwedInvoice[] }> {
+  const unpaid = await unpaidInvoiceBalances({ customerId });
+  if (unpaid.size === 0) return { owed: 0, overdue: 0, invoices: [] };
   const rows = await prisma.invoice.findMany({
-    where: { customerId },
+    where: { customerId, id: { in: [...unpaid.keys()] } },
     orderBy: { issuedAt: 'asc' },
-    take: 500,
     select: { id: true, invoiceNumber: true, issuedAt: true, dueDate: true, total: true, jobCardId: true, jobCard: { select: { jobNumber: true, status: true, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } }, creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } } },
   });
   const invoices: OwedInvoice[] = [];

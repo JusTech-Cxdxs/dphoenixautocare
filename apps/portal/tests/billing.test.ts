@@ -149,7 +149,8 @@ test('the rate is fixed in the approving update and cleared when the estimate is
   assert.match(read('lib/estimate-billing.ts'), /ESTIMATE_TOTALS_SELECT = \{ discountAmount: true, vatRate: true,/);
   assert.match(read('lib/invoices.ts'), /discountReason: true, vatRate: true,/, 'the invoice takes the fixed rate');
   assert.match(body(ws, 'notifyCustomerOfApprovedEstimate'), /vat: vatSettingFor\(estimate,/, 'the email and its PDF too');
-  assert.match(readRepo('apps/website/lib/customer-portal/data.ts'), /vat: vatSettingFor\(jc\.estimate,/, 'and the customer portal');
+  // Stage 5: the customer portal reads the estimate as shown to the customer (the kept original until the invoice).
+  assert.match(readRepo('apps/website/lib/customer-portal/data.ts'), /vat: vatSettingFor\(shown, jc\.branch\?\.businessUnit\.organisation\)/, 'and the customer portal');
   assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /\(fixed when the Manager approved\)/);
   assert.match(readRepo('packages/database/prisma/schema.prisma'), /model Estimate \{[\s\S]*?vatRate\s+Decimal\?\s+@db\.Decimal\(5, 2\)/);
   for (const f of ['scripts/predeploy/0029-billing.sql', 'scripts/v-dp3-billing.sql']) assert.match(readRepo(f), /ALTER TABLE "estimates" ADD COLUMN IF NOT EXISTS "vatRate" DECIMAL\(5,2\);/, f);
@@ -173,6 +174,7 @@ test('the estimate page, prints, PDF, emails and payment checks all go through i
   const ws = read('lib/actions/workshop.ts');
   assert.doesNotMatch(ws, /customerTotal\(/, 'no Job Card total is worked out by hand any more');
   for (const fn of ['recordPayment', 'updateJobCardStatus', 'requestJobCardClose', 'sendApprovalReminder']) assert.match(body(ws, fn), /jobCardTotals\(/, fn);
+  // Stage 4: approved credit notes lower what must be paid before checkout (taken off totalEstimate itself).
   assert.match(body(ws, 'updateJobCardStatus'), /paidInFull\(totalPaid, totalEstimate\)/, 'checkout: paid in full in kobo');
   assert.match(body(ws, 'requestJobCardClose'), /paidInFull\(totalPaid, totalEstimate\)/, 'close: paid in full in kobo');
   // The email's figures and its PDF: the same billing rules (vatSettingFor, depositFractionFor); the PDF is drawn once, in lib/document-pdfs.
@@ -180,7 +182,7 @@ test('the estimate page, prints, PDF, emails and payment checks all go through i
   assert.match(notify, /vat: vatSettingFor\(estimate, estimate\.jobCard\.branch\.businessUnit\.organisation\), depositFraction: depositFractionFor\(/);
   assert.match(notify, /jobEstimateTotals\(estimate\.lineItems, billing\)[\s\S]*await estimatePdfFor\(jobCardId\)/, 'the email and its PDF: the same figures');
   const pdfs = read('lib/document-pdfs.ts');
-  assert.match(pdfs, /vat: vatSettingFor\(jc\.estimate, org\), depositFraction: depositFractionFor\(org, String\(jc\.customer\.customerType\)\)/);
+  assert.match(pdfs, /vat: vatSettingFor\(shown, org\), depositFraction: depositFractionFor\(org, String\(jc\.customer\.customerType\)\)/);
   assert.match(pdfs, /EstimatePdf\(jobEstimatePdfProps\(\{[\s\S]*billing,/);
   assert.match(read('lib/pdf/document-props.ts'), /export function jobEstimateTotals[\s\S]{0,900}billingTotals\(/);
   assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /const estimateTotal = jobCardTotals\(estimate, billingSettings\)\.total;/);
@@ -196,14 +198,17 @@ test('the estimate page, prints, PDF, emails and payment checks all go through i
 test('completing a Job Card issues its invoice in the same step, once', () => {
   const status = body(read('lib/actions/workshop.ts'), 'updateJobCardStatus');
   const claim = status.indexOf('claimed(await prisma.jobCard.updateMany');
-  const issue = status.indexOf('await ensureInvoice(id, user.id)');
+  // Stage 5 (N3): by the MD's invoice switch (lib/invoices issueAfterStep): in the person's name, automatically, or waiting.
+  const issue = status.indexOf("await issueAfterStep(id, user.id, 'JOB_COMPLETED')");
   assert.ok(claim > 0 && issue > claim, 'issued after the move to COMPLETED is claimed');
-  assert.match(status, /if \(status === JobCardStatus\.COMPLETED && priorStatus !== JobCardStatus\.COMPLETED\) \{\s*try \{/);
-  assert.match(status, /if \(issued\?\.created\) await sendInvoiceEmail\(issued\.invoice\.id\)/, 'the email goes once, with the new invoice');
+  // Stage 5: only where the invoice issues itself (lib/invoice-gate-core); otherwise "Prepare the invoice".
+  assert.match(status, /const issuesItself = status === JobCardStatus\.COMPLETED && priorStatus !== JobCardStatus\.COMPLETED \? [^\n]+\n\s*if \(issuesItself\) \{\s*try \{/);
   const inv = read('lib/invoices.ts');
+  assert.match(body(inv, 'issueAfterStep'), /if \(issued\?\.created\) await sendInvoiceEmail\(issued\.invoice\.id\)/, 'the email goes once, with the new invoice');
   const ensure = inv.slice(inv.indexOf('export async function ensureInvoice'), inv.indexOf('/** Everything a printed'));
   assert.match(ensure, /const existing = await prisma\.invoice\.findUnique\(\{ where: \{ jobCardId \}[\s\S]*if \(existing\) return \{ invoice: existing, created: false \}/, 'a second call returns the invoice already issued');
-  assert.match(ensure, /retryOnNumberClash\('invoiceNumber', \(\) => prisma\.\$transaction\(async \(tx\) => \{\s*\/\/[^\n]*\n\s*await lockExisting\(tx, 'jobCard', \[jobCardId\]/, 'numbered and frozen under the Job Card lock');
+  assert.match(ensure, /retryOnNumberClash\('invoiceNumber', \(\) => prisma\.\$transaction\(async \(tx\) => issueInvoiceIn\(tx, jobCardId, issuedById, expect, automatic\)\)\)/, 'numbered and frozen in one transaction');
+  assert.match(ensure, /export async function issueInvoiceIn\([^)]*\)[^{]*\{\s*\/\/[^\n]*\n\s*await lockExisting\(tx, 'jobCard', \[jobCardId\]/, 'under the Job Card lock');
   assert.match(ensure, /const already = await tx\.invoice\.findUnique\(\{ where: \{ jobCardId \}/, 'checked again under the lock');
   assert.match(ensure, /isUniqueClashOn\(err, 'jobCardId'\)/, 'two at once: the loser hands back the winner');
   assert.match(inv, /`INV-\$\{lagosYear\(\)\}-`/);

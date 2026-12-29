@@ -9,11 +9,14 @@ const base = 'w-full rounded-[var(--ejo-radius-md)] border bg-[var(--ejo-bg)] mi
  * Password input with a show / hide toggle (the eye),
  * a Caps Lock warning, the right autocomplete hint for password managers,
  * and an error state that screen readers announce.
+ *
+ * Without `value` the box keeps the password itself and the form reads it when sent (the Client Portal sign-in): a
+ * page redraw then never empties a password typed while the page was still loading, and nothing else holds a copy.
  */
 export function PasswordField({
-  id, label, value, onChange, autoComplete, placeholder = '••••••••', invalid, describedBy, minLength, required = true, autoFocus,
+  id, name, label, value, onChange, autoComplete, placeholder = '••••••••', invalid, describedBy, minLength, required = true, autoFocus,
 }: {
-  id: string; label: string; value: string; onChange: (v: string) => void;
+  id: string; name?: string; label: string; value?: string; onChange?: (v: string) => void;
   autoComplete: 'current-password' | 'new-password'; placeholder?: string; invalid?: boolean; describedBy?: string; minLength?: number; required?: boolean; autoFocus?: boolean;
 }) {
   const [shown, setShown] = useState(false);
@@ -26,16 +29,17 @@ export function PasswordField({
       <div className="relative">
         <input
           id={id}
+          name={name}
           type={shown ? 'text' : 'password'}
           required={required}
           minLength={minLength}
           maxLength={128}
-          value={value}
+          {...(value === undefined ? {} : { value })}
           autoComplete={autoComplete}
           autoFocus={autoFocus}
           spellCheck={false}
           autoCapitalize="off"
-          onChange={(e) => onChange(e.target.value)}
+          onChange={onChange ? (e) => onChange(e.target.value) : undefined}
           onKeyDown={onKey}
           onKeyUp={onKey}
           onBlur={() => setCaps(false)}

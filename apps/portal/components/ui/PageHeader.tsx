@@ -40,7 +40,7 @@ export function PageHeader({
   return (
     <div className={`mb-6 ${className}`}>
       {back ? (
-        <LoadingLink href={back.href} className="group mb-3 inline-flex items-center gap-1.5 text-sm text-[var(--ejo-text-muted)] transition-colors hover:text-[var(--ejo-primary)]">
+        <LoadingLink href={back.href} className="group mb-3 inline-flex min-h-11 items-center gap-1.5 text-sm text-[var(--ejo-text-muted)] transition-colors hover:text-[var(--ejo-primary)]">
           <span aria-hidden="true" className="inline-flex transition-transform group-hover:-translate-x-0.5"><Icon name="arrow-left" size={15} /></span>
           {back.label}
         </LoadingLink>
@@ -96,7 +96,7 @@ export function HeaderAction({ href, children, icon = 'plus', variant = 'primary
 /** "← Back to …" above a page (the same look everywhere). */
 export function BackLink({ href, label, className = 'mb-4' }: { href: string; label: ReactNode; className?: string }) {
   return (
-    <LoadingLink href={href} className={`group inline-flex items-center gap-1.5 text-sm text-[var(--ejo-text-muted)] transition-colors hover:text-[var(--ejo-primary)] ${className}`}>
+    <LoadingLink href={href} className={`group inline-flex min-h-11 items-center gap-1.5 text-sm text-[var(--ejo-text-muted)] transition-colors hover:text-[var(--ejo-primary)] ${className}`}>
       <span aria-hidden="true" className="inline-flex transition-transform group-hover:-translate-x-0.5"><Icon name="arrow-left" size={15} /></span>
       {label}
     </LoadingLink>

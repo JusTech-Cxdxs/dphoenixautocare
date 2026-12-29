@@ -160,7 +160,7 @@ export const WHATSAPP_TEMPLATES = [
   {
     key: 'estimate_revision', name: 'dpa_estimate_revision', category: 'UTILITY', audience: 'customer', header: null,
     when: 'Extra work is found after the customer approved the estimate, and the MD has approved it (a revision).',
-    body: 'Hello {{1}}, while working on your {{2}} under {{3}} we found something else that needs attention: {{4}}\n\nThe extra work comes to {{5}}. You only approve the new items; the work you approved before is not affected. Approve or decline it here: {{6}}\n\nThe link works once and stops working on {{7}}.\n\nThank you.',
+    body: 'Hello {{1}}, while working on your {{2}} under {{3}} we found something else that needs attention: {{4}}\n\nThe extra work comes to {{5}}. You only approve the new items; the rest of the work stays as it is. Approve or decline it here: {{6}}\n\nThe link works once and stops working on {{7}}.\n\nThank you.',
     params: [SAMPLE.name, SAMPLE.vehicle, SAMPLE.record, { key: 'reason', example: 'front brake discs worn below the limit.' }, { key: 'added', example: '₦45,000.00' }, { key: 'link', example: 'https://www.example.com/approve/AbCdEf123' }, { key: 'expiresOn', example: '28 November 2026' }],
     footer: CUSTOMER_FOOTER,
   },
@@ -176,6 +176,13 @@ export const WHATSAPP_TEMPLATES = [
     when: 'An invoice is issued and emailed (on completion, or "Email invoice"); also "Send now on WhatsApp" for the invoice.',
     body: 'Hello {{1}}, your invoice {{2}} for {{3}} comes to {{4}}.\n\nBalance: {{5}}\n\nThe invoice is attached. See it in your client portal: {{6}}\n\nThank you for choosing {{7}}. We appreciate your business.',
     params: [SAMPLE.name, { key: 'invoiceNumber', example: 'INV-2026-000012' }, SAMPLE.record, { key: 'total', example: '₦403,125.00' }, { key: 'balance', example: '₦403,125.00 to pay by 20 December 2026.' }, { key: 'link', example: 'https://www.example.com/customer-portal/dashboard/services/jc/abc123/invoice' }, SAMPLE.workshop],
+    footer: CUSTOMER_FOOTER,
+  },
+  {
+    key: 'payment_reminder', name: 'dpa_payment_reminder', category: 'UTILITY', audience: 'customer', header: null,
+    when: 'An invoice with a balance is due soon, due today or overdue (the daily run, or "Send reminder" on Owed and overdue).',
+    body: 'Hello {{1}}, this is a reminder about invoice {{2}} for {{3}}.\n\nWhen it is due: {{4}}\n\nBalance to pay: {{5}}\n\nPay by bank transfer to {{6}}, quoting the invoice number. If you have already paid, please send us the transfer details so we can record it. Thank you.',
+    params: [SAMPLE.name, { key: 'invoiceNumber', example: 'INV-2026-000012' }, SAMPLE.record, { key: 'when', example: 'Payment was due on 20 December 2026: it is now 3 days overdue.' }, { key: 'balance', example: '₦403,125.00' }, { key: 'bank', example: 'Example Bank, account 0123456789' }],
     footer: CUSTOMER_FOOTER,
   },
   {
@@ -356,6 +363,7 @@ export const EMAIL_COVERAGE: Record<string, EmailCoverage> = {
   'portal:customer-estimate-revision': { whatsapp: ['estimate_revision'] },
   'portal:customer-approval-reminder': { whatsapp: ['estimate_reminder'] },
   'portal:customer-invoice': { whatsapp: ['invoice'] },
+  'portal:customer-payment-reminder': { whatsapp: ['payment_reminder'] },
   'portal:customer-payment-received': { whatsapp: ['payment_receipt'] },
   'portal:customer-refund-receipt': { whatsapp: ['refund'] },
   // Customers — a (separate) Vehicle Service

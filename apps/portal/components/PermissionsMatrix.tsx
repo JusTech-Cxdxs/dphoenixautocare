@@ -53,7 +53,7 @@ export function PermissionsMatrix({ roles, rows }: { roles: string[]; rows: Matr
       </div>
 
       {view === 'role' ? (
-        <div className="mt-4 grid gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
           <nav aria-label="Roles" className={`${card} self-start p-2 ejo-side-panel-lg`}>
             {roleList.length === 0 ? <p className="p-2 text-xs text-[var(--ejo-text-muted)]">No role matches.</p> : null}
             {roleList.map((r) => (

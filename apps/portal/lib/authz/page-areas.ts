@@ -5,7 +5,7 @@
  * (lib/demo/tour.ts, tests/demo-tour.test.ts) and its e2e proof — so a
  * tour can never promise a page the catalogue refuses, or the reverse.
  */
-import { STORE_COST_PERMISSIONS, scopeFor, type PermissionKey, type Principal } from './catalogue';
+import { STORE_COST_PERMISSIONS, scopeFor, worksOwnJobs, type PermissionKey, type Principal } from './catalogue';
 import { featureOn, moduleIsOn } from '../modules';
 
 /** Protected areas and the permission(s) any of which opens them (from each page's guard). */
@@ -35,6 +35,8 @@ export const AREAS: { url: string; needs: PermissionKey[] }[] = [
   { url: '/workshop/external-procurement', needs: ['procurement.epr.review', 'procurement.epr.approve', 'procurement.epr.disburse'] },
   { url: '/workshop/vehicle-service-custody', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage'] },
   { url: '/workshop/staff', needs: ['staff.records.manage'] },
+  // Stage 5: what customers owe and what is overdue, with the reminders (the MD's).
+  { url: '/workshop/owed', needs: ['finance.receivables.view'] },
   { url: '/inventory', needs: ['store.view'] },
   { url: '/inventory/parts', needs: ['store.view'] },
   // Delivery costs and margins: the Store, Finance, management and Warranty — not the workshop floor.
@@ -112,6 +114,8 @@ export const RECORD_PAGES: RecordPage[] = [
   { url: '/workshop/job-cards/[id]/qc', needs: ['workshop.qc.perform', 'workshop.job.run_alone'] },
   // Releasing the vehicle is the MD's alone.
   { url: '/workshop/job-cards/[id]/release', needs: ['workshop.vehicle.release'] },
+  // Stage 5: preparing the invoice of a job that went ahead without a price agreed: whoever issues invoices, with money.
+  { url: '/workshop/job-cards/[id]/invoice', needs: ['workshop.payment.record', 'workshop.close.approve'], both: ['workshop.job_card.money'] },
   { url: '/workshop/job-cards/[id]/request-parts', needs: ['sourcing.request'] },
   { url: '/workshop/job-cards/[id]/request-procurement', needs: ['sourcing.request'] },
   // Estimate versions are all prices: only the people who see money.
@@ -195,7 +199,7 @@ export function pageOpens(href: string, allowed: (k: PermissionKey) => boolean, 
   // A record page that is more specific than the section it sits in decides on its own.
   if (record && (!area || segments(record.url) >= segments(area.url))) {
     if (record.platformOnly && !principal?.isSuperAdmin) return false;
-    if (!record.needs.some(allowed) && !(record.ownJobs && principal && scopeFor(principal, 'workshop.job_card.view') === 'ASSIGNED' && allowed('workshop.job_card.view'))) return false;
+    if (!record.needs.some(allowed) && !(record.ownJobs && principal && worksOwnJobs(principal) && allowed('workshop.job_card.view'))) return false;
     return (record.both ?? []).every(allowed);
   }
   if (area && !area.needs.some(allowed)) return false;

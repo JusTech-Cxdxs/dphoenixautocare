@@ -1,6 +1,8 @@
 import { canRevealPrivate } from '@/lib/private-customers';
 import { prisma } from '@ejo/database';
 import { billingOf, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT, jobCardTotals } from '@/lib/estimate-billing';
+import { shownToCustomer, type KeptOriginal } from '@ejo/utils/billing';
+import { KEPT_ORIGINAL_SELECT } from '@/lib/receipt-money';
 import { loadServiceTracking } from '@/lib/vehicle-service-cycle';
 import { isOpenJob } from '@/lib/crm';
 import type { FleetJob, FleetService, FleetVehicle, PastInvoice } from '@/lib/fleet';
@@ -40,9 +42,11 @@ export async function loadFleetData(customerIds: string[], organisationId: strin
         complaints: { orderBy: { sequenceNumber: 'asc' }, take: 3, select: { description: true } },
         branch: JOB_CARD_BILLING_SELECT.branch,
         cancellationRequests: { where: { status: 'APPROVED' }, orderBy: { decidedAt: 'desc' }, take: 1, select: { decidedAt: true } },
-        estimate: { select: ESTIMATE_TOTALS_SELECT },
+        // Stage 5: before the invoice is issued the fleet is told only what it was last sent (never the half-prepared lines).
+        estimate: { select: { ...ESTIMATE_TOTALS_SELECT, snapshots: KEPT_ORIGINAL_SELECT } },
         payments: { select: { amount: true, recordedAt: true } },
         refunds: { select: { amount: true, recordedAt: true } },
+        invoice: { select: { total: true, creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } } } },
       },
     }),
     // Jobs from the system used before (read-only history).
@@ -74,9 +78,10 @@ export async function loadFleetData(customerIds: string[], organisationId: strin
       finishedAt: cancelled ? null : j.completedAt ?? j.checkedOutAt ?? j.closedAt ?? null,
       status: j.status, open: isOpenJob('JC', j.status), cancelled, service: j.isService, mileage: j.mileageAtCheckIn,
       summary: short(j.complaints.map((c: { description: string }) => c.description).join('; ') || j.complaint) || (j.isService ? 'Service' : 'Repair'),
-      billed: jobCardTotals(j.estimate, billingOf(j)).total,
+      billed: jobCardTotals(j.estimate ? shownToCustomer(j.estimate, { snapshots: j.estimate.snapshots as KeptOriginal[], invoiced: Boolean(j.invoice) }) : null, billingOf(j)).total,
       payments: j.payments.map((p: { amount: unknown; recordedAt: Date }) => ({ at: p.recordedAt, amount: num(p.amount) })),
       refunds: j.refunds.map((p: { amount: unknown; recordedAt: Date }) => ({ at: p.recordedAt, amount: num(p.amount) })),
+      invoice: j.invoice ? { total: num(j.invoice.total), credited: j.invoice.creditNotes.reduce((s: number, c: { amount: unknown }) => s + num(c.amount), 0) } : null,
     });
   }
   for (const j of pastJobs) {
