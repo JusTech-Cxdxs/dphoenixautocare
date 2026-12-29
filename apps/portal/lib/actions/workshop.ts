@@ -223,6 +223,17 @@ async function actsForAnyRoleUncached(branchId: string | null): Promise<boolean>
   return org?.businessUnit.organisation.frontDeskActsAsSupervisor !== false;
 }
 const actsForAnyRoleCached = perRequest('actsForAnyRole', actsForAnyRoleUncached);
+/**
+ * Row 28 (flexible steps): the MD (the owner role, on this job's organisation) closes and cancels a job alone, and
+ * decides a request he made himself; recorded in the job's history. Everyone else, the Front Desk included, still
+ * needs a second person. (The platform support account keeps its own bypass.)
+ */
+async function isTheMd(branchId: string | null | undefined): Promise<boolean> {
+  if (await currentUserIsMasterAdmin()) return true;
+  if (!branchId || !(await allows('workshop.job.run_alone', { branchId }))) return false;
+  return (await getPrincipal()).roleSlugs.includes('owner');
+}
+
 export async function actsForAnyRole(branchId?: string | null): Promise<boolean> {
   return actsForAnyRoleCached(branchId ?? null);
 }
@@ -3108,6 +3119,8 @@ async function closeJobAloneNow(jobCardId: string, overCreditLimit = false, opts
   // At the release, the person releasing (the MD, or a Manager where that role is used) closes the job as part of it.
   // Row 27: inside the release being saved, the close is the release's (the MD, or the person given the right).
   if (!(opts?.byRelease && inTheRelease(jobCardId))) await authorize(opts?.byRelease ? 'workshop.vehicle.release' : 'workshop.job.run_alone', { branchId: jobCard.branchId }, 'closeJobAlone');
+  // Row 28: closing alone (outside the release) is the MD's; everyone else asks, and a second person decides.
+  if (!opts?.byRelease && !(await isTheMd(jobCard.branchId))) throw new WorkshopActionError('Closing a job alone is the MD’s: ask for the close, and another person decides it.');
   const pending = await prisma.closeRequest.findFirst({ where: { jobCardId, status: 'PENDING' }, select: { id: true } });
   if (!pending) await requestJobCardClose(jobCardId, { alone: true, byRelease: opts?.byRelease });
   const request = pending ?? (await prisma.closeRequest.findFirst({ where: { jobCardId, status: 'PENDING' }, orderBy: { requestedAt: 'desc' }, select: { id: true } }));
@@ -4396,6 +4409,16 @@ export async function requestJobCardCancellation(jobCardId: string, reason: stri
     metadata: { reason: trimmedReason },
   });
 
+  // Row 28: the MD cancels alone, in the same step (a cancelled job is still refunded before the car goes back).
+  if (await isTheMd(jobCard.branchId)) {
+    const mine = await prisma.cancellationRequest.findFirst({ where: { jobCardId, status: 'PENDING', requestedById: user.id }, orderBy: { requestedAt: 'desc' }, select: { id: true } });
+    if (mine) {
+      await approveCancellationRequest(mine.id, 'Cancelled by the MD alone.');
+      await writeAuditLog({ userId: user.id, action: 'job_card.md_alone', entityType: 'JobCard', entityId: jobCardId, metadata: { what: 'cancel', reason: trimmedReason } });
+      return;
+    }
+  }
+
   try {
     // Independent lookups for the email, run in parallel.
     const [requester, orgContext] = await Promise.all([prisma.user.findUnique({ where: { id: user.id }, select: { fullName: true } }), getWorkshopOrgContext(jobCard.department?.name)]);
@@ -4469,7 +4492,7 @@ export async function approveCancellationRequest(requestId: string, decisionNote
   }
   const user = await requireEligibleManager(request.jobCard.branchId, 'workshop.close.approve');
   // Segregation of duties: whoever asked for this cannot also approve it.
-  if (request.requestedById === user.id && !(await actsForAnyRole(request.jobCard.branchId))) {
+  if (request.requestedById === user.id && !(await isTheMd(request.jobCard.branchId))) {
     throw new WorkshopActionError('You asked for this — another Manager decides it.');
   }
 
@@ -4831,7 +4854,7 @@ async function approveCloseRequestNow(requestId: string, decisionNotes?: string,
   // Segregation of duties: whoever asked for this cannot also approve it, except
   // at the release, where the person releasing closes the job in the one act.
   const releasing = Boolean(opts?.byRelease) && (releaseOwn || (await allows('workshop.vehicle.release', { branchId: request.jobCard.branchId })));
-  if (request.requestedById === user.id && !releasing && !(await actsForAnyRole(request.jobCard.branchId))) {
+  if (request.requestedById === user.id && !releasing && !(await isTheMd(request.jobCard.branchId))) {
     throw new WorkshopActionError('You asked for this — another Manager decides it.');
   }
   // Money is checked again at the decision: paid in full, or an organisation

@@ -110,3 +110,18 @@ test('row 27: the right to release is the MD’s to give and take back, read on 
   // The release context is set by the server alone, around the release's own close and check-out.
   assert.match(rel, /await asTheRelease\(job\.id, async \(\) => \{/);
 });
+
+test('row 28: the MD closes and cancels alone (recorded); everyone else, the Front Desk included, needs a second person', () => {
+  const w = read('lib/actions/workshop.ts');
+  assert.match(w, /async function isTheMd\(branchId: string \| null \| undefined\): Promise<boolean> \{[\s\S]{0,300}return \(await getPrincipal\(\)\)\.roleSlugs\.includes\('owner'\);/);
+  assert.doesNotMatch(w, /export async function isTheMd/, 'not an action a browser can call');
+  const cancelApprove = w.slice(w.indexOf('export async function approveCancellationRequest'), w.indexOf('export async function approveCancellationRequest') + 3000);
+  assert.match(cancelApprove, /if \(request\.requestedById === user\.id && !\(await isTheMd\(request\.jobCard\.branchId\)\)\) \{/);
+  assert.match(w, /if \(request\.requestedById === user\.id && !releasing && !\(await isTheMd\(request\.jobCard\.branchId\)\)\) \{/);
+  const cancelAsk = w.slice(w.indexOf('export async function requestJobCardCancellation'), w.indexOf('export async function approveCancellationRequest'));
+  assert.match(cancelAsk, /if \(await isTheMd\(jobCard\.branchId\)\) \{[\s\S]*await approveCancellationRequest\(mine\.id, 'Cancelled by the MD alone\.'\);[\s\S]*action: 'job_card\.md_alone'/);
+  assert.match(w, /if \(!opts\?\.byRelease && !\(await isTheMd\(jobCard\.branchId\)\)\) throw new WorkshopActionError\('Closing a job alone is the MD’s/);
+  const page = read('app/(app)/workshop/job-cards/[id]/page.tsx');
+  assert.match(page, /label=\{viewerIsOwner \? 'Cancel the job' : 'Request cancellation'\}/);
+  assert.match(page, /'job_card\.md_alone': 'Done by the MD alone'/);
+});

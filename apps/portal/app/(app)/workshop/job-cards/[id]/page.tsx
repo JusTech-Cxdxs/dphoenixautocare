@@ -68,7 +68,7 @@ import { EstimateEditor } from '@/components/estimate/EstimateEditor';
 import { ENTRY_TYPES, isEntryType, type EntryType } from '@/lib/estimate-entry';
 import { groupBySection, hasSections } from '@/lib/estimate-sections';
 import { OneTapResend } from '@/components/OneTapWarning';
-import { readDraft } from '@/lib/skips-core';
+import { SKIP_KINDS, isSkipKind, readDraft } from '@/lib/skips-core';
 import { holdsReleaseRight } from '@/lib/release-delegation';
 import { qcNotPassedLine } from '@/lib/qc-papers';
 import { markReadyFormAction } from '@/lib/actions/job-flow-form-handlers';
@@ -162,6 +162,9 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
   'estimate.approved_alone': 'Estimate approved (one person runs this job)',
   'job_card.run_alone': 'Run by one person: no supervisor or technician steps',
   'job_card.step_skipped': 'A step was skipped',
+  // Flexible steps: a warning gone past in one tap (recorded), and a close or cancel by the MD alone (row 28).
+  'step.skipped': 'Went on past a warning',
+  'job_card.md_alone': 'Done by the MD alone',
   'job_card.inspection_recorded': 'Inspection done',
   'job_card.inspection_skipped': 'Inspection skipped',
   'job_card.people_set': 'Supervisor and technician chosen',
@@ -298,6 +301,14 @@ function formatAuditDetail(entry: { action: string; metadata: unknown }): string
       return typeof meta.reason === 'string' ? meta.reason : null;
     case 'job_card.created_from_vehicle_service':
       return typeof meta.serviceNumber === 'string' ? `From Vehicle Service ${meta.serviceNumber}` : null;
+    case 'step.skipped': {
+      const kind = typeof meta.kind === 'string' && isSkipKind(meta.kind) ? SKIP_KINDS[meta.kind] : 'A warning';
+      const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+      const detail = [list(meta.notChecked).length ? `Not checked: ${list(meta.notChecked).join(', ')}` : '', list(meta.notOk).length ? `Not OK: ${list(meta.notOk).join(', ')}` : '', typeof meta.reason === 'string' && meta.reason ? `Reason: ${meta.reason}` : ''].filter(Boolean).join('. ');
+      return detail ? `${kind}. ${detail}` : kind;
+    }
+    case 'job_card.md_alone':
+      return meta.what === 'cancel' ? `Cancelled by the MD alone${typeof meta.reason === 'string' ? ` — Reason: ${meta.reason}` : ''}` : 'Closed by the MD alone';
     case 'job_card.step_skipped':
       return `${STATUS_LABEL[String(meta.from)] ?? String(meta.from)} → ${STATUS_LABEL[String(meta.to)] ?? String(meta.to)}${typeof meta.reason === 'string' ? ` — Reason: ${meta.reason}` : ''}`;
     case 'job_card.inspection_recorded':
@@ -2406,9 +2417,10 @@ export default async function JobCardDetailPage({
             </div>
           ) : !pendingCancellationRequest && canRequestCancellation && jobCard.status !== 'CANCELLED' && jobCard.status !== 'CLOSED' && !isCheckedOut ? (
             <div className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-error)]/30 bg-[var(--ejo-error)]/5 p-5">
-              <h2 className="text-sm font-semibold text-[var(--ejo-error)]">Request cancellation</h2>
-              <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">
-                Use this when the customer asks to cancel. A Manager must approve it.
+              <h2 className="text-sm font-semibold text-[var(--ejo-error)]">{viewerIsOwner ? 'Cancel the job' : 'Request cancellation'}</h2>
+              <p className="mt-1 text-xs text-[var(--ejo-text-muted)]" data-testid="cancel-who-decides">
+                {/* Row 28: the MD cancels alone (kept in the history); anyone else asks, and a second person decides. */}
+                {viewerIsOwner ? 'Use this when the customer asks to cancel. As the MD you cancel it alone: it is kept in the job’s history, and any payment is refunded before the car goes back.' : 'Use this when the customer asks to cancel. A Manager must approve it.'}
               </p>
               <form action={requestJobCardCancellationFormAction} className="mt-3 space-y-2">
                 <FormPendingOverlay />
@@ -2422,8 +2434,8 @@ export default async function JobCardDetailPage({
                 />
                 <RefineTextButton targetId="jc-cancel-reason" />
                 <SubmitButton
-                  label="Request cancellation"
-                  pendingLabel="Requesting…"
+                  label={viewerIsOwner ? 'Cancel the job' : 'Request cancellation'}
+                  pendingLabel={viewerIsOwner ? 'Cancelling…' : 'Requesting…'}
                   className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-error)] px-4 py-2 text-sm font-medium text-[var(--ejo-error)] hover:bg-[var(--ejo-error)]/10"
                 />
               </form>
