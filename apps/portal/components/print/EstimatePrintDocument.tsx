@@ -2,7 +2,8 @@ import { invoiceFigures, paidNet } from '@ejo/utils/billing';
 import type { ReactNode } from 'react';
 import { DocumentHeader, SignatureBlock, DocumentFooter } from '@/components/print/DocumentHeader';
 import { DocumentTermsBlock } from '@/components/print/DocumentTerms';
-import { MD_INSTRUCTION, WENT_AHEAD, WENT_AHEAD_ON_PAYMENT, asksToAgree, type DocumentTerms } from '@ejo/utils/document-terms';
+import type { GoAheadHow } from '@ejo/utils/go-ahead';
+import { MD_INSTRUCTION, WENT_AHEAD, WENT_AHEAD_ON_PAYMENT, asksToAgree, estimateStatusWords, type DocumentTerms } from '@ejo/utils/document-terms';
 import { humanizeAction } from '@/lib/humanize-action';
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { pluralize, pluralizeWord } from '@/lib/utils/pluralize';
@@ -217,6 +218,7 @@ export function EstimatePrintDocument({
   terms = null,
   continuedHow = null,
   started = null,
+  goAhead,
 }: {
   isOrgCopy: boolean;
   organisation: OrganisationInfo;
@@ -261,6 +263,8 @@ export function EstimatePrintDocument({
   continuedHow?: string | null;
   /** The work on this job has started: the deposit and the approval are behind it. 'payment': a payment started it, not the customer's approval. */
   started?: 'payment' | 'yes' | null;
+  /** How the work went ahead (@ejo/utils/go-ahead), for the heading: "Approved" only when the customer approved. */
+  goAhead?: GoAheadHow;
 }) {
   const wentAhead = continuedHow === MD_INSTRUCTION;
   const charged = (l: EstimatePrintLine) => !l.billTo || l.billTo === 'CUSTOMER';
@@ -317,7 +321,7 @@ export function EstimatePrintDocument({
         logoUrl={logoUrl}
         documentTitle={original ? 'Original estimate' : proforma ? 'Proforma Invoice' : isOrgCopy ? `${kindLabel} Estimate — Organisation Copy` : 'Customer Estimate'}
         referenceNumber={referenceNumber}
-        statusLabel={original ? 'Kept as it was' : proforma ? 'Not a tax invoice' : wentAhead ? WENT_AHEAD.status : 'Approved'}
+        statusLabel={original ? 'Kept as it was' : proforma ? 'Not a tax invoice' : wentAhead ? WENT_AHEAD.status : estimateStatusWords(goAhead, Boolean(started))}
         accentColor="#D6890B"
       />
 

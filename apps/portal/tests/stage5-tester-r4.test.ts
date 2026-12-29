@@ -24,7 +24,8 @@ test('M5: a payment while the estimate waits is "Started on a payment", never th
   assert.equal(c.paymentGoesAhead({ ...base, depositKobo: 875_000, paidAfterKobo: 1_225_000 }).why, 'started', 'the deposit lowered since it was sent: the deposit asked for is paid');
   assert.equal(c.paymentGoesAhead({ ...base, depositKobo: 875_000, paidAfterKobo: 875_000 }).why, 'short', 'the deposit lowered: the lower one alone is not what was asked');
   assert.equal(c.paymentGoesAhead({ ...base, depositKobo: 0, paidAfterKobo: 1_225_000 }).why, 'started', 'the deposit switched off since it was sent: the deposit asked for is paid');
-  assert.equal(c.paymentGoesAhead({ ...base, depositKobo: 1_400_000, paidAfterKobo: 1_400_000 }).why, 'changed', 'the deposit raised since it was sent: recorded only');
+  assert.equal(c.paymentGoesAhead({ ...base, depositKobo: 1_400_000, paidAfterKobo: 1_225_000 }).why, 'short', 'the deposit raised since it was sent: the lower one asked is not the full deposit now');
+  assert.equal(c.paymentGoesAhead({ ...base, depositKobo: 1_400_000, paidAfterKobo: 1_400_000 }).why, 'started', 'the raised deposit in full (the price unchanged): the job starts');
   assert.equal(c.paymentGoesAhead({ ...base, paidAfterKobo: 1_225_000, sent: null }).why, 'changed', 'not known what was sent: recorded only');
   assert.deepEqual(c.sentFigures({ total: 17500, deposit: 12250 }), sent);
   assert.equal(c.sentFigures({ deposit: 1 }), null);
@@ -90,7 +91,7 @@ test('documents of a job done on the MD’s instruction never ask the customer t
   assert.match(read('portal/app/print/invoices/[id]/page.tsx'), /agreeLine=\{asksToAgree\(inv\.jobCard\.continuedWithoutCustomerHow\)\}/);
   assert.match(read('website/app/customer-portal/dashboard/services/jc/[id]/invoice/page.tsx'), /agreeLine=\{asksToAgree\(inv\.jobCard\.continuedWithoutCustomerHow\)\}/);
   const print = read('portal/components/print/EstimatePrintDocument.tsx');
-  assert.match(print, /wentAhead \? WENT_AHEAD\.status : 'Approved'/);
+  assert.match(print, /wentAhead \? WENT_AHEAD\.status : estimateStatusWords\(goAhead, Boolean\(started\)\)/);
   assert.match(print, /<DocumentTermsBlock terms=\{terms\} agreeLine=\{asksToAgree\(continuedHow\)\} \/>/);
   // The old link says "a newer one was sent to you" only when one was.
   const core = read('website/lib/estimate-approval-core.ts');

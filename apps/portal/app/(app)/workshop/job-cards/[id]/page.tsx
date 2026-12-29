@@ -26,7 +26,7 @@ import { LoadingLink } from '@/components/LoadingLink';
 import { depositDueOn, vatIsFixed, discountNeedsManager, discountPercent, isCustomerLine, jobCardTotals, paidInFull } from '@/lib/estimate-billing';
 import { creditStanding } from '@/lib/credit';
 import { APPROVED_VIA_LABEL } from '@/lib/customer-approval';
-import { PAYMENT_RECORDED_CONTINUE, PAYMENT_RECORDED_STILL_WAITING, historyActionOf, startedOnPaymentWords } from '@/lib/started-on-payment-core';
+import { PAYMENT_RECORDED_CONTINUE, PAYMENT_RECORDED_STILL_WAITING, depositThatStarts, historyActionOf, sentFigures, startedOnPaymentWords } from '@/lib/started-on-payment-core';
 import { ApprovalLinkPanel } from '@/components/ApprovalLinkPanel';
 import { recordCustomerApprovalByPhoneFormAction } from '@/lib/actions/customer-approval-form-handlers';
 import { canIssueInvoices, getJobCardInvoice } from '@/lib/actions/invoices';
@@ -693,11 +693,15 @@ export default async function JobCardDetailPage({
   const shownTerms = estimate && estimate.status === 'MANAGER_APPROVED' && !estimate.customerApprovedAt ? shownTermsVersion(await agreedTermsVersion(estimate.id)) : '';
   // The deposit before work starts: the one rule (none when switched off, never for an organisation).
   const deposit = depositDueOn(estimateTotal, jobCard.branch.businessUnit.organisation, jobCard.customer.customerType);
-  const minimumDeposit = deposit.amount;
+  // While the estimate waits: the amount that really starts the job, the deposit setting changed since it was sent included.
+  const sentWith = estimate && jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' && !estimate.customerApprovedAt
+    ? sentFigures((await prisma.auditLog.findFirst({ where: { entityType: 'JobCard', entityId: id, action: 'estimate.customer_notified' }, orderBy: { createdAt: 'desc' }, select: { metadata: true } }))?.metadata)
+    : null;
+  const minimumDeposit = sentWith ? depositThatStarts({ depositKobo: Math.round(deposit.amount * 100), totalKobo: Math.round(estimateTotal * 100), sent: sentWith }) / 100 : deposit.amount;
   // Stage 4: approved credit notes lower what is owed (the invoice itself never changes),
   // as in the payment check, the release and the close.
   const owedTotal = Math.max(0, Math.round((estimateTotal - creditedHere) * 100) / 100);
-  const depositPct = Math.round(deposit.fraction * 100);
+  const depositPct = Math.round((minimumDeposit !== deposit.amount && estimateTotal > 0 ? minimumDeposit / estimateTotal : deposit.fraction) * 100);
   // The same figures on the lines as shown (a draft Store Part line follows its part's price).
   const liveTotals = jobCardTotals(estimate ? { discountAmount: estimate.discountAmount, vatRate: estimate.vatRate, lineItems: estimateLineItems.map((li: (typeof estimateLineItems)[number]) => ({ amount: getLiveLineAmount(li), billTo: li.billTo, discountAmount: li.discountAmount })) } : null, billingSettings);
   const discountForManager = Boolean(estimate && !estimate.discountApprovedAt && discountNeedsManager(liveTotals, billingSettings?.discountApprovalPercent ?? null));

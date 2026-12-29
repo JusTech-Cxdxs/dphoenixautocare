@@ -4,6 +4,7 @@ import { subtotalRows, subtotalsByType } from '@/lib/estimate-line-types';
 import { parseQuantity, shownKobo } from '@ejo/utils/billing';
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
 import { estimateLineSuggestionsAction, saveEstimateAction } from '@/lib/actions/workshop-form-handlers';
 import { cleanPrefill, ESTIMATE_PREFILL_EVENT } from '@/lib/enyo/predict/prefill';
 import { DEFAULT_TYPE, ENTRY_TYPES, ENTRY_TYPE_LABEL, EVERYDAY_TYPES, MAX_DESCRIPTION, MAX_LINES, MAX_UNIT, entryTotals, isEntryType, lineTotal, parseMoney, parsePastedLines, type EntryType } from '@/lib/estimate-entry';
@@ -259,6 +260,8 @@ export function EstimateEditor({
     touch();
   };
 
+  // Until the page has started, a tap would be lost and the total could be an old one: the buttons wait.
+  const ready = useHydrated();
   const figures = useMemo(() => {
     const priced = rows.filter((r) => !(r.id && notCharged?.[r.id])).map((r) => ({ type: r.type, description: r.description, quantity: quantityOf(r) || 0, unitPrice: priceOf(r) }));
     const store = fixedLines.filter((l) => l.charged).map((l) => ({ type: DEFAULT_TYPE, description: l.description, quantity: 1, unitPrice: l.amount }));
@@ -548,7 +551,7 @@ export function EstimateEditor({
           {hideMoney ? null : <span className="text-lg font-bold tabular-nums text-[var(--ejo-text)]">{naira(figures.total)}</span>}
         </div>
         <p className="hidden text-sm text-[var(--ejo-text-muted)] @[38rem]:block" role="status">{pending ? 'Saving…' : saved && !dirty ? 'Saved.' : dirty ? 'Not saved yet.' : ''}</p>
-        <button type="button" onClick={save} disabled={pending || (!dirty && filledCount === 0)}
+        <button type="button" onClick={save} disabled={!ready || pending || (!dirty && filledCount === 0)}
           className="mt-2 min-h-12 w-[calc(100%-4.5rem)] rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-5 text-sm font-semibold text-white shadow-sm hover:opacity-90 disabled:opacity-50 @[38rem]:mt-0 @[38rem]:min-h-10 @[38rem]:w-auto">
           {pending ? 'Saving…' : saved && !dirty ? 'Saved' : (saveLabel ?? 'Save estimate')}
         </button>
@@ -563,9 +566,9 @@ export function EstimateEditor({
               {filledCount === 0 || figures.total === 0 ? (
                 <label className="mt-2 flex min-h-11 items-center gap-2 text-sm text-[var(--ejo-text)]"><input type="checkbox" checked={zeroOk} onChange={(e) => setZeroOk(e.target.checked)} className="h-5 w-5" /> Issue it at ₦0.00</label>
               ) : null}
-              <button type="button" onClick={issueNow} disabled={pending}
+              <button type="button" onClick={issueNow} disabled={!ready || pending}
                 className="mt-2 min-h-11 w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50 sm:w-auto">
-                {pending ? 'Working…' : 'Issue the invoice'}
+                {pending ? 'Working…' : ready ? 'Issue the invoice' : 'Loading…'}
               </button>
             </>
           )}

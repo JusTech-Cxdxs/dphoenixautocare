@@ -90,6 +90,7 @@ export default async function PrintJobCardEstimatePage({
       original={Boolean(original)}
       terms={terms}
       continuedHow={jobCard.continuedWithoutCustomerHow ?? null}
+      goAhead={goAheadHow(estimate)}
       started={jobCard.workStartedAt ? (goAheadHow(estimate) === 'payment' ? 'payment' : 'yes') : null}
       organisation={organisation}
       branch={jobCard.branch}

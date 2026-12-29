@@ -2,7 +2,8 @@
 
 import { allows, jobReach, reachWhere } from '@/lib/authz/server';
 import { INVOICE_ISSUE } from '@/lib/authz/catalogue';
-import { INVOICE_WAITING, invoiceIssuesItself } from '@/lib/invoice-gate-core';
+import { MD_INSTRUCTION } from '@ejo/utils/document-terms';
+import { INVOICE_WAITING, invoiceIssuesItself, isFreeRework } from '@/lib/invoice-gate-core';
 import { prisma } from '@ejo/database';
 import { requireUser, currentUserIsMasterAdmin, listEligibleManagersForBranch, listEligibleFinanceOfficersForBranch } from './workshop';
 import { listEligibleStoreManagersForBranch, listEligibleStoreOfficersForBranch } from './store';
@@ -98,13 +99,15 @@ export async function getWorkflowActionItems(): Promise<WorkflowAction[]> {
   if (await allows(INVOICE_ISSUE)) {
     const waiting = await prisma.jobCard.findMany({
       // Still in the workshop (a vehicle never leaves without its invoice; older jobs from before invoices are not listed).
-      where: { status: { in: ['COMPLETED', 'READY_FOR_COLLECTION'] }, invoice: null, estimate: { status: 'MANAGER_APPROVED', customerApprovedAt: { not: null } }, ...reachJobs },
+      where: { status: { in: ['COMPLETED', 'READY_FOR_COLLECTION'] }, invoice: null, estimate: { status: 'MANAGER_APPROVED' }, AND: [{ OR: [{ estimate: { customerApprovedAt: { not: null } } }, { continuedWithoutCustomerHow: MD_INSTRUCTION }] }, reachJobs] },
       orderBy: { updatedAt: 'desc' }, take: T,
-      select: { id: true, jobNumber: true, status: true, reworkOfId: true, reworkCharge: true, updatedAt: true, estimate: { select: { customerApprovedAt: true, customerApprovedVia: true } } },
+      select: { id: true, jobNumber: true, status: true, reworkOfId: true, reworkCharge: true, updatedAt: true, continuedWithoutCustomerHow: true, estimate: { select: { customerApprovedAt: true, customerApprovedVia: true } } },
     });
     for (const j of waiting) {
-      if (!invoiceIssuesItself({ status: String(j.status), reworkOfId: j.reworkOfId, reworkCharge: j.reworkCharge ? String(j.reworkCharge) : null, invoiced: false, estimate: j.estimate })) continue;
-      out.push({ id: `jc-inv-${j.id}`, title: `${INVOICE_WAITING} — ${j.jobNumber}`, detail: 'The work is finished: issue its invoice.', url: jcUrl(j.id, 'invoice'), createdAt: at(j.updatedAt) });
+      // Done on the MD's instruction: no price was agreed, so its invoice is prepared by a person, never by itself.
+      const toPrepare = j.continuedWithoutCustomerHow === MD_INSTRUCTION && !j.estimate?.customerApprovedAt && !isFreeRework({ reworkOfId: j.reworkOfId, reworkCharge: j.reworkCharge ? String(j.reworkCharge) : null });
+      if (!toPrepare && !invoiceIssuesItself({ status: String(j.status), reworkOfId: j.reworkOfId, reworkCharge: j.reworkCharge ? String(j.reworkCharge) : null, invoiced: false, estimate: j.estimate })) continue;
+      out.push({ id: `jc-inv-${j.id}`, title: `${INVOICE_WAITING} — ${j.jobNumber}`, detail: toPrepare ? 'The work is finished: prepare its invoice from the work done.' : 'The work is finished: issue its invoice.', url: jcUrl(j.id, 'invoice'), createdAt: at(j.updatedAt) });
     }
   }
   for (const v of svClosed) if (mine(v.createdById)) out.push({ id: `sv-out-${v.id}`, title: `Check the vehicle out — ${v.serviceNumber}`, detail: 'Closed by the Manager — release the vehicle to the customer.', url: svUrl(v.id, 'status'), createdAt: at(v.closedAt) });

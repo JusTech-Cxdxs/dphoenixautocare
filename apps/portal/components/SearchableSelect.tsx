@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue';
 import { Floating } from '@/components/ui/Floating';
 
@@ -76,6 +76,32 @@ export function SearchableSelect({
   const pickedLabelRef = useRef<string | null>(null);
   // The option the pointer went down on: the one chosen, even if the list changes before the click lands.
   const pressedRef = useRef<SearchableOption | null>(null);
+  // While an option is held down the list stands still: new results wait for the release. A list that moved under the
+  // finger put the release on something else, and the tap was lost without a word.
+  const heldRef = useRef<(() => void) | null>(null);
+  const releaseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const show = useCallback((apply: () => void) => { if (pressedRef.current) heldRef.current = apply; else apply(); }, []);
+
+  useEffect(() => {
+    // The click follows the release at once; whatever waited is shown just after it (a pick has already dropped it).
+    const release = () => {
+      if (!pressedRef.current) return;
+      if (releaseRef.current) clearTimeout(releaseRef.current);
+      releaseRef.current = setTimeout(() => {
+        pressedRef.current = null;
+        const apply = heldRef.current;
+        heldRef.current = null;
+        apply?.();
+      }, 100);
+    };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    return () => {
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+      if (releaseRef.current) clearTimeout(releaseRef.current);
+    };
+  }, []);
 
   // Search when the debounced query changes. The request counter discards
   // a slower, older response so it can't overwrite newer results.
@@ -96,35 +122,37 @@ export function SearchableSelect({
       setState('loading');
       setShowingDefaults(true);
       loadDefaultOptions()
-        .then((found) => {
+        .then((found) => show(() => {
           if (requestId !== requestIdRef.current) return;
           setResults(found);
           setState('success');
           setHighlightIndex(0);
-        })
-        .catch(() => {
+        }))
+        .catch(() => show(() => {
           if (requestId !== requestIdRef.current) return;
           setResults([]);
           setState('error');
-        });
+        }));
       return;
     }
 
     setState('loading');
-    setShowingDefaults(false);
+    // The recent ones keep their heading until the results replace them: one change of the list, not two.
     search(trimmed)
-      .then((found) => {
+      .then((found) => show(() => {
         if (requestId !== requestIdRef.current) return; // a newer search has since superseded this one
+        setShowingDefaults(false);
         setResults(found);
         setState('success');
         setHighlightIndex(0);
-      })
-      .catch(() => {
+      }))
+      .catch(() => show(() => {
         if (requestId !== requestIdRef.current) return;
+        setShowingDefaults(false);
         setResults([]);
         setState('error');
-      });
-  }, [debouncedQuery, minQueryLength]);
+      }));
+  }, [debouncedQuery, minQueryLength, show]);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -141,6 +169,7 @@ export function SearchableSelect({
     requestIdRef.current += 1;
     pickedLabelRef.current = option.label;
     pressedRef.current = null;
+    heldRef.current = null;
     setSelectedValue(option.value);
     setQuery(option.label);
     setOpen(false);
@@ -223,7 +252,7 @@ export function SearchableSelect({
                   role="option"
                   aria-selected={i === highlightIndex}
                   type="button"
-                  onPointerDown={() => { pressedRef.current = option; }}
+                  onPointerDown={() => { if (releaseRef.current) clearTimeout(releaseRef.current); pressedRef.current = option; }}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => selectOption(pressedRef.current ?? option)}
                   onMouseEnter={() => setHighlightIndex(i)}
