@@ -215,7 +215,6 @@ export function checkVehicleRow(cells: unknown[], mapping: Mapping, thisYear = n
   const plateRaw = get(cells, mapping, 'plateNumber');
   const plateNumber = plateRaw ? squash(plateRaw.toUpperCase()) : null;
   if (plateNumber && plateNumber.length > 20) fail('plateNumber', 'The plate is longer than 20 characters.');
-  if (!chassisNumber && !plateNumber) fail('chassisNumber', 'No chassis number (VIN) or plate: one of them is needed to know the vehicle.');
 
   const yearRaw = get(cells, mapping, 'year');
   let year: number | null = null;
@@ -234,6 +233,12 @@ export function checkVehicleRow(cells: unknown[], mapping: Mapping, thisYear = n
 
   const make = opt('make', 60, 'Make');
   const model = opt('model', 80, 'Model');
+  // Row 21 (flexible steps): no VIN and no plate is not refused. The vehicle is known by its make, model and colour,
+  // and gets the workshop's own number (searchable, and printed on its job cards). Only a row with none of these is.
+  if (!chassisNumber && !plateNumber) {
+    if (!make && !model) fail('chassisNumber', 'No chassis number (VIN), plate, make or model: nothing to know the vehicle by.');
+    else warn('chassisNumber', 'No chassis number (VIN) or plate: the vehicle gets the workshop’s own number. Importing this row again adds it again unless it has the old system’s vehicle number.');
+  }
   const typeRaw = get(cells, mapping, 'vehicleType');
   let vehicleType: VehicleValues['vehicleType'] = null;
   if (typeRaw) {

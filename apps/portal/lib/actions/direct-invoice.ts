@@ -14,7 +14,11 @@ import { generateJobNumber } from '@/lib/job-number';
 import { creditStandingAdding } from '@/lib/credit';
 import { jobCardActive } from '@/lib/custody';
 import { DIRECT_CHANGED, DIRECT_SOURCE, directInvoiceToken, overLimitWords } from '@/lib/direct-invoice-core';
-import { requireUser } from './workshop';
+import { requireUser, type VehicleSearchResult } from './workshop';
+import { CrmInputError } from '@/lib/crm';
+import { registerVehicleCore } from '@/lib/register-customer';
+import { cleanColour } from '@/lib/vehicle-colours';
+import { canRevealPrivate } from '@/lib/private-customers';
 
 /**
  * Phase 5: the direct invoice. The MD or the Front Desk (or a role the MD switches on) picks a customer and a
@@ -54,6 +58,27 @@ export async function directInvoiceVehicle(vehicleId: string): Promise<{ openJob
   if (!v) return { openJob: null };
   const open = await prisma.jobCard.findFirst({ where: { vehicleId: v.id, ...jobCardActive() }, orderBy: { createdAt: 'desc' }, select: { id: true, jobNumber: true } });
   return { openJob: open };
+}
+
+/**
+ * Row 20 (flexible steps): the customer has no vehicle on record (or not this one): add it here, without leaving the
+ * invoice. Make and model are enough; the plate and the colour are optional, and with no plate the vehicle gets the
+ * workshop's own number, as everywhere else (createVehicle: the same checks, rights and history).
+ */
+export async function addDirectInvoiceVehicle(input: { customerId: string; make: string; model: string; colour?: string; plateNumber?: string }): Promise<{ ok: true; vehicle: VehicleSearchResult } | { ok: false; message: string }> {
+  await authorize(DIRECT_INVOICE, undefined, 'directInvoice.addVehicle');
+  await authorize('workshop.customer.manage', undefined, 'createVehicle');
+  const user = await requireUser();
+  const owner = await prisma.customer.findFirst({ where: { id: String(input.customerId ?? ''), ...(await orgWhere()) }, select: { id: true, isPrivate: true } });
+  // A private customer's vehicles are added only by someone who may see that customer.
+  if (!owner || (owner.isPrivate && !(await canRevealPrivate()))) return { ok: false, message: 'That customer could not be found.' };
+  try {
+    const v = await registerVehicleCore(user.id, { customerId: owner.id, make: input.make, model: input.model, plateNumber: input.plateNumber || undefined }, cleanColour(input.colour));
+    return { ok: true, vehicle: { id: v.id, plateNumber: v.plateNumber, workshopNumber: v.workshopNumber, isPrivate: v.isPrivate, chassisNumber: v.chassisNumber, make: v.make, model: v.model, year: v.year, vehicleType: v.vehicleType } };
+  } catch (err) {
+    if (err instanceof CrmInputError) return { ok: false, message: err.message };
+    throw err;
+  }
 }
 
 /**

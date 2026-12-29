@@ -101,6 +101,7 @@ export default async function PrintJobCardPage({
   const discounts = Math.round((totals.lineDiscounts + totals.discountAmount) * 100) / 100;
   const coveredTotal = billingSplit(lineItems).covered;
   const totalPaid = jobCard.payments.reduce((sum: number, p: (typeof jobCard.payments)[number]) => sum + Number(p.amount), 0);
+  const plateShown = jobCard.vehicle.isPrivate && !reveal ? null : jobCard.vehicle.plateNumber?.trim() || null;
   const vehicleSummary = [jobCard.vehicle.year, jobCard.vehicle.make, jobCard.vehicle.model, jobCard.vehicle.engineType].filter(Boolean).join(' ') || 'No vehicle details on file';
   const accentColor = wasCancelled ? '#DC2626' : '#D6890B';
   // Working days up to check-out (lib/visit-durations, as on the Job Card
@@ -151,7 +152,9 @@ export default async function PrintJobCardPage({
         <Field label="CUSTOMER" value={customerName(jobCard.customer, reveal)} />
         <Field label="VEHICLE" value={vehicleSummary} />
         {/* Only what was recorded: an empty field is left out. */}
-        {vehicleTag(jobCard.vehicle, reveal) ? <Field label="PLATE NO." value={vehicleTag(jobCard.vehicle, reveal)!} /> : null}
+        {/* Row 21: the plate when there is one (and it may be shown), and the workshop's own number whenever there is one. */}
+        {plateShown ? <Field label="PLATE NO." value={plateShown} /> : null}
+        {jobCard.vehicle.workshopNumber ? <Field label="SYSTEM NO." value={jobCard.vehicle.workshopNumber} /> : !plateShown && vehicleTag(jobCard.vehicle, reveal) ? <Field label="PLATE NO." value={vehicleTag(jobCard.vehicle, reveal)!} /> : null}
         {jobCard.vehicle.chassisNumber ? <Field label="VIN / CHASSIS" value={jobCard.vehicle.chassisNumber} /> : null}
         <Field label="CHECKED IN" value={formatDateTime(new Date(jobCard.createdAt))} />
         {jobCard.checkedOutAt ? <Field label="CHECKED OUT" value={formatDateTime(new Date(jobCard.checkedOutAt))} /> : null}

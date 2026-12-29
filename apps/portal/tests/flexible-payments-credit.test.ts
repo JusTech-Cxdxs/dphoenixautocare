@@ -61,3 +61,28 @@ test('row 18: the credit shows on the job, the customer, the MD’s owed page an
   assert.match(read('../website/components/customer/ServiceDetail.tsx'), /data-testid="portal-credit-detail"/);
   assert.match(read('../website/lib/customer-portal/format.ts'), /overpaid: Math\.max\(0, round2\(netPaid - Math\.max\(0, total - \(o\.credited \?\? 0\)\)\)\),/);
 });
+
+test('row 20: the direct invoice adds the vehicle in place (make and model; plate and colour optional), with createVehicle’s checks', () => {
+  const a = read('lib/actions/direct-invoice.ts');
+  const add = a.slice(a.indexOf('export async function addDirectInvoiceVehicle'), a.indexOf('export async function addDirectInvoiceVehicle') + 1800);
+  assert.match(add, /await authorize\(DIRECT_INVOICE, undefined, 'directInvoice\.addVehicle'\);\n\s+await authorize\('workshop\.customer\.manage', undefined, 'createVehicle'\);/);
+  assert.match(add, /where: \{ id: String\(input\.customerId \?\? ''\), \.\.\.\(await orgWhere\(\)\) \}/);
+  assert.match(add, /owner\.isPrivate && !\(await canRevealPrivate\(\)\)/);
+  assert.match(add, /registerVehicleCore\(user\.id,/);
+  const f = read('components/DirectInvoiceForm.tsx');
+  assert.match(f, /data-testid="direct-add-vehicle"/);
+  assert.match(f, /Enter the make and the model \(the plate and the colour can wait\)\./);
+});
+
+test('row 21: an imported vehicle with no plate or VIN is kept (the workshop’s own number); the number is searched and printed', () => {
+  const c = read('lib/data-exchange/check.ts');
+  assert.doesNotMatch(c, /one of them is needed to know the vehicle/);
+  assert.match(c, /if \(!make && !model\) fail\('chassisNumber', 'No chassis number \(VIN\), plate, make or model: nothing to know the vehicle by\.'\);/);
+  assert.match(read('lib/actions/data-exchange.ts'), /for \(const x of creates\) if \(!x\.v\.plateNumber\) numbers\.set\(x\.id, await nextWorkshopNumber\(tx, job\.organisationId\)\);/);
+  assert.match(read('app/print/job-cards/[id]/page.tsx'), /<Field label="SYSTEM NO\." value=\{jobCard\.vehicle\.workshopNumber\} \/>/);
+  assert.match(read('app/print/job-cards/[id]/check-in/page.tsx'), /\['SYSTEM NO\.', v\.vehicle\.workshopNumber \?\? ''\],/);
+  const s = read('lib/actions/search.ts');
+  assert.match(s, /text: \['fullName', 'email', 'customerCompany\.companyName'\], phones: \['phone', 'altPhone'\]/);
+  assert.match(s, /numbers: \[\['JC', 'jobNumber'\]\], text: \['customer\.fullName', 'customer\.customerCompany\.companyName'\], codes: \['vehicle\.plateNumber', 'vehicle\.workshopNumber'\]/);
+  assert.match(s, /codes: \['plateNumber', 'workshopNumber', 'chassisNumber', 'engineNumber'\]/);
+});

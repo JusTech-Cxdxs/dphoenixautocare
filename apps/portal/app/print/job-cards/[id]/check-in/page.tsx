@@ -64,6 +64,8 @@ export default async function PrintCheckInPage({ params }: { params: Promise<{ i
     ['PHONE (HOME)', mayContact ? v.customer.altPhone ?? '' : ''],
     ['DATE IN', formatDateTime(new Date(jobCard.createdAt))],
     ['REGISTRATION', vehicleTag(v.vehicle, reveal) ?? ''],
+    // Row 21: the workshop's own number, always printed when the vehicle has one, so the car can always be found.
+    ['SYSTEM NO.', v.vehicle.workshopNumber ?? ''],
     ['MAKE / MODEL', [v.vehicle.make, v.vehicle.model].filter(Boolean).join(' ')],
     ['YEAR', v.vehicle.year ? String(v.vehicle.year) : ''],
     ['VIN', v.vehicle.chassisNumber ?? ''],

@@ -7,7 +7,7 @@ import { parseQuantity, shownKobo } from '@ejo/utils/billing';
 import { CustomerSearchField } from './CustomerSearchField';
 import { LoadingLink } from './LoadingLink';
 import { listVehiclesForCustomer, type VehicleSearchResult } from '@/lib/actions/workshop';
-import { directInvoiceVehicle, issueDirectInvoice } from '@/lib/actions/direct-invoice';
+import { addDirectInvoiceVehicle, directInvoiceVehicle, issueDirectInvoice } from '@/lib/actions/direct-invoice';
 import { ENTRY_TYPE_LABEL, EVERYDAY_TYPES, entryTotals, parseMoney, type EntryType } from '@/lib/estimate-entry';
 
 const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -39,6 +39,29 @@ export function DirectInvoiceForm({ vat, discountHint }: { vat: { vatEnabled: bo
   const [confirm, setConfirm] = useState<{ kind: 'zero' | 'over-limit'; text: string } | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Row 20: add the vehicle here (make and model; plate and colour optional), without leaving the invoice.
+  const [adding, setAdding] = useState(false);
+  const [newVehicle, setNewVehicle] = useState({ make: '', model: '', colour: '', plateNumber: '' });
+  const [addBusy, setAddBusy] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+  async function addVehicle() {
+    if (addBusy) return;
+    setAddError(null);
+    if (!newVehicle.make.trim() || !newVehicle.model.trim()) return setAddError('Enter the make and the model (the plate and the colour can wait).');
+    setAddBusy(true);
+    try {
+      const r = await addDirectInvoiceVehicle({ customerId, ...newVehicle });
+      if (!r.ok) return setAddError(r.message);
+      setVehicles((vs) => [r.vehicle, ...(vs ?? [])]);
+      setVehicleId(r.vehicle.id);
+      setAdding(false);
+      setNewVehicle({ make: '', model: '', colour: '', plateNumber: '' });
+    } catch {
+      setAddError('Could not add the vehicle. Try again.');
+    } finally {
+      setAddBusy(false);
+    }
+  }
   const sending = useRef(false);
 
   useEffect(() => {
@@ -69,7 +92,7 @@ export function DirectInvoiceForm({ vat, discountHint }: { vat: { vatEnabled: bo
     if (sending.current) return;
     setError(null);
     if (!customerId) return setError('Choose the customer.');
-    if (!vehicleId) return setError(vehicles && vehicles.length === 0 ? 'This customer has no vehicle on record: add the vehicle on the customer’s page first.' : 'Choose the vehicle.');
+    if (!vehicleId) return setError(vehicles && vehicles.length === 0 ? 'This customer has no vehicle on record: add it above (make and model are enough).' : 'Choose the vehicle.');
     sending.current = true; setBusy(true);
     try {
       const r = await issueDirectInvoice({
@@ -99,12 +122,25 @@ export function DirectInvoiceForm({ vat, discountHint }: { vat: { vatEnabled: bo
           <div>
             <label className={label} htmlFor="direct-vehicle">Vehicle</label>
             {vehicles === null ? <p className="text-sm text-[var(--ejo-text-muted)]">Loading the vehicles…</p> : vehicles.length === 0 ? (
-              <p className="text-sm text-[var(--ejo-warning)]" data-testid="direct-no-vehicle">This customer has no vehicle on record. Add it on the customer’s page, then come back.</p>
+              <p className="text-sm text-[var(--ejo-warning)]" data-testid="direct-no-vehicle">This customer has no vehicle on record yet: add it below.</p>
             ) : (
               <select id="direct-vehicle" className={field} value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} data-testid="direct-vehicle">
                 {vehicles.map((v) => <option key={v.id} value={v.id}>{vehicleRef(v, true)} — {[v.year, v.make, v.model].filter(Boolean).join(' ') || 'Vehicle'}</option>)}
               </select>
             )}
+            {vehicles !== null && (adding || vehicles.length === 0) ? (
+              <div className="mt-2 grid grid-cols-2 gap-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] p-3" data-testid="direct-add-vehicle">
+                <input className={field} aria-label="Make" placeholder="Make" value={newVehicle.make} onChange={(e) => setNewVehicle({ ...newVehicle, make: e.target.value })} data-testid="direct-add-make" />
+                <input className={field} aria-label="Model" placeholder="Model" value={newVehicle.model} onChange={(e) => setNewVehicle({ ...newVehicle, model: e.target.value })} data-testid="direct-add-model" />
+                <input className={field} aria-label="Colour (optional)" placeholder="Colour (optional)" value={newVehicle.colour} onChange={(e) => setNewVehicle({ ...newVehicle, colour: e.target.value })} data-testid="direct-add-colour" />
+                <input className={field} aria-label="Plate number (optional)" placeholder="Plate (optional)" value={newVehicle.plateNumber} onChange={(e) => setNewVehicle({ ...newVehicle, plateNumber: e.target.value })} data-testid="direct-add-plate" />
+                <p className="col-span-2 text-xs text-[var(--ejo-text-muted)]">With no plate, the vehicle gets the workshop’s own number, printed on the invoice.</p>
+                {addError ? <p className="col-span-2 text-sm text-[var(--ejo-error)]" role="alert" data-testid="direct-add-error">{addError}</p> : null}
+                <button type="button" onClick={addVehicle} disabled={addBusy} className="col-span-2 inline-flex min-h-11 items-center justify-center rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 text-sm font-semibold text-white disabled:opacity-60" data-testid="direct-add-save">{addBusy ? 'Adding…' : 'Add this vehicle'}</button>
+              </div>
+            ) : vehicles !== null ? (
+              <button type="button" onClick={() => setAdding(true)} className="mt-2 text-sm font-medium text-[var(--ejo-primary)] hover:underline" data-testid="direct-add-vehicle-open">+ Another vehicle</button>
+            ) : null}
           </div>
         ) : null}
         {openJob ? (
