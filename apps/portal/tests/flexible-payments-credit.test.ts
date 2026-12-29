@@ -171,6 +171,9 @@ test('extra A: the seller sees the car on their own old records as they knew it,
   const portal = web('lib/customer-portal/data.ts');
   assert.match(portal, /\]\)\.then\(\(\[jcs, vss\]\) => asKnown\(customerId, jcs, vss\)\);/);
   assert.match(portal, /const known = new Map\(\(await vehiclesAsKnownBy\(prisma, customerId, rows\.flatMap\(\(w\) => \(w\.vehicle \? \[w\.vehicle\] : \[\]\)\)\)\)/);
+  // The job and service pages themselves (found by the browser run: they read the car apart from the lists).
+  assert.match(web('app/customer-portal/dashboard/services/jc/[id]/page.tsx'), /jc\.vehicle = await vehicleAsKnownBy\(prisma, me\.id, jc\.vehicle\);/);
+  assert.match(web('app/customer-portal/dashboard/services/vs/[id]/page.tsx'), /vs\.vehicle = await vehicleAsKnownBy\(prisma, me\.id, vs\.vehicle\);/);
   assert.match(web('app/customer-portal/dashboard/services/jc/[id]/receipt/[paymentId]/page.tsx'), /const v = await vehicleAsKnownBy\(prisma, me\.id, jc\.vehicle\);/);
   assert.match(web('app/customer-portal/dashboard/services/jc/[id]/invoice/page.tsx'), /const v = await vehicleAsKnownBy\(prisma, me\.id, inv\.jobCard\.vehicle\);/);
   assert.match(web('app/feedback/[token]/page.tsx'), /r\.jobCard\.vehicle = await vehicleAsKnownBy\(prisma, r\.jobCard\.customerId, r\.jobCard\.vehicle\);/);
