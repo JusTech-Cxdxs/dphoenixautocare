@@ -166,7 +166,7 @@ export function payDetailsFor(jc: JobRow, f: ReturnType<typeof estimateFigures>)
   const amount = f.depositDue > 0 ? f.depositDue : left;
   const b = jc.branch;
   if (amount <= 0 || !b.bankName || !b.bankAccountName || !b.bankAccountNumber) return null;
-  return { amount, isDeposit: f.depositDue > 0, bankName: b.bankName, accountName: b.bankAccountName, accountNumber: b.bankAccountNumber, reference: [jc.jobNumber, jc.vehicle.plateNumber].filter(Boolean).join(' ') };
+  return { amount, isDeposit: f.depositDue > 0, bankName: b.bankName, accountName: b.bankAccountName, accountNumber: b.bankAccountNumber, reference: [jc.jobNumber, jc.vehicle.plateNumber ?? jc.vehicle.workshopNumber].filter(Boolean).join(' ') };
 }
 
 /** How to pay when there is no account to pay into: what is left on the estimate, and the number to call. */

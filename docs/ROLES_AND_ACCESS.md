@@ -193,6 +193,7 @@ the table for any other page.
 | `/workshop/refunds` | Opens | Opens | – | – | – | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/release-right` | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/service-tracker` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/workshop/skipped` | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/staff` | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/vehicle-service` | Opens | Opens | Opens | Opens | – | Opens | Opens | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
 | `/workshop/vehicle-service-custody` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |

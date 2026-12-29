@@ -16,6 +16,8 @@ const allSections: { name: string; href: string; desc: string; icon: IconName }[
   { name: 'Vehicles', href: '/workshop/vehicles', icon: 'car', desc: 'Vehicle registry, chassis/VIN, and service history.' },
   { name: 'Job Cards', href: '/workshop/job-cards', icon: 'clipboard', desc: separateVehicleServiceOn() ? 'Repair jobs, open and past.' : 'Repairs and routine services, open and past.' },
   // Stage 5: what customers owe and what is overdue, with the reminders sent (the MD's).
+  // Flexible but documented: everything skipped, by whom and when (the MD's).
+  { name: 'Skipped steps', href: '/workshop/skipped', icon: 'clipboard', desc: 'Every warning gone past, every job gone ahead without the customer, and what you did alone: who and when.' },
   { name: 'Owed and overdue', href: '/workshop/owed', icon: 'money', desc: 'What each customer owes, invoice by invoice, days overdue, and the payment reminders sent.' },
   { name: 'Vehicle Service', href: '/workshop/vehicle-service', icon: 'droplet', desc: 'Routine maintenance and minor requests. Repairs are escalated to a Job Card.' },
   { name: 'QC queue', href: '/workshop/qc', icon: 'shield-check', desc: 'Jobs with the work done, waiting for the quality check.' },

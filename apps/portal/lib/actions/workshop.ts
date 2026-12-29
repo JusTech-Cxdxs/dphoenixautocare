@@ -1321,7 +1321,7 @@ export async function createJobCard(input: CreateJobCardInput) {
         notice: {
           subject: reworkOf.owed > 0 ? `Rework opened, original not fully paid: job card ${created.jobNumber}` : `Rework opened: job card ${created.jobNumber}`,
           heading: reworkOf.owed > 0 ? 'A rework was opened on a job that is not fully paid' : 'A rework (comeback) was opened',
-          intro: `Job card ${created.jobNumber} is a rework of job card ${reworkOf.jobNumber} (${vehicle.plateNumber ?? 'no plate'}). Decide whether it is free or charged.`,
+          intro: `Job card ${created.jobNumber} is a rework of job card ${reworkOf.jobNumber} (${vehicle.plateNumber ?? vehicle.workshopNumber ?? 'no plate'}). Decide whether it is free or charged.`,
           facts: [['Rework', created.jobNumber], ['Original job', reworkOf.jobNumber], ...(reworkOf.owed > 0 ? [['Still owed on the original', nairaText(reworkOf.owed)] as [string, string]] : [])],
           next: 'Open the job card and choose Free (our workmanship) or Charged.',
           status: { label: reworkOf.owed > 0 ? 'Original unpaid' : 'Decision needed', tone: 'warning' },
@@ -3747,7 +3747,7 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
 
     const websiteUrl = websiteBaseUrl();
     const vehicleDescription = [estimate.jobCard.vehicle.make, estimate.jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle';
-    const paymentRemarkSuggestion = [estimate.jobCard.jobNumber, vehicleDescription, estimate.jobCard.vehicle.plateNumber]
+    const paymentRemarkSuggestion = [estimate.jobCard.jobNumber, vehicleDescription, estimate.jobCard.vehicle.plateNumber ?? estimate.jobCard.vehicle.workshopNumber]
       .filter(Boolean)
       .join(' ');
 

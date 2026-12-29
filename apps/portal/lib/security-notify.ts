@@ -33,9 +33,9 @@ export async function notifyGateOfRelease(kind: 'JOB_CARD' | 'VEHICLE_SERVICE', 
     if (gate.length === 0) return;
     const car = [rec.vehicle.make, rec.vehicle.model].filter(Boolean).join(' ') || 'Vehicle';
     const portal = portalBaseUrl();
-    const subject = `Vehicle released — ${rec.vehicle.plateNumber ?? car} may leave (${rec.number})`;
+    const subject = `Vehicle released — ${rec.vehicle.plateNumber ?? rec.vehicle.workshopNumber ?? car} may leave (${rec.number})`;
     const lines = [
-      `${car}${rec.vehicle.plateNumber ? ` — ${rec.vehicle.plateNumber}` : ''}`,
+      `${car}${rec.vehicle.plateNumber ?? rec.vehicle.workshopNumber ? ` — ${rec.vehicle.plateNumber ?? rec.vehicle.workshopNumber}` : ''}`,
       ...(rec.vehicle.chassisNumber ? [`VIN: ${rec.vehicle.chassisNumber}`] : []),
       `${rec.number} · ${rec.customer}${rec.handBack ? ' (handed back after cancellation)' : ''}`,
       ...(rec.collector ? [`Collected by: ${rec.collector}`] : []),

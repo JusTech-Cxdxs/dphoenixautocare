@@ -115,7 +115,7 @@ export async function sendToQc(jobCardId: string): Promise<void> {
       subject: `Ready for QC: Job Card ${j.jobNumber}`,
       heading: 'A vehicle is ready for its quality check',
       intro: `The work on Job Card ${j.jobNumber} is done and waiting for QC.`,
-      facts: [['Job Card', j.jobNumber], ['Vehicle', `${car}${j.vehicle.plateNumber ? `, ${j.vehicle.plateNumber}` : ''}`]],
+      facts: [['Job Card', j.jobNumber], ['Vehicle', `${car}${j.vehicle.plateNumber ?? j.vehicle.workshopNumber ? `, ${j.vehicle.plateNumber ?? j.vehicle.workshopNumber}` : ''}`]],
       next: 'Open the QC checklist, check each item and road-test the vehicle.',
       status: { label: 'QC', tone: 'info' },
       ctaLabel: 'Open the QC checklist',

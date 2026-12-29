@@ -87,6 +87,13 @@ test('row 21: an imported vehicle with no plate or VIN is kept (the workshop’s
   assert.match(s, /text: \['fullName', 'email', 'customerCompany\.companyName'\], phones: \['phone', 'altPhone'\]/);
   assert.match(s, /numbers: \[\['JC', 'jobNumber'\]\], text: \['customer\.fullName', 'customer\.customerCompany\.companyName'\], codes: \['vehicle\.plateNumber', 'vehicle\.workshopNumber'\]/);
   assert.match(s, /codes: \['plateNumber', 'workshopNumber', 'chassisNumber', 'engineNumber'\]/);
+  // A car with no plate is named by its system number in the payment reference, the rework, QC and gate messages.
+  assert.match(read('lib/actions/workshop.ts'), /const paymentRemarkSuggestion = \[estimate\.jobCard\.jobNumber, vehicleDescription, estimate\.jobCard\.vehicle\.plateNumber \?\? estimate\.jobCard\.vehicle\.workshopNumber\]/);
+  assert.match(read('lib/actions/vehicle-service-estimate.ts'), /estimate\.vehicleService\.vehicle\.plateNumber \?\? estimate\.vehicleService\.vehicle\.workshopNumber\]/);
+  assert.match(read('lib/actions/workshop.ts'), /\(\$\{vehicle\.plateNumber \?\? vehicle\.workshopNumber \?\? 'no plate'\}\)\. Decide whether it is free or charged\./);
+  assert.match(read('lib/actions/quality-check.ts'), /j\.vehicle\.plateNumber \?\? j\.vehicle\.workshopNumber \? `, \$\{j\.vehicle\.plateNumber \?\? j\.vehicle\.workshopNumber\}`/);
+  assert.match(read('lib/security-notify.ts'), /Vehicle released — \$\{rec\.vehicle\.plateNumber \?\? rec\.vehicle\.workshopNumber \?\? car\}/);
+  assert.match(read('../website/lib/estimate-approval-core.ts'), /reference: \[jc\.jobNumber, jc\.vehicle\.plateNumber \?\? jc\.vehicle\.workshopNumber\]/);
 });
 
 test('extra A: "New owner" moves the car only; the old owner’s jobs and money keep their own customer and are never shown to the new one', () => {

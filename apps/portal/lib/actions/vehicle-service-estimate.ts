@@ -845,7 +845,7 @@ export async function notifyCustomerOfApprovedServiceEstimate(estimateId: string
     const depositFraction = depositFractionFor(estimate.vehicleService.branch.businessUnit.organisation, String(estimate.vehicleService.customer.customerType));
     const minimumDepositForEmail = depositOf(total, depositFraction);
     // Payment reference: number, vehicle, plate (same as Job Cards).
-    const paymentRemarkSuggestion = [estimate.vehicleService.serviceNumber, vehicleDescription, estimate.vehicleService.vehicle.plateNumber]
+    const paymentRemarkSuggestion = [estimate.vehicleService.serviceNumber, vehicleDescription, estimate.vehicleService.vehicle.plateNumber ?? estimate.vehicleService.vehicle.workshopNumber]
       .filter(Boolean)
       .join(' ');
     const websiteUrl = websiteBaseUrl();
