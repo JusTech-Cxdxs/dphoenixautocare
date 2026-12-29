@@ -6,13 +6,13 @@ import type { RevisionView } from '@/lib/estimate-revision-core';
 /**
  * Extra work found, for the customer to approve: what was found, the new
  * items only (in the three customer groups), anything taken off, and
- * Approve / Decline. What they approved before is not affected.
+ * Approve / Decline. The rest of the work stays as it is.
  */
 export function RevisionToApprove({ view, token, revisionId }: { view: RevisionView; token?: string; revisionId?: string }) {
   return (
     <div data-testid="revision-to-approve">
       <p className="text-sm text-slate-700">While working on your vehicle we found something else that needs attention: <strong>{view.reason.trim().replace(/[.!\s]+$/, '')}</strong>.</p>
-      <p className="mt-1 text-sm text-slate-600">{view.removals.length ? 'You are approving the new items and the lines taken off below. The rest of the work you approved before is not affected.' : 'You are only approving the new items below. The work you approved before is not affected.'}</p>
+      <p className="mt-1 text-sm text-slate-600">{view.removals.length ? 'You are approving the new items and the lines taken off below. The rest of the work stays as it is.' : 'You are only approving the new items below. The rest of the work stays as it is.'}</p>
       <table className="mt-4 w-full text-sm">
         <thead>
           <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">

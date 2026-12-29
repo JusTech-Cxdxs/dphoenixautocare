@@ -132,14 +132,14 @@ test('every WhatsApp invoice and receipt text comes from the shared figures: no 
 
 test('the revised estimate says which approved lines came off, and "unchanged" only when none did', () => {
   const same = estimateApprovalBox({ approved: true, revised: true, extraWorkWaiting: false, takenOff: [], extraWorkAdded: true });
-  assert.equal(same.box?.note, 'This revised estimate includes the extra work you approved. The work you approved before is unchanged.');
+  assert.equal(same.box?.note, 'This revised estimate includes the extra work you approved. The rest of the work is unchanged.');
   const off = estimateApprovalBox({ approved: true, revised: true, extraWorkWaiting: false, takenOff: ['Wheel alignment', 'Cabin filter'], extraWorkAdded: true });
-  assert.equal(off.box?.note, 'This revised estimate includes the extra work you approved. These lines from the work you approved before are taken off: Wheel alignment and Cabin filter.');
+  assert.equal(off.box?.note, 'This revised estimate includes the extra work you approved. These lines are taken off: Wheel alignment and Cabin filter.');
   assert.doesNotMatch(off.box!.note, /unchanged/);
   const onlyOff = estimateApprovalBox({ approved: true, revised: true, extraWorkWaiting: false, takenOff: ['Wheel alignment'], extraWorkAdded: false });
-  assert.match(onlyOff.box!.note, /^This revised estimate includes the changes you approved\. These lines from the work you approved before are taken off: Wheel alignment\.$/);
+  assert.match(onlyOff.box!.note, /^This revised estimate includes the changes you approved\. These lines are taken off: Wheel alignment\.$/);
   const waiting = estimateApprovalBox({ approved: true, revised: false, extraWorkWaiting: true, takenOffIfApproved: ['Wheel alignment'] });
-  assert.match(waiting.box!.note, /If you approve it, these lines from the work you approved before are taken off: Wheel alignment\./);
+  assert.match(waiting.box!.note, /If you approve it, these lines are taken off: Wheel alignment\./);
   assert.doesNotMatch(waiting.box!.note, /not affected/);
   // The PDF reads the approved revisions' removals.
   const pdfs = read('lib/document-pdfs.ts');
@@ -157,8 +157,8 @@ test('the revised estimate PDF has no "How to pay" when nothing is owed', () => 
 
 test('extra work that also takes approved lines off never says the earlier work is "not affected"', () => {
   const m = revisionMessage({ customerName: 'Ada Example', vehicle: { make: 'Toyota', model: 'Hilux' }, jobNumber: 'JC-2026-000123', reason: 'Brake discs worn', added: 45000, removed: 8000, removals: [{ description: 'Wheel alignment' }], approvalUrl: 'https://www.example.com/a', workshop });
-  assert.match(m, /the rest of the work you approved before is not affected\./);
-  assert.doesNotMatch(m, /; the work you approved before is not affected/);
+  assert.match(m, /what comes off; the rest of the work stays as it is\./);
+  assert.doesNotMatch(m, /not affected|only approving the new items/);
 });
 
 // ── "Estimate sent to you": the total that was sent ─────────────────

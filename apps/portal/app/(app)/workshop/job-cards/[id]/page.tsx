@@ -1262,7 +1262,7 @@ export default async function JobCardDetailPage({
               return (
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2" data-testid="estimate-revisions-bar">
                   <p className="text-sm text-[var(--ejo-text)]">
-                    {openRev ? <>{revisionName(openRev.number)}: {revisionStatusLabel(openRev.status).toLowerCase()} ({openRev.reason})</> : estimate.revisions.length ? <>{estimate.revisions.length} revision{estimate.revisions.length === 1 ? '' : 's'} so far.</> : <>Extra work found? Add it as a revision: the approved lines stay as they are.</>}
+                    {openRev ? <>{revisionName(openRev.number)}: {revisionStatusLabel(openRev.status).toLowerCase()} ({openRev.reason})</> : estimate.revisions.length ? <>{estimate.revisions.length} revision{estimate.revisions.length === 1 ? '' : 's'} so far.</> : <>Extra work found? Add it as a revision: the lines above stay as they are.</>}
                   </p>
                   <LoadingLink href={`/workshop/job-cards/${jobCard.id}/revisions`} className="inline-flex min-h-10 items-center rounded-full border border-[var(--ejo-border)] px-3 text-sm font-semibold text-[var(--ejo-text)]" data-testid="estimate-revisions-open">
                     {openRev ? 'Open the revision' : estimate.revisions.length ? 'Versions and extra work' : 'Extra work found'}
@@ -1887,8 +1887,8 @@ export default async function JobCardDetailPage({
                     {jobCard.status !== 'AWAITING_CUSTOMER_APPROVAL'
                       ? 'Record payments towards the balance as they come in.'
                       : minimumDeposit > 0
-                        ? `Paying the ${depositPct}% deposit (${formatNaira(minimumDeposit)}) counts as the customer’s approval, and the Job Card moves to In Progress.`
-                        : 'No deposit applies. A payment here counts as the customer’s approval, and the Job Card moves to In Progress.'}
+                        ? `When the ${depositPct}% deposit (${formatNaira(minimumDeposit)}) is paid in full, the work starts by itself, kept as “Started on a payment” (not as the customer’s approval). A smaller payment is recorded only.`
+                        : 'No deposit applies. A payment here is recorded only: the job keeps waiting for the customer, and the MD or the Front Desk can start it in one tap.'}
                     {' '}Pick a suggested amount or choose &quot;Other&quot; to enter a different one.
                   </p>
                   {paymentError && paymentErrorBesideForm ? <div id="payment-error" className="mt-3 scroll-mt-24"><FormFeedbackBanner kind="error" message={paymentError} /></div> : null}
