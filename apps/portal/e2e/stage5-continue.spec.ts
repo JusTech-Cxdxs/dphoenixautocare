@@ -105,7 +105,7 @@ async function forge(page: Page, captured: Request, job: Job, choice: 'CUSTOMER_
   body = field('choice', choice, body);
   expect(body).toContain(job.id);
   const res = await page.request.post(job.url, {
-    headers: { 'next-action': captured.headers()['next-action']!, 'content-type': captured.headers()['content-type']!, accept: 'text/x-component' },
+    headers: { 'next-action': captured.headers()['next-action']!, 'content-type': captured.headers()['content-type']!, accept: 'text/x-component', connection: 'close' },
     data: Buffer.from(body, 'latin1'), maxRedirects: 0, timeout: 60_000,
   });
   expect(res.status()).toBeLessThan(500);
@@ -233,7 +233,7 @@ test('only the MD switches it: the Front Desk and the Organisation Administrator
     let body = captured.postDataBuffer()!.toString('latin1');
     body = body.replace(/(name="(?:_?\d+_)?roleId"\r?\n\r?\n)[^\r\n]*/, `$1${receptionistRole.id}`).replace(/(name="(?:_?\d+_)?on"\r?\n\r?\n)[^\r\n]*/, '$1true');
     const res = await page.request.post('/roles', {
-      headers: { 'next-action': captured.headers()['next-action']!, 'content-type': captured.headers()['content-type']!, accept: 'text/x-component' },
+      headers: { 'next-action': captured.headers()['next-action']!, 'content-type': captured.headers()['content-type']!, accept: 'text/x-component', connection: 'close' },
       data: Buffer.from(body, 'latin1'), maxRedirects: 0, timeout: 60_000,
     });
     expect(res.status()).toBeLessThan(500);

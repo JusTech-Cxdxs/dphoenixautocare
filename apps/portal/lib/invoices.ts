@@ -243,6 +243,8 @@ export const INVOICE_DOCUMENT_SELECT = {
   vatRate: true, vatAmount: true, vatNumber: true, total: true, amountPaidAtIssue: true, lines: true, warrantyText: true,
   // Phase 3: the Terms of the version the invoice was issued with (lib/document-terms).
   organisationId: true, termsVersion: true,
+  // Issued by a step (completing the job), not by a person: every copy says so (issuedByWords).
+  issuedAutomatically: true,
   issuedBy: { select: { fullName: true } },
   jobCard: {
     select: {

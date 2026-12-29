@@ -208,7 +208,7 @@ test('invoices: the MD switches Accounts off; Accounts is refused on screen and 
   let body = capturedIssue.postDataBuffer()!.toString('latin1');
   body = body.split(first.id).join(second.id);
   const res = await acc.request.post(second.url, {
-    headers: { 'next-action': capturedIssue.headers()['next-action']!, 'content-type': capturedIssue.headers()['content-type']!, accept: 'text/x-component' },
+    headers: { 'next-action': capturedIssue.headers()['next-action']!, 'content-type': capturedIssue.headers()['content-type']!, accept: 'text/x-component', connection: 'close' },
     data: Buffer.from(body, 'latin1'), maxRedirects: 0, timeout: 60_000,
   });
   expect(res.status()).toBeLessThan(500);
@@ -222,7 +222,7 @@ test('invoices: the MD switches Accounts off; Accounts is refused on screen and 
   let sw = capturedSwitch.postDataBuffer()!.toString('latin1');
   sw = sw.replace(/(name="(?:_?\d+_)?on"\r?\n\r?\n)[^\r\n]*/, '$1true');
   const forged = await desk.request.post('/roles', {
-    headers: { 'next-action': capturedSwitch.headers()['next-action']!, 'content-type': capturedSwitch.headers()['content-type']!, accept: 'text/x-component' },
+    headers: { 'next-action': capturedSwitch.headers()['next-action']!, 'content-type': capturedSwitch.headers()['content-type']!, accept: 'text/x-component', connection: 'close' },
     data: Buffer.from(sw, 'latin1'), maxRedirects: 0, timeout: 60_000,
   });
   expect(forged.status()).toBeLessThan(500);
@@ -267,7 +267,8 @@ test('round 5: switched off, the Front Desk marks a customer-approved job ready:
     await as(page, SOLO_OWNER);
     await open(page, '/dashboard');
     const number = (await prisma.jobCard.findUniqueOrThrow({ where: { id: j.id }, select: { jobNumber: true } })).jobNumber;
-    await expect(page.getByText(`Invoice waiting — ${number}`).first()).toBeVisible();
+    // Shown in "Needs your attention"; the assistant's collapsed brief lists it too, hidden until opened.
+    await expect(page.getByText(`Invoice waiting — ${number}`).filter({ visible: true }).first()).toBeVisible();
     await open(page, j.url);
     await expect(page.getByTestId('invoice-waiting')).toBeVisible();
     await page.getByRole('button', { name: 'Issue invoice' }).click();

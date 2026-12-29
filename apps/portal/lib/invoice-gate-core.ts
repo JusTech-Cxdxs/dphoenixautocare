@@ -56,7 +56,8 @@ export const AUTO_ISSUE_WORDS = {
 } as const;
 export type AutoIssue = keyof typeof AUTO_ISSUE_WORDS;
 /** The words for an invoice's issuer on every copy: the person, or the step that issued it. */
-export function issuedByWords(inv: { issuedAutomatically?: string | null; issuedBy?: { fullName: string } | null }): string {
+/** `issuedAutomatically` is required: a copy that forgot to read it named a person (tester round 6). */
+export function issuedByWords(inv: { issuedAutomatically: string | null; issuedBy?: { fullName: string } | null }): string {
   const auto = inv.issuedAutomatically ? AUTO_ISSUE_WORDS[inv.issuedAutomatically as AutoIssue] ?? 'Issued automatically' : null;
   return auto ?? `Issued by ${inv.issuedBy?.fullName ?? 'a former colleague'}`;
 }
