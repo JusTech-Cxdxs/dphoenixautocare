@@ -366,6 +366,10 @@ export default async function VehiclePage({
                   <dd className="text-[var(--ejo-text)]"><CustomerLink id={vehicle.customerId} name={customerName(vehicle.customer, reveal)} canView={canSeeCustomers} /></dd>
                 </div>
               </dl>
+              {/* Extra A: privacy stays with the car when it is sold, so an earlier private owner's records stay hidden (no one is named). */}
+              {vehicle.isPrivate && !vehicle.customer.isPrivate ? (
+                <p className="mt-2 text-xs text-[var(--ejo-text-muted)]" data-testid="kept-private">This car keeps its system number because an earlier owner was private. Its owner’s own papers still show its plate.</p>
+              ) : null}
               {mayChangeOwner ? (
                 <details className="mt-4 border-t border-[var(--ejo-border)] pt-4" data-testid="new-owner">
                   <summary className="cursor-pointer text-sm font-medium text-[var(--ejo-primary)]">Sold? Move it to the new owner</summary>

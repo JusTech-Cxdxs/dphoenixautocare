@@ -14,7 +14,7 @@ import { bankDetailsFor } from '@/lib/workshop-core';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { formatDateTime } from '@/lib/utils/format-date';
 import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT, receiptMoney } from '@/lib/receipt-money';
-import { maskPrivate } from '@/lib/private-mask';
+import { maskPrivate, ownCustomerDecides } from '@/lib/private-mask';
 import { documentPdfFileName, type DocumentKind } from '@/lib/document-links-core';
 import { termsForVersion } from '@/lib/document-terms';
 
@@ -85,7 +85,7 @@ const ESTIMATE_PDF_SELECT = {
  * Manager has approved it.
  */
 export async function estimatePdfFor(jobCardId: string, organisationId?: string, reveal = true): Promise<DocumentPdf | null> {
-  const jc = maskPrivate(await asKnown(await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: ESTIMATE_PDF_SELECT })), reveal);
+  const jc = maskPrivate(ownCustomerDecides(await asKnown(await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: ESTIMATE_PDF_SELECT }))), reveal);
   if (!jc?.estimate || jc.estimate.status !== 'MANAGER_APPROVED') return null;
   const org = jc.branch.businessUnit.organisation;
   if (organisationId && jc.branch.businessUnit.organisationId !== organisationId) return null;
@@ -132,7 +132,7 @@ export async function estimatePdfFor(jobCardId: string, organisationId?: string,
 
 /** The invoice PDF, as attached to the invoice email (lib/invoices invoicePdfBuffer). */
 export async function invoicePdfFor(invoiceId: string, organisationId?: string, reveal = true): Promise<DocumentPdf | null> {
-  const inv = maskPrivate(await invoiceAsKnown(await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { ...INVOICE_DOCUMENT_SELECT, organisationId: true } })), reveal);
+  const inv = maskPrivate(ownCustomerDecides(await invoiceAsKnown(await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { ...INVOICE_DOCUMENT_SELECT, organisationId: true } }))), reveal);
   if (!inv || (organisationId && inv.organisationId !== organisationId)) return null;
   return { pdf: await invoicePdfBuffer(inv), fileName: documentPdfFileName('INVOICE', inv.invoiceNumber), number: inv.invoiceNumber };
 }
@@ -145,7 +145,7 @@ export async function invoicePdfFor(invoiceId: string, organisationId?: string, 
  * receipt, the emails and the client portal.
  */
 export async function receiptPdfFor(paymentId: string, organisationId?: string, reveal = true): Promise<DocumentPdf | null> {
-  const p = maskPrivate(await asKnownPayment(await prisma.payment.findUnique({
+  const p = maskPrivate(ownCustomerDecides(await asKnownPayment(await prisma.payment.findUnique({
     where: { id: paymentId },
     select: {
       receiptNumber: true, amount: true, method: true, notes: true, recordedAt: true, termsVersion: true,
@@ -163,7 +163,7 @@ export async function receiptPdfFor(paymentId: string, organisationId?: string, 
         },
       },
     },
-  })), reveal);
+  }))), reveal);
   if (!p?.jobCard || !p.receiptNumber) return null;
   const jc = p.jobCard;
   if (organisationId && jc.branch.businessUnit.organisationId !== organisationId) return null;
@@ -198,7 +198,7 @@ export async function receiptPdfFor(paymentId: string, organisationId?: string, 
  * once the Manager has approved it.
  */
 export async function serviceEstimatePdfFor(vehicleServiceId: string, organisationId?: string, reveal = true): Promise<DocumentPdf | null> {
-  const vs = maskPrivate(await asKnown(await prisma.vehicleService.findUnique({
+  const vs = maskPrivate(ownCustomerDecides(await asKnown(await prisma.vehicleService.findUnique({
     where: { id: vehicleServiceId },
     select: {
       serviceNumber: true, branchId: true,
@@ -207,7 +207,7 @@ export async function serviceEstimatePdfFor(vehicleServiceId: string, organisati
       branch: { select: { name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, legalName: true, hqAddress: true, poBox: true, rcNumber: true, hotlines: true, website: true, email: true, depositRequired: true, depositPercent: true } } } } } },
       serviceEstimate: { select: { status: true, lineItems: { orderBy: { createdAt: 'asc' as const }, select: { type: true, description: true, quantity: true, amount: true, unitOfMeasure: true } } } },
     },
-  })), reveal);
+  }))), reveal);
   if (!vs?.serviceEstimate || vs.serviceEstimate.status !== 'MANAGER_APPROVED') return null;
   if (organisationId && vs.branch.businessUnit.organisationId !== organisationId) return null;
   const org = vs.branch.businessUnit.organisation;

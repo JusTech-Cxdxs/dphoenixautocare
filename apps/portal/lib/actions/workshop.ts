@@ -1,5 +1,6 @@
 'use server';
 
+import { ownCustomerDecides } from '@/lib/private-mask';
 import { wentAhead } from '@ejo/utils/go-ahead';
 import { organisationOfBranchId } from '@/lib/branch-org';
 import { withCompanyCreditLock, withJobCreditLock } from '@/lib/credit-lock';
@@ -5602,10 +5603,11 @@ export async function getJobCard(id: string) {
   if (!allowed) return null;
   // Cut where it is read: no prices, payments or refunds without the money permission, no phone, email or address without the contact one.
   const [money, contact] = await Promise.all([allows('workshop.job_card.money'), allows('workshop.customer.contact')]);
+  // Extra A: a job of a customer who has since sold the car shows it as it was then (never its new owner's plate),
+  // and on the customer's own job the car is private exactly when they are (lib/private-mask ownCustomerDecides).
   return presentPrivate({
     ...rec,
-    // Extra A: a job of a customer who has since sold the car shows it as it was then (never its new owner's plate).
-    vehicle: await vehicleAsKnownBy(prisma, rec.customerId, rec.vehicle),
+    vehicle: ownCustomerDecides({ customer: rec.customer, vehicle: await vehicleAsKnownBy(prisma, rec.customerId, rec.vehicle) }).vehicle,
     customer: contact ? rec.customer : withoutContact(rec.customer),
     estimate: money ? rec.estimate : withoutEstimatePrices(rec.estimate),
     payments: money ? rec.payments : [],

@@ -1,5 +1,6 @@
 'use server';
 
+import { ownCustomerDecides } from '@/lib/private-mask';
 import { goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
 import { presentPrivate, privateContactRefusalJobCard, type ContactRefused } from '@/lib/private-customers';
 import { prisma, vehicleAsKnownBy } from '@ejo/database';
@@ -84,7 +85,8 @@ export async function getJobCardInvoice(jobCardId: string) {
 /** One invoice, everything its print page shows. Whoever can see its Job Card. */
 /** getInvoice: a private customer's contact details and a private vehicle's plate and VIN are blank for a person who may not see them. */
 export async function getInvoice(invoiceId: string) {
-  return presentPrivate(await getInvoiceRaw(invoiceId));
+  // Extra A: on the customer's own invoice the car is private exactly when they are (lib/private-mask).
+  return presentPrivate(ownCustomerDecides(await getInvoiceRaw(invoiceId)));
 }
 
 async function getInvoiceRaw(invoiceId: string) {
@@ -98,7 +100,7 @@ async function getInvoiceRaw(invoiceId: string) {
 /** One payment's receipt: the payment, its Job Card and what was paid up to and including it. */
 /** getReceipt: a private customer's contact details and a private vehicle's plate and VIN are blank for a person who may not see them. */
 export async function getReceipt(paymentId: string) {
-  return presentPrivate(await getReceiptRaw(paymentId));
+  return presentPrivate(ownCustomerDecides(await getReceiptRaw(paymentId)));
 }
 
 async function getReceiptRaw(paymentId: string) {

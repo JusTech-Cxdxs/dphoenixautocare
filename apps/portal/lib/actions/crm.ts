@@ -43,6 +43,14 @@ async function fencedCustomer(id: string) {
   return c;
 }
 
+/** The cars of this customer that an earlier, private owner sold (privacy stays with those cars). */
+async function carsOfAPrivateSeller(tx: Prisma.TransactionClient, customerId: string): Promise<string[]> {
+  const changes = await tx.vehicleOwnerChange.findMany({ where: { vehicle: { customerId }, fromCustomerId: { not: customerId } }, select: { vehicleId: true, fromCustomerId: true } });
+  if (!changes.length) return [];
+  const priv = new Set((await tx.customer.findMany({ where: { id: { in: [...new Set(changes.map((x) => x.fromCustomerId))] }, isPrivate: true }, select: { id: true } })).map((x) => x.id));
+  return [...new Set(changes.filter((x) => priv.has(x.fromCustomerId)).map((x) => x.vehicleId))];
+}
+
 export async function canSeeCrm(): Promise<boolean> {
   try {
     await requireUser();
@@ -721,7 +729,15 @@ export async function setCustomerPrivate(customerId: string, isPrivate: boolean)
         privateReminders: false,
       },
     });
-    await tx.customerVehicle.updateMany({ where: { customerId: c.id }, data: { isPrivate } });
+    // Extra A: a car bought from a private customer stays private (that seller's old records stay hidden), whatever
+    // its owner today chooses for themselves.
+    const keep = isPrivate ? [] : await carsOfAPrivateSeller(tx, c.id);
+    await tx.customerVehicle.updateMany({ where: { customerId: c.id, ...(keep.length ? { id: { notIn: keep } } : {}) }, data: { isPrivate } });
+    // And a customer who turns private takes the cars they sold with them: their old records on those cars stay hidden.
+    if (isPrivate) {
+      const sold = await tx.vehicleOwnerChange.findMany({ where: { fromCustomerId: c.id }, select: { vehicleId: true } });
+      if (sold.length) await tx.customerVehicle.updateMany({ where: { id: { in: [...new Set(sold.map((x) => x.vehicleId))] } }, data: { isPrivate: true } });
+    }
     return n;
   });
   // The history names the customer by number only.

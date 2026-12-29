@@ -173,7 +173,7 @@ test('extra A: the seller sees the car on their own old records as they knew it,
   assert.match(read('lib/invoices.ts'), /export async function invoiceAsKnown/);
   assert.match(read('lib/actions/invoices.ts'), /const inv = await invoiceAsKnown\(await prisma\.invoice\.findUnique/);
   assert.match(read('lib/actions/invoices.ts'), /vehicle: await vehicleAsKnownBy\(prisma, p\.jobCard\.customer\.id, p\.jobCard\.vehicle\)/);
-  assert.match(read('lib/actions/workshop.ts'), /vehicle: await vehicleAsKnownBy\(prisma, rec\.customerId, rec\.vehicle\),/);
+  assert.match(read('lib/actions/workshop.ts'), /vehicle: ownCustomerDecides\(\{ customer: rec\.customer, vehicle: await vehicleAsKnownBy\(prisma, rec\.customerId, rec\.vehicle\) \}\)\.vehicle,/);
   assert.match(read('lib/receivables.ts'), /const rows = await asKnownRows\(await prisma\.invoice\.findMany/);
   assert.match(read('lib/whatsapp/documents.ts'), /vehicleText\(await vehicleAsKnownBy\(prisma, jc\.customerId, jc\.vehicle\)\)/);
   // The reverse: the new owner is never given what happened to the car before it was theirs (their data copy reads
