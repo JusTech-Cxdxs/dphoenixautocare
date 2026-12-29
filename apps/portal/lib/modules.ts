@@ -45,12 +45,14 @@ export function moduleIsOn(key: string): boolean {
 /**
  * Parts of the platform that are not menu modules, switched per edition.
  * D'Phoenix Autocare: no SAP link (Zoho and spreadsheets come in through Data
- * Exchange), no outside-purchase approvals (parts bought outside are priced on
- * the estimate), no roadmap, news, speak-up or data-request pages.
+ * Exchange), no roadmap, news, speak-up or data-request pages. Purchase
+ * Requests (cash for a part bought outside or an outside job, Stage 6) are
+ * on: raised from an approved estimate line, approved by the MD.
  */
 export const EDITION_FEATURES = {
   sap: false,
-  externalProcurement: false,
+  // Purchase Requests (the outside-purchase flow, renamed): on since Stage 6.
+  externalProcurement: true,
   roadmap: false,
   news: false,
   speakUp: false,

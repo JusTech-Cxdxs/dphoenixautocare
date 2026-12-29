@@ -1,6 +1,8 @@
 import 'server-only';
 import { after } from 'next/server';
-import { prisma, answerEstimateRevision, revisionRemovals, RevisionAnswerRefused, type Prisma } from '@ejo/database';
+import { prisma, answerEstimateRevision, revisionPrices, revisionRemovals, RevisionAnswerRefused, type Prisma, vehicleAsKnownBy } from '@ejo/database';
+import { ESTIMATE_CHANGED, estimatePrice, shownKobo, shownMatches } from '@ejo/utils/billing';
+import type { ShownNow } from '@/lib/estimate-answer-words';
 import { hashApprovalToken, isApprovalToken } from '@ejo/utils/approval-link';
 import { sendEmail, websiteBaseUrl } from '@/lib/email';
 import { portalBaseUrl } from '@/lib/site-urls';
@@ -20,7 +22,7 @@ import { whatsAppToStaff } from '@/lib/whatsapp';
 
 export type RevisionLinkState = 'open' | 'used' | 'revoked' | 'expired' | 'not-waiting';
 
-export const REVISION_PROBLEM: Record<Exclude<RevisionLinkState, 'open'> | 'not-found' | 'answered' | 'line-in-use', string> = {
+export const REVISION_PROBLEM: Record<Exclude<RevisionLinkState, 'open'> | 'not-found' | 'answered' | 'line-in-use' | 'changed', string> = {
   'not-found': 'We could not find this link. It may be incomplete. Please use the button in our email, or call us.',
   used: 'This link has already been used to answer. If you want to change your answer, please call us.',
   revoked: 'This link no longer works because a newer one was sent to you. Please use the most recent email or message from us.',
@@ -28,6 +30,8 @@ export const REVISION_PROBLEM: Record<Exclude<RevisionLinkState, 'open'> | 'not-
   'not-waiting': 'This extra work is no longer waiting for your answer. If you have questions, please call us.',
   answered: 'You have already answered. Thank you.',
   'line-in-use': 'We could not record your answer just now. Please call us and we will sort it out.',
+  // Stage 5: the change or the new total on the page are not the ones that apply now (or an old page carried none).
+  changed: ESTIMATE_CHANGED,
 };
 
 const REVISION_SELECT = {
@@ -40,7 +44,7 @@ const REVISION_SELECT = {
         select: {
           id: true, jobNumber: true, customerId: true, createdById: true, supervisorId: true, assignedTechnicianId: true,
           customer: { select: { fullName: true } },
-          vehicle: { select: { make: true, model: true, year: true, plateNumber: true, workshopNumber: true } },
+          vehicle: { select: { id: true, make: true, model: true, year: true, plateNumber: true, workshopNumber: true } },
           branch: { select: { name: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true } } } } } },
         },
       },
@@ -58,6 +62,8 @@ export type RevisionView = {
   lines: { id: string; group: string; description: string; quantity: number; unitOfMeasure: string | null; amount: number }[];
   removals: { id: string; description: string; amount: number; reason: string }[];
   added: number; removed: number;
+  /** Stage 5: what it does to the customer's total (discount and VAT included): the change, and the new total. Sent back with Approve. */
+  change: number; newTotal: number;
 };
 
 type RevisionRow = NonNullable<Awaited<ReturnType<typeof findRevision>>>;
@@ -65,8 +71,11 @@ function findRevision(where: { id: string }) {
   return prisma.estimateRevision.findUnique({ where, select: REVISION_SELECT });
 }
 
-function viewOf(r: RevisionRow): RevisionView {
+async function viewOf(r: RevisionRow): Promise<RevisionView> {
+  const prices = await revisionPrices(prisma, r.id, estimatePrice);
   const jc = r.estimate.jobCard;
+  // Extra A: a car the customer has since sold, as they knew it.
+  jc.vehicle = await vehicleAsKnownBy(prisma, jc.customerId, jc.vehicle);
   const removals = revisionRemovals(r.removals);
   return {
     revisionId: r.id, number: r.number, reason: r.reason,
@@ -76,6 +85,7 @@ function viewOf(r: RevisionRow): RevisionView {
     removals,
     added: r.lines.reduce((s, l) => s + kobo(l.amount), 0) / 100,
     removed: removals.reduce((s, x) => s + kobo(x.amount), 0) / 100,
+    change: prices?.change ?? 0, newTotal: prices?.after ?? 0,
   };
 }
 
@@ -96,7 +106,7 @@ export async function viewRevisionLink(token: string, now = new Date()): Promise
   if (link.revokedAt) return { state: 'revoked' };
   if (link.expiresAt.getTime() <= now.getTime()) return { state: 'expired' };
   if (r.status !== 'MD_APPROVED') return { state: 'not-waiting' };
-  return { state: 'open', view: viewOf(r) };
+  return { state: 'open', view: await viewOf(r) };
 }
 
 /** Is this token a revision's link? (The answer form posts the same way for both.) */
@@ -115,7 +125,7 @@ export async function waitingRevisionFor(jobCardId: string, customerId: string):
   return r ? viewOf(r) : null;
 }
 
-export type RevisionOutcome = { ok: true; answer: 'approve' | 'decline'; /** This answer was already recorded (a second press, or two at once): nothing changed or sent again. */ repeat?: boolean } | { ok: false; reason: keyof typeof REVISION_PROBLEM };
+export type RevisionOutcome = { ok: true; answer: 'approve' | 'decline'; /** This answer was already recorded (a second press, or two at once): nothing changed or sent again. */ repeat?: boolean } | { ok: false; reason: keyof typeof REVISION_PROBLEM; /** 'changed': the figures that apply now. */ now?: ShownNow };
 
 /**
  * Records the customer's answer. By LINK: `token` (claimed once,
@@ -127,7 +137,11 @@ export type RevisionOutcome = { ok: true; answer: 'approve' | 'decline'; /** Thi
  * one finds it recorded and gets the same thanks (`repeat`). The Job Card is
  * locked before the link is claimed, the same order as every other answer.
  */
-export async function recordRevisionAnswer(o: { via: 'LINK' | 'PORTAL'; answer: 'approve' | 'decline'; note: string | null; token?: string; revisionId?: string; customerId?: string; ipAddress?: string | null }): Promise<RevisionOutcome> {
+export async function recordRevisionAnswer(o: {
+  via: 'LINK' | 'PORTAL'; answer: 'approve' | 'decline'; note: string | null; token?: string; revisionId?: string; customerId?: string; ipAddress?: string | null;
+  /** Approve only: the change and the new total the page showed, as its form sent them (whole kobo). */
+  shown?: { changeKobo: unknown; newTotalKobo: unknown } | null;
+}): Promise<RevisionOutcome> {
   const now = new Date();
   class Stop extends Error { constructor(readonly reason: keyof typeof REVISION_PROBLEM) { super(reason); } }
   try {
@@ -161,7 +175,7 @@ export async function recordRevisionAnswer(o: { via: 'LINK' | 'PORTAL'; answer: 
       }
       if (repeat) return null;
       if (await tx.invoice.findUnique({ where: { jobCardId: r.estimate.jobCardId }, select: { id: true } })) throw new Stop('not-waiting');
-      const applied = await answerEstimateRevision(tx, { revisionId, answer: o.answer, via: o.via, note: o.note, now });
+      const applied = await answerEstimateRevision(tx, { revisionId, answer: o.answer, via: o.via, note: o.note, now, priceOf: estimatePrice, shown: o.shown, matches: shownMatches });
       const row = (await tx.estimateRevision.findUnique({ where: { id: revisionId }, select: REVISION_SELECT }))!;
       await tx.auditLog.create({
         data: {
@@ -180,7 +194,11 @@ export async function recordRevisionAnswer(o: { via: 'LINK' | 'PORTAL'; answer: 
     return { ok: true, answer: o.answer };
   } catch (err) {
     if (err instanceof Stop) return { ok: false, reason: err.reason };
-    if (err instanceof RevisionAnswerRefused) return { ok: false, reason: err.reason === 'not-found' ? 'not-found' : err.reason === 'line-in-use' ? 'line-in-use' : err.reason === 'answered' ? 'answered' : 'not-waiting' };
+    if (err instanceof RevisionAnswerRefused) {
+      // 'changed': with the change and the new total that apply now, so the customer's page shows them at once.
+      if (err.reason === 'changed') return { ok: false, reason: 'changed', ...(err.now ? { now: { kind: 'revision', change: err.now.change, newTotal: err.now.after, fields: { changeKobo: shownKobo(err.now.change), newTotalKobo: shownKobo(err.now.after) } } } : {}) };
+      return { ok: false, reason: err.reason === 'not-found' ? 'not-found' : err.reason === 'line-in-use' ? 'line-in-use' : err.reason === 'answered' ? 'answered' : 'not-waiting' };
+    }
     throw err;
   }
 }
@@ -220,7 +238,7 @@ function tellStaff(r: RevisionRow, o: { via: 'LINK' | 'PORTAL'; answer: 'approve
         to: people, key: 'staff_update', related: { type: 'JobCard', id: jc.id },
         values: {
           what: `${jc.customer.fullName} ${o.answer === 'approve' ? 'approved' : 'declined'} the extra work (revision ${Math.max(1, r.number - 1)}) on job card ${jc.jobNumber}`,
-          details: o.answer === 'approve' ? 'The new items are now on the estimate; the work can go ahead.' : (o.note ? `Their note: ${o.note.slice(0, 300)}` : 'Only the work approved before goes ahead.'),
+          details: o.answer === 'approve' ? 'The new items are now on the estimate; the work can go ahead.' : (o.note ? `Their note: ${o.note.slice(0, 300)}` : 'Only the work already on the estimate goes ahead.'),
           link: `${portalBaseUrl()}/workshop/job-cards/${jc.id}/revisions`,
         },
       });

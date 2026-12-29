@@ -45,7 +45,7 @@ export default async function FleetVehiclePage({ params }: { params: Promise<{ i
 
   return (
     <div className="w-full max-w-7xl p-4 sm:p-8">
-      <Link href={`/fleet/${fleet.id}`} className="text-sm text-[var(--ejo-text-muted)] hover:text-[var(--ejo-text)]">← {fleet.name}</Link>
+      <Link href={`/fleet/${fleet.id}`} className="inline-flex min-h-11 items-center text-sm text-[var(--ejo-text-muted)] hover:text-[var(--ejo-text)]">← {fleet.name}</Link>
 
       <section className="ejo-rise mt-3 rounded-[var(--ejo-radius-xl)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">

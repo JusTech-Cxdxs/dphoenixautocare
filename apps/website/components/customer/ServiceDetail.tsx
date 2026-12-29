@@ -1,8 +1,10 @@
 import Link from 'next/link';
 import type { ServiceItem } from '@/lib/customer-portal/data';
+import { goAheadSentence } from '@/lib/customer-portal/status';
 import { fmtDate, fmtDateTime, itemKindLabel, naira, COLLECTION_FRIENDLY_NOTICE_DAYS } from '@/lib/customer-portal/format';
 import { EstimateAnswerForm } from '@/components/EstimateAnswerForm';
 import type { DocumentTerms } from '@ejo/utils/document-terms';
+import { shownKobo, shownTermsVersion } from '@ejo/utils/billing';
 import { Badge, BackLink, Card, KeyValue, Notice, SectionTitle, Stepper, Timeline, type TimelineEntry } from './ui';
 import { PayHow, bankUsable, type BankDetails } from './PayHow';
 import { Meter } from './Charts';
@@ -22,12 +24,19 @@ const JUST_APPROVED_MS = 30 * 60 * 1000;
 /** The work is under way (not yet ready for collection): the only time the "we have started" thanks shows. */
 const WORK_UNDER_WAY: readonly string[] = ['IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK'];
 
-const METHOD: Record<string, string> = { BANK_TRANSFER: 'Bank transfer', CASH: 'Cash' };
+const METHOD: Record<string, string> = { BANK_TRANSFER: 'Bank transfer', CASH: 'Cash', CUSTOMER_CREDIT: 'Your credit from another job' };
 
 function timelineFor(i: ServiceItem): TimelineEntry[] {
   const e: TimelineEntry[] = [];
   const current = (on: boolean): 'current' | undefined => (on ? 'current' : undefined);
   if (i.kind === 'vs') e.push({ label: 'Booked', at: i.createdAt, icon: 'calendarCheck', text: 'Your service was booked.' });
+  if (i.direct) {
+    // Phase 5: a direct invoice: no visit, only the invoice and its money.
+    if (i.invoice) e.push({ label: `Invoice ${i.invoice.number}`, at: i.invoice.issuedAt, icon: 'receipt', text: `Total ${naira(i.invoice.total)}.` });
+    for (const p of i.payments) e.push({ label: `Payment received — ${naira(p.amount)}`, at: p.recordedAt, icon: 'wallet', text: METHOD[p.method] ?? undefined });
+    for (const r of i.refunds) e.push({ label: `Refund recorded — ${naira(r.amount)}`, at: r.recordedAt, icon: 'refund', text: `Reference ${r.reference}` });
+    return inTimeOrder(e);
+  }
   e.push({ label: 'Checked in', at: i.kind === 'jc' ? i.createdAt : i.checkedInAt, icon: 'car', text: 'Your vehicle arrived at the workshop.' });
   if (i.estimateNotifiedAt) e.push({ label: 'Estimate sent to you', at: i.estimateNotifiedAt, icon: 'receipt', text: i.estimateSent ? `Total ${naira(i.estimateSent.total)}.` : undefined, tone: current(i.awaitingApproval) });
   for (const p of i.payments) e.push({ label: `Payment received — ${naira(p.amount)}`, at: p.recordedAt, icon: 'wallet', text: METHOD[p.method] ?? undefined });
@@ -104,6 +113,7 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
           <Badge tone={item.info.tone}>{item.info.label}</Badge>
         </div>
         <p className="relative mt-4 max-w-2xl text-sm leading-relaxed text-[var(--ejo-text)]">{item.info.explain}</p>
+        {item.qcNote ? <p className="relative mt-2 max-w-2xl text-sm leading-relaxed text-[var(--ejo-text)]" data-testid="portal-qc-note">{item.qcNote}</p> : null}
         {item.phase === 'active' ? <div className="relative mt-6"><Stepper steps={item.steps} current={item.step} /></div> : null}
       </section>
 
@@ -117,8 +127,9 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
         <Notice tone="attention" icon="receipt">
           <EstimateAnswerForm
             jobCardId={item.id} declined={Boolean(item.answer?.declinedAt)} answered={Boolean(item.answer?.approvedAt)} mayPay={mayPay} className="mt-4" terms={terms}
+            shown={{ totalKobo: shownKobo(m.estimateTotal ?? 0), termsVersion: shownTermsVersion(terms?.version) }}
             note={item.answer?.approvedAt ? (
-              <><strong>Thank you — you approved the estimate on {fmtDate(item.answer.approvedAt)}.</strong> Work starts as soon as the deposit of <strong>{naira(m.depositDue ?? 0)}</strong> ({m.depositPercent}% of the estimate) is received. {bankUsable(branch?.bank) ? 'Details on how to pay are below.' : `Please ${callBranch} for how to pay it.`}</>
+              <><strong>{goAheadSentence(item.answer.via, fmtDate(item.answer.approvedAt))}</strong> Work starts as soon as the deposit of <strong>{naira(m.depositDue ?? 0)}</strong> ({m.depositPercent}% of the estimate) is received. {bankUsable(branch?.bank) ? 'Details on how to pay are below.' : `Please ${callBranch} for how to pay it.`}</>
             ) : (
               <>
                 <strong>Your approval is needed.</strong> Please look over the estimate below and approve it{item.approvalDeadline ? <> by <strong>{fmtDate(item.approvalDeadline)}</strong></> : null}
@@ -134,7 +145,7 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
         <Notice tone="success" icon="receipt">
           <EstimateAnswerForm
             jobCardId={item.id} answered mayPay={mayPay} className="mt-4"
-            note={<><strong data-testid="estimate-just-approved">Thank you — you approved the estimate on {fmtDate(item.answer.approvedAt)}.</strong> We have started the work.{owe > 0 ? <> {bankUsable(branch?.bank) ? 'Details on how to pay are below.' : <>To pay the <strong>{naira(owe)}</strong>, please {callBranch} for how to pay it.</>}</> : null}</>}
+            note={<><strong data-testid="estimate-just-approved">{goAheadSentence(item.answer.via, fmtDate(item.answer.approvedAt))}</strong> We have started the work.{owe > 0 ? <> {bankUsable(branch?.bank) ? 'Details on how to pay are below.' : <>To pay the <strong>{naira(owe)}</strong>, please {callBranch} for how to pay it.</>}</> : null}</>}
           />
         </Notice>
       ) : item.awaitingApproval ? (
@@ -190,7 +201,7 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
 
           {/* Estimate */}
           <Card id="estimate" className="scroll-mt-24 p-5 sm:p-6" delay={120}>
-            <SectionTitle icon="receipt" title="Estimate" />
+            <SectionTitle icon="receipt" title={item.direct ? 'Items' : 'Estimate'} />
             {lines && m.estimateTotal !== null ? (
               <div data-testid="customer-estimate" className="@container">
                 {/* Cards on a phone or a narrow column; a four-column table once the card is wide enough. */}
@@ -228,7 +239,7 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
                   ))}
                   {m.discount > 0 ? <div className="flex justify-between gap-3 text-[var(--ejo-success)]"><dt>Discount</dt><dd className="shrink-0 tabular-nums">−{naira(m.discount)}</dd></div> : null}
                   {m.vatRate > 0 ? <div className="flex justify-between gap-3 text-[var(--ejo-text-muted)]"><dt>VAT ({m.vatRate}%)</dt><dd className="shrink-0 tabular-nums">{naira(m.vatAmount)}</dd></div> : null}
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-t border-[var(--ejo-border)] pt-2.5 text-base font-bold text-[var(--ejo-text)]"><dt>Total estimate</dt><dd className="tabular-nums">{naira(m.estimateTotal)}</dd></div>
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-t border-[var(--ejo-border)] pt-2.5 text-base font-bold text-[var(--ejo-text)]"><dt>{item.direct ? 'Total' : 'Total estimate'}</dt><dd className="tabular-nums">{naira(m.estimateTotal)}</dd></div>
                 </dl>
                 {item.kind === 'jc' ? <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Only the items you pay for are shown. Anything covered by a warranty or by us is not included.</p> : null}
               </div>
@@ -255,6 +266,7 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
                   {item.phase === 'active' && (m.depositDue ?? 0) > 0 ? <div className="flex justify-between gap-3"><dt className="text-[var(--ejo-text-muted)]">Deposit before work starts ({m.depositPercent}%)</dt><dd className="shrink-0 text-right tabular-nums text-[var(--ejo-text)]">{naira(m.minDeposit ?? 0)}</dd></div> : null}
                   {m.refunded > 0 ? <div className="flex justify-between gap-3"><dt className="text-[var(--ejo-text-muted)]">Refunded</dt><dd className="shrink-0 text-right tabular-nums text-[var(--ejo-text)]">{naira(m.refunded)}</dd></div> : null}
                   <div className="flex justify-between gap-3 border-t border-[var(--ejo-border)] pt-1.5 font-semibold"><dt className="text-[var(--ejo-text)]">Balance</dt><dd className={owe > 0 ? 'text-[var(--ejo-warning-text)]' : 'text-[var(--ejo-success)]'}>{owe > 0 ? naira(owe) : 'Nothing to pay'}</dd></div>
+                  {item.phase !== 'cancelled' && m.overpaid > 0 ? <div className="flex justify-between gap-3" data-testid="portal-credit-detail"><dt className="text-[var(--ejo-text-muted)]">Your credit (paid over the balance)</dt><dd className="text-[var(--ejo-text)]">{naira(m.overpaid)}: used on your next job, or refunded on request</dd></div> : null}
                 </dl>
               </>
             ) : (
@@ -292,7 +304,7 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
             </Card>
           ) : null}
 
-          {owe > 0 && item.phase === 'active' ? <PayHow branchBank={branch?.bank} reference={reference} /> : null}
+          {owe > 0 && (item.phase === 'active' || item.direct) ? <PayHow branchBank={branch?.bank} reference={reference} /> : null}
 
           {/* Details */}
           <Card className="p-5" delay={140}>

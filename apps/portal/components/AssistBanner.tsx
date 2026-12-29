@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
+import { afterPageLoad } from '@/lib/after-page-load';
 import { useRouter } from 'next/navigation';
 import { endAssistSession } from '@/lib/actions/assist';
 import { Icon } from '@/components/ui/Icon';
@@ -20,7 +21,7 @@ export function AssistBanner({ colleague, role, expiresAt }: { colleague: string
   // When the time runs out the server stops honouring the session; refresh so the page shows it.
   useEffect(() => {
     const ms = new Date(expiresAt).getTime() - Date.now();
-    const t = setTimeout(() => router.refresh(), Math.max(1000, Math.min(ms + 1000, 2_147_000_000)));
+    const t = setTimeout(() => afterPageLoad(() => router.refresh()), Math.max(1000, Math.min(ms + 1000, 2_147_000_000)));
     return () => clearTimeout(t);
   }, [expiresAt, router]);
 

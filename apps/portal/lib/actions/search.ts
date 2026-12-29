@@ -12,7 +12,7 @@ import { requireUser } from './workshop';
 import { navigationFor } from '@/lib/authz/navigation';
 import { firstReach, getBranchView, getPrincipal, jobOrServiceReach, jobReach as assignedJobReach, myOrganisationId, onMyJobsOnly, vehicleAccess, orgOwned, orgWhere, partsOfMyOrganisation, reachWhere, typedReach } from '@/lib/authz/server';
 import { ticketReachWhere } from '@/lib/support-rules';
-import { decide, STORE_COST_PERMISSIONS, type PermissionKey } from '@/lib/authz/catalogue';
+import { decide, PURCHASE_REQUEST_KEYS, STORE_COST_PERMISSIONS, type PermissionKey } from '@/lib/authz/catalogue';
 import { getSchedulingAccess } from './scheduling';
 import { EDITION_PREFIXES, groupRank, numberFilters, planSearch, referenceUrl, sapNumberQuery, withoutPrefixes, type RefPrefix, type SearchPlan } from '@/lib/search-plan';
 import { isChassisLike, normaliseVin, vehiclePagePath } from '@/lib/vin';
@@ -40,7 +40,8 @@ const MORE_PAGES: (SearchHit & { needs?: PermissionKey[]; module?: string; featu
   { label: 'Goods receipts (GRN)', href: '/inventory/goods-receipts', needs: STORE_COST_PERMISSIONS, module: 'inventory' },
   { label: 'Inventory analytics', href: '/inventory/analytics', needs: ['analytics.inventory.view'], module: 'inventory' },
   { label: 'Parts requests (PRS)', href: '/workshop/parts-requests', needs: ['workshop.view'], module: 'inventory' },
-  { label: 'External procurement (EPR)', href: '/workshop/external-procurement', needs: ['workshop.view'], feature: 'externalProcurement' },
+  { label: 'Purchase Requests (EPR)', href: '/workshop/purchase-requests', needs: PURCHASE_REQUEST_KEYS, feature: 'externalProcurement' },
+  { label: 'Profit and cash reports', href: '/workshop/profit', needs: ['finance.profit.view'] },
   { label: 'Warranties (WR)', href: '/warranty', needs: ['warranty.view'], module: 'warranty' },
   { label: 'Warranty claims (WC)', href: '/warranty/claims', needs: ['warranty.view'], module: 'warranty' },
   { label: 'Visitors (VIS)', href: '/security/visitors', needs: ['security.view'], module: 'security' },
@@ -155,7 +156,8 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
     reachAny(storeOn ? ['security.view', 'store.grn.record'] : ['security.view']),
     reachAny(['security.view', 'security.pass.approve']),
     canWorkshop && storeOn ? reachAny(['workshop.job_card.view', 'store.view']) : null,
-    canWorkshop && eprOn ? reachAny(['workshop.job_card.view', 'store.view', 'procurement.epr.review']) : null,
+    // Purchase Requests: those who work them, on the jobs they can open (jobReach).
+    canWorkshop && eprOn && any(PURCHASE_REQUEST_KEYS) ? assignedJobReach({ lens: false }).then((r) => ({ jobCard: r })) : null,
     storeOn && any(STORE_COST_PERMISSIONS) ? firstReach(STORE_COST_PERMISSIONS) : null,
     canWorkshop && mayMoney && allowed('workshop.job_card.view') ? jobOrServiceReach() : null,
   ]);
@@ -218,7 +220,7 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
   const newest = { createdAt: 'desc' } as const;
 
   const [jcs, svs, prs, eprs, grns, refunds, invoices, receipts, creditNotes, warranties, claims, visits, passes, exits, tests, incidents, deliveries, contractors, appts, broadcasts, tickets, imports, exportJobs, dataRequests, pdis, kits, shipments, defects, audits, vehicles, customers, parts, policies, providers, rooms, branches, departments, staff] = await Promise.all([
-    find(jobReach, { numbers: [['JC', 'jobNumber']], text: ['customer.fullName'], codes: ['vehicle.plateNumber', 'vehicle.workshopNumber'], phones: mayContact ? ['customer.phone'] : [], extra: [...(mayContact ? byPhone('customerId') : []), ...byPlate('vehicleId')] },
+    find(jobReach, { numbers: [['JC', 'jobNumber']], text: ['customer.fullName', 'customer.customerCompany.companyName'], codes: ['vehicle.plateNumber', 'vehicle.workshopNumber'], phones: mayContact ? ['customer.phone'] : [], extra: [...(mayContact ? byPhone('customerId') : []), ...byPlate('vehicleId')] },
       (w) => prisma.jobCard.findMany({ where: W<Prisma.JobCardWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, jobNumber: true, status: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true } } } })),
     find(jobReach, { numbers: [['SV', 'serviceNumber']], text: ['customer.fullName'], codes: ['vehicle.plateNumber', 'vehicle.workshopNumber'], phones: mayContact ? ['customer.phone'] : [], extra: [...(mayContact ? byPhone('customerId') : []), ...byPlate('vehicleId')] },
       (w) => prisma.vehicleService.findMany({ where: W<Prisma.VehicleServiceWhereInput>(w), take, orderBy: newest, select: { id: true, branchId: true, serviceNumber: true, status: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true } } } })),
@@ -285,7 +287,7 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
       (w) => prisma.plantQaAudit.findMany({ where: W<Prisma.PlantQaAuditWhereInput>(w), take, orderBy: newest, select: { id: true, number: true, result: true, demerits: true, vehicle: { select: { vin: true } } } })),
     find(access !== 'none' && { customer: mineOrg, ...(hidePrivate ? { isPrivate: false } : {}), ...(access === 'own-jobs' ? (onMine ?? {}) : {}) }, { text: ['make', 'model'], extra: byPlate('id'), codes: ['plateNumber', 'workshopNumber', 'chassisNumber', 'engineNumber'] },
       (w) => prisma.customerVehicle.findMany({ where: W<Prisma.CustomerVehicleWhereInput>(w), take, select: { id: true, make: true, model: true, plateNumber: true, workshopNumber: true, chassisNumber: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } })),
-    find(canCustomers && mineOrg && { ...mineOrg, ...(hidePrivate ? { isPrivate: false } : {}), ...(onMine && !allowed('crm.view') ? onMine : {}) }, { text: ['fullName', 'email'], phones: ['phone', 'altPhone'], extra: [...byPhone('id'), ...byPrivateNumber] },
+    find(canCustomers && mineOrg && { ...mineOrg, ...(hidePrivate ? { isPrivate: false } : {}), ...(onMine && !allowed('crm.view') ? onMine : {}) }, { text: ['fullName', 'email', 'customerCompany.companyName'], phones: ['phone', 'altPhone'], extra: [...byPhone('id'), ...byPrivateNumber] },
       (w) => prisma.customer.findMany({ where: W<Prisma.CustomerWhereInput>(w), take, select: { id: true, fullName: true, title: true, phone: true } })),
     find(storeReach, { text: ['name'], codes: ['partNumber', 'barcode'] },
       (w) => prisma.part.findMany({ where: W<Prisma.PartWhereInput>(w), take, select: { id: true, branchId: true, partNumber: true, name: true } })),
@@ -320,7 +322,7 @@ export async function globalSearch(raw: string): Promise<SearchGroup[]> {
     ref('JC', 'Job Cards', jcs.filter((r) => opensJob(r.branchId)).map((r) => ({ label: r.jobNumber, sub: dot(customerName(r.customer, reveal), vehicleTag(r.vehicle, reveal), words(r.status)), href: referenceUrl('JC', r.id) }))),
     ref('SV', 'Vehicle Services', svs.filter((r) => opensJob(r.branchId)).map((r) => ({ label: r.serviceNumber, sub: dot(customerName(r.customer, reveal), vehicleTag(r.vehicle, reveal), words(r.status)), href: referenceUrl('SV', r.id) }))),
     ref('PRS', 'Parts requests', prs.filter((r) => opens(['workshop.job_card.view', 'store.view'], r.branchId)).map((r) => ({ label: r.referenceNumber, sub: dot(r.jobCard?.jobNumber ?? r.vehicleService?.serviceNumber, words(r.status)), href: referenceUrl('PRS', r.id) }))),
-    ref('EPR', 'External procurement', eprs.filter((r) => opens(['workshop.job_card.view', 'store.view', 'procurement.epr.review'], r.branchId)).map((r) => ({ label: r.referenceNumber, sub: dot(r.description, words(r.status)), href: referenceUrl('EPR', r.id) }))),
+    ref('EPR', 'Purchase Requests', eprs.filter((r) => opens(PURCHASE_REQUEST_KEYS, r.branchId)).map((r) => ({ label: r.referenceNumber, sub: dot(r.description, words(r.status)), href: referenceUrl('EPR', r.id) }))),
     ref('GRN', 'Goods receipts', grns.map((r) => ({ label: r.referenceNumber, sub: r.supplierName, href: referenceUrl('GRN', r.id) }))),
     // A refund opens on its Job Card or Vehicle Service.
     ref('RF', 'Refunds', refunds.flatMap((r) => {

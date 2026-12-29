@@ -1,4 +1,5 @@
 import type { FlowStep, FlowStepKey } from '@/lib/job-flow';
+import { staffOptionLabel } from '@/lib/staff-label';
 import { formatDateTime } from '@/lib/utils/format-date';
 import { SubmitButton } from '@/components/SubmitButton';
 import { SaveForm } from '@/components/SaveForm';
@@ -12,7 +13,7 @@ import {
   startWorkFormAction,
 } from '@/lib/actions/job-flow-form-handlers';
 
-type Staff = { id: string; fullName: string; department: string | null; jobTitle?: string | null; hasLogin: boolean };
+type Staff = { id: string; fullName: string; department: string | null; jobTitle?: string | null; employeeId?: string | null; hasLogin: boolean };
 
 const STATE_STYLE: Record<FlowStep['state'], string> = {
   done: 'bg-[var(--ejo-success)] text-white',
@@ -24,8 +25,9 @@ const STATE_WORD: Record<FlowStep['state'], string> = { done: 'Done', skipped: '
 
 const input = 'mt-1 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-3 py-2 text-sm';
 const label = 'block text-xs font-medium text-[var(--ejo-text-muted)]';
-const primary = 'rounded-[var(--ejo-radius-md)] bg-[var(--ejo-brand)] px-3 py-2 text-sm font-semibold text-white';
-const secondary = 'rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-2 text-sm font-medium';
+// Stage 5: every action here is at least 44 px high on a phone.
+const primary = 'min-h-11 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-brand)] px-3 py-2 text-sm font-semibold text-white';
+const secondary = 'min-h-11 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-2 text-sm font-medium';
 
 export const FLOW_STATUS_MESSAGE: Record<string, string> = {
   'flow-inspection': 'The examination is recorded.',
@@ -33,7 +35,8 @@ export const FLOW_STATUS_MESSAGE: Record<string, string> = {
   'flow-people': 'Saved.',
   'flow-signed': 'Recorded on their behalf. The reason is in the job history.',
   'flow-work': 'Work in progress.',
-  'flow-ready': 'Ready for collection. The invoice is issued.',
+  // Stage 5: the invoice panel says whether the invoice is issued, prepared or waiting (never assumed here).
+  'flow-ready': 'Ready for collection.',
   'flow-collected': 'Released to the customer.',
   'flow-qc-sent': 'Sent to QC. It is in the QC queue and the person who does QC has been told.',
   'qc-saved': 'QC saved.',
@@ -105,7 +108,7 @@ export function JobFlowPanel({
       <label htmlFor={id} className={label}>{text}</label>
       <select data-search="person" id={id} name={name} required={required} defaultValue={defaultValue} className={input}>
         <option value="">{required ? 'Choose from the staff list…' : 'Nobody'}</option>
-        {staff.map((p) => <option key={p.id} value={p.id}>{p.fullName}{p.jobTitle || p.department ? ` (${[p.jobTitle, p.department].filter(Boolean).join(', ')})` : ''}</option>)}
+        {staff.map((p) => <option key={p.id} value={p.id}>{staffOptionLabel(p)}</option>)}
       </select>
     </div>
   );
@@ -125,7 +128,7 @@ export function JobFlowPanel({
       }
       if (status === 'QUALITY_CHECK') {
         return mayDoQc ? (
-          <a href={`/workshop/job-cards/${jobCardId}/qc`} className={`mt-2 inline-block ${primary}`} data-testid="flow-open-qc">{qcNotOk > 0 ? `Recheck the ${qcNotOk} Not OK item${qcNotOk === 1 ? '' : 's'}` : 'Open the QC checklist'}</a>
+          <a href={`/workshop/job-cards/${jobCardId}/qc`} className={`mt-2 inline-flex items-center ${primary}`} data-testid="flow-open-qc">{qcNotOk > 0 ? `Recheck the ${qcNotOk} Not OK item${qcNotOk === 1 ? '' : 's'}` : 'Open the QC checklist'}</a>
         ) : (
           <p className="mt-1 text-xs text-[var(--ejo-text-muted)]" data-testid="flow-qc-waiting">{qcNotOk > 0 ? `QC found ${qcNotOk} item${qcNotOk === 1 ? '' : 's'} Not OK: fix ${qcNotOk === 1 ? 'it' : 'them'}, then ${qcWho} rechecks.` : `Waiting for QC by ${qcWho}.`}</p>
         );
@@ -135,7 +138,7 @@ export function JobFlowPanel({
     if (s.key === 'collected') {
       if (!['READY_FOR_COLLECTION', 'CLOSED'].includes(status)) return null;
       return mayRelease ? (
-        <a href={`/workshop/job-cards/${jobCardId}/release`} className={`mt-2 inline-block ${primary}`} data-testid="flow-release">Release the vehicle</a>
+        <a href={`/workshop/job-cards/${jobCardId}/release`} className={`mt-2 inline-flex items-center ${primary}`} data-testid="flow-release">Release the vehicle</a>
       ) : (
         <p className="mt-1 text-xs text-[var(--ejo-text-muted)]" data-testid="flow-release-waiting">Waiting for the MD to release the vehicle.</p>
       );
@@ -145,7 +148,7 @@ export function JobFlowPanel({
       case 'inspection':
         return (
           <div className="mt-2 space-y-2">
-            <a href={`/workshop/job-cards/${jobCardId}/examination`} className={`inline-block ${primary}`} data-testid="flow-open-examination">Examine the vehicle: findings</a>
+            <a href={`/workshop/job-cards/${jobCardId}/examination`} className={`inline-flex items-center ${primary}`} data-testid="flow-open-examination">Examine the vehicle: findings</a>
             <details>
               <summary className="cursor-pointer text-xs font-medium text-[var(--ejo-brand)]">Record it without findings</summary>
             <form action={recordInspectionFormAction} className="mt-2 space-y-2" data-testid="flow-inspection-record">
@@ -169,9 +172,9 @@ export function JobFlowPanel({
           </div>
         );
       case 'estimate':
-        return <a href="#estimate" className={`mt-2 inline-block ${primary}`}>{s.detail === 'Ready to send to the customer' ? 'Send the estimate to the customer' : 'Go to the estimate'}</a>;
+        return <a href="#estimate" className={`mt-2 inline-flex items-center ${primary}`}>{s.detail === 'Ready to send to the customer' ? 'Send the estimate to the customer' : 'Go to the estimate'}</a>;
       case 'approved':
-        return <a href="#estimate" className={`mt-2 inline-block ${secondary}`}>Record the customer&apos;s approval</a>;
+        return <a href="#estimate" className={`mt-2 inline-flex items-center ${secondary}`}>Record the customer&apos;s approval</a>;
       case 'supervisor':
       case 'technician':
         return (

@@ -87,7 +87,8 @@ export async function scanOrganisation(organisationId: string, windowDays = 7, d
   // 2. Money: refunds and out-of-hours ─────────────────────────────────
   await safe('money', async () => {
     const refunds = await prisma.refund.findMany({
-      where: { recordedAt: { gte: since }, OR: [{ jobCard: orgJob }, { vehicleService: orgJob }] },
+      // Row 18: the customer's credit moved to another of their jobs is no money paid out.
+      where: { recordedAt: { gte: since }, method: { not: 'CUSTOMER_CREDIT' }, OR: [{ jobCard: orgJob }, { vehicleService: orgJob }] },
       select: {
         id: true, referenceNumber: true, amount: true, paidToName: true, recordedAt: true, recordedById: true, jobCardId: true, vehicleServiceId: true,
         jobCard: { select: { jobNumber: true, branchId: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } } } },
@@ -228,7 +229,7 @@ export async function scanOrganisation(organisationId: string, windowDays = 7, d
 
   // 8. Benford on a year of payments (only with 1,000 or more) ───────────
   await safe('benford', async () => {
-    const pays = await prisma.payment.findMany({ where: { recordedAt: { gte: new Date(Date.now() - 365 * DAY) }, OR: [{ jobCard: orgJob }, { vehicleService: orgJob }] }, select: { amount: true }, take: 50_000 });
+    const pays = await prisma.payment.findMany({ where: { recordedAt: { gte: new Date(Date.now() - 365 * DAY) }, method: { not: 'CUSTOMER_CREDIT' }, OR: [{ jobCard: orgJob }, { vehicleService: orgJob }] }, select: { amount: true }, take: 50_000 });
     const b = benford(pays.map((p) => num(p.amount)));
     if (b && (b.band === 'marginal' || b.band === 'nonconformity')) {
       findings.push({ rule: 'benford_payments', severity: b.band === 'nonconformity' ? 'MEDIUM' : 'LOW', title: `Payment amounts over the last year ${b.band === 'nonconformity' ? 'do not follow' : 'only loosely follow'} the natural first-digit pattern (${b.n} payments)`, evidence: { n: b.n, mad: b.mad, band: b.band, observed: b.observed.map((x) => Math.round(x * 1000) / 1000) }, score: b.mad, fingerprint: `benford:${new Date().toISOString().slice(0, 7)}` });

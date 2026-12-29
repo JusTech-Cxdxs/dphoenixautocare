@@ -1,4 +1,5 @@
 'use server';
+import { historyActionOf } from '@/lib/started-on-payment-core';
 import { logFailure } from '@/lib/log';
 
 import { cache } from 'react';
@@ -9,11 +10,14 @@ import { requireUser } from './workshop';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { featureOn } from '@/lib/modules';
 import { authorize, allows, currentAssist, getPrincipal, refuseDuringAssist, jobReach, jobsAssignedOnly } from '@/lib/authz/server';
+import { moneyOnlyActionsWhere, withoutMoneyKeys } from '@/lib/authz/redact';
 import { actorLabel } from '@/lib/assist/rules';
 import { nameWithRole } from '@/lib/authz/catalogue';
 import { scopeFor } from '@/lib/authz/catalogue';
 import { getDashboardNotifications, type DashboardNotification } from './dashboard';
-import { securityActionLabel, securityActionDetail } from '@/lib/security-labels';
+import { activityTitle, securityActionDetail } from '@/lib/security-labels';
+import { activityHidden } from '@/lib/activity-visibility';
+import { activityMayFor } from '@/lib/activity-may';
 import {
   entityTypesForRoles, recordUrl, areaOf, HIDDEN_ACTIONS, describeApiEntry, BROADCAST_CATEGORIES, DURATIONS,
   broadcastEnd, durationLabel, broadcastState, reaches, isCustomerAudience, type BroadcastState,
@@ -89,13 +93,16 @@ export async function getActivityFeed(opts: { unreadOnly?: boolean; take?: numbe
   // outside purchase — so they know when money is expected or moves.
   const financeWatch = m.roleSlugs.includes('finance-officer') ? [{ action: { contains: 'payment' } }, { action: { contains: 'refund' } }, { action: { contains: 'customer_notified' } }, { entityType: 'ExternalProcurementRequest' }] : [];
   const involved = [...byType.entries()].map(([entityType, ids]) => ({ entityType, entityId: { in: ids } }));
+  // Someone who may not see money is never told it moved (a payment, a refund, the MD's release with less paid or over a
+  // credit limit…), here, in the bell, the Latest ticker or the morning brief: the shared rule of lib/authz/redact.
+  const seesMoney = m.isMaster || (await allows('workshop.job_card.money').catch(() => false));
   const where = {
     // Only this organisation's events (the platform team sees every organisation).
     ...(m.isMaster ? {} : { organisationId: m.organisationId ?? '__no_organisation__' }),
     createdAt: { gte: since },
     action: { notIn: HIDDEN_ACTIONS },
     // Not the low-level data journal, and not failed API attempts.
-    NOT: [{ entityType: { startsWith: 'db:' } }, { action: { endsWith: '.failed' } }, ...(privateHelp.length ? [{ entityType: 'SupportTicket', entityId: { in: privateHelp } }] : [])],
+    NOT: [{ entityType: { startsWith: 'db:' } }, { action: { endsWith: '.failed' } }, ...(privateHelp.length ? [{ entityType: 'SupportTicket', entityId: { in: privateHelp } }] : []), ...(seesMoney ? [] : [moneyOnlyActionsWhere()])],
     OR: [{ userId: null }, { userId: { not: m.id } }],
     ...(scope === 'ALL' ? {} : { AND: [{ OR: [...(scope.length ? [{ entityType: { in: scope } }] : []), ...involved, ...financeWatch] }] }),
   };
@@ -119,7 +126,11 @@ export async function getActivityFeed(opts: { unreadOnly?: boolean; take?: numbe
   // (the same rule as the pages the links open).
   const principal = await getPrincipal();
   const myBranch = !principal.isSuperAdmin && scopeFor(principal, 'workshop.job_card.view') !== 'ALL' ? principal.branchId : null;
+  // Money stays with the people who hold it: a technician on a job hears about its work, not its
+  // cost or selling prices, Purchase Requests, profit, payments or credit (activity-visibility.ts).
+  const may = await activityMayFor(m.isMaster);
   const items = rows.flatMap((r: (typeof rows)[number]) => {
+    if (activityHidden(r.action, may)) return [];
     if (myBranch && r.entityId) {
       const b = resolved.get(`${r.entityType}:${r.entityId}`)?.branchId;
       if (b && b !== myBranch) return [];
@@ -130,13 +141,13 @@ export async function getActivityFeed(opts: { unreadOnly?: boolean; take?: numbe
       if (!d) return [];
       return [{ key: `audit:${r.id}`, id: r.id, title: d.title, detail: null, area: 'SYSTEM', url: d.url, actor: r.userId ? name.get(r.userId) ?? null : 'System', at: r.createdAt, read: read.has(`audit:${r.id}`) }];
     }
-    const meta = r.metadata && typeof r.metadata === 'object' ? (r.metadata as Record<string, unknown>) : null;
+    const meta = r.metadata && typeof r.metadata === 'object' ? ((seesMoney ? r.metadata : withoutMoneyKeys(r.metadata)) as Record<string, unknown>) : null;
     const number = meta && typeof meta === 'object' ? (['jobNumber', 'serviceNumber', 'visitNumber', 'passNumber', 'permitNumber', 'exitNumber', 'incidentNumber', 'deliveryNumber', 'appointmentNumber', 'warrantyNumber', 'claimNumber', 'slipNumber', 'referenceNumber', 'broadcastNumber'].map((k) => meta[k]).find((v) => typeof v === 'string') as string | undefined) : undefined;
     return [{
       key: `audit:${r.id}`,
       id: r.id,
-      title: `${securityActionLabel(r.action)}${number ? ` — ${number}` : ''}`,
-      detail: securityActionDetail(r.action, meta),
+      title: activityTitle(historyActionOf(r), number),
+      detail: securityActionDetail(historyActionOf(r), meta),
       area: areaOf(r.entityType),
       url: r.entityId && r.entityType === 'SupportTicket' && myHelp.has(r.entityId) ? `/support/help/${r.entityId}` : r.entityId ? resolved.get(`${r.entityType}:${r.entityId}`)?.url ?? recordUrl(r.entityType, r.entityId) : '/audit-logs',
       actor: r.userId ? actorLabel(name.get(r.userId) ?? null, meta) : 'System',

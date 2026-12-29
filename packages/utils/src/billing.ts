@@ -107,6 +107,15 @@ export function vatIsFixed(estimate: { vatRate?: unknown } | null | undefined): 
   return estimate?.vatRate !== null && estimate?.vatRate !== undefined;
 }
 
+/**
+ * An estimate's total now, in naira: the invoice's figure (the customer's
+ * lines, the discount, the VAT fixed on it or else the organisation's).
+ * What the customer agrees to when they approve (Stage 5).
+ */
+export function estimatePrice(e: { discountAmount?: unknown; vatRate?: unknown; lineItems: readonly BillingLine[]; jobCard: { branch: { businessUnit: { organisation: VatSetting } } } }): number {
+  return billingTotals({ lines: e.lineItems, discountAmount: e.discountAmount, vat: vatSettingFor(e, e.jobCard.branch.businessUnit.organisation) }).total;
+}
+
 /** The whole-estimate discount as a percentage of the customer subtotal (two decimals). */
 export function discountPercent(t: Pick<BillingTotals, 'subtotal' | 'discountAmount'>): number {
   const sub = toKobo(t.subtotal);
@@ -131,6 +140,18 @@ export function depositOf(total: number, fraction: number): number {
 }
 
 /** Has `paid` covered `total`? Compared in whole kobo. */
+/**
+ * What has been paid on a Job Card (or a Vehicle Service): its payments less
+ * its refunds, never below ₦0, to the kobo. The one rule behind every "paid"
+ * figure (the Job Card, the payment check, the close, the release, the
+ * invoice, the receipts and the client portal), so a refund always shows as
+ * money that is owed again.
+ */
+export function paidNet(payments: readonly { amount: unknown }[], refunds: readonly { amount: unknown }[] = []): number {
+  const sum = (rows: readonly { amount: unknown }[]) => rows.reduce((s, r) => s + Math.max(0, toKobo(r.amount)), 0);
+  return naira(Math.max(0, sum(payments) - sum(refunds)));
+}
+
 export function paidInFull(paid: number, total: number): boolean {
   return toKobo(paid) >= toKobo(total);
 }
@@ -325,4 +346,81 @@ export function invoiceFigures(o: {
 }): ReceiptFigures {
   const sum = (rows: readonly { amount: unknown }[] | undefined) => (rows ?? []).reduce((s, r) => s + Math.max(0, toKobo(r.amount)), 0);
   return owedFigures(toKobo(o.total), sum(o.creditNotes), sum(o.payments) - sum(o.refunds));
+}
+
+/**
+ * Stage 5: an approval counts only for the figures on the screen of the person approving. Every approval form
+ * carries what it showed, in whole kobo as digits (`shownKobo`), and the server compares it, under the Job Card's
+ * lock, with the figure as it stands. A missing, malformed or different figure is refused: nothing is stored and
+ * the page is shown again with the new price (an old page from before this check carries no figure, so it is
+ * asked to look again too).
+ */
+export const ESTIMATE_CHANGED = 'The estimate has changed since you opened this page. Please check the new total.';
+
+/** The figure an approval form carries: whole kobo, as digits (a credit or a change may be negative). */
+export function shownKobo(naira: number): string {
+  return String(toKobo(naira));
+}
+
+/** Does the figure the form carried match this one, to the kobo? Anything but digits is no match. */
+export function shownMatches(shown: unknown, naira: number): boolean {
+  if (typeof shown !== 'string' || !/^-?\d{1,15}$/.test(shown)) return false;
+  return Number(shown) === toKobo(naira);
+}
+
+/** The Terms version an approval form carries: its number as digits, or '' when the page showed none. */
+export function shownTermsVersion(version: number | null | undefined): string {
+  return version == null ? '' : String(version);
+}
+
+/** Were the Terms on the page the version that applies now? A missing field is no match. */
+export function shownTermsMatch(shown: unknown, version: number | null | undefined): boolean {
+  if (typeof shown !== 'string') return false;
+  return shown === shownTermsVersion(version);
+}
+
+/**
+ * Stage 5, "Prepare the invoice": the "Original estimate" kept the first time the invoice of a job continued without
+ * the customer's approval is changed (what the customer was last sent), as stored on the estimate's snapshot.
+ */
+export type KeptOriginal = { kind?: string | null; lines: unknown; discountAmount?: unknown; vatRate?: unknown };
+/** One line of the kept original, in the shape of an estimate line (its id made up from its place). */
+export type KeptLine = {
+  id: string; type: string; description: string; quantity: number; exactQuantity: number; unitOfMeasure: string | null;
+  unitPrice: number | null; amount: number | null; billTo: string; discountAmount: number | null; section: string | null; position: number | null;
+};
+
+const numOrNull = (v: unknown): number | null => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+
+/**
+ * Until the invoice is issued, the estimate the customer is shown: what they were last sent (the kept original,
+ * when the invoice is being prepared) and never the half-prepared lines; once it is issued, the invoice speaks.
+ * Every customer-facing reader uses this (the Client Portal and Enyo, receipts, the estimate PDF, emails, shared
+ * links). `customerOnly` keeps the lines the customer pays for, as those readers select them.
+ */
+export function shownToCustomer<E extends { lineItems: readonly unknown[]; discountAmount?: unknown; vatRate?: unknown }>(
+  estimate: E,
+  o: { snapshots?: readonly KeptOriginal[] | null; invoiced: boolean; customerOnly?: boolean },
+): E & { kept: boolean } {
+  const kept = o.invoiced ? undefined : (o.snapshots ?? []).find((s) => (s.kind ?? 'ORIGINAL') === 'ORIGINAL' && Array.isArray(s.lines));
+  if (!kept) return { ...estimate, kept: false };
+  const lines: KeptLine[] = (kept.lines as Record<string, unknown>[]).map((l, i) => {
+    const q = numOrNull(l.quantity) ?? 0;
+    return {
+      id: `original-${i}`, type: String(l.type ?? 'PART'), description: String(l.description ?? ''), quantity: q, exactQuantity: q,
+      unitOfMeasure: typeof l.unitOfMeasure === 'string' ? l.unitOfMeasure : null, unitPrice: numOrNull(l.unitPrice), amount: numOrNull(l.amount),
+      billTo: typeof l.billTo === 'string' ? l.billTo : 'CUSTOMER', discountAmount: numOrNull(l.discountAmount),
+      section: typeof l.section === 'string' ? l.section : null, position: numOrNull(l.position),
+    };
+  }).filter((l) => !o.customerOnly || l.billTo === 'CUSTOMER');
+  return { ...estimate, lineItems: lines as unknown as E['lineItems'], discountAmount: kept.discountAmount ?? null, vatRate: kept.vatRate ?? estimate.vatRate, kept: true };
+}
+
+/** Row 18: the payment method of the customer's credit moved from one job to another (not cash, not a transfer). */
+export const CUSTOMER_CREDIT_METHOD = 'CUSTOMER_CREDIT' as const;
+
+/** How a payment or refund method is written on screens, papers and messages. */
+export function paymentMethodLabel(method: string | null | undefined, lower = false): string {
+  const words = method === 'CASH' ? 'Cash' : method === CUSTOMER_CREDIT_METHOD ? 'Customer’s credit' : 'Bank Transfer';
+  return lower ? words.toLowerCase().replace('customer’s', 'customer’s') : words;
 }

@@ -1,7 +1,11 @@
 import { humanizeAction } from '@/lib/humanize-action';
+import { workshopActionLabel, workshopActionTitle } from '@/lib/activity-labels';
 
 /** Readable audit wording for every Security action. */
 export const SECURITY_ACTION_LABEL: Record<string, string> = {
+  // Stage 5: a job a payment started never reads as the customer's approval (read entries through historyActionOf).
+  'estimate.customer_approved': 'The customer approved the estimate',
+  'estimate.started_on_payment': 'Started on a payment (not the customer’s approval)',
   'visit.pre_registered': 'Visit booked',
   'visit.booking_changed': 'Booking changed',
   'visit.booking_expired': 'Booking removed — the visitor did not come',
@@ -157,7 +161,16 @@ export const SECURITY_ACTION_LABEL: Record<string, string> = {
 };
 
 export function securityActionLabel(action: string): string {
-  return SECURITY_ACTION_LABEL[action] ?? humanizeAction(action);
+  return SECURITY_ACTION_LABEL[action] ?? workshopActionLabel(action) ?? humanizeAction(action);
+}
+
+/** An entry's title in the news bar and the activity list, with its number: "Extra spend approved on EPR-2026-000005". */
+export function activityTitle(action: string, number?: string | null): string {
+  if (!SECURITY_ACTION_LABEL[action]) {
+    const t = workshopActionTitle(action, number);
+    if (t) return t;
+  }
+  return `${securityActionLabel(action)}${number ? ` — ${number}` : ''}`;
 }
 
 /** One readable line of detail for an entry, or null. */

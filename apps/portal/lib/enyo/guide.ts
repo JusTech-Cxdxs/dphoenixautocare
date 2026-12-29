@@ -121,7 +121,8 @@ export const GUIDE: GuideEntry[] = [
       'Open the Job Card and go to Payments.',
       'Enter the amount (the suggestions fill in the deposit when one applies, the full amount or the remaining balance) and choose Bank transfer or Cash.',
       'Add the transfer reference or receipt number in the notes, then press "Record payment".',
-      'While the estimate waits for the customer, paying at the counter counts as their approval: the deposit when one applies, otherwise any payment. The Job Card then moves to In Progress by itself.',
+      'While the estimate waits for the customer, payments that cover the deposit asked in full start the work by themselves. It is not the customer’s approval: the job shows “Started on a payment”, with the amount and who recorded it.',
+      'A smaller payment, or one where no deposit is required, is recorded only: the job keeps waiting for the customer. The MD or the Front Desk can then continue it in one tap (Continue the job: the customer agreed by phone or in person, or the MD’s instruction).',
       'An organisation on credit can leave with a balance once its invoice is issued; record its payments here until it is paid.',
     ],
   },
@@ -173,12 +174,22 @@ export const GUIDE: GuideEntry[] = [
     ],
   },
   {
-    id: 'outside-purchase', feature: 'externalProcurement', title: 'Buy a part or job from outside (external procurement)', page: '/workshop/external-procurement', needs: WORKSHOP, does: ['sourcing.request'], who: 'The technician asks; Finance and the Manager decide',
-    keywords: ['outside purchase', 'external procurement', 'epr', 'buy outside', 'sublet', 'cash advance', 'disburse'],
+    id: 'outside-purchase', feature: 'externalProcurement', title: 'Buy a part or an outside job with cash (Purchase Request)', page: '/workshop/purchase-requests', needs: WORKSHOP, does: ['procurement.epr.request', 'procurement.epr.disburse'], who: 'Front Desk raises it and gives the cash; the MD approves',
+    keywords: ['purchase request', 'outside purchase', 'external procurement', 'epr', 'buy outside', 'outside job', 'sublet', 'cash advance', 'purchase slip', 'retire', 'change', 'receipt'],
     steps: [
-      'Add the outside part or job to the estimate first.',
-      'On the Job Card, press "+ Request Procurement" in Sourcing, check the lines and press "Raise Procurement Request".',
-      'Finance reviews it and presses "Send to Manager"; the Manager presses "Approve"; Finance presses "Disburse" when paying out the cash.',
+      'The customer approves the estimate first (only the MD may raise one before that, with a reason).',
+      'On the Job Card press "Purchases and costs", pick the line, choose Part (bought outside) or Outside job, enter the cash needed and press "Raise Purchase Request". The line\'s price is then locked.',
+      'The MD presses "Approve". Then Front Desk picks who collects the cash, records how it was given and prints the Purchase Slip.',
+      'When the collector is back, press "Retire": what was spent, the change returned and a photo of the receipt. Spent more than the cash given? The MD approves the extra.',
+    ],
+  },
+  {
+    id: 'profit-reports', title: 'See the profit and the cash (the MD)', page: '/workshop/profit', needs: ['finance.profit.view'], does: ['finance.profit.view'], who: 'The MD',
+    keywords: ['profit', 'margin', 'cost price', 'reconciliation', 'daily cash', 'cash summary', 'cash outstanding', 'who holds cash'],
+    steps: [
+      'Open Workshop → Profit and cash. Pick the period and whether to see profit per job, vehicle, customer or month.',
+      'The Daily cash tab shows money in from customers and cash out on purchases each day; Cash outstanding shows who still holds cash.',
+      'Each report downloads as Excel or PDF. On a Job Card, "Reconciliation" shows the profit line by line.',
     ],
   },
   {

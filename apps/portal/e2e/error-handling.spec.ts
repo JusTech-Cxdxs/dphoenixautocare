@@ -175,6 +175,14 @@ test.describe('a page that fails while it is on screen: plain words, "Go back" a
     await gotoSettled(page, '/dashboard');
     await page.goto('/this-page-does-not-exist-e2e');
     await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+    // Round 7: the first time, the safety net loads the page again (the page opens normally afresh) ...
+    await page.evaluate(() => sessionStorage.removeItem('ejo.crash-net.reloaded'));
+    const reloaded = page.waitForEvent('load');
+    await crashRouter(page);
+    await reloaded;
+    await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+    await expect(page.locator('#ejo-crash-net')).toHaveCount(0);
+    // ... and if the router fails again within a minute, it shows the plain message.
     await crashRouter(page);
     await expectPlainErrorScreen(page, 'Back to the dashboard');
     await page.getByRole('button', { name: 'Go back' }).click();
@@ -190,6 +198,12 @@ test.describe('a page that fails while it is on screen: plain words, "Go back" a
     await expectPlainErrorScreen(page, 'Back to the home page');
 
     await page.goto(`${WEB}/this-page-does-not-exist-e2e`);
+    await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+    // Loaded again once (round 7), then the plain message if the router fails again within a minute.
+    await page.evaluate(() => sessionStorage.removeItem('ejo.crash-net.reloaded'));
+    const reloaded = page.waitForEvent('load');
+    await crashRouter(page);
+    await reloaded;
     await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
     await crashRouter(page);
     await expectPlainErrorScreen(page, 'Back to the home page');

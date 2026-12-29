@@ -200,7 +200,7 @@ async function vehicleFacts(db: Db, id: string) {
 async function customerFacts(db: Db, id: string) {
   const c = await db.customer.findUnique({
     where: { id },
-    select: { lastLoginAt: true, _count: { select: { sessions: true, jobCards: true, vehicleServices: true, warranties: true, warrantyClaims: true } }, vehicles: { select: { _count: { select: VEHICLE_COUNTS } } } },
+    select: { lastLoginAt: true, customerCompany: { select: { paymentTermsDays: true, creditLimit: true } }, _count: { select: { sessions: true, jobCards: true, vehicleServices: true, warranties: true, warrantyClaims: true } }, vehicles: { select: { _count: { select: VEHICLE_COUNTS } } } },
   });
   if (!c) return null;
   const sum = (k: keyof typeof VEHICLE_COUNTS) => c.vehicles.reduce((n, v) => n + v._count[k], 0);
@@ -214,6 +214,7 @@ async function customerFacts(db: Db, id: string) {
     roadTests: sum('roadTestPermits'),
     // lastLoginAt is only stamped on the sign-in page; any session also counts.
     signedIn: Boolean(c.lastLoginAt) || c._count.sessions > 0,
+    creditTerms: Boolean(c.customerCompany && (c.customerCompany.paymentTermsDays !== null || c.customerCompany.creditLimit !== null)),
   });
 }
 
@@ -294,8 +295,10 @@ async function snapshotRows(tx: Tx, entity: BinEntity, id: string): Promise<Snap
   if (entity === 'Customer') {
     const root = await tx.customer.findUniqueOrThrow({ where: { id } });
     const vehicles = await tx.customerVehicle.findMany({ where: { customerId: id }, orderBy: { createdAt: 'asc' } });
-    const [company, addresses, contacts, notes, reads, logs] = await Promise.all([
+    const [company, termsHistory, addresses, contacts, notes, reads, logs] = await Promise.all([
       tx.customerCompany.findUnique({ where: { customerId: id } }),
+      // The credit-terms history goes into the bin with the customer and comes back on restore.
+      tx.creditTermsChange.findMany({ where: { customerId: id }, orderBy: { changedAt: 'asc' } }),
       tx.customerAddress.findMany({ where: { customerId: id }, orderBy: { createdAt: 'asc' } }),
       tx.customerContact.findMany({ where: { customerId: id }, orderBy: { createdAt: 'asc' } }),
       tx.customerNote.findMany({ where: { customerId: id }, orderBy: { createdAt: 'asc' } }),
@@ -305,7 +308,7 @@ async function snapshotRows(tx: Tx, entity: BinEntity, id: string): Promise<Snap
     // Sign-in sessions, password accounts and set-password links are not kept:
     // a restored customer is sent a fresh set-password link.
     return [
-      ...plain([root], 'customer'), ...plain(company ? [company] : [], 'customerCompany'), ...plain(addresses, 'customerAddress'), ...plain(contacts, 'customerContact'),
+      ...plain([root], 'customer'), ...plain(company ? [company] : [], 'customerCompany'), ...plain(termsHistory, 'creditTermsChange'), ...plain(addresses, 'customerAddress'), ...plain(contacts, 'customerContact'),
       ...plain(notes, 'customerNote'), ...plain(reads, 'customerNotificationRead'), ...plain(vehicles, 'customerVehicle'), ...plain(logs, 'serviceReminderLog'),
     ];
   }
@@ -639,13 +642,16 @@ export async function moveManyToBinInTx(tx: Tx, entity: 'Customer' | 'CustomerVe
   const customers = await tx.customer.findMany({
     where: {
       id: { in: ids }, lastLoginAt: null, sessions: { none: {} }, jobCards: { none: {} }, vehicleServices: { none: {} }, warranties: { none: {} }, warrantyClaims: { none: {} },
+      // A company with credit terms stays (only the MD removes them, in the history).
+      NOT: { customerCompany: { is: { OR: [{ paymentTermsDays: { not: null } }, { creditLimit: { not: null } }] } } },
       vehicles: { none: { OR: [{ jobCards: { some: {} } }, { vehicleServices: { some: {} } }, { warranties: { some: {} } }, { warrantyClaims: { some: {} } }, { gateExits: { some: {} } }, { roadTestPermits: { some: {} } }] } },
     },
   });
   if (!customers.length) return [];
   const cids = customers.map((c) => c.id);
-  const [companies, addresses, contacts, notes, reads, vehicles] = await Promise.all([
+  const [companies, termsHistory, addresses, contacts, notes, reads, vehicles] = await Promise.all([
     tx.customerCompany.findMany({ where: { customerId: { in: cids } } }),
+    tx.creditTermsChange.findMany({ where: { customerId: { in: cids } }, orderBy: { changedAt: 'asc' } }),
     tx.customerAddress.findMany({ where: { customerId: { in: cids } }, orderBy: { createdAt: 'asc' } }),
     tx.customerContact.findMany({ where: { customerId: { in: cids } }, orderBy: { createdAt: 'asc' } }),
     tx.customerNote.findMany({ where: { customerId: { in: cids } }, orderBy: { createdAt: 'asc' } }),
@@ -655,14 +661,14 @@ export async function moveManyToBinInTx(tx: Tx, entity: 'Customer' | 'CustomerVe
   const logs = vehicles.length ? await tx.serviceReminderLog.findMany({ where: { vehicleId: { in: vehicles.map((v) => v.id) } }, orderBy: { sentAt: 'asc' } }) : [];
   const ownerOf = new Map(vehicles.map((v) => [v.id, v.customerId]));
   const by = {
-    company: group(companies, 'customerId'), address: group(addresses, 'customerId'), contact: group(contacts, 'customerId'),
+    company: group(companies, 'customerId'), terms: group(termsHistory, 'customerId'), address: group(addresses, 'customerId'), contact: group(contacts, 'customerId'),
     note: group(notes, 'customerId'), read: group(reads, 'customerId'), vehicle: group(vehicles, 'customerId'),
     log: group(logs.map((l) => ({ ...l, owner: ownerOf.get(l.vehicleId) ?? '' })), 'owner'),
   };
   await tx.recycleBinItem.createMany({
     data: customers.map((c) => {
       const snapshot = orderedSnapshot('Customer', [
-        ...plain([c], 'customer'), ...plain(by.company.get(c.id) ?? [], 'customerCompany'), ...plain(by.address.get(c.id) ?? [], 'customerAddress'),
+        ...plain([c], 'customer'), ...plain(by.company.get(c.id) ?? [], 'customerCompany'), ...plain(by.terms.get(c.id) ?? [], 'creditTermsChange'), ...plain(by.address.get(c.id) ?? [], 'customerAddress'),
         ...plain(by.contact.get(c.id) ?? [], 'customerContact'), ...plain(by.note.get(c.id) ?? [], 'customerNote'), ...plain(by.read.get(c.id) ?? [], 'customerNotificationRead'),
         ...plain(by.vehicle.get(c.id) ?? [], 'customerVehicle'), ...plain((by.log.get(c.id) ?? []).map(({ owner: _o, ...l }) => l), 'serviceReminderLog'),
       ]);

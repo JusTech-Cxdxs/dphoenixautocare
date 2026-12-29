@@ -1,3 +1,5 @@
+import { paymentMethodLabel } from '@ejo/utils/billing';
+import { qcNotPassedLine } from '@/lib/qc-papers';
 import { printGuard } from '@/lib/authz/print-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
@@ -90,6 +92,8 @@ export default async function PrintJobCardPage({
   const cancellation = jobCard.cancellationRequests[0] ?? null;
   const wasCancelled = Boolean(cancellation);
 
+  // Row 16: gone past with the quality check not passed: exactly what was not checked or Not OK, never "passed".
+  const qcNotPassed = await qcNotPassedLine(id);
   const lineItems = jobCard.estimate?.lineItems ?? [];
   // What the customer pays — covered lines (warranty / goodwill / internal) are shown but not charged.
   const totals = jobCardTotals(jobCard.estimate, billingOf(jobCard));
@@ -97,6 +101,7 @@ export default async function PrintJobCardPage({
   const discounts = Math.round((totals.lineDiscounts + totals.discountAmount) * 100) / 100;
   const coveredTotal = billingSplit(lineItems).covered;
   const totalPaid = jobCard.payments.reduce((sum: number, p: (typeof jobCard.payments)[number]) => sum + Number(p.amount), 0);
+  const plateShown = jobCard.vehicle.isPrivate && !reveal ? null : jobCard.vehicle.plateNumber?.trim() || null;
   const vehicleSummary = [jobCard.vehicle.year, jobCard.vehicle.make, jobCard.vehicle.model, jobCard.vehicle.engineType].filter(Boolean).join(' ') || 'No vehicle details on file';
   const accentColor = wasCancelled ? '#DC2626' : '#D6890B';
   // Working days up to check-out (lib/visit-durations, as on the Job Card
@@ -147,7 +152,9 @@ export default async function PrintJobCardPage({
         <Field label="CUSTOMER" value={customerName(jobCard.customer, reveal)} />
         <Field label="VEHICLE" value={vehicleSummary} />
         {/* Only what was recorded: an empty field is left out. */}
-        {vehicleTag(jobCard.vehicle, reveal) ? <Field label="PLATE NO." value={vehicleTag(jobCard.vehicle, reveal)!} /> : null}
+        {/* Row 21: the plate when there is one (and it may be shown), and the workshop's own number whenever there is one. */}
+        {plateShown ? <Field label="PLATE NO." value={plateShown} /> : null}
+        {jobCard.vehicle.workshopNumber ? <Field label="SYSTEM NO." value={jobCard.vehicle.workshopNumber} /> : !plateShown && vehicleTag(jobCard.vehicle, reveal) ? <Field label="PLATE NO." value={vehicleTag(jobCard.vehicle, reveal)!} /> : null}
         {jobCard.vehicle.chassisNumber ? <Field label="VIN / CHASSIS" value={jobCard.vehicle.chassisNumber} /> : null}
         <Field label="CHECKED IN" value={formatDateTime(new Date(jobCard.createdAt))} />
         {jobCard.checkedOutAt ? <Field label="CHECKED OUT" value={formatDateTime(new Date(jobCard.checkedOutAt))} /> : null}
@@ -175,7 +182,7 @@ export default async function PrintJobCardPage({
                 value={pluralize(inServiceDuration, 'working day')}
               />
             ) : null}
-            {/* PRS and EPR references only where the Store / outside-purchase approvals are on. */}
+            {/* Parts request and Purchase Request references (staff copy only), where those are on. */}
             {moduleIsOn('inventory') && jobCard.partRequestSlips.length > 0 ? (
               <Field
                 label={pluralize(jobCard.partRequestSlips.length, 'STORE PARTS REQUEST REF', 'STORE PARTS REQUEST REFS')}
@@ -184,7 +191,7 @@ export default async function PrintJobCardPage({
             ) : null}
             {featureOn('externalProcurement') && jobCard.externalProcurementRequests.length > 0 ? (
               <Field
-                label={pluralize(jobCard.externalProcurementRequests.length, 'EXTERNAL PROCUREMENT REF', 'EXTERNAL PROCUREMENT REFS')}
+                label={pluralize(jobCard.externalProcurementRequests.length, 'PURCHASE REQUEST REF', 'PURCHASE REQUEST REFS')}
                 value={jobCard.externalProcurementRequests.map((r: (typeof jobCard.externalProcurementRequests)[number]) => r.referenceNumber).join(', ')}
               />
             ) : null}
@@ -215,6 +222,13 @@ export default async function PrintJobCardPage({
               <li key={c.id}>{c.description}</li>
             ))}
           </ol>
+        </div>
+      ) : null}
+
+      {qcNotPassed ? (
+        <div style={{ marginTop: '16px', fontSize: '12px' }} data-testid="print-jobcard-qc">
+          <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>QUALITY CHECK</div>
+          {qcNotPassed}
         </div>
       ) : null}
 
@@ -329,7 +343,7 @@ export default async function PrintJobCardPage({
                 <tr key={r.id}>
                   <td style={{ padding: '2px 0', color: '#475569' }}>{formatDateTime(new Date(r.recordedAt))}</td>
                   <td style={{ padding: '2px 0' }}>
-                    Refund {r.referenceNumber} — {r.method === 'CASH' ? 'Cash' : 'Bank Transfer'} — {formatNaira(Number(r.amount))} — received by {r.paidToName}
+                    Refund {r.referenceNumber} — {paymentMethodLabel(r.method)} — {formatNaira(Number(r.amount))} — received by {r.paidToName}
                   </td>
                 </tr>
               ))}
@@ -366,7 +380,7 @@ export default async function PrintJobCardPage({
                 <tr key={r.id}>
                   <td style={{ padding: '2px 0', color: '#475569', width: '25%' }}>{formatDateTime(new Date(r.recordedAt))}</td>
                   <td style={{ padding: '2px 0' }}>
-                    {r.referenceNumber} — {r.method === 'CASH' ? 'Cash' : 'Bank Transfer'} — {formatNaira(Number(r.amount))} to {r.paidToName} — recorded by {r.recordedBy.fullName}
+                    {r.referenceNumber} — {paymentMethodLabel(r.method)} — {formatNaira(Number(r.amount))} to {r.paidToName} — recorded by {r.recordedBy.fullName}
                     {r.notes ? ` — Ref: ${r.notes}` : ''} — Reason: {r.reason}
                   </td>
                 </tr>

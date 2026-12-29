@@ -55,6 +55,10 @@ export async function getVehiclesNeedingServiceReminder(): Promise<VehicleNeedin
  * at send time, since the vehicle's mileage and the interval change later.
  */
 export async function sendServiceReminder(need: VehicleNeedingReminder, trigger?: 'MANUAL', sentById?: string): Promise<void> {
+  // Extra A: a car sold on is reminded from its current owner's own services only (never the previous owner's
+  // dates, mileage or branch).
+  const ownerId = (await prisma.customerVehicle.findUnique({ where: { id: need.vehicleId }, select: { customerId: true } }))?.customerId;
+  if (!ownerId) return;
   const vehicle = await prisma.customerVehicle.findUnique({
     where: { id: need.vehicleId },
     select: {
@@ -67,14 +71,14 @@ export async function sendServiceReminder(need: VehicleNeedingReminder, trigger?
       vehicleServices: {
         // Every completed service has an anchor date; the odometer can be
         // missing (date-only anchor), so the date is the reliable key.
-        where: { primaryServiceDate: { not: null } },
+        where: { primaryServiceDate: { not: null }, customerId: ownerId },
         orderBy: { primaryServiceDate: 'desc' },
         take: 1,
         select: { primaryServiceMileage: true, primaryServiceDate: true, branch: { select: { name: true, businessUnit: { select: { organisation: { select: { name: true } } } } } } },
       },
       // A Job Card opened as a service counts as the last service too (the later one wins).
       jobCards: {
-        where: SERVICE_JOB_CARD_WHERE,
+        where: { ...SERVICE_JOB_CARD_WHERE, customerId: ownerId },
         orderBy: { checkedOutAt: 'desc' },
         take: 1,
         select: { mileageAtCheckIn: true, checkedOutAt: true, branch: { select: { name: true, businessUnit: { select: { organisation: { select: { name: true } } } } } } },

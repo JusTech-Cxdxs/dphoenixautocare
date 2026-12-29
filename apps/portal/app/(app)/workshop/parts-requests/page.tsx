@@ -1,5 +1,7 @@
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
+import { ListPager } from '@/components/ListPager';
+import { readPaging } from '@/lib/list-paging';
 import { listPartRequestSlips } from '@/lib/actions/sourcing';
 import { getStoreBranchId } from '@/lib/actions/store';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -31,23 +33,19 @@ const STATUS_BADGE_CLASS: Record<string, string> = {
 export default async function PartsRequestsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; type?: string }>;
+  searchParams: Promise<{ q?: string; type?: string; page?: string; size?: string }>;
 }) {
   const refused = await layoutGuardRoute('/workshop/parts-requests');
   if (refused) return refused;
-  const { q, type } = await searchParams;
+  const sp = await searchParams;
+  const { q, type } = sp;
   const branchId = await getStoreBranchId();
-  const allSlips = await listPartRequestSlips(branchId, q);
-  // Same type filter as Estimate Matching. Counts follow the search for
-  // both tabs, so the other tab's count stays visible.
-  const jcCount = allSlips.filter((sl: (typeof allSlips)[number]) => Boolean(sl.jobCard)).length;
-  const svCount = allSlips.filter((sl: (typeof allSlips)[number]) => Boolean(sl.vehicleService)).length;
-  const slips =
-    type === 'JOB_CARD'
-      ? allSlips.filter((sl: (typeof allSlips)[number]) => Boolean(sl.jobCard))
-      : type === 'VEHICLE_SERVICE'
-        ? allSlips.filter((sl: (typeof allSlips)[number]) => Boolean(sl.vehicleService))
-        : allSlips;
+  // One page at a time (25 or 50), read from the database. Counts follow the search for both tabs, so the
+  // other tab's count stays visible (the same type filter as Estimate Matching).
+  const listed = await listPartRequestSlips(branchId, q, { type: type === 'JOB_CARD' || type === 'VEHICLE_SERVICE' ? type : undefined, paging: readPaging(sp) });
+  const slips = listed.rows;
+  const jcCount = listed.jobCards;
+  const svCount = listed.services;
   const qParam = q ? `&q=${encodeURIComponent(q)}` : '';
 
   return (
@@ -152,6 +150,7 @@ export default async function PartsRequestsPage({
           </table>
         </ResponsiveTable>
       )}
+      <ListPager basePath="/workshop/parts-requests" params={{ q, type }} paging={listed.paging} total={listed.total} noun="requests" testId="parts-requests-pager" />
     </div>
   );
 }

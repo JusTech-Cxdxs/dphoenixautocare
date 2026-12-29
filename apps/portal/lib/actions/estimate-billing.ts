@@ -10,6 +10,10 @@ import { warrantyCoverage } from '@/lib/warranty-state';
 import { BILL_TO_LABEL, billingOf, billingSplit, jobCardTotals, JOB_CARD_BILLING_SELECT, type BillTo } from '@/lib/estimate-billing';
 import { moduleIsOn } from '@/lib/modules';
 import { creditedOnJobCard } from '@/lib/invoices';
+import { PriceAboveApproved, withinApprovedPrice } from '@/lib/approved-price';
+import { APPROVAL_SET_ASIDE } from '@/lib/approved-price-core';
+import { OPEN_REVISION_STATUSES, revisionFreezesWhoPays } from '@/lib/workshop/revisions';
+import { keepOriginalIfPreparing } from '@/lib/prepare-original';
 
 class BillingError extends Error {}
 
@@ -61,9 +65,11 @@ export async function getJobCardBilling(jobCardId: string) {
   if (!jc) return null;
   // With Warranty switched off no warranty is offered to cover a line.
   const warrantyOn = moduleIsOn('warranty');
-  const [warranties, canDecide] = await Promise.all([
+  const [warranties, canDecide, openRevision] = await Promise.all([
     warrantyOn ? eligibleWarranties(jc.vehicleId, jc.mileageAtCheckIn) : Promise.resolve([]),
     warrantyOn ? getWarrantyRoles().then((r) => r.canApprove) : allows(WHO_PAYS_KEY(), { branchId: jc.branchId }),
+    // Stage 5: while extra work found is open, who pays is frozen (the server refuses it): the controls say so.
+    prisma.estimateRevision.findFirst({ where: { estimate: { jobCardId }, status: { in: [...OPEN_REVISION_STATUSES] } }, orderBy: { number: 'desc' }, select: { number: true } }),
   ]);
   const lines = jc.estimate?.lineItems ?? [];
   const split = billingSplit(lines);
@@ -82,6 +88,8 @@ export async function getJobCardBilling(jobCardId: string) {
     warranties: warranties.map((w: (typeof warranties)[number]) => ({ id: w.id, warrantyNumber: w.warrantyNumber, kind: w.kind, subject: w.subjectDescription, provider: w.provider.name })),
     canEdit: canDecide && !CLOSED.includes(jc.status),
     isClosed: CLOSED.includes(jc.status),
+    /** Why who pays cannot change now (an open revision); null when it can. */
+    frozen: openRevision ? revisionFreezesWhoPays(openRevision.number) : null,
   };
 }
 
@@ -124,10 +132,21 @@ export async function setEstimateLineBillTo(lineId: string, billTo: BillTo, warr
   const previous = BILL_TO_LABEL[(line.billTo ?? 'CUSTOMER') as BillTo];
   // Who pays changes what the customer owes, so it takes the same Job Card
   // lock as recording a payment: the two are decided one after the other.
-  await prisma.$transaction(async (tx) => {
+  let originalKept = false;
+  const { setAside } = await prisma.$transaction(async (tx) => {
     await lockExisting(tx, 'jobCard', [jc.id]);
-    claimed(await tx.estimateLineItem.updateMany({ where: { id: lineId, billTo: line.billTo, coveringWarrantyId: line.coveringWarrantyId }, data: { billTo, coveringWarrantyId, billToNote: why || null } }), 'Who pays for this line was just changed by someone else — refresh the page.');
-  });
+    // Stage 5: while extra work found (a revision) is open, from its draft until the customer answers it or it is
+    // withdrawn, who pays for every line stays as it is: what the customer is shown (the change and the new total)
+    // is worked out from these lines, and an approval counts only for what they were shown.
+    const open = await tx.estimateRevision.findFirst({ where: { estimate: { jobCardId: jc.id }, status: { in: [...OPEN_REVISION_STATUSES] } }, orderBy: { number: 'desc' }, select: { number: true } });
+    if (open) throw new BillingError(revisionFreezesWhoPays(open.number));
+    // Stage 5: never above what the customer agreed to (lib/approved-price-core), on any job: a rework, or an ordinary job once approved.
+    // Stage 5: on a job whose invoice is prepared, the estimate the customer was sent is kept first ("Original estimate").
+    originalKept = await keepOriginalIfPreparing(tx, jc.id, user.id);
+    return withinApprovedPrice(tx, jc.id, 'line', async () => {
+      claimed(await tx.estimateLineItem.updateMany({ where: { id: lineId, billTo: line.billTo, coveringWarrantyId: line.coveringWarrantyId }, data: { billTo, coveringWarrantyId, billToNote: why || null } }), 'Who pays for this line was just changed by someone else — refresh the page.');
+    });
+  }).catch((err: unknown) => { throw err instanceof PriceAboveApproved ? new BillingError(err.message) : err; });
   const metadata = {
     line: line.description,
     amount: line.amount === null ? null : Number(line.amount),
@@ -135,7 +154,9 @@ export async function setEstimateLineBillTo(lineId: string, billTo: BillTo, warr
     to: `${BILL_TO_LABEL[billTo]}${warrantyNumber ? ` (${warrantyNumber})` : ''}`,
     note: why || undefined,
   };
+  if (originalKept) await writeAuditLog({ userId: user.id, action: 'estimate.original_kept', entityType: 'JobCard', entityId: jc.id, metadata: { reason: 'Who pays changed' } });
   await writeAuditLog({ userId: user.id, action: 'job_card.line_bill_to_set', entityType: 'JobCard', entityId: jc.id, metadata: { jobNumber: jc.jobNumber, ...metadata } });
+  if (setAside) await writeAuditLog({ userId: user.id, action: 'estimate.customer_approval_set_aside', entityType: 'JobCard', entityId: jc.id, metadata: { jobNumber: jc.jobNumber, reason: APPROVAL_SET_ASIDE } });
   if (coveringWarrantyId) {
     await writeAuditLog({ userId: user.id, action: 'warranty.covers_job_card_line', entityType: 'Warranty', entityId: coveringWarrantyId, metadata: { jobNumber: jc.jobNumber, ...metadata } });
   }

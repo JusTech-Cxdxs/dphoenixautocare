@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { prisma } from '@ejo/database';
+import { prisma, vehicleAsKnownBy } from '@ejo/database';
 import { ReleaseFeedbackForm } from '@/components/ReleaseFeedbackForm';
 
 export const dynamic = 'force-dynamic';
@@ -16,9 +16,11 @@ export default async function FeedbackPage({ params }: { params: Promise<{ token
   const r = /^[A-Za-z0-9_-]{24,64}$/.test(token)
     ? await prisma.jobCardRelease.findUnique({
       where: { feedbackToken: token },
-      select: { feedbackRating: true, feedbackComment: true, jobCard: { select: { jobNumber: true, vehicle: { select: { make: true, model: true, plateNumber: true, workshopNumber: true } }, branch: { select: { businessUnit: { select: { organisation: { select: { name: true } } } } } } } } },
+      select: { feedbackRating: true, feedbackComment: true, jobCard: { select: { jobNumber: true, customerId: true, vehicle: { select: { id: true, make: true, model: true, plateNumber: true, workshopNumber: true } }, branch: { select: { businessUnit: { select: { organisation: { select: { name: true } } } } } } } } },
     })
     : null;
+  // Extra A: a car the customer has since sold, as they knew it.
+  if (r) r.jobCard.vehicle = await vehicleAsKnownBy(prisma, r.jobCard.customerId, r.jobCard.vehicle);
   const vehicle = r ? [r.jobCard.vehicle.make, r.jobCard.vehicle.model].filter(Boolean).join(' ') || 'your vehicle' : '';
   return (
     <main className="mx-auto max-w-2xl px-4 pb-16 pt-28 sm:px-6 lg:px-10 sm:pt-32">

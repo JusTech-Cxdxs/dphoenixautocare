@@ -441,7 +441,7 @@ test('wiring: the customer’s Job Card journey, reminders, refunds, the welcome
   assert.match(body(w, 'notifyOverdueCancelledVehicle'), /key: 'cancelled_vehicle_waiting'/);
   assert.match(body(w, 'sendReadyForCollectionReminder'), /key: 'ready_for_collection'/);
   assert.match(body(w, 'approveCancellationRequest'), /key: 'job_cancelled'/);
-  assert.match(body(w, 'approveCloseRequest'), /key: 'job_closed'/);
+  assert.match(body(w, 'approveCloseRequestNow'), /key: 'job_closed'/);
   assert.match(body(read('lib/actions/customer-approval.ts'), 'sendEstimateApprovalLink'), /key: 'estimate_approval_link'[\s\S]*link: url/);
   assert.match(read('lib/actions/refunds.ts'), /key: 'refund'/);
   const remind = body(read('lib/service-reminders-core.ts'), 'sendServiceReminder');
@@ -483,7 +483,7 @@ test('consent: the registration tick box (ticked once a phone is typed), recorde
   assert.match(field, /name="whatsappOptIn"/);
   assert.match(read('components/crm/CustomerFields.tsx'), /<WhatsAppConsentField /, 'one set of fields for every registration form');
   assert.match(read('components/crm/RegisterCustomerForm.tsx'), /<CustomerFields /);
-  assert.match(read('app/(app)/workshop/customers/page.tsx'), /<CustomerFields /, 'the front desk too');
+  assert.match(read('app/(app)/workshop/customers/page.tsx'), /<RegisterCustomerForm /, 'the front desk too');
   assert.match(read('lib/actions/crm-form-handlers.ts'), /whatsappOptIn: values\.whatsappOptIn === 'yes',/);
   assert.match(read('lib/actions/customer-form-input.ts'), /whatsappOptIn: values\.whatsappOptIn === 'yes',/);
   const core = read('lib/register-customer.ts');

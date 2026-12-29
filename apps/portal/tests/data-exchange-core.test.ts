@@ -191,9 +191,13 @@ test('vehicles: VIN and plate tidied, commercial worked out from the model, year
   assert.ok(suv.issues.some((i) => /not a year/.test(i.message)));
 });
 
-test('vehicles: no customer, or no VIN and no plate, rejects the row; an odd VIN is only a note', () => {
+test('vehicles: no customer rejects the row; no VIN and no plate is kept with a note (the workshop’s own number) unless nothing names it; an odd VIN is only a note', () => {
   assert.equal(checkVehicleRow(['', '', '', '', 'JAANLR85EL7100001', '', '', '', '', '', '', '', ''], VEH).status, 'REJECTED');
-  assert.equal(checkVehicleRow(['1', '', '', '', '', '', '', '', 'Isuzu', '', '', '', ''], VEH).status, 'REJECTED');
+  // Flexible steps (row 21): known by its make (and model, colour), it gets the workshop's own number.
+  const noPlate = checkVehicleRow(['1', '', '', '', '', '', '', '', 'Isuzu', '', '', '', ''], VEH);
+  assert.equal(noPlate.status, 'WARNING');
+  assert.match(noPlate.issues.map((i) => i.message).join(' '), /the vehicle gets the workshop’s own number/);
+  assert.equal(checkVehicleRow(['1', '', '', '', '', '', '', '', '', '', '', '', ''], VEH).status, 'REJECTED');
   const odd = checkVehicleRow(['1', '', '', '', 'NQR-12345', '', '', '', '', '', '', '', ''], VEH);
   assert.equal(odd.status, 'WARNING');
   assert.match(odd.issues[0]!.message, /not a standard 17-character VIN/);

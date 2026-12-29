@@ -185,7 +185,7 @@ export function PortalShell({ who, initialUnread, children }: { who: Who; initia
           <div className="mx-auto w-full max-w-6xl">
             {/* Phones and tablets have no sidebar: the heading sits above the page. */}
             <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--ejo-primary)] lg:hidden" data-testid="portal-heading">CLIENT PORTAL</p>
-            {children}
+            <PageSlot>{children}</PageSlot>
           </div>
         </main>
       </div>
@@ -254,6 +254,17 @@ export function PortalShell({ who, initialUnread, children }: { who: Who; initia
       ) : null}
     </div>
   );
+}
+
+/**
+ * The page goes inside its own small component, not straight into the <div> above. On a slow phone the page's
+ * part of the stream can arrive after React has started bringing the shell to life; if the <div> itself had to
+ * wait for it, React tried that <div> again from inside it, decided the server's page didn't match, and redrew
+ * the whole shell — wiping anything typed so far (React error #418 on Help & support, about half of slow loads).
+ * Waiting in a component of its own is safe.
+ */
+function PageSlot({ children }: { children: ReactNode }) {
+  return <>{children}</>;
 }
 
 function AccountMenu({ who, onSignOut, signingOut }: { who: Who; onSignOut: () => void; signingOut: boolean }) {

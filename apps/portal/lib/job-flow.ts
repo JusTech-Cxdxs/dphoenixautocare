@@ -1,3 +1,5 @@
+import { goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
+
 /**
  * The job's timeline, as the workshop says it:
  *
@@ -38,7 +40,11 @@ export type FlowJob = {
   collectedByName: string | null;
   /** When the quality check passed (Stage 3's checklist); without it, a job past QC counts it done. */
   qcPassedAt?: Date | null;
-  estimate: { status: string; managerApprovedAt: Date | null; customerNotifiedAt: Date | null; customerApprovedAt: Date | null } | null;
+  estimate: { status: string; managerApprovedAt: Date | null; customerNotifiedAt: Date | null; customerApprovedAt: Date | null; customerApprovedVia: string | null } | null;
+  /** Row 16: the job went on with the check not passed (one tap, recorded): exactly what was not checked or Not OK. */
+  qcNotPassed?: string | null;
+  /** Stage 5: continued without waiting for the customer (CUSTOMER_AGREED or MD_INSTRUCTION). */
+  continuedWithoutCustomerHow?: string | null;
 };
 
 export const FLOW_LABEL: Record<FlowStepKey, string> = {
@@ -67,7 +73,9 @@ export function jobFlowSteps(j: FlowJob): FlowStep[] {
   const internallyApproved = e?.status === 'MANAGER_APPROVED';
   const sent = Boolean(e?.customerNotifiedAt);
   const working = WORKING.includes(j.status) || Boolean(j.workStartedAt);
-  const approved = Boolean(e?.customerApprovedAt);
+  // The step is done once the work may go ahead; its words say how (@ejo/utils/go-ahead).
+  const approved = wentAhead(e);
+  const how = goAheadHow(e);
   const qc = Boolean(j.qcPassedAt) || AFTER_QC.includes(j.status) || Boolean(j.readyForCollectionAt);
   const ready = ['READY_FOR_COLLECTION', 'CLOSED', 'CHECKED_OUT'].includes(j.status) || Boolean(j.readyForCollectionAt);
   const collected = j.status === 'CHECKED_OUT';
@@ -81,10 +89,18 @@ export function jobFlowSteps(j: FlowJob): FlowStep[] {
   push('estimate', sent, e?.customerNotifiedAt ?? null,
     !e ? null : sent ? 'Sent to the customer' : internallyApproved ? 'Ready to send to the customer' : e.status === 'DRAFT' ? 'Being written' : 'Waiting for approval');
   if (j.needsSignOff) push('supervisor', Boolean(j.supervisorSignedAt), j.supervisorSignedAt, j.supervisorName ? `Supervisor: ${j.supervisorName}` : 'Choose the supervisor');
-  push('approved', approved, e?.customerApprovedAt ?? null, approved ? 'The customer approved' : sent ? "Waiting for the customer's answer" : null);
+  // A free rework started without the customer's approval: never "the customer approved".
+  // Stage 5: the MD's instruction is never shown as the customer's approval; it is a step gone past, with its reason.
+  const mdInstruction = !approved && j.continuedWithoutCustomerHow === 'MD_INSTRUCTION';
+  push('approved', approved || mdInstruction, e?.customerApprovedAt ?? null,
+    approved ? (how === 'free' ? 'Not needed: a free rework (nothing is charged)' : e?.customerApprovedVia === 'IN_PERSON' ? 'Customer agreed by phone or in person' : how === 'payment' ? 'Started on a payment (not the customer’s approval)' : 'The customer approved')
+      : mdInstruction ? 'Continued on the MD’s instruction (no customer approval)' : sent ? "Waiting for the customer's answer" : null,
+    mdInstruction);
   push('work', working, j.workStartedAt, j.technicianName ? `Technician: ${j.technicianName}` : null);
   if (j.needsSignOff) push('technician', Boolean(j.technicianSignedAt), j.technicianSignedAt, j.technicianName ? `Technician: ${j.technicianName}` : 'Choose the technician');
-  push('qc', qc, j.qcPassedAt ?? j.completedAt ?? null, null);
+  // Row 16: never "passed" when it was gone past: the step shows as skipped, with exactly what is missing or Not OK.
+  if (j.qcNotPassed && !j.qcPassedAt) push('qc', true, j.completedAt ?? null, j.qcNotPassed, true);
+  else push('qc', qc, j.qcPassedAt ?? j.completedAt ?? null, null);
   push('ready', ready, j.readyForCollectionAt, null);
   push('collected', collected, j.checkedOutAt, j.collectedByName ? `Collected by ${j.collectedByName}` : null);
 

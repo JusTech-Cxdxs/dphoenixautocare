@@ -1,5 +1,6 @@
 'use server';
 import { highestSequence } from '@/lib/recycle-bin/numbers';
+import { privateSearchFence } from '@/lib/private-customers';
 import { masterAdminsFor } from '@/lib/master-fallback';
 import { actorLabel } from '@/lib/assist/rules';
 import { portalBaseUrl } from '@/lib/portal-url';
@@ -445,9 +446,9 @@ export async function listWarrantyClaims(options?: { q?: string; warrantyId?: st
               { claimNumber: { contains: q, mode: 'insensitive' } },
               { causalPart: { contains: q, mode: 'insensitive' } },
               { providerReference: { contains: q, mode: 'insensitive' } },
-              { customer: { fullName: { contains: q, mode: 'insensitive' } } },
+              { customer: { fullName: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).customer } },
               { warranty: { warrantyNumber: { contains: q, mode: 'insensitive' } } },
-              { vehicle: { plateNumber: { contains: q, mode: 'insensitive' } } },
+              { vehicle: { plateNumber: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).vehicle } },
             ],
           }
         : {}),

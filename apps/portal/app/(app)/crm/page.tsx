@@ -6,7 +6,7 @@ import { SourceFilterBar } from '@/components/SourceFilterBar';
 import { BinnedNotice } from '@/components/RecycleBinPanel';
 import { getCrmHub, type CrmHubParams } from '@/lib/actions/crm';
 import { allows } from '@/lib/authz/server';
-import { profileGaps, naira, nairaShort } from '@/lib/crm';
+import { gapsText, profileGaps, naira, nairaShort } from '@/lib/crm';
 import { formatDateOnly } from '@/lib/utils/format-date';
 import { Avatar } from '@/components/Avatar';
 import { CustomerLink } from '@/components/CustomerLink';
@@ -90,7 +90,7 @@ export default async function CrmHubPage({ searchParams }: { searchParams: Promi
         <Kpi icon="activity" label="Active · 90 days" value={k.active90} hint="Visited in the last 90 days" href={qs({ sort: 'last_visit', page: undefined })} delay={40} />
         <Kpi icon="spark" label="New this month" value={k.newThisMonth} hint="Registered since the 1st" href={qs({ sort: 'recent', page: undefined })} delay={80} />
         <Kpi icon="key" label="Portal access" value={k.withPortal} hint={`${k.signedIn} have signed in`} href={qs({ portal: 'signed_in', page: undefined })} delay={120} />
-        <Kpi icon="alert" label="Profile gaps" value={k.profileGaps} tone={k.profileGaps ? 'warning' : undefined} hint="Missing a phone number" href={qs({ gaps: 'yes', page: undefined })} delay={160} />
+        <Kpi icon="alert" label="Details missing" value={k.profileGaps} tone={k.profileGaps ? 'warning' : undefined} hint="No phone or address yet" href={qs({ gaps: 'yes', page: undefined })} delay={160} />
         <Kpi icon="wallet" label="Spend this year" value={k.spendThisYear} format="naira" hint="Paid, net of refunds" href={qs({ sort: 'spend', page: undefined })} delay={200} />
       </div>
 
@@ -134,7 +134,7 @@ export default async function CrmHubPage({ searchParams }: { searchParams: Promi
               <select id="crm-open" name="open" defaultValue={sp.open ?? ''} className={field}><option value="">Any</option><option value="yes">In the workshop now</option><option value="no">Nothing open</option></select>
             </div>
             <div><label className={labelCls} htmlFor="crm-gaps">Profile</label>
-              <select id="crm-gaps" name="gaps" defaultValue={sp.gaps ?? ''} className={field}><option value="">Any</option><option value="yes">Missing address or phone</option></select>
+              <select id="crm-gaps" name="gaps" defaultValue={sp.gaps ?? ''} className={field}><option value="">Any</option><option value="yes">Details missing (phone or address)</option></select>
             </div>
             {hub.tags.length ? (
               <div><label className={labelCls} htmlFor="crm-tag">Tag</label>
@@ -168,7 +168,7 @@ export default async function CrmHubPage({ searchParams }: { searchParams: Promi
                           <Chip tone="muted">{c.customerType === 'ORGANIZATION' ? 'Organisation' : 'Individual'}</Chip>
                           {!c.isActive ? <Chip tone="error">Portal off</Chip> : c.lastSignIn ? <Chip tone="success">Signed in {formatDateOnly(c.lastSignIn)}</Chip> : <Chip tone="muted">Never signed in</Chip>}
                           {c.openJobs ? <Chip tone="brand">{c.openJobs} open</Chip> : null}
-                          {gaps.length ? <Chip tone="warning">No {gaps.join(' or ')}</Chip> : null}
+                          {gaps.length ? <Chip tone="warning">Details missing: {gapsText(gaps)}</Chip> : null}
                           {c.tags.map((t) => <Link key={t} href={qs({ tag: t, page: undefined })} prefetch={false}><Chip tone="info"><CrmIcon name="tag" size={11} />{t}</Chip></Link>)}
                         </div>
                       </div>
@@ -185,10 +185,10 @@ export default async function CrmHubPage({ searchParams }: { searchParams: Promi
           )}
 
           {hub.pages > 1 ? (
-            <nav aria-label="Pages" className="flex flex-wrap items-center justify-center gap-2">
-              {hub.page > 1 ? <Link href={qs({ page: String(hub.page - 1) })} className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-sm text-[var(--ejo-text)] hover:bg-[var(--ejo-surface)]">← Previous</Link> : null}
+            <nav aria-label="Pages" className="flex flex-wrap items-center justify-center gap-2" data-testid="crm-pager">
+              {hub.page > 1 ? <Link href={qs({ page: String(hub.page - 1) })} className="inline-flex min-h-11 items-center rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-sm text-[var(--ejo-text)] hover:bg-[var(--ejo-surface)]">← Previous</Link> : null}
               <span className="px-2 text-sm text-[var(--ejo-text-muted)]">Page {hub.page} of {hub.pages}</span>
-              {hub.page < hub.pages ? <Link href={qs({ page: String(hub.page + 1) })} className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-sm text-[var(--ejo-text)] hover:bg-[var(--ejo-surface)]">Next →</Link> : null}
+              {hub.page < hub.pages ? <Link href={qs({ page: String(hub.page + 1) })} className="inline-flex min-h-11 items-center rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-sm text-[var(--ejo-text)] hover:bg-[var(--ejo-surface)]">Next →</Link> : null}
             </nav>
           ) : null}
         </div>
@@ -218,7 +218,7 @@ export default async function CrmHubPage({ searchParams }: { searchParams: Promi
               <li className="flex justify-between gap-2"><Link href={qs({ portal: 'signed_in', page: undefined })} className="text-[var(--ejo-text)] hover:text-[var(--ejo-primary)]">Using the customer portal</Link><span className="font-semibold tabular-nums">{k.signedIn}</span></li>
               <li className="flex justify-between gap-2"><Link href={qs({ portal: 'never', page: undefined })} className="text-[var(--ejo-text)] hover:text-[var(--ejo-primary)]">Never signed in</Link><span className="font-semibold tabular-nums">{k.neverSignedIn}</span></li>
               <li className="flex justify-between gap-2"><Link href={qs({ status: 'off', page: undefined })} className="text-[var(--ejo-text)] hover:text-[var(--ejo-primary)]">Portal access off</Link><span className="font-semibold tabular-nums">{k.portalOff}</span></li>
-              <li className="flex justify-between gap-2"><Link href={qs({ gaps: 'yes', page: undefined })} className="text-[var(--ejo-text)] hover:text-[var(--ejo-primary)]">Profile gaps to fix</Link><span className={`font-semibold tabular-nums ${k.profileGaps ? 'text-[var(--ejo-warning)]' : ''}`}>{k.profileGaps}</span></li>
+              <li className="flex justify-between gap-2"><Link href={qs({ gaps: 'yes', page: undefined })} className="text-[var(--ejo-text)] hover:text-[var(--ejo-primary)]">Details missing</Link><span className={`font-semibold tabular-nums ${k.profileGaps ? 'text-[var(--ejo-warning)]' : ''}`}>{k.profileGaps}</span></li>
             </ul>
           </Section>
         </aside>

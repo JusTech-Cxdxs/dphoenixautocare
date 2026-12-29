@@ -22,6 +22,13 @@ export type RevisionStatus = 'DRAFT' | 'SUBMITTED' | 'MD_APPROVED' | 'APPROVED' 
 export const OPEN_REVISION_STATUSES: readonly RevisionStatus[] = ['DRAFT', 'SUBMITTED', 'MD_APPROVED'];
 export const isOpenRevision = (status: string) => (OPEN_REVISION_STATUSES as readonly string[]).includes(status);
 
+/**
+ * Stage 5: while a revision is open, who pays for a line cannot change (on any line, kept or being taken off): the
+ * figures the customer is shown are worked out from them. Why, and how to change it anyway.
+ */
+export const revisionFreezesWhoPays = (n: number) =>
+  `${revisionName(n)} is open on this job, so who pays for a line cannot change until the customer answers it or it is withdrawn: the customer is shown figures from these lines. To change it now, withdraw the revision (Estimate versions, then Withdraw).`;
+
 /** Staff words for each status. */
 export const REVISION_STATUS_LABEL: Record<RevisionStatus, string> = {
   DRAFT: 'Being written',
@@ -43,12 +50,13 @@ const WORK_DONE = new Set(['QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION',
  */
 export function revisionRefusal(o: {
   estimateStatus: string | null | undefined;
+  /** The work went ahead on the estimate (@ejo/utils/go-ahead wentAhead): the customer's approval or a payment. */
   customerApproved: boolean;
   jobStatus: string;
   invoiced: boolean;
   openRevision: boolean;
 }): string | null {
-  if (o.estimateStatus !== 'MANAGER_APPROVED' || !o.customerApproved) return 'Extra work is added once the customer has approved the estimate. Until then, change the estimate itself.';
+  if (o.estimateStatus !== 'MANAGER_APPROVED' || !o.customerApproved) return 'Extra work is added once the work has gone ahead on the estimate. Until then, change the estimate itself.';
   if (o.invoiced) return 'The invoice has been issued, so the estimate can no longer change.';
   if (WORK_DONE.has(o.jobStatus)) return 'The work is complete, so the estimate can no longer change.';
   if (o.openRevision) return 'A revision is already open on this job. Finish or withdraw it first.';

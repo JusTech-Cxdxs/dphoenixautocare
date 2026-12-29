@@ -18,7 +18,7 @@ export default async function VehiclesPage() {
       {vehicles.length ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {vehicles.map((v, idx) => {
-            const visits = items.filter((i) => i.vehicle.id === v.id && i.status !== 'ESCALATED');
+            const visits = items.filter((i) => i.vehicle.id === v.id && i.status !== 'ESCALATED' && !i.direct);
             const custody = visits.find((i) => i.inCustody && i.status !== 'SCHEDULED');
             const last = visits[0];
             const next = nextServiceFor(v.id, items);

@@ -10,10 +10,11 @@
  * carries the EJO number, the old system's number where there is one,
  * and a link back to the record.
  */
+import { goAheadHow, type GoAheadHow } from '@ejo/utils/go-ahead';
 import { hiddenCustomerIds, withoutPrivateCustomers, withoutPrivateVehicles } from '@/lib/private-customers';
 import { lineTypeWord } from '@/lib/estimate-line-types';
 import { estimateLineOrder } from '@/lib/estimate-sections';
-import { lineQuantity } from '@ejo/utils/billing';
+import { invoiceFigures, lineQuantity } from '@ejo/utils/billing';
 import { AREA_BRANCH_TYPES } from '@/lib/branch-types';
 import { DEFECT_CAUSES, DEFECT_LOCATIONS, DEFECT_TYPES } from '@/lib/plant/line';
 import { prisma, type Prisma } from '@ejo/database';
@@ -36,7 +37,12 @@ import { listWarrantyIdsWithReminderDue } from '@/lib/actions/warranty';
 import { parseSourceFilter, sourceWhere } from '@/lib/source-filter';
 import { importIdsFor } from '@/lib/source-filter-server';
 import { billingOf, JOB_CARD_BILLING_SELECT, jobCardTotals } from '@/lib/estimate-billing';
+import { DIRECT_LABEL, NOT_DIRECT } from '@/lib/direct-invoice-core';
 import type { ExportColumn } from './format';
+import { daysOverdue } from '@/lib/credit-core';
+
+/** The estimate's answer in the export, in the words of @ejo/utils/go-ahead: only the customer's own is "Approved". */
+const GO_AHEAD_WORDS: Record<GoAheadHow, string> = { own: 'Approved', recorded: 'Approved (recorded by staff)', imported: 'Approved before EJO', payment: 'Started on a payment', free: 'Free rework (no approval needed)', none: '' };
 
 export type Params = Record<string, string | undefined>;
 type Ctx = { userId: string; organisationId: string | null };
@@ -312,6 +318,7 @@ const goodsReceipts: ExportKind = {
 const jobSearch = (q: string | undefined): Prisma.JobCardWhereInput => (q ? { OR: [{ jobNumber: { contains: q, mode: 'insensitive' } }, { customer: { fullName: { contains: q, mode: 'insensitive' } } }, { vehicle: { plateNumber: { contains: q, mode: 'insensitive' } } }, { vehicle: { chassisNumber: { contains: q, mode: 'insensitive' } } }, { assignedTechnician: { fullName: { contains: q, mode: 'insensitive' } } }] } : {});
 const jobCards: ExportKind = {
   key: 'job-cards', label: 'Job Cards', view: ['workshop.job_card.view'], sensitive: false, page: '/workshop/job-cards',
+  note: 'The workshop’s Job Cards, newest first. A direct invoice is not a job in the workshop, so it is left out here: it is in the Invoices export, marked “Direct invoice”.',
   columns: [
     { header: 'Job Card', type: 'code', width: 16, get: (r) => r.jobNumber },
     { header: 'Status', type: 'text', width: 16, get: (r) => words(r.status) },
@@ -333,7 +340,8 @@ const jobCards: ExportKind = {
     const reach = await jobReach();
     const type = p.type === 'PASSENGER' || p.type === 'COMMERCIAL' ? p.type : undefined;
     const outcome = parseOutcomeFilter(p.outcome);
-    const where: Prisma.JobCardWhereInput = { AND: [reach as Prisma.JobCardWhereInput, jobSearch(p.q?.trim()), { customer: await withoutPrivateCustomers() }, type ? { vehicle: { vehicleType: type } } : {}] };
+    // Phase 5: a direct invoice is no job in the workshop (NOT_DIRECT); the Invoices export lists it, marked.
+    const where: Prisma.JobCardWhereInput = { AND: [reach as Prisma.JobCardWhereInput, NOT_DIRECT, jobSearch(p.q?.trim()), { customer: await withoutPrivateCustomers() }, type ? { vehicle: { vehicleType: type } } : {}] };
     for await (const { rows: b, next } of blocks((c) => prisma.jobCard.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], ...page(c), include: { branch: { select: { name: true } }, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, externalId: true } }, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, chassisNumber: true, make: true, model: true } }, assignedTechnician: { select: { fullName: true } } } }), from)) {
       const out = await getJobCardOutcomes(b.map((r) => r.id));
       const rows = b.map((r) => ({ ...r, outcome: out[r.id] ? words(out[r.id]!.outcome) : null, _o: out[r.id] }));
@@ -352,7 +360,7 @@ const jobCards: ExportKind = {
 const ESTIMATE_STATUS: Record<string, string> = { DRAFT: 'Draft', SUBMITTED: 'Waiting for approval', APPROVED: 'Approved by the supervisor', MANAGER_APPROVED: 'Approved' };
 const estimates: ExportKind = {
   key: 'estimates', label: 'Estimates', view: ['workshop.job_card.view'], sensitive: false, page: '/workshop/job-cards',
-  note: 'One row per estimate line, newest Job Card first. The subtotal, discount, VAT and total of an estimate are on its first line only.',
+  note: 'One row per estimate line, newest Job Card first. The subtotal, discount, VAT and total of an estimate are on its first line only. A direct invoice has no estimate to answer: its items are on its invoice (the Invoices export).',
   columns: [
     { header: 'Job Card', type: 'code', width: 16, get: (r) => r.jobNumber },
     { header: 'Opened', type: 'day', width: 12, get: (r) => r.openedAt },
@@ -377,7 +385,7 @@ const estimates: ExportKind = {
   ],
   async *rows(_ctx, p, from) {
     const reach = await jobReach();
-    const where: Prisma.JobCardWhereInput = { AND: [reach as Prisma.JobCardWhereInput, jobSearch(p.q?.trim()), { customer: await withoutPrivateCustomers() }, { estimate: { lineItems: { some: {} } } }] };
+    const where: Prisma.JobCardWhereInput = { AND: [reach as Prisma.JobCardWhereInput, NOT_DIRECT, jobSearch(p.q?.trim()), { customer: await withoutPrivateCustomers() }, { estimate: { lineItems: { some: {} } } }] };
     for await (const { rows: b, next } of blocks((c) => prisma.jobCard.findMany({
       where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], ...page(c),
       select: {
@@ -385,7 +393,7 @@ const estimates: ExportKind = {
         branch: JOB_CARD_BILLING_SELECT.branch,
         customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, customerCompany: { select: { companyName: true } } } },
         vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, make: true, model: true } },
-        estimate: { select: { status: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerDeclinedAt: true, lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, billTo: true, discountAmount: true } } } },
+        estimate: { select: { status: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerApprovedVia: true, customerDeclinedAt: true, lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, unitPrice: true, amount: true, billTo: true, discountAmount: true } } } },
       },
     }), from)) {
       yield {
@@ -396,7 +404,7 @@ const estimates: ExportKind = {
           const t = jobCardTotals(e, billingOf(jc));
           return e.lineItems.map((li, i) => ({
             jobCardId: jc.id, jobNumber: jc.jobNumber, openedAt: jc.createdAt, status: ESTIMATE_STATUS[e.status] ?? words(e.status),
-            answer: e.customerDeclinedAt ? 'Declined' : e.customerApprovedAt ? 'Approved' : '',
+            answer: e.customerDeclinedAt ? 'Declined' : GO_AHEAD_WORDS[goAheadHow(e)],
             customer: jc.customer?.customerCompany?.companyName ?? jc.customer?.fullName, plate: jc.vehicle?.plateNumber, vehicle: [jc.vehicle?.make, jc.vehicle?.model].filter(Boolean).join(' '), mileage: jc.mileageAtCheckIn,
             line: i + 1, type: lineTypeWord(li.type), description: li.description, quantity: lineQuantity(li), unitPrice: n(li.unitPrice), amount: n(li.amount),
             ...(i === 0 ? { subtotal: t.subtotal, discount: t.discountAmount, vatRate: t.vatRate, vat: t.vatAmount, total: t.total } : { subtotal: null, discount: null, vatRate: null, vat: null, total: null }),
@@ -516,13 +524,15 @@ const sapInvoices: ExportKind = {
 const invoiceSearch = (q: string | undefined): Prisma.InvoiceWhereInput => (q ? { OR: [{ invoiceNumber: { contains: q, mode: 'insensitive' } }, { jobCard: { jobNumber: { contains: q, mode: 'insensitive' } } }, { customer: { fullName: { contains: q, mode: 'insensitive' } } }, { customer: { customerCompany: { companyName: { contains: q, mode: 'insensitive' } } } }] } : {});
 const invoices: ExportKind = {
   key: 'invoices', label: 'Invoices', view: ['workshop.job_card.view'], sensitive: true, page: '/workshop/job-cards',
-  note: 'Every invoice issued in EJO within your reach, newest first, with what has been paid towards it on the day of the export.',
+  note: 'Every invoice issued in EJO within your reach, newest first, with what has been paid towards it on the day of the export. A direct invoice (issued without the job card steps) reads “Direct invoice” under Kind.',
   columns: [
     { header: 'Invoice number', type: 'code', width: 16, get: (r) => r.invoiceNumber },
-    { header: 'Invoice date', type: 'day', width: 12, get: (r) => r.issuedAt },
-    { header: 'Due date', type: 'day', width: 12, get: (r) => r.dueDate },
+    // Moments, written as their Lagos day ('date'), not the UTC day: an invoice issued at 00:30 in Lagos is that day's.
+    { header: 'Invoice date', type: 'date', width: 12, get: (r) => r.issuedAt },
+    { header: 'Due date', type: 'date', width: 12, get: (r) => r.dueDate },
     { header: 'Status', type: 'text', width: 10, get: (r) => r.state },
     { header: 'Job Card', type: 'code', width: 16, get: (r) => r.jobCard?.jobNumber },
+    { header: 'Kind', type: 'text', width: 14, get: (r) => (r.jobCard?.directInvoice ? DIRECT_LABEL : 'Job Card') },
     { header: 'Branch', type: 'text', width: 14, get: (r) => r.branch?.name },
     { header: 'Customer name', type: 'text', width: 24, get: (r) => r.customer?.customerCompany?.companyName ?? r.customer?.fullName },
     { header: 'Customer number', type: 'code', width: 14, get: (r) => r.customer?.externalId },
@@ -537,7 +547,7 @@ const invoices: ExportKind = {
     { header: 'Paid', type: 'money', width: 13, get: (r) => r.paid },
     { header: 'Balance', type: 'money', width: 13, get: (r) => r.balance },
     { header: 'Currency', type: 'text', width: 8, get: () => 'NGN' },
-    { header: 'Issued by', type: 'text', width: 18, get: (r) => r.issuedBy?.fullName },
+    { header: 'Issued by', type: 'text', width: 18, get: (r) => (r.issuedAutomatically ? 'Automatically (the job’s step)' : r.issuedBy?.fullName) },
     { header: 'Link', type: 'link', width: 40, get: (r) => link(`/workshop/job-cards/${r.jobCardId}`) },
   ],
   async *rows(ctx, p, from) {
@@ -550,13 +560,17 @@ const invoices: ExportKind = {
       include: {
         branch: { select: { name: true } }, issuedBy: { select: { fullName: true } },
         customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, externalId: true, customerCompany: { select: { companyName: true } } } },
-        jobCard: { select: { jobNumber: true, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, chassisNumber: true, make: true, model: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } },
+        jobCard: { select: { jobNumber: true, directInvoice: true, vehicle: { select: { workshopNumber: true, isPrivate: true, plateNumber: true, chassisNumber: true, make: true, model: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } },
+        creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } },
       },
     }), from)) {
       const rows = b.map((r) => {
-        const paid = Math.max(0, Math.round((r.jobCard.payments.reduce((x, y) => x + Number(y.amount), 0) - r.jobCard.refunds.reduce((x, y) => x + Number(y.amount), 0)) * 100) / 100);
-        const balance = Math.max(0, Math.round((Number(r.total) - paid) * 100) / 100);
-        const overdue = balance > 0 && r.dueDate !== null && r.dueDate.getTime() < now;
+        // The one balance rule (invoiceFigures, as Owed, the invoice and the receipts): the total, less the approved
+        // credit notes (never more than the total), less what was paid (payments less refunds), to the kobo.
+        const f = invoiceFigures({ total: r.total, creditNotes: r.creditNotes, payments: r.jobCard.payments, refunds: r.jobCard.refunds });
+        const paid = f.paidToDate;
+        const balance = f.balance;
+        const overdue = balance > 0 && r.dueDate !== null && daysOverdue(r.dueDate, new Date(now)) > 0;
         return { ...r, paid, balance, overdue, state: balance <= 0 ? 'Paid' : overdue ? 'Overdue' : 'Owing' };
       });
       yield { next, rows: owingOnly ? rows.filter((r) => r.balance > 0 && (p.overdue !== 'yes' || r.overdue)) : rows };
@@ -999,8 +1013,85 @@ const headquarters: ExportKind<import('@/lib/actions/headquarters').HqRow> = {
   },
 };
 
+// ── Stage 6: profit and cash (the MD) ─────────────────────────────────
+
+type ProfitExportRow = Omit<import('@/lib/purchase-requests/server').ProfitRow, 'search'> & { by: string };
+const profit: ExportKind<ProfitExportRow> = {
+  key: 'profit', label: 'Profit', view: ['finance.profit.view'], sensitive: true, page: '/workshop/profit',
+  note: 'Jobs invoiced in the period (Lagos days), per job, vehicle, customer or month as on the page, then a total row. Charged is after line discounts, the whole-estimate discount and credit notes; VAT is left out. A line with no cost price counts as ₦0.00.',
+  columns: [
+    { header: 'Per', type: 'text', width: 9, get: (r) => r.by },
+    { header: 'Name', type: 'text', width: 22, get: (r) => r.label },
+    { header: 'Details', type: 'text', width: 26, get: (r) => r.sub },
+    { header: 'Jobs', type: 'int', width: 6, get: (r) => r.jobs },
+    { header: 'Parts & Services charged', type: 'money', width: 14, get: (r) => r.profit.groups.services.charged },
+    { header: 'Parts & Services cost', type: 'money', width: 14, get: (r) => r.profit.groups.services.cost },
+    { header: 'Labour charged', type: 'money', width: 14, get: (r) => r.profit.groups.labour.charged },
+    { header: 'Labour cost', type: 'money', width: 14, get: (r) => r.profit.groups.labour.cost },
+    { header: 'Sundry charged', type: 'money', width: 14, get: (r) => r.profit.groups.sundry.charged },
+    { header: 'Sundry cost', type: 'money', width: 14, get: (r) => r.profit.groups.sundry.cost },
+    { header: 'Discount and credit notes', type: 'money', width: 14, get: (r) => r.profit.deductions },
+    { header: 'Charged', type: 'money', width: 14, get: (r) => r.profit.charged },
+    { header: 'Cost', type: 'money', width: 14, get: (r) => r.profit.cost },
+    { header: 'Profit', type: 'money', width: 14, get: (r) => r.profit.profit },
+    { header: 'Margin (%)', type: 'number', width: 9, get: (r) => (r.profit.margin === null ? null : Math.round(r.profit.margin * 1000) / 10) },
+    { header: 'Lines without a cost', type: 'int', width: 8, get: (r) => r.profit.missingCost },
+    { header: 'Currency', type: 'text', width: 8, get: () => 'NGN' },
+    { header: 'Link', type: 'link', width: 30, get: (r) => (r.href ? link(r.href) : null) },
+  ],
+  async *rows(_ctx, p, from) {
+    const { profitReportFor } = await import('@/lib/purchase-requests/server');
+    const r = await profitReportFor(p);
+    // The rows, then the total row (as on the PDF).
+    const total: ProfitExportRow = { key: 'total', label: 'Total', sub: null, href: null, jobs: r.jobs, profit: r.total, by: 'Total' };
+    yield* slices([...r.rows.map((row) => ({ ...row, by: r.by })), ...(r.rows.length ? [total] : [])], from);
+  },
+};
+
+type CashExportRow = import('@/lib/purchase-requests/rules').CashDay;
+const dailyCashKind: ExportKind<CashExportRow> = {
+  key: 'daily-cash', label: 'Daily cash', view: ['finance.profit.view'], sensitive: true, page: '/workshop/profit?tab=cash',
+  note: 'Per Lagos day: payments from customers, refunds, cash given on Purchase Requests, change brought back and extra paid, and the day’s balance. "Cash only" leaves out transfers.',
+  columns: [
+    { header: 'Day', type: 'day', width: 12, get: (r) => (r.day === 'Total' ? null : r.day) },
+    { header: 'Row', type: 'text', width: 8, get: (r) => (r.day === 'Total' ? 'Total' : 'Day') },
+    { header: 'From customers', type: 'money', width: 14, get: (r) => r.fromCustomers },
+    { header: 'Refunds', type: 'money', width: 14, get: (r) => r.refunds },
+    { header: 'Cash out on purchases', type: 'money', width: 14, get: (r) => r.cashGiven },
+    { header: 'Change brought back', type: 'money', width: 14, get: (r) => r.changeReturned },
+    { header: 'Extra paid', type: 'money', width: 14, get: (r) => r.extraPaid },
+    { header: 'Balance', type: 'money', width: 14, get: (r) => r.balance },
+    { header: 'Currency', type: 'text', width: 8, get: () => 'NGN' },
+  ],
+  async *rows(_ctx, p, from) {
+    const { dailyCashReportFor } = await import('@/lib/purchase-requests/server');
+    const r = await dailyCashReportFor(p);
+    yield* slices([...r.days, r.total], from);
+  },
+};
+
+type OutstandingExportRow = import('@/lib/purchase-requests/rules').OutstandingRow;
+const cashOutstanding: ExportKind<OutstandingExportRow> = {
+  key: 'cash-outstanding', label: 'Cash outstanding', view: ['finance.profit.view'], sensitive: true, page: '/workshop/profit?tab=outstanding',
+  note: 'Cash given on Purchase Requests and not yet accounted for (not retired, or change still to come back), per person who collected it, today.',
+  columns: [
+    { header: 'Person', type: 'text', width: 24, get: (r) => r.personName },
+    { header: 'Requests', type: 'int', width: 9, get: (r) => r.requests },
+    { header: 'Still out', type: 'money', width: 14, get: (r) => r.amount },
+    { header: 'Given since', type: 'date', width: 12, get: (r) => r.oldest },
+    { header: 'Currency', type: 'text', width: 8, get: () => 'NGN' },
+  ],
+  async *rows(_ctx, _p, from) {
+    const { outstandingReportFor } = await import('@/lib/purchase-requests/server');
+    const r = await outstandingReportFor();
+    // The people, then the total row (as on the PDF).
+    const total: OutstandingExportRow = { personId: 'total', personName: 'Total', amount: r.total, requests: r.people.reduce((n, x) => n + x.requests, 0), oldest: null };
+    yield* slices([...r.people, ...(r.people.length ? [total] : [])], from);
+  },
+};
+
 export const EXPORT_KINDS: Record<string, ExportKind> = Object.fromEntries(
-  [customers, vehicles, parts, stock, suppliers, goodsReceipts, jobCards, estimates, services, invoices, warranties, sapInvoices, sapJobs, imports, exportsHistory, users, audit, security, plantVehicles, plantPdis, plantKits, plantKitIssues, plantStations, plantDefects, plantQaAudits, headquarters].map((k) => [k.key, k]),
+  [customers, vehicles, parts, stock, suppliers, goodsReceipts, jobCards, estimates, services, invoices, warranties, sapInvoices, sapJobs, imports, exportsHistory, users, audit, security, plantVehicles, plantPdis, plantKits, plantKitIssues, plantStations, plantDefects, plantQaAudits, headquarters, profit, dailyCashKind, cashOutstanding].map((k) => [k.key, k]),
 );
 
 /** May this person export this list (open it, export, and — for contact details or payments — export those)? */

@@ -364,7 +364,7 @@ test('the welcome on WhatsApp: the same set-password mechanism as the email, the
   assert.match(crm, /await refuseDuringAssist\('sendCustomerAccessOnWhatsApp'\);/);
   assert.match(crm, /if \(!\(await allows\('workshop\.customer\.manage'\)\)\) await authorize\('crm\.manage'/, 'the welcome: whoever may register customers');
   assert.match(crm, /\} else \{\s*await authorize\('crm\.manage'/, 'the link again: crm.manage, as the email');
-  assert.match(crm, /const c = await fencedCustomer\(customerId\);/);
+  assert.match(crm, /const c = await fencedCustomer\(customerId\)\.catch\(/);
   const made = body(read('lib/actions/whatsapp.ts'), 'makeWelcomeWhatsAppMessage');
   assert.match(made, /This replaces the link we emailed/);
 });
@@ -388,7 +388,9 @@ test('the buttons: next to each email, a real link to tap (no pop-up), only with
   assert.match(crmPage, /kind: 'welcome'/);
   const desk = read('app/(app)/workshop/customers/page.tsx');
   assert.match(desk, /access: \{ customerId: created\.id, kind: 'welcome' \}/);
-  assert.match(read('lib/actions/workshop-form-handlers.ts'), /status=customer_created_emailed&customer=\$\{encodeURIComponent\(customer\.id\)\}/);
+  // The desk registers with the same form as the Customers page, and lands on the customer's page.
+  assert.match(desk, /<RegisterCustomerForm /);
+  assert.match(read('lib/actions/crm-form-handlers.ts'), /r\.welcomeEmailSent \? 'registered'/);
   const custody = read('app/(app)/workshop/custody/page.tsx');
   for (const id of ['custody-estimate-whatsapp', 'custody-cancelled-whatsapp', 'custody-ready-whatsapp']) assert.ok(custody.includes(id), id);
   assert.match(read('app/(app)/crm/support/[id]/page.tsx'), /supportReplyMessage\(\{[^\n]*reply: lastAgentReply\.body/, 'the last emailed reply, on WhatsApp');

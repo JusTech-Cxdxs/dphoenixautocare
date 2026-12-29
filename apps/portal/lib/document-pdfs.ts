@@ -1,19 +1,20 @@
 import { titledName } from '@ejo/utils/customer-name';
+import { goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
 import { renderToBuffer } from '@react-pdf/renderer';
-import { prisma } from '@ejo/database';
+import { prisma, vehicleAsKnownBy } from '@ejo/database';
 import { EstimatePdf } from '@/lib/pdf/estimate-pdf';
 import { ReceiptPdf } from '@/lib/pdf/receipt-pdf';
 import { jobEstimatePdfProps, letterhead, receiptPdfProps, serviceEstimatePdfProps } from '@/lib/pdf/document-props';
 import { estimateLineOrder } from '@/lib/estimate-sections';
 import { BILLING_SETTINGS_SELECT, billingOf, depositFractionFor, jobCardTotals, vatSettingFor } from '@/lib/estimate-billing';
-import { invoiceFigures } from '@ejo/utils/billing';
+import { invoiceFigures, shownToCustomer } from '@ejo/utils/billing';
 import { revisionRemovals } from '@/lib/workshop/revisions';
-import { INVOICE_DOCUMENT_SELECT, invoicePdfBuffer } from '@/lib/invoices';
+import { INVOICE_DOCUMENT_SELECT, invoiceAsKnown, invoicePdfBuffer } from '@/lib/invoices';
 import { bankDetailsFor } from '@/lib/workshop-core';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { formatDateTime } from '@/lib/utils/format-date';
 import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT, receiptMoney } from '@/lib/receipt-money';
-import { maskPrivate } from '@/lib/private-mask';
+import { maskPrivate, ownCustomerDecides } from '@/lib/private-mask';
 import { documentPdfFileName, type DocumentKind } from '@/lib/document-links-core';
 import { termsForVersion } from '@/lib/document-terms';
 
@@ -42,9 +43,19 @@ import { termsForVersion } from '@/lib/document-terms';
 
 export type DocumentPdf = { pdf: Buffer; fileName: string; number: string };
 
+/** Extra A: a car the customer has since sold, as they knew it (before any masking, so a private car stays masked). */
+async function asKnown<T extends { customer: { id: string }; vehicle: { id: string } } | null>(row: T): Promise<T> {
+  if (!row) return row;
+  return { ...row, vehicle: await vehicleAsKnownBy(prisma, row.customer.id, row.vehicle) };
+}
+async function asKnownPayment<T extends { jobCard: { customer: { id: string }; vehicle: { id: string } } | null } | null>(row: T): Promise<T> {
+  if (!row?.jobCard) return row;
+  return { ...row, jobCard: await asKnown(row.jobCard) };
+}
+
 const ESTIMATE_PDF_SELECT = {
-  id: true, jobNumber: true,
-  vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true, chassisNumber: true } },
+  id: true, jobNumber: true, continuedWithoutCustomerHow: true,
+  vehicle: { select: { id: true, workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true, chassisNumber: true } },
   customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, address: true, customerType: true } },
   branch: {
     select: {
@@ -54,8 +65,10 @@ const ESTIMATE_PDF_SELECT = {
   },
   estimate: {
     select: {
-      status: true, discountAmount: true, vatRate: true, customerApprovedAt: true, termsVersion: true,
+      status: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerApprovedVia: true, termsVersion: true,
       revisions: { select: { status: true, customerNotifiedAt: true, removals: true, _count: { select: { lines: true } } } },
+      // Stage 5: until the invoice is issued, the customer is sent only what they were last sent (the kept original).
+      snapshots: { where: { kind: 'ORIGINAL' }, select: { kind: true, lines: true, discountAmount: true, vatRate: true } },
       lineItems: { orderBy: estimateLineOrder(), select: { type: true, description: true, quantity: true, exactQuantity: true, amount: true, unitOfMeasure: true, billTo: true, discountAmount: true, section: true, coveringWarranty: { select: { warrantyNumber: true } } } },
     },
   },
@@ -72,16 +85,18 @@ const ESTIMATE_PDF_SELECT = {
  * Manager has approved it.
  */
 export async function estimatePdfFor(jobCardId: string, organisationId?: string, reveal = true): Promise<DocumentPdf | null> {
-  const jc = maskPrivate(await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: ESTIMATE_PDF_SELECT }), reveal);
+  const jc = maskPrivate(ownCustomerDecides(await asKnown(await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: ESTIMATE_PDF_SELECT }))), reveal);
   if (!jc?.estimate || jc.estimate.status !== 'MANAGER_APPROVED') return null;
   const org = jc.branch.businessUnit.organisation;
   if (organisationId && jc.branch.businessUnit.organisationId !== organisationId) return null;
-  const billing = { discountAmount: jc.estimate.discountAmount, vat: vatSettingFor(jc.estimate, org), depositFraction: depositFractionFor(org, String(jc.customer.customerType)) };
+  // Stage 5: a job whose invoice is being prepared shows the estimate the customer was sent, never the half-prepared lines.
+  const shown = shownToCustomer(jc.estimate, { snapshots: jc.estimate.snapshots, invoiced: Boolean(jc.invoice) });
+  const billing = { discountAmount: shown.discountAmount, vat: vatSettingFor(shown, org), depositFraction: depositFractionFor(org, String(jc.customer.customerType)) };
   const approvedRevisions = jc.estimate.revisions.filter((r) => r.status === 'APPROVED');
   const waiting = jc.estimate.revisions.find((r) => r.status === 'MD_APPROVED' && Boolean(r.customerNotifiedAt));
   // Owed today: the invoice (less credit notes) once issued, else the estimate; less what was paid.
   const owed = invoiceFigures({
-    total: jc.invoice ? jc.invoice.total : jobCardTotals(jc.estimate, billing.vat).total,
+    total: jc.invoice ? jc.invoice.total : jobCardTotals(shown, billing.vat).total,
     creditNotes: jc.invoice?.creditNotes ?? [],
     payments: jc.payments,
     refunds: jc.refunds,
@@ -93,17 +108,19 @@ export async function estimatePdfFor(jobCardId: string, organisationId?: string,
       jobNumber: jc.jobNumber,
       customer: jc.customer,
       vehicle: jc.vehicle,
-      lineItems: jc.estimate.lineItems,
+      lineItems: shown.lineItems,
       billing,
       // Once approved it never asks again: "Revised estimate", or approve only the extra work waiting.
       answer: {
-        approved: Boolean(jc.estimate.customerApprovedAt),
+        approved: wentAhead(jc.estimate),
+        how: goAheadHow(jc.estimate),
         revised: approvedRevisions.length > 0,
         extraWorkWaiting: Boolean(waiting),
         // What the revisions did, so the wording never says "unchanged" when an approved line came off.
         takenOff: approvedRevisions.flatMap((r) => revisionRemovals(r.removals).map((x) => x.description)),
         extraWorkAdded: approvedRevisions.some((r) => r._count.lines > 0),
         takenOffIfApproved: waiting ? revisionRemovals(waiting.removals).map((x) => x.description) : [],
+        continuedHow: jc.continuedWithoutCustomerHow,
       },
       owed,
       // Phase 3: the Terms of the version it was issued with (none for an estimate sent before the Terms existed).
@@ -115,7 +132,7 @@ export async function estimatePdfFor(jobCardId: string, organisationId?: string,
 
 /** The invoice PDF, as attached to the invoice email (lib/invoices invoicePdfBuffer). */
 export async function invoicePdfFor(invoiceId: string, organisationId?: string, reveal = true): Promise<DocumentPdf | null> {
-  const inv = maskPrivate(await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { ...INVOICE_DOCUMENT_SELECT, organisationId: true } }), reveal);
+  const inv = maskPrivate(ownCustomerDecides(await invoiceAsKnown(await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { ...INVOICE_DOCUMENT_SELECT, organisationId: true } }))), reveal);
   if (!inv || (organisationId && inv.organisationId !== organisationId)) return null;
   return { pdf: await invoicePdfBuffer(inv), fileName: documentPdfFileName('INVOICE', inv.invoiceNumber), number: inv.invoiceNumber };
 }
@@ -128,7 +145,7 @@ export async function invoicePdfFor(invoiceId: string, organisationId?: string, 
  * receipt, the emails and the client portal.
  */
 export async function receiptPdfFor(paymentId: string, organisationId?: string, reveal = true): Promise<DocumentPdf | null> {
-  const p = maskPrivate(await prisma.payment.findUnique({
+  const p = maskPrivate(ownCustomerDecides(await asKnownPayment(await prisma.payment.findUnique({
     where: { id: paymentId },
     select: {
       receiptNumber: true, amount: true, method: true, notes: true, recordedAt: true, termsVersion: true,
@@ -140,13 +157,13 @@ export async function receiptPdfFor(paymentId: string, organisationId?: string, 
           estimate: { select: ESTIMATE_RECEIPT_SELECT },
           invoice: { select: INVOICE_RECEIPT_SELECT },
           customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, customerType: true, customerCompany: { select: { companyName: true } } } },
-          vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
+          vehicle: { select: { id: true, workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
           payments: { select: { amount: true, recordedAt: true } },
           refunds: { select: { amount: true, recordedAt: true } },
         },
       },
     },
-  }), reveal);
+  }))), reveal);
   if (!p?.jobCard || !p.receiptNumber) return null;
   const jc = p.jobCard;
   if (organisationId && jc.branch.businessUnit.organisationId !== organisationId) return null;
@@ -181,16 +198,16 @@ export async function receiptPdfFor(paymentId: string, organisationId?: string, 
  * once the Manager has approved it.
  */
 export async function serviceEstimatePdfFor(vehicleServiceId: string, organisationId?: string, reveal = true): Promise<DocumentPdf | null> {
-  const vs = maskPrivate(await prisma.vehicleService.findUnique({
+  const vs = maskPrivate(ownCustomerDecides(await asKnown(await prisma.vehicleService.findUnique({
     where: { id: vehicleServiceId },
     select: {
       serviceNumber: true, branchId: true,
       customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, address: true, customerType: true } },
-      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
+      vehicle: { select: { id: true, workshopNumber: true, isPrivate: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
       branch: { select: { name: true, address: true, hotlines: true, email: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, legalName: true, hqAddress: true, poBox: true, rcNumber: true, hotlines: true, website: true, email: true, depositRequired: true, depositPercent: true } } } } } },
       serviceEstimate: { select: { status: true, lineItems: { orderBy: { createdAt: 'asc' as const }, select: { type: true, description: true, quantity: true, amount: true, unitOfMeasure: true } } } },
     },
-  }), reveal);
+  }))), reveal);
   if (!vs?.serviceEstimate || vs.serviceEstimate.status !== 'MANAGER_APPROVED') return null;
   if (organisationId && vs.branch.businessUnit.organisationId !== organisationId) return null;
   const org = vs.branch.businessUnit.organisation;

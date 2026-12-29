@@ -89,10 +89,10 @@ export async function getLeadershipPulse(): Promise<LeadershipPulse> {
     prisma.jobCard.groupBy({ by: ['branchId'], where: jcOpen, _count: { _all: true } }),
     prisma.vehicleService.groupBy({ by: ['branchId'], where: vsOpen, _count: { _all: true } }),
     prisma.jobCard.groupBy({ by: ['branchId'], where: { ...inB, status: 'READY_FOR_COLLECTION' }, _count: { _all: true } }),
-    prisma.jobCard.groupBy({ by: ['branchId'], where: { ...inB, createdAt: { gte: monthStart } }, _count: { _all: true } }),
+    prisma.jobCard.groupBy({ by: ['branchId'], where: { ...inB, createdAt: { gte: monthStart }, directInvoice: false }, _count: { _all: true } }),
     prisma.vehicleService.groupBy({ by: ['branchId'], where: { ...inB, createdAt: { gte: monthStart } }, _count: { _all: true } }),
-    prisma.payment.findMany({ where: { recordedAt: { gte: monthStart }, jobCard: inB }, select: { amount: true, jobCard: { select: { branchId: true } } }, take: 20000 }),
-    prisma.payment.findMany({ where: { recordedAt: { gte: monthStart }, vehicleService: inB }, select: { amount: true, vehicleService: { select: { branchId: true } } }, take: 20000 }),
+    prisma.payment.findMany({ where: { recordedAt: { gte: monthStart }, method: { not: 'CUSTOMER_CREDIT' }, jobCard: inB }, select: { amount: true, jobCard: { select: { branchId: true } } }, take: 20000 }),
+    prisma.payment.findMany({ where: { recordedAt: { gte: monthStart }, method: { not: 'CUSTOMER_CREDIT' }, vehicleService: inB }, select: { amount: true, vehicleService: { select: { branchId: true } } }, take: 20000 }),
   ]);
 
   const turn = out30.filter((j) => j.checkedOutAt).map((j) => (j.checkedOutAt!.getTime() - j.createdAt.getTime()) / 3_600_000).sort((a, b) => a - b);
@@ -103,7 +103,7 @@ export async function getLeadershipPulse(): Promise<LeadershipPulse> {
     w('estimate_supervisor', 'Estimates waiting for the supervisor', estSup, '/approvals'),
     w('estimate_manager', 'Estimates waiting for final approval', estMgr, '/approvals'),
     ...(storeOn ? [w('prs_hod', 'Parts requests waiting for the manager', prsHod, '/workshop/parts-requests'), w('prs_store', 'Parts requests waiting for the Store', prsStore, '/workshop/parts-requests')] : []),
-    ...(eprOn ? [w('epr_finance', 'Outside purchases waiting for Finance', eprFin, '/workshop/external-procurement'), w('epr_manager', 'Outside purchases waiting for the manager', eprMgr, '/workshop/external-procurement')] : []),
+    ...(eprOn ? [...(eprFin._count._all ? [w('epr_finance', 'Purchase Requests waiting for the Finance check', eprFin, '/workshop/purchase-requests')] : []), w('epr_manager', 'Purchase Requests waiting for the MD', eprMgr, '/workshop/purchase-requests')] : []),
     ...(warrantyOn ? [w('claim_hod', 'Warranty claims waiting for the head of warranty', claimHod, '/warranty/claims'), w('claim_manager', 'Warranty claims waiting for the manager', claimMgr, '/warranty/claims')] : []),
     w('pass_head', 'Exit passes waiting for the head of department', passHead, '/security/exit-passes'),
     w('pass_manager', 'Exit passes waiting for the manager', passMgr, '/security/exit-passes'),

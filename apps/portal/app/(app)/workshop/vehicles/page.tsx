@@ -6,7 +6,9 @@ import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { allows } from '@/lib/authz/server';
 import { OrgTrail } from '@/components/OrgTrail';
 import { LoadingLink } from '@/components/LoadingLink';
-import { listAllVehicles } from '@/lib/actions/workshop';
+import { listVehiclePage } from '@/lib/actions/workshop';
+import { ListPager } from '@/components/ListPager';
+import { readPaging } from '@/lib/list-paging';
 import { createVehicleFormAction } from '@/lib/actions/workshop-form-handlers';
 import { SubmitButton } from '@/components/SubmitButton';
 import { FormPendingOverlay } from '@/components/FormPendingOverlay';
@@ -29,7 +31,7 @@ import { canRevealPrivate } from '@/lib/private-customers';
 export default async function WorkshopVehiclesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; type?: string; status?: string; error?: string; binned?: string } & Partial<Record<(typeof SOURCE_PARAMS)[number], string>>>;
+  searchParams: Promise<{ page?: string; size?: string; q?: string; type?: string; status?: string; error?: string; binned?: string } & Partial<Record<(typeof SOURCE_PARAMS)[number], string>>>;
 }) {
   const refused = await layoutGuardRoute('/workshop/vehicles');
   if (refused) return refused;
@@ -40,7 +42,10 @@ export default async function WorkshopVehiclesPage({
   const canSeeCustomers = await allows('crm.view');
   const vehicleType = type === 'PASSENGER' || type === 'COMMERCIAL' ? type : undefined;
   // Deleting a vehicle is done from its own page (Danger zone).
-  const vehicles = await listAllVehicles(q, vehicleType, sp);
+  // One page at a time (25 or 50 rows); the page and the search stay in the address.
+  const paging = readPaging(sp);
+  const list = await listVehiclePage(q, vehicleType, sp, paging);
+  const vehicles = list.rows;
   const reveal = await canRevealPrivate();
 
   return (
@@ -83,6 +88,7 @@ export default async function WorkshopVehiclesPage({
 
       {canRegisterVehicle ? <FormJumpLink target="register-vehicle" startOpen={Boolean(error)}>Register a new vehicle</FormJumpLink> : null}
       <div className={canRegisterVehicle ? 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]' : 'grid gap-6'}>
+        <div className="min-w-0">
         <ResponsiveTable className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]">
           {vehicles.length === 0 ? (
             <div className="p-8 text-center text-sm text-[var(--ejo-text-muted)]">
@@ -142,6 +148,8 @@ export default async function WorkshopVehiclesPage({
             </table>
           )}
         </ResponsiveTable>
+        <ListPager basePath="/workshop/vehicles" params={sp as Record<string, string | undefined>} paging={{ page: list.page, size: list.size, skip: (list.page - 1) * list.size, take: list.size }} total={list.total} noun="vehicles" testId="vehicles-pager" />
+        </div>
 
         {canRegisterVehicle ? (
         <div id="register-vehicle" data-panel=""{...(error ? { "data-open": "" } : {})} className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">

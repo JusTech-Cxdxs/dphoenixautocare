@@ -1,3 +1,4 @@
+import { withoutStrayMarks } from '@ejo/utils/customer-name';
 /**
  * Reference numbers and the header search's query planner. Pure functions
  * (no database, no framework) so the unit tests can run them directly.
@@ -11,7 +12,7 @@ export const REFERENCE_TYPES = [
   { prefix: 'JC', model: 'JobCard', group: 'Job Cards', path: (id: string) => `/workshop/job-cards/${id}` },
   { prefix: 'SV', model: 'VehicleService', group: 'Vehicle Services', path: (id: string) => `/workshop/vehicle-service/${id}` },
   { prefix: 'PRS', model: 'PartRequestSlip', group: 'Parts requests', path: (id: string) => `/workshop/parts-requests/${id}` },
-  { prefix: 'EPR', model: 'ExternalProcurementRequest', group: 'External procurement', path: (id: string) => `/workshop/external-procurement/${id}` },
+  { prefix: 'EPR', model: 'ExternalProcurementRequest', group: 'Purchase Requests', path: (id: string) => `/workshop/purchase-requests/${id}` },
   { prefix: 'GRN', model: 'GoodsReceipt', group: 'Goods receipts', path: (id: string) => `/inventory/goods-receipts/${id}` },
   // A refund has no page of its own: the id given is its Job Card's or Vehicle Service's page.
   { prefix: 'RF', model: 'Refund', group: 'Refunds', path: (parentUrl: string) => parentUrl },
@@ -120,7 +121,8 @@ const LEAD = /^([A-Z]{1,3})[\s\-_/.]*([\d\s\-_/.]*)$/;
 const FULL_REFERENCE = new RegExp(`^(${REFERENCE_PREFIXES.join('|')})-\\d{4}-\\d{6}$`);
 
 export function planSearch(raw: string): SearchPlan {
-  const q = (raw ?? '').trim().slice(0, 60);
+  // As names are saved (@ejo/utils typedText): a zero-width space or soft hyphen typed in the box never stops a match.
+  const q = withoutStrayMarks(raw ?? '').trim().slice(0, 60);
   const upper = q.toUpperCase();
   const compact = upper.replace(SEPARATORS, '');
   const digits = q.replace(/\D/g, '');

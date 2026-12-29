@@ -1,6 +1,7 @@
 'use server';
 
 import { redirect } from 'next/navigation';
+import { throwIfRefused } from '@/lib/private-customers';
 import { friendlyError } from '@/lib/errors';
 import {
   addEstimateRevisionLine, approveEstimateRevision, askToRemoveApprovedLine, keepApprovedLine, recordEstimateRevisionAnswer, removeEstimateRevisionLine,
@@ -77,14 +78,14 @@ export async function withdrawEstimateRevisionFormAction(f: FormData) {
 export async function recordEstimateRevisionAnswerFormAction(f: FormData) {
   const id = str(f, 'jobCardId');
   const answer = str(f, 'answer') === 'decline' ? 'decline' : 'approve';
-  await run(id, () => recordEstimateRevisionAnswer(str(f, 'revisionId'), answer, str(f, 'via'), str(f, 'spokeWith'), str(f, 'note')), 'Could not record the answer.', answer === 'approve' ? 'customer-approved' : 'customer-declined');
+  await run(id, () => recordEstimateRevisionAnswer(str(f, 'revisionId'), answer, str(f, 'via'), str(f, 'spokeWith'), str(f, 'note'), { changeKobo: f.get('shownChangeKobo') ?? undefined, newTotalKobo: f.get('shownNewTotalKobo') ?? undefined }), 'Could not record the answer.', answer === 'approve' ? 'customer-approved' : 'customer-declined');
 }
 
 export type RevisionSendState = { ok: boolean; message: string; whatsAppUrl?: string | null; at: number } | null;
 
 export async function sendEstimateRevisionToCustomerAction(_prev: RevisionSendState, f: FormData): Promise<RevisionSendState> {
   try {
-    const r = await sendEstimateRevisionToCustomer(str(f, 'revisionId'));
+    const r = throwIfRefused(await sendEstimateRevisionToCustomer(str(f, 'revisionId')));
     const parts = [r.emailed ? 'Emailed to the customer.' : 'The customer has no email address, so nothing was emailed.'];
     parts.push(r.whatsAppUrl ? 'Now send it on WhatsApp from your phone.' : 'The customer has no phone number WhatsApp can use.');
     return { ok: true, message: parts.join(' '), whatsAppUrl: r.whatsAppUrl, at: Date.now() };

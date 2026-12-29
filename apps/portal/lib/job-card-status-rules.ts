@@ -127,6 +127,7 @@ export const SKIP_REASON_NEEDED = "This skips a step. Give a short reason: it is
 
 /** What is wrong with a skip as asked (null: nothing; go ahead). */
 export function skipReasonProblem(from: JobCardStatus, to: JobCardStatus, reason: string | null | undefined): string | null {
-  if (!skipsAStep(from, to)) return null;
-  return (reason?.trim().length ?? 0) < SKIP_REASON_MIN ? SKIP_REASON_NEEDED : null;
+  // Flexible but documented (the owner's rule of 28 December): the reason is optional; who and when are always kept.
+  void from; void to; void reason;
+  return null;
 }

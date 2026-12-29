@@ -5,7 +5,7 @@
  * (lib/demo/tour.ts, tests/demo-tour.test.ts) and its e2e proof — so a
  * tour can never promise a page the catalogue refuses, or the reverse.
  */
-import { STORE_COST_PERMISSIONS, scopeFor, type PermissionKey, type Principal } from './catalogue';
+import { PURCHASE_REQUEST_KEYS, STORE_COST_PERMISSIONS, scopeFor, worksOwnJobs, type PermissionKey, type Principal } from './catalogue';
 import { featureOn, moduleIsOn } from '../modules';
 
 /** Protected areas and the permission(s) any of which opens them (from each page's guard). */
@@ -27,14 +27,24 @@ export const AREAS: { url: string; needs: PermissionKey[] }[] = [
   { url: '/workshop/vehicle-service', needs: ['workshop.job_card.view'] },
   { url: '/workshop/customers', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage'] },
   { url: '/workshop/walk-in', needs: ['workshop.customer.manage'] },
+  // Row 27: the MD gives and takes back the right to release.
+  { url: '/workshop/release-right', needs: ['workshop.vehicle.release'] },
+  // Flexible but documented: the MD's one page of everything skipped, by whom and when.
+  { url: '/workshop/skipped', needs: ['workshop.vehicle.release'] },
   { url: '/workshop/custody', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage'] },
   { url: '/workshop/qc', needs: ['workshop.qc.perform', 'workshop.job.run_alone'] },
   { url: '/workshop/vehicle-service/book', needs: ['workshop.job_card.create'] },
   { url: '/workshop/refunds', needs: ['workshop.refund.record'] },
   { url: '/workshop/parts-requests', needs: ['store.view'] },
-  { url: '/workshop/external-procurement', needs: ['procurement.epr.review', 'procurement.epr.approve', 'procurement.epr.disburse'] },
   { url: '/workshop/vehicle-service-custody', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage'] },
   { url: '/workshop/staff', needs: ['staff.records.manage'] },
+  // Stage 5: what customers owe and what is overdue, with the reminders (the MD's).
+  { url: '/workshop/owed', needs: ['finance.receivables.view'] },
+  // Stage 6: Purchase Requests for those who work them; profit and cash for the MD.
+  { url: '/workshop/purchase-requests', needs: PURCHASE_REQUEST_KEYS },
+  { url: '/workshop/profit', needs: ['finance.profit.view'] },
+  // Phase 5: the direct invoice (an invoice without the job card steps): the MD, the Front Desk, or a role the MD switches on.
+  { url: '/workshop/invoices/new', needs: ['workshop.invoice.direct'] },
   { url: '/inventory', needs: ['store.view'] },
   { url: '/inventory/parts', needs: ['store.view'] },
   // Delivery costs and margins: the Store, Finance, management and Warranty — not the workshop floor.
@@ -112,13 +122,17 @@ export const RECORD_PAGES: RecordPage[] = [
   { url: '/workshop/job-cards/[id]/qc', needs: ['workshop.qc.perform', 'workshop.job.run_alone'] },
   // Releasing the vehicle is the MD's alone.
   { url: '/workshop/job-cards/[id]/release', needs: ['workshop.vehicle.release'] },
+  // Stage 5: preparing the invoice of a job that went ahead without a price agreed: whoever issues invoices, with money.
+  { url: '/workshop/job-cards/[id]/invoice', needs: ['workshop.payment.record', 'workshop.close.approve'], both: ['workshop.job_card.money'] },
   { url: '/workshop/job-cards/[id]/request-parts', needs: ['sourcing.request'] },
-  { url: '/workshop/job-cards/[id]/request-procurement', needs: ['sourcing.request'] },
+  // Stage 6: a job's Purchases and costs (never a technician), its reconciliation and profit (the MD), and one Purchase Request.
+  { url: '/workshop/job-cards/[id]/purchases', needs: ['procurement.epr.request', 'procurement.epr.disburse', 'procurement.epr.approve', 'workshop.cost.view'] },
+  { url: '/workshop/job-cards/[id]/reconciliation', needs: ['finance.profit.view'] },
+  { url: '/workshop/purchase-requests/[id]', needs: PURCHASE_REQUEST_KEYS },
   // Estimate versions are all prices: only the people who see money.
   { url: '/workshop/job-cards/[id]/revisions', needs: ['workshop.estimate.edit', 'workshop.estimate.revision_approve', 'workshop.customer.notify'], both: ['workshop.job_card.money'] },
   { url: '/workshop/vehicle-service/[id]/inspection', needs: ['workshop.inspection.perform', 'workshop.job.run_alone'] },
   { url: '/workshop/vehicle-service/[id]/request-parts', needs: ['sourcing.request'] },
-  { url: '/workshop/external-procurement/[id]', needs: ['procurement.epr.review', 'procurement.epr.approve', 'procurement.epr.disburse', 'sourcing.request'] },
   { url: '/data-exchange/documents', needs: ['dataexchange.export.sensitive'] },
   { url: '/data-exchange/sap', needs: ['dataexchange.export.run', 'dataexchange.import.approve'] },
   { url: '/data-exchange/sap/[id]', needs: ['dataexchange.export.run', 'dataexchange.import.approve'] },
@@ -195,7 +209,7 @@ export function pageOpens(href: string, allowed: (k: PermissionKey) => boolean, 
   // A record page that is more specific than the section it sits in decides on its own.
   if (record && (!area || segments(record.url) >= segments(area.url))) {
     if (record.platformOnly && !principal?.isSuperAdmin) return false;
-    if (!record.needs.some(allowed) && !(record.ownJobs && principal && scopeFor(principal, 'workshop.job_card.view') === 'ASSIGNED' && allowed('workshop.job_card.view'))) return false;
+    if (!record.needs.some(allowed) && !(record.ownJobs && principal && worksOwnJobs(principal) && allowed('workshop.job_card.view'))) return false;
     return (record.both ?? []).every(allowed);
   }
   if (area && !area.needs.some(allowed)) return false;
@@ -209,6 +223,13 @@ export function pageOpens(href: string, allowed: (k: PermissionKey) => boolean, 
  * The page itself answers "Page not found" otherwise, and the hub card follows (workshop/page.tsx). The table names it.
  */
 export const FRONT_DESK_BY_SETTING: readonly string[] = ['/workshop/qc'];
+/**
+ * Phase 5: pages behind a permission the MD switches on or off for each role (Roles), not part of a role's grants:
+ * the permission, and the roles that hold it by default (the organisation's list starts with them).
+ */
+export const SWITCHED_BY_MD: Record<string, { key: PermissionKey; onByDefault: readonly string[] }> = {
+  '/workshop/invoices/new': { key: 'workshop.invoice.direct', onByDefault: ['front-desk-admin'] },
+};
 
 /** Everyone signed in may open these (the roadmap only in editions that have one, lib/modules.ts). */
 export const EVERYONE = ['/dashboard', '/approvals', '/profile', '/notifications', ...(moduleIsOn('security') ? ['/security/exit-passes'] : []), '/reminders', '/support/help', ...(featureOn('roadmap') ? ['/roadmap'] : [])];

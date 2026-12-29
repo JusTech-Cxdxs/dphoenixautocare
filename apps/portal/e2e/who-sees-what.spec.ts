@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { decide, grantScopes, withheldFor, type PermissionKey, type Principal } from '../lib/authz/catalogue';
-import { AREAS as ALL_AREAS, BOTH as ALL_BOTH, EVERYONE } from '../lib/authz/page-areas';
+import { AREAS as ALL_AREAS, BOTH as ALL_BOTH, EVERYONE, SWITCHED_BY_MD } from '../lib/authz/page-areas';
+import { opensForRoles } from '../lib/authz/page-table';
 import { E2E_PASSWORD, MASTER, MATRIX_ADMIN, MATRIX_MD, who, type Person } from './people';
 import { gotoSettled, menuLinks, signIn, watchServerErrors } from './helpers';
 import { db } from './db';
@@ -40,6 +41,9 @@ const principal = (a: Account): Principal => ({
 });
 const may = (a: Account, url: string): boolean => {
   if (EVERYONE.includes(url)) return true;
+  // A page the MD switches on or off for each role (the direct invoice): the organisation's list as seeded (the
+  // defaults), as the server reads it (lib/authz/server, page-table opensForRoles).
+  if (SWITCHED_BY_MD[url] && !a.platform && !a.roles.includes('owner')) return opensForRoles(a.roles, url);
   // A page listed in both maps needs the section's permission (any of) AND the pair's (all of).
   const both = BOTH.find((b) => b.url === url);
   const area = AREAS.find((x) => x.url === url);
@@ -68,6 +72,17 @@ const MUST: { who: Account; url: string; allowed: boolean }[] = [
   // The MD's: people, roles, the Recycle bin and Data Exchange (imports and exports).
   ...['/users', '/users/new', '/roles', '/permissions', '/recycle-bin', '/data-exchange', '/data-exchange/exports', '/data-exchange/new'].map((url) => ({ who: ADMIN, url, allowed: false })),
   ...['/analytics', '/settings', '/organisation', '/it', '/audit-logs', '/enyo/models'].map((url) => ({ who: ADMIN, url, allowed: false })),
+  // Phase 5: Owed and overdue is the MD's alone (the Administrator never has it, whatever else is granted).
+  { who: MD, url: '/workshop/owed', allowed: true },
+  { who: ADMIN, url: '/workshop/owed', allowed: false },
+  ...ACCOUNTS.filter((a) => ['Supervisor', 'Technician', 'Accounts'].includes(a.label)).map((who) => ({ who, url: '/workshop/owed', allowed: false })),
+  // Stage 6: Purchase Requests for those who work them (the MD, the Administrator, Accounts); profit and cash for the MD alone.
+  { who: MD, url: '/workshop/purchase-requests', allowed: true },
+  { who: MD, url: '/workshop/profit', allowed: true },
+  { who: ADMIN, url: '/workshop/purchase-requests', allowed: true },
+  { who: ADMIN, url: '/workshop/profit', allowed: false },
+  ...ACCOUNTS.filter((a) => a.label === 'Accounts').flatMap((who) => [{ who, url: '/workshop/purchase-requests', allowed: true }, { who, url: '/workshop/profit', allowed: false }]),
+  ...ACCOUNTS.filter((a) => ['Supervisor', 'Technician'].includes(a.label)).flatMap((who) => ['/workshop/purchase-requests', '/workshop/profit'].map((url) => ({ who, url, allowed: false }))),
   { who: ADMIN_WITH_ANALYTICS, url: '/analytics', allowed: true },
   { who: ADMIN_WITH_ANALYTICS, url: '/settings', allowed: false },
   // Not even with every grant: the MD's areas stay the MD's.
@@ -75,10 +90,24 @@ const MUST: { who: Account; url: string; allowed: boolean }[] = [
   ...['/it', '/settings', '/audit-logs'].map((url) => ({ who: PLATFORM, url, allowed: true })),
   ...['/analytics', '/workshop/job-cards', '/users', '/fleet', '/crm', '/notifications/broadcasts', '/recycle-bin', '/data-exchange'].map((url) => ({ who: PLATFORM, url, allowed: false })),
   ...ACCOUNTS.filter((a) => ['Supervisor', 'Technician', 'Accounts', 'Security'].includes(a.label)).flatMap((who) => ['/analytics', '/settings', '/users', '/it', '/notifications/broadcasts'].map((url) => ({ who, url, allowed: false }))),
+  // Stage 6: the profit and cash reports are the MD's alone; a technician never opens Purchase Requests.
+  { who: MD, url: '/workshop/profit', allowed: true },
+  ...ACCOUNTS.filter((a) => a !== MD).map((who) => ({ who, url: '/workshop/profit', allowed: false })),
+  { who: ADMIN, url: '/workshop/purchase-requests', allowed: true },
+  ...ACCOUNTS.filter((a) => a.label === 'Technician').map((who) => ({ who, url: '/workshop/purchase-requests', allowed: false })),
 ];
 
 test('the business rules agree with the catalogue', () => {
   const wrong = MUST.filter((m) => inEdition(m.url) && may(m.who, m.url) !== m.allowed).map((m) => `${m.who.label} ${m.url}: expected ${m.allowed ? 'allowed' : 'blocked'}`);
+  expect(wrong, wrong.join('\n')).toEqual([]);
+});
+
+// The owner's decision (Stage 5): a company's credit terms are the MD's alone, whatever else is granted.
+test('only the MD sets a company’s credit terms: no other role, not even with the permission granted', () => {
+  const everyGrant = person('Administrator with every grant', MATRIX_ADMIN, ['analytics', 'settings', 'it', 'finance.credit_terms.set']);
+  const others = [...ACCOUNTS.filter((a) => a !== MD), everyGrant, person('Manager', who('workshop-manager'), ['finance.credit_terms.set'])];
+  expect(decide(principal(MD), 'finance.credit_terms.set').allowed).toBe(true);
+  const wrong = others.filter((a) => decide(principal(a), 'finance.credit_terms.set').allowed).map((a) => a.label);
   expect(wrong, wrong.join('\n')).toEqual([]);
 });
 

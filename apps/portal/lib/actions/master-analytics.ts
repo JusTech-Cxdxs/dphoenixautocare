@@ -1,4 +1,5 @@
 'use server';
+import { CUSTOMER_CREDIT_METHOD } from '@ejo/utils/billing';
 
 import { canRevealPrivate, hiddenCustomerIds } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
@@ -6,6 +7,7 @@ import { prisma } from '@ejo/database';
 import { requireUser } from './workshop';
 import { allows, orgWhere, reachWhere } from '@/lib/authz/server';
 import { computeMasterAnalytics, type Job } from '@/lib/master-analytics';
+import { billingOf, jobCardTotals, JOB_CARD_BILLING_SELECT } from '@/lib/estimate-billing';
 import { lagosYmd } from '@/lib/nigeria-calendar';
 import { featureOn, moduleIsOn } from '@/lib/modules';
 
@@ -65,11 +67,11 @@ export async function getMasterAnalytics(periodKey?: string, custom?: { from?: s
   const [jcs, svs, grn, claims] = await Promise.all([
     prisma.jobCard.findMany({
       where: { ...reach, OR: [{ createdAt: { gte: since } }, { status: { notIn: ['CHECKED_OUT', 'CANCELLED', 'CLOSED'] } }, { checkedOutAt: { gte: since } }, { completedAt: { gte: since } }, { closedAt: { gte: since } }, { payments: { some: { recordedAt: { gte: since } } } }, { refunds: { some: { recordedAt: { gte: since } } } }] },
-      select: { id: true, jobNumber: true, status: true, createdAt: true, completedAt: true, checkedOutAt: true, closedAt: true, customerId: true, cancellationRequests: { where: { status: 'APPROVED' }, orderBy: { decidedAt: 'desc' }, take: 1, select: { decidedAt: true } }, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, customerType: true } }, invoice: { select: { dueDate: true } }, estimate: { select: { lineItems: { select: { type: true, amount: true, billTo: true } } } }, payments: { select: { amount: true, recordedAt: true } }, refunds: { select: { amount: true, recordedAt: true } } },
+      select: { id: true, jobNumber: true, status: true, directInvoice: true, createdAt: true, completedAt: true, checkedOutAt: true, closedAt: true, customerId: true, cancellationRequests: { where: { status: 'APPROVED' }, orderBy: { decidedAt: 'desc' }, take: 1, select: { decidedAt: true } }, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, customerType: true } }, invoice: { select: { dueDate: true, total: true, creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } } } }, estimate: { select: { discountAmount: true, vatRate: true, lineItems: { select: { type: true, amount: true, billTo: true, discountAmount: true } } } }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true, recordedAt: true, method: true } }, refunds: { select: { amount: true, recordedAt: true, method: true } } },
     }),
     prisma.vehicleService.findMany({
       where: { ...reach, OR: [{ createdAt: { gte: since } }, { status: { notIn: ['COLLECTED', 'CANCELLED', 'ESCALATED'] } }, { collectedAt: { gte: since } }, { completedAt: { gte: since } }, { closedAt: { gte: since } }, { payments: { some: { recordedAt: { gte: since } } } }, { refunds: { some: { recordedAt: { gte: since } } } }] },
-      select: { id: true, serviceNumber: true, status: true, createdAt: true, checkedInAt: true, completedAt: true, collectedAt: true, closedAt: true, cancelledAt: true, customerId: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, serviceEstimate: { select: { lineItems: { select: { type: true, amount: true } } } }, payments: { select: { amount: true, recordedAt: true } }, refunds: { select: { amount: true, recordedAt: true } } },
+      select: { id: true, serviceNumber: true, status: true, createdAt: true, checkedInAt: true, completedAt: true, collectedAt: true, closedAt: true, cancelledAt: true, customerId: true, customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true } }, serviceEstimate: { select: { lineItems: { select: { type: true, amount: true } } } }, payments: { select: { amount: true, recordedAt: true, method: true } }, refunds: { select: { amount: true, recordedAt: true, method: true } } },
     }),
     storeOn ? prisma.goodsReceiptLine.findMany({ where: { goodsReceipt: { ...reach, receivedAt: { gte: since } } }, select: { totalCost: true, goodsReceipt: { select: { receivedAt: true } } } }) : [],
     warrantyOn ? prisma.warrantyClaim.findMany({ where: { ...claimsMine, settledAt: { gte: since } }, select: { settledAt: true, settledAmount: true } }) : [],
@@ -108,10 +110,10 @@ export async function getMasterAnalytics(periodKey?: string, custom?: { from?: s
     const c = j.cancellationRequests[0]?.decidedAt;
     return Boolean(c && (!j.completedAt || +new Date(c) > +new Date(j.completedAt)));
   };
-  const pay = (xs: { amount: unknown; recordedAt: Date }[]) => xs.map((p) => ({ at: p.recordedAt, amount: num(p.amount) }));
+  const pay = (xs: { amount: unknown; recordedAt: Date; method: string }[]) => xs.map((p) => ({ at: p.recordedAt, amount: num(p.amount), credit: p.method === CUSTOMER_CREDIT_METHOD }));
   const jobs: Job[] = [
     ...jcs.map((j: (typeof jcs)[number]) => ({
-      kind: 'JC' as const, id: j.id, number: j.jobNumber, customer: customerName(j.customer, reveal), customerId: j.customerId, status: j.status, openedAt: j.createdAt,
+      kind: 'JC' as const, id: j.id, number: j.jobNumber, customer: customerName(j.customer, reveal), customerId: j.customerId, status: j.status, openedAt: j.createdAt, direct: j.directInvoice,
       // A cancelled hand-back (latest approved cancellation after its last
       // completion — even if it was later "checked out" to return the car)
       // earns nothing and owes nothing; its payments / refunds still count
@@ -122,6 +124,10 @@ export async function getMasterAnalytics(periodKey?: string, custom?: { from?: s
       partsCost: cost.get(`JC:${j.id}`) ?? 0, partsIssuedWithoutCost: uncosted.get(`JC:${j.id}`) ?? 0, subletCost: sublet.get(j.id) ?? 0,
       payments: pay(j.payments), refunds: pay(j.refunds),
       organisation: j.customer.customerType === 'ORGANIZATION', dueDate: j.invoice?.dueDate ?? null,
+      // Invoiced: owed by the one balance rule (the invoice's total less its approved credit notes, as Owed reads it).
+      invoice: j.invoice ? { total: num(j.invoice.total), credited: j.invoice.creditNotes.reduce((s: number, c: { amount: unknown }) => s + num(c.amount), 0) } : null,
+      // Not invoiced yet: the job's real total, discounts and VAT included (the one shared calculation).
+      billed: jobCardTotals(j.estimate, billingOf(j)).total,
     })),
     // Escalated services moved to a Job Card — counted there, not twice.
     ...svs.filter((v: (typeof svs)[number]) => v.status !== 'ESCALATED').map((v: (typeof svs)[number]) => ({

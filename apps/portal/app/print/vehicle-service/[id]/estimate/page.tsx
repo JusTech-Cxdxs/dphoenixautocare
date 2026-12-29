@@ -1,3 +1,4 @@
+import { prisma } from '@ejo/database';
 import { allows } from '@/lib/authz/server';
 import { printGuard } from '@/lib/authz/print-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
@@ -52,6 +53,8 @@ export default async function PrintVehicleServiceEstimatePage({
   if (!service || !estimate || !organisation) notFound();
   if (estimate.status !== 'MANAGER_APPROVED') notFound();
 
+  // Money returned on this job: the printed paid figure and balance are payments less refunds.
+  const refunded = (await prisma.refund.findMany({ where: { vehicleServiceId: id }, select: { amount: true } })).reduce((sum: number, r: { amount: unknown }) => sum + Number(r.amount), 0);
   const vehicleDescription = [service.vehicle.make, service.vehicle.model].filter(Boolean).join(' ') || 'Vehicle';
   const portalUrl = portalBaseUrl();
 
@@ -99,6 +102,7 @@ export default async function PrintVehicleServiceEstimatePage({
       }))}
       typeOrder={TYPE_ORDER}
       typeLabels={TYPE_LABEL}
+      refunded={refunded}
       payments={payments.map((p: (typeof payments)[number]) => ({
         id: p.id,
         recordedAt: new Date(p.recordedAt),

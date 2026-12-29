@@ -1,9 +1,12 @@
 'use server';
 
-import { assertMayContactCustomer } from '@/lib/private-customers';
+import { customerApproved, goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
+import { privateContactRefusal, type ContactRefused } from '@/lib/private-customers';
 import { addressee } from '@/lib/addressee';
 import { customerNameForStaffText } from '@ejo/utils/customer-name';
-import { prisma, JobCardStatus } from '@ejo/database';
+import { prisma, JobCardStatus, keepApprovedPrice } from '@ejo/database';
+import { estimatePrice, shownMatches, shownTermsMatch } from '@ejo/utils/billing';
+import { ESTIMATE_CHANGED_STAFF } from '@/lib/approved-price-core';
 import { allows, authorizeOnJobCard, refuse, refuseDuringAssist } from '@/lib/authz/server';
 import { claimed, lockExisting } from '@/lib/integrity';
 import { writeAuditLog, getWorkshopOrgContext } from '@/lib/workshop-core';
@@ -13,6 +16,7 @@ import { logFailure } from '@/lib/log';
 import { websiteBaseUrl } from '@/lib/portal-url';
 import { customerLinks } from '@/lib/customer-links-core';
 import { billingOf, BILLING_SETTINGS_SELECT, depositDueOn, ESTIMATE_TOTALS_SELECT, jobCardTotals } from '@/lib/estimate-billing';
+import { syncJobPartsStatusQuietly } from '@/lib/job-parts-status';
 import { issueApprovalLink, revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
 import { tellCustomerWorkStartedLater } from '@/lib/workshop/work-started';
 import { sameStaffApproval } from '@/lib/approval-repeat';
@@ -71,8 +75,8 @@ function assertAwaitingAnswer(jc: WaitingJobCard): asserts jc is WaitingJobCard 
   if (jc.status !== JobCardStatus.AWAITING_CUSTOMER_APPROVAL || jc.estimate?.status !== 'MANAGER_APPROVED' || !jc.estimate.customerNotifiedAt) {
     throw new CustomerApprovalError('This Job Card is not waiting for the customer to approve its estimate.');
   }
-  if (jc.estimate.customerApprovedAt) {
-    throw new CustomerApprovalError('The customer has already approved this estimate.');
+  if (wentAhead(jc.estimate)) {
+    throw new CustomerApprovalError(customerApproved(jc.estimate) ? 'The customer has already approved this estimate.' : goAheadHow(jc.estimate) === 'payment' ? 'The work already started on the customer’s payment: there is nothing to approve now.' : 'The work on this estimate has already gone ahead.');
   }
 }
 
@@ -81,7 +85,11 @@ function assertAwaitingAnswer(jc: WaitingJobCard): asserts jc is WaitingJobCard 
  * the person they spoke with. Work starts at once when no deposit applies
  * (or it is already paid); otherwise it waits for the deposit.
  */
-export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith: string, note?: string, viaRaw: 'PHONE' | 'WHATSAPP' = 'PHONE'): Promise<{ workStarted: boolean }> {
+export async function recordCustomerApprovalByPhone(
+  jobCardId: string, spokeWith: string, note?: string, viaRaw: 'PHONE' | 'WHATSAPP' = 'PHONE',
+  /** Stage 5: what the page showed when the colleague read the estimate to the customer (the total in whole kobo, the Terms version or ''). */
+  shown?: { totalKobo: unknown; termsVersion: unknown } | null,
+): Promise<{ workStarted: boolean }> {
   // Stage 4: the approval came by phone, or as a WhatsApp message to the workshop.
   const via = viaRaw === 'WHATSAPP' ? 'WHATSAPP' : 'PHONE';
   const how = via === 'WHATSAPP' ? 'on WhatsApp' : 'by phone';
@@ -95,7 +103,8 @@ export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith
   if (sameStaffApproval(jc.estimate, via, user.id)) return { workStarted: jc.status !== JobCardStatus.AWAITING_CUSTOMER_APPROVAL };
   assertAwaitingAnswer(jc);
   const who = spokeWith.replace(/\s+/g, ' ').trim().slice(0, 120);
-  if (who.length < 2) throw new CustomerApprovalError('Enter who you spoke with (their name, and how they are related to the customer if it was not the customer).');
+  // Who you spoke with is optional (flexible but documented): who recorded it and when are always kept, and a name
+  // that was not given is never printed.
   const extra = note?.replace(/\r\n?/g, '\n').trim().slice(0, 500) || null;
   const estimateId = jc.estimate.id;
 
@@ -110,7 +119,7 @@ export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith
       where: { id: estimateId, status: 'MANAGER_APPROVED', customerApprovedAt: null },
       data: {
         customerApprovedAt: new Date(), customerApprovedVia: via, customerApprovedByStaffId: user.id, customerApprovedTermsVersion: termsVersion,
-        customerApprovalNote: [`Spoke with ${who}.`, extra].filter(Boolean).join(' '),
+        customerApprovalNote: [who ? `Spoke with ${who}.` : 'Name not written.', extra].filter(Boolean).join(' '),
         customerDeclinedAt: null, customerDeclineNote: null,
       },
     });
@@ -123,6 +132,11 @@ export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith
       }
     }
     claimed(won, 'The customer has just approved this estimate another way — refresh the page.');
+    // Stage 5: the approval counts only for the figures on the colleague's screen when the customer agreed: the
+    // total (to the kobo) and the Terms version. Anything else (the estimate changed since the page opened, or a
+    // page from before this check) is refused and nothing is stored: the page shows the new figures to read out again.
+    const kept = await keepApprovedPrice(tx, estimateId, estimatePrice);
+    if (!shown || !shownMatches(shown.totalKobo, kept) || !shownTermsMatch(shown.termsVersion, await agreedTermsVersion(estimateId, tx))) throw new CustomerApprovalError(ESTIMATE_CHANGED_STAFF);
     await revokeApprovalLinks(tx, estimateId);
     const started = await startWorkIfReady(tx, jobCardId);
     return { workStarted: started, firstStart: started && !before?.workStartedAt, repeat: false };
@@ -133,6 +147,8 @@ export async function recordCustomerApprovalByPhone(jobCardId: string, spokeWith
   if (workStarted) await writeAuditLog({ userId: user.id, action: 'job_card.status_updated', entityType: 'JobCard', entityId: jobCardId, metadata: { from: 'AWAITING_CUSTOMER_APPROVAL', to: 'IN_PROGRESS', reason: `The customer approved ${how}` } });
   // The work started at once: the customer hears it, as when a colleague starts it.
   if (firstStart) tellCustomerWorkStartedLater(jobCardId);
+  // A part already being bought (the MD's request before this approval): the job waits for it.
+  if (workStarted) await syncJobPartsStatusQuietly(jobCardId, 'estimate.customer_approved.parts_status');
   emailColleaguesLater({
     branchId: jc.branchId,
     userIds: [jc.createdById, jc.supervisorId, jc.assignedTechnicianId],
@@ -160,12 +176,13 @@ export type ApprovalLinkSent = { emailed: boolean; whatsAppUrl: string | null; e
  * WhatsApp message for the colleague to send from their own phone. The link
  * is never stored or recorded in the audit trail.
  */
-export async function sendEstimateApprovalLink(jobCardId: string): Promise<ApprovalLinkSent> {
+export async function sendEstimateApprovalLink(jobCardId: string): Promise<ApprovalLinkSent | ContactRefused> {
   await authorizeOnJobCard('workshop.job_card.view', jobCardId, 'sendEstimateApprovalLink');
   const jc = await waitingJobCard(jobCardId);
   if (!jc) throw new CustomerApprovalError('Job Card not found.');
   const user = await requireAnswerTaker(jc, 'sendEstimateApprovalLink');
-  await assertMayContactCustomer(jc.customerId);
+  const refused = await privateContactRefusal(jc.customerId);
+  if (refused) return refused;
   assertAwaitingAnswer(jc);
   const total = jobCardTotals(jc.estimate, billingOf(jc)).total;
   const deposit = depositDueOn(total, billingOf(jc), String(jc.customer.customerType));
@@ -232,13 +249,14 @@ async function estimateWhatsApp(jc: WaitingJobCard, userId: string, a: { url: st
  * approval link replaces the one in any earlier email or message. Audited
  * without either link.
  */
-export async function prepareEstimateWhatsApp(jobCardId: string): Promise<{ whatsAppUrl: string; expiresAt: Date }> {
+export async function prepareEstimateWhatsApp(jobCardId: string): Promise<{ whatsAppUrl: string; expiresAt: Date } | ContactRefused> {
   await refuseDuringAssist('prepareEstimateWhatsApp');
   await authorizeOnJobCard('workshop.job_card.view', jobCardId, 'prepareEstimateWhatsApp');
   const jc = await waitingJobCard(jobCardId);
   if (!jc) throw new CustomerApprovalError('Job Card not found.');
   const user = await requireAnswerTaker(jc, 'prepareEstimateWhatsApp');
-  await assertMayContactCustomer(jc.customerId);
+  const refused = await privateContactRefusal(jc.customerId);
+  if (refused) return refused;
   assertAwaitingAnswer(jc);
   // Checked before any link is made, so the emailed link keeps working.
   if (!whatsAppShareUrlFor([jc.customer.phone, jc.customer.altPhone], 'x')) throw new CustomerApprovalError('There is no mobile number WhatsApp can take on file for this customer.');
@@ -259,13 +277,14 @@ export async function prepareEstimateWhatsApp(jobCardId: string): Promise<{ what
  * estimate template with the PDF and a fresh approval link, which replaces
  * the earlier one. Audited without either link.
  */
-export async function sendEstimateOnWhatsAppNow(jobCardId: string): Promise<{ sent: boolean; message: string }> {
+export async function sendEstimateOnWhatsAppNow(jobCardId: string): Promise<{ sent: boolean; message: string } | ContactRefused> {
   await refuseDuringAssist('sendEstimateOnWhatsAppNow');
   await authorizeOnJobCard('workshop.job_card.view', jobCardId, 'sendEstimateOnWhatsAppNow');
   const jc = await waitingJobCard(jobCardId);
   if (!jc) throw new CustomerApprovalError('Job Card not found.');
   const user = await requireAnswerTaker(jc, 'sendEstimateOnWhatsAppNow');
-  await assertMayContactCustomer(jc.customerId);
+  const refused = await privateContactRefusal(jc.customerId);
+  if (refused) return refused;
   assertAwaitingAnswer(jc);
   const refusal = await customerWhatsAppRefusal(jc.customerId);
   if (refusal) throw new CustomerApprovalError(refusal);

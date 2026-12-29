@@ -7,6 +7,7 @@ import {
 } from './examination';
 import { addRepair, removeRepair, setOldPartDisposition } from './repairs';
 import { releaseVehicle, signRelease } from './release';
+import { giveReleaseRight, takeBackReleaseRight } from './release-delegation';
 import { saveQualityCheck } from './quality-check';
 
 /**
@@ -129,6 +130,9 @@ export async function releaseVehicleFormAction(f: FormData) {
       nextServiceDate: str(f, 'nextServiceDate') || null,
       nextServiceKm: km ? Number(km) : null,
       overCreditLimit: f.get('overCreditLimit') === 'on',
+      paymentOverrideReason: str(f, 'paymentOverrideReason') || null,
+      qcOverrideReason: str(f, 'qcOverrideReason') || null,
+      ownerCollected: f.get('ownerCollected') === '1',
     });
   } catch (err) {
     error = friendlyError(err, 'Could not release the vehicle.', 'stage3');
@@ -138,4 +142,16 @@ export async function releaseVehicleFormAction(f: FormData) {
 export async function signReleaseFormAction(f: FormData) {
   const id = str(f, 'jobCardId');
   await run(id, 'release', () => signRelease(id, { customerSignature: str(f, 'customerSignature'), customerSignedName: str(f, 'customerSignedName') }), 'Could not save the signature.', 'release-signed');
+}
+
+/** Row 27: the MD gives or takes back the right to release. */
+export async function giveReleaseRightFormAction(f: FormData) {
+  let error = '';
+  try { await giveReleaseRight(str(f, 'userId')); } catch (err) { error = friendlyError(err, 'Could not give the right to release.', 'stage3'); }
+  redirect(`/workshop/release-right?${error ? `error=${encodeURIComponent(error)}` : 'status=given'}`);
+}
+export async function takeBackReleaseRightFormAction(f: FormData) {
+  let error = '';
+  try { await takeBackReleaseRight(str(f, 'delegationId')); } catch (err) { error = friendlyError(err, 'Could not take the right back.', 'stage3'); }
+  redirect(`/workshop/release-right?${error ? `error=${encodeURIComponent(error)}` : 'status=taken-back'}`);
 }

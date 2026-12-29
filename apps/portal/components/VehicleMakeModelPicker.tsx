@@ -62,11 +62,10 @@ export function VehicleMakeModelPicker({
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label htmlFor="vehicle-make-model-picker-make" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">
-            Make <span className="text-[var(--ejo-error)]">*</span>
+            Make
           </label>
           <input id="vehicle-make-model-picker-make"
             name="make"
-            required
             list="vehicle-make-suggestions"
             value={make}
             onChange={(e) => {
@@ -85,11 +84,10 @@ export function VehicleMakeModelPicker({
         </div>
         <div>
           <label htmlFor="vehicle-make-model-picker-model" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">
-            Model <span className="text-[var(--ejo-error)]">*</span>
+            Model
           </label>
           <input id="vehicle-make-model-picker-model"
             name="model"
-            required
             list="vehicle-model-suggestions"
             value={model}
             onChange={(e) => {

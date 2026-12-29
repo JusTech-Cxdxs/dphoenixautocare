@@ -1,5 +1,6 @@
 'use client';
 
+import { staffOptionLabel } from '@/lib/staff-label';
 import { useActionState, useEffect, useRef, useState, type ReactNode } from 'react';
 import { findWalkInCustomers, walkInAction } from '@/lib/actions/walk-in';
 import { WALK_IN_EMPTY, type WalkInCustomerHit, type WalkInFormState } from '@/lib/walk-in-state';
@@ -11,6 +12,7 @@ import { CustomerFields } from '@/components/crm/CustomerFields';
 import { VehicleMakeModelPicker } from '@/components/VehicleMakeModelPicker';
 import { SegmentedCodeInput } from '@/components/SegmentedCodeInput';
 import { ComplaintListInput } from '@/components/ComplaintListInput';
+import { OneTapWarning } from '@/components/OneTapWarning';
 
 const field = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
 const labelCls = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]';
@@ -22,7 +24,7 @@ const PILL = 'relative flex min-h-11 cursor-pointer items-center justify-center 
  * colour, plate or "no plate") and the complaints on one screen. If a step after the customer fails, the
  * earlier steps stay saved (the ids ride along in hidden fields) and the message says so.
  */
-export function WalkInForm({ canPrivate, runsAlone, staff, colour, ticks = [] }: { canPrivate: boolean; runsAlone: boolean; staff: { id: string; fullName: string; department: string | null; jobTitle: string | null }[]; colour: ReactNode;
+export function WalkInForm({ canPrivate, runsAlone, staff, colour, ticks = [] }: { canPrivate: boolean; runsAlone: boolean; staff: { id: string; fullName: string; department: string | null; jobTitle: string | null; employeeId?: string | null }[]; colour: ReactNode;
   /** Phase 3: the check-in tick boxes (Organisation → Documents), ticked with the customer present. */
   ticks?: { position: number; text: string; required: boolean }[] }) {
   const [ticked, setTicked] = useState<number[]>([]);
@@ -44,8 +46,9 @@ export function WalkInForm({ canPrivate, runsAlone, staff, colour, ticks = [] }:
   const [vehicleId, setVehicleId] = useState('');
   const lookReq = useRef(0);
   useEffect(() => {
-    const digits = lookup.replace(/\D/g, '');
-    if (chosen || digits.length < 4) { setHits(null); return; }
+    // A phone after four digits; a name, plate, system number or job number after two characters.
+    const phoneLike = /^[\d\s+()-]+$/.test(lookup.trim());
+    if (chosen || (phoneLike ? lookup.replace(/\D/g, '').length < 4 : lookup.trim().length < 2)) { setHits(null); return; }
     const id = ++lookReq.current;
     setLooking(true);
     const t = setTimeout(() => {
@@ -84,8 +87,8 @@ export function WalkInForm({ canPrivate, runsAlone, staff, colour, ticks = [] }:
             </div>
           ) : (
             <>
-              <p className="mb-2 text-xs text-[var(--ejo-text-muted)]">Type their phone number. If they are already here, choose them and their vehicle instead of adding them again.</p>
-              <input type="tel" inputMode="tel" value={lookup} onChange={(e) => setLookup(e.target.value)} className={field} placeholder="Phone number, any way it is written" aria-label="Look up by phone" data-testid="walk-in-lookup-phone" autoComplete="off" />
+              <p className="mb-2 text-xs text-[var(--ejo-text-muted)]">Type their phone, name, plate or system number. If they are already here, choose them and their vehicle instead of adding them again.</p>
+              <input type="search" value={lookup} onChange={(e) => setLookup(e.target.value)} className={field} placeholder="Phone, name, plate or system number" aria-label="Look up by phone, name, plate or system number" data-testid="walk-in-lookup-phone" autoComplete="off" />
               {looking ? <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Looking…</p> : null}
               {hits && hits.length > 0 ? (
                 <ul className="mt-2 space-y-2" data-testid="walk-in-lookup-results">
@@ -176,7 +179,7 @@ export function WalkInForm({ canPrivate, runsAlone, staff, colour, ticks = [] }:
               <label htmlFor="walkin-technician" className={labelCls}>Technician <span className="font-normal">(optional, can be chosen later)</span></label>
               <select data-search="person" id="walkin-technician" name="technicianId" defaultValue={v.technicianId ?? ''} className={field}>
                 <option value="">Choose later</option>
-                {staff.map((t) => <option key={t.id} value={t.id}>{t.fullName}{t.jobTitle || t.department ? ` (${[t.jobTitle, t.department].filter(Boolean).join(', ')})` : ''}</option>)}
+                {staff.map((t) => <option key={t.id} value={t.id}>{staffOptionLabel(t)}</option>)}
               </select>
             </div>
           ) : null
@@ -188,7 +191,7 @@ export function WalkInForm({ canPrivate, runsAlone, staff, colour, ticks = [] }:
             ) : (
               <select data-search="person" id="walkin-supervisor" name="supervisorId" required defaultValue={v.supervisorId ?? ''} className={field}>
                 <option value="" disabled>Select a supervisor…</option>
-                {supervisors.map((s) => <option key={s.id} value={s.id}>{s.fullName}</option>)}
+                {supervisors.map((s) => <option key={s.id} value={s.id}>{staffOptionLabel(s)}</option>)}
               </select>
             )}
           </div>
@@ -197,6 +200,7 @@ export function WalkInForm({ canPrivate, runsAlone, staff, colour, ticks = [] }:
 
       {ticks.length ? <CheckInTicks boxes={ticks} ticked={ticked} onChange={setTicked} name="ticks" /> : null}
 
+      {state.warning ? <OneTapWarning warning={state.warning} confirmed={state.confirmed} /> : null}
       {state.error ? (
         <p role="alert" data-testid="walk-in-error" className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-error)]/40 bg-[var(--ejo-error)]/[0.07] px-3 py-2 text-sm text-[var(--ejo-text)]"><span className="font-semibold text-[var(--ejo-error)]">Not finished: </span>{state.error}</p>
       ) : null}

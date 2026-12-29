@@ -132,14 +132,14 @@ test('every WhatsApp invoice and receipt text comes from the shared figures: no 
 
 test('the revised estimate says which approved lines came off, and "unchanged" only when none did', () => {
   const same = estimateApprovalBox({ approved: true, revised: true, extraWorkWaiting: false, takenOff: [], extraWorkAdded: true });
-  assert.equal(same.box?.note, 'This revised estimate includes the extra work you approved. The work you approved before is unchanged.');
+  assert.equal(same.box?.note, 'This revised estimate includes the extra work you approved. The rest of the work is unchanged.');
   const off = estimateApprovalBox({ approved: true, revised: true, extraWorkWaiting: false, takenOff: ['Wheel alignment', 'Cabin filter'], extraWorkAdded: true });
-  assert.equal(off.box?.note, 'This revised estimate includes the extra work you approved. These lines from the work you approved before are taken off: Wheel alignment and Cabin filter.');
+  assert.equal(off.box?.note, 'This revised estimate includes the extra work you approved. These lines are taken off: Wheel alignment and Cabin filter.');
   assert.doesNotMatch(off.box!.note, /unchanged/);
   const onlyOff = estimateApprovalBox({ approved: true, revised: true, extraWorkWaiting: false, takenOff: ['Wheel alignment'], extraWorkAdded: false });
-  assert.match(onlyOff.box!.note, /^This revised estimate includes the changes you approved\. These lines from the work you approved before are taken off: Wheel alignment\.$/);
+  assert.match(onlyOff.box!.note, /^This revised estimate includes the changes you approved\. These lines are taken off: Wheel alignment\.$/);
   const waiting = estimateApprovalBox({ approved: true, revised: false, extraWorkWaiting: true, takenOffIfApproved: ['Wheel alignment'] });
-  assert.match(waiting.box!.note, /If you approve it, these lines from the work you approved before are taken off: Wheel alignment\./);
+  assert.match(waiting.box!.note, /If you approve it, these lines are taken off: Wheel alignment\./);
   assert.doesNotMatch(waiting.box!.note, /not affected/);
   // The PDF reads the approved revisions' removals.
   const pdfs = read('lib/document-pdfs.ts');
@@ -157,8 +157,8 @@ test('the revised estimate PDF has no "How to pay" when nothing is owed', () => 
 
 test('extra work that also takes approved lines off never says the earlier work is "not affected"', () => {
   const m = revisionMessage({ customerName: 'Ada Example', vehicle: { make: 'Toyota', model: 'Hilux' }, jobNumber: 'JC-2026-000123', reason: 'Brake discs worn', added: 45000, removed: 8000, removals: [{ description: 'Wheel alignment' }], approvalUrl: 'https://www.example.com/a', workshop });
-  assert.match(m, /the rest of the work you approved before is not affected\./);
-  assert.doesNotMatch(m, /; the work you approved before is not affected/);
+  assert.match(m, /what comes off; the rest of the work stays as it is\./);
+  assert.doesNotMatch(m, /not affected|only approving the new items/);
 });
 
 // ── "Estimate sent to you": the total that was sent ─────────────────
@@ -215,9 +215,19 @@ test('pageOpens follows the guards: the most specific section, both halves of a 
   assert.equal(md('/settings/support'), true);
   assert.equal(desk('/crm'), true);
   // Edition features are hidden for everyone, even when the role permission exists.
-  for (const href of ['/workshop/external-procurement', '/data-requests', '/news', '/roadmap', '/support/speak-up', '/data-exchange/sap']) {
+  for (const href of ['/data-requests', '/news', '/roadmap', '/support/speak-up', '/data-exchange/sap']) {
     assert.equal(md(href), false, `${href} is switched off in this edition`);
   }
+  // Stage 6: Purchase Requests replace the outside purchases (the old address opens the new list); profit is the MD's.
+  assert.equal(md('/workshop/purchase-requests'), true);
+  assert.equal(desk('/workshop/purchase-requests'), true);
+  assert.equal(tech('/workshop/purchase-requests'), false, 'a technician sees no money');
+  assert.equal(tech('/workshop/purchase-requests/abc'), false);
+  assert.equal(tech('/workshop/job-cards/abc/purchases'), false);
+  assert.equal(md('/workshop/profit'), true);
+  assert.equal(desk('/workshop/profit'), false, 'the Front Desk never sees profit');
+  assert.equal(desk('/workshop/job-cards/abc/reconciliation'), false);
+  assert.equal(md('/workshop/job-cards/abc/reconciliation'), true);
 });
 
 test('What I can do here: a technician is never offered a link to a page that refuses them', () => {
@@ -234,7 +244,7 @@ test('What I can do here: a technician is never offered a link to a page that re
 test('a refused payment returns directly to its visible error beside the payment form, with unique anchors', () => {
   const page = read('app/(app)/workshop/job-cards/[id]/page.tsx');
   const handler = read('lib/actions/workshop-form-handlers.ts');
-  assert.match(handler, /flashPaymentError\(jobCardId, message\);\s+redirect\(`\/workshop\/job-cards\/\$\{encodeURIComponent\(jobCardId\)\}\?paymentError=1#payment-error`\)/, 'the address carries a flag, never the words');
+  assert.match(handler, /flashPaymentError\(jobCardId, refused\);\s+redirect\(`\/workshop\/job-cards\/\$\{encodeURIComponent\(jobCardId\)\}\?paymentError=1#payment-error`\)/, 'the address carries a flag, never the words');
   assert.doesNotMatch(handler, /paymentError=\$\{encodeURIComponent\(message\)\}/);
   assert.match(page, /id="payments"/);
   assert.match(page, /id="payment-error"[\s\S]{0,180}FormFeedbackBanner kind="error" message=\{paymentError\}/);

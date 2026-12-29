@@ -34,7 +34,6 @@ export function ComplaintListInput({ initial }: { initial?: string[] } = {}) {
           <input
             id={`complaint-${row.key}`}
             name="complaints"
-            required={i === 0}
             value={row.value}
             onChange={(e) => updateRow(row.key, e.target.value)}
             placeholder={i === 0 ? 'e.g. Fan not working' : 'e.g. AC not working'}

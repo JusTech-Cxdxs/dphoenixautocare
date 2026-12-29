@@ -64,6 +64,8 @@ export default async function PrintCheckInPage({ params }: { params: Promise<{ i
     ['PHONE (HOME)', mayContact ? v.customer.altPhone ?? '' : ''],
     ['DATE IN', formatDateTime(new Date(jobCard.createdAt))],
     ['REGISTRATION', vehicleTag(v.vehicle, reveal) ?? ''],
+    // Row 21: the workshop's own number, always printed when the vehicle has one, so the car can always be found.
+    ['SYSTEM NO.', v.vehicle.workshopNumber ?? ''],
     ['MAKE / MODEL', [v.vehicle.make, v.vehicle.model].filter(Boolean).join(' ')],
     ['YEAR', v.vehicle.year ? String(v.vehicle.year) : ''],
     ['VIN', v.vehicle.chassisNumber ?? ''],
@@ -146,7 +148,7 @@ export default async function PrintCheckInPage({ params }: { params: Promise<{ i
                 const a = v.inventory[i.code];
                 return (
                   <tr key={i.code} style={{ borderBottom: '1px solid #E2E8F0' }}>
-                    <td style={{ padding: '3px 2px' }}>{i.label}{a?.note ? <span style={{ color: '#475569' }}> ({a.note})</span> : isOtherItem(i.code) ? ': ____________' : ''}</td>
+                    <td style={{ padding: '3px 2px' }}>{i.label}{a?.note ? <span style={{ color: '#475569' }}> ({a.note})</span> : isOtherItem(i.code) ? ': ____________' : ''}{filled && !a && !isOtherItem(i.code) ? <span style={{ color: '#475569' }}> (not checked)</span> : ''}</td>
                     <td style={{ textAlign: 'center' }}>{a?.state === 'PRESENT' ? '✓' : ''}</td>
                     <td style={{ textAlign: 'center' }}>{a?.state === 'MISSING' ? '✓' : ''}</td>
                     <td style={{ textAlign: 'center' }}>{a?.state === 'DAMAGED' ? '✓' : ''}</td>

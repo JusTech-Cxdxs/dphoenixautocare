@@ -39,6 +39,12 @@ export function formatDateOnly(date: Date): string {
   }).format(date);
 }
 
+/** "07/12/2026, 3:05 pm" in Lagos time: the day as dd/mm/yyyy, with the time (money reports). */
+export function formatDayAndTime(date: Date): string {
+  const time = new Intl.DateTimeFormat('en-NG', { hour: 'numeric', minute: '2-digit', hourCycle: 'h12', timeZone: 'Africa/Lagos' }).format(date);
+  return `${formatDateOnly(date)}, ${time}`;
+}
+
 /** The calendar day in Lagos as YYYY-MM-DD (Africa/Lagos is UTC+1 all year). */
 export function lagosDayKey(date: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);

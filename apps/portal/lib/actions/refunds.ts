@@ -1,11 +1,14 @@
 'use server';
+import { paymentMethodLabel } from '@ejo/utils/billing';
 import { addressee } from '@/lib/addressee';
+import { privateSearchFence, privateNumberMatch } from '@/lib/private-customers';
 import { websiteBaseUrl } from '@/lib/portal-url';
 import { logFailure } from '@/lib/log';
 
 import { allows, authorize, jobOrServiceReach, seeJobCard, seeService } from '@/lib/authz/server';
 
-import { prisma } from '@ejo/database';
+import { prisma, type Prisma } from '@ejo/database';
+import { clampPaging, type Paging } from '@/lib/list-paging';
 import { lockExisting } from '@/lib/integrity';
 import { retryOnNumberClash, toMinor } from '@/lib/integrity-core';
 import { requireUser, requireEligibleFinanceOfficer } from './workshop';
@@ -346,7 +349,7 @@ export async function recordRefund(input: RecordRefundInput): Promise<{ id: stri
     const websiteUrl = websiteBaseUrl();
     await whatsAppToCustomer({
       customerId: t.customerId, key: 'refund', related: { type: t.entityType, id: t.id },
-      values: { amount: nairaText(amount), refundedOn: waDate(new Date()), method: input.method === 'CASH' ? 'cash' : 'bank transfer', record: `${t.label} ${t.number}`, referenceNumber, remaining: after.remaining > 0 ? `${nairaText(after.remaining)}. You will get a receipt for each payment.` : 'nothing, your refund is complete.' },
+      values: { amount: nairaText(amount), refundedOn: waDate(new Date()), method: paymentMethodLabel(input.method, true), record: `${t.label} ${t.number}`, referenceNumber, remaining: after.remaining > 0 ? `${nairaText(after.remaining)}. You will get a receipt for each payment.` : 'nothing, your refund is complete.' },
     });
     await sendEmail(
       t.customer.email,
@@ -358,7 +361,7 @@ export async function recordRefund(input: RecordRefundInput): Promise<{ id: stri
         recordNumber: t.number,
         vehicleDescription: [t.vehicle.make, t.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
         amount: `₦${amount.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-        method: input.method === 'CASH' ? 'Cash' : 'Bank Transfer',
+        method: paymentMethodLabel(input.method),
         paidToName,
         totalRefunded: `₦${after.refunded.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
         remaining: after.remaining > 0 ? `₦${after.remaining.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : null,
@@ -376,36 +379,54 @@ export async function recordRefund(input: RecordRefundInput): Promise<{ id: stri
 
 /** Every refund in the workshop — the Refunds register. Newest first,
  * searchable by RF-number, Job Card / Service number or customer. */
-export async function listAllRefunds(search?: string) {
+export async function listAllRefunds(search?: string, pageAsked?: Paging) {
   await requireUser();
   await authorize('workshop.refund.record', undefined, 'listAllRefunds');
   const q = search?.trim();
   // The register shows only refunds on Job Cards / Vehicle Services within reach.
   const reach = await jobOrServiceReach();
-  return prisma.refund.findMany({
-    where: {
-      AND: [
-        reach,
-        q
-      ? {
-          OR: [
-            { referenceNumber: { contains: q, mode: 'insensitive' } },
-            { paidToName: { contains: q, mode: 'insensitive' } },
-            { jobCard: { jobNumber: { contains: q, mode: 'insensitive' } } },
-            { vehicleService: { serviceNumber: { contains: q, mode: 'insensitive' } } },
-            { jobCard: { customer: { fullName: { contains: q, mode: 'insensitive' } } } },
-            { vehicleService: { customer: { fullName: { contains: q, mode: 'insensitive' } } } },
-          ],
-        }
-      : {},
-      ],
-    },
-    orderBy: { recordedAt: 'desc' },
-    take: 200,
+  const fence = await privateSearchFence();
+  // A private customer's name never matches for someone who may not find them, typed as the payee either (round 2).
+  const notPrivate: Prisma.RefundWhereInput = fence.customer.isPrivate === false ? { NOT: { OR: [{ jobCard: { customer: { isPrivate: true } } }, { vehicleService: { customer: { isPrivate: true } } }] } } : {};
+  const where: Prisma.RefundWhereInput = {
+    AND: [
+      reach,
+      q
+        ? {
+            OR: [
+              { referenceNumber: { contains: q, mode: 'insensitive' } },
+              { jobCard: { jobNumber: { contains: q, mode: 'insensitive' } } },
+              { vehicleService: { serviceNumber: { contains: q, mode: 'insensitive' } } },
+              { AND: [notPrivate, { OR: [
+                { paidToName: { contains: q, mode: 'insensitive' } },
+                { jobCard: { customer: { fullName: { contains: q, mode: 'insensitive' }, ...fence.customer } } },
+                { vehicleService: { customer: { fullName: { contains: q, mode: 'insensitive' }, ...fence.customer } } },
+              ] }] },
+              { jobCard: { customer: { OR: privateNumberMatch(q) } } },
+              { vehicleService: { customer: { OR: privateNumberMatch(q) } } },
+            ],
+          }
+        : {},
+    ],
+  };
+  // One page from the database, with the real total (round 2).
+  const [total, all, cash] = await Promise.all([
+    prisma.refund.count({ where }),
+    // Row 18: the customer's credit moved to another job is listed, but is not money paid out.
+    prisma.refund.aggregate({ where: { AND: [where, { method: { not: 'CUSTOMER_CREDIT' } }] }, _sum: { amount: true } }),
+    prisma.refund.aggregate({ where: { AND: [where, { method: 'CASH' }] }, _sum: { amount: true } }),
+  ]);
+  const paging = clampPaging(pageAsked ?? { page: 1, size: 200, skip: 0, take: 200 }, total);
+  const rows = await prisma.refund.findMany({
+    where,
+    orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
+    skip: paging.skip,
+    take: paging.take,
     include: {
       recordedBy: { select: { fullName: true } },
       jobCard: { select: { id: true, jobNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } } },
       vehicleService: { select: { id: true, serviceNumber: true, customer: { select: { title: true, isPrivate: true, privateNumber: true, customerType: true, id: true, fullName: true } } } },
     },
   });
+  return { rows, total, paging, sum: Number(all._sum.amount ?? 0), cashSum: Number(cash._sum.amount ?? 0) };
 }

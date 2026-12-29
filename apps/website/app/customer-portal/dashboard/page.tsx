@@ -8,7 +8,7 @@ import { ServiceCard } from '@/components/customer/ServiceCard';
 import { MonthlyBars } from '@/components/customer/Charts';
 import { CountUp } from '@/components/customer/CountUp';
 import { Icon, type IconName } from '@/components/customer/Icon';
-import type { Tone } from '@/lib/customer-portal/status';
+import { goAheadOf, type Tone } from '@/lib/customer-portal/status';
 import { moduleOn } from '@/lib/edition';
 
 export const metadata = { title: 'Overview' };
@@ -42,7 +42,7 @@ export default async function CustomerOverviewPage() {
       attention.push({
         key: `${i.id}-approve`, rank: 1, icon: 'receipt', tone: 'attention', href: i.href, cta: 'Review estimate',
         title: 'Your estimate is ready for approval',
-        text: `${ref}. Total ${naira(i.money.estimateTotal ?? 0)} — ${i.answer?.approvedAt ? `you approved it; pay the deposit of ${naira(i.money.depositDue ?? 0)}` : (i.money.depositDue ?? 0) > 0 ? `approve it and pay the deposit of ${naira(i.money.depositDue ?? 0)}` : 'approve it'}${i.approvalDeadline ? ` by ${fmtDate(i.approvalDeadline)}` : ''}.`,
+        text: `${ref}. Total ${naira(i.money.estimateTotal ?? 0)} — ${i.answer?.approvedAt ? `${goAheadOf(i.answer.via) === 'recorded' ? 'you agreed to it' : goAheadOf(i.answer.via) === 'payment' ? 'the work went ahead on your payment' : 'you approved it'}; pay the deposit of ${naira(i.money.depositDue ?? 0)}` : (i.money.depositDue ?? 0) > 0 ? `approve it and pay the deposit of ${naira(i.money.depositDue ?? 0)}` : 'approve it'}${i.approvalDeadline ? ` by ${fmtDate(i.approvalDeadline)}` : ''}.`,
       });
     } else if (outstanding(i) > 0 && i.phase === 'active') {
       attention.push({
@@ -120,7 +120,8 @@ export default async function CustomerOverviewPage() {
     const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (5 - k), 15));
     return { month: LAGOS_MONTH.format(d), value: Math.max(0, monthly.get(LAGOS_YM(d)) ?? 0) };
   });
-  const visitsThisYear = items.filter((i) => inYear(i.createdAt) && i.status !== 'ESCALATED').length;
+  // A direct invoice (Phase 5) is not a visit.
+  const visitsThisYear = items.filter((i) => inYear(i.createdAt) && i.status !== 'ESCALATED' && !i.direct).length;
   const turnarounds = items.filter((i) => i.readyAt).map((i) => (i.readyAt!.getTime() - (i.checkedInAt ?? i.createdAt).getTime()) / DAY_MS).filter((d) => d >= 0);
   const avgTurnaround = turnarounds.length ? turnarounds.reduce((s, d) => s + d, 0) / turnarounds.length : null;
   const active = items.filter((i) => i.phase === 'active' && i.status !== 'SCHEDULED');

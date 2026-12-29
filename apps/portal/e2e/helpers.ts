@@ -292,13 +292,34 @@ export async function underLauncher(page: Page): Promise<string[]> {
   await expect(page.locator('[data-enyo-launcher]')).toBeVisible();
   return page.evaluate(async () => {
     const main = document.getElementById('main');
-    if (main) main.scrollTop = main.scrollHeight;
-    window.scrollTo(0, document.documentElement.scrollHeight);
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    // To the end of the page, again until its height holds: parts that load after the page (What's new,
+    // streamed cards) make it longer, and what was at the end then sits mid-page.
+    const height = () => Math.max(main?.scrollHeight ?? 0, document.documentElement.scrollHeight);
+    for (let i = 0, last = -1; i < 10 && height() !== last; i++) {
+      last = height();
+      if (main) main.scrollTop = main.scrollHeight;
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      await new Promise((r) => setTimeout(r, 300));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    }
     const l = document.querySelector('[data-enyo-launcher]')!.getBoundingClientRect();
     return [...(main ?? document.body).querySelectorAll<HTMLElement>('button, a[href], input:not([type=hidden]), select, textarea')]
       .filter((el) => !el.closest('[data-enyo-launcher]'))
+      // Not on screen: inside a closed fold-out (<details>), or otherwise hidden; those still report a box.
+      .filter((el) => el.checkVisibility?.() !== false)
       .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 && r.left < l.right && r.right > l.left && r.top < l.bottom && r.bottom > l.top; })
       .map((el) => (el.getAttribute('aria-label') || el.textContent || el.getAttribute('name') || el.tagName).trim().slice(0, 60));
   });
+}
+
+/**
+ * Choose a person in a staff picker by their name. The option reads "Name (Job title, Department) · Staff ID"
+ * (lib/staff-label.ts), so it is matched on the name at its start.
+ */
+export async function selectPerson(select: Locator, name: string) {
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const option = select.locator('option').filter({ hasText: new RegExp(`^\\s*${esc}(\\s*\\(|\\s*·|\\s*$)`) }).first();
+  await expect(option).toHaveCount(1);
+  const value = await option.getAttribute('value');
+  await select.selectOption(value ?? '');
 }

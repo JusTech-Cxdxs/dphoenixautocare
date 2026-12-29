@@ -20,8 +20,8 @@ export type Step = (typeof STEPS)[number];
 export const STEP_INFO: Record<Step, { workflow: string; label: string; href: string }> = {
   prs_hod: { workflow: 'Parts requests', label: 'Head of department approval', href: '/workshop/parts-requests' },
   prs_store: { workflow: 'Parts requests', label: 'Store approval', href: '/workshop/parts-requests' },
-  epr_finance: { workflow: 'Outside purchases', label: 'Finance review', href: '/workshop/external-procurement' },
-  epr_manager: { workflow: 'Outside purchases', label: 'Manager approval', href: '/workshop/external-procurement' },
+  epr_finance: { workflow: 'Purchase Requests', label: 'Finance check', href: '/workshop/purchase-requests' },
+  epr_manager: { workflow: 'Purchase Requests', label: 'The MD’s approval', href: '/workshop/purchase-requests' },
   job_card_approval: { workflow: 'Job Cards', label: 'Supervisor approval', href: '/approvals' },
   service_approval: { workflow: 'Vehicle services', label: 'Supervisor approval', href: '/approvals' },
   job_cancellation: { workflow: 'Job Cards', label: 'Cancellation decision', href: '/approvals' },

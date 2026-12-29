@@ -1,10 +1,12 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { throwIfRefused } from '@/lib/private-customers';
 import { redirect } from 'next/navigation';
 import { friendlyError } from '@/lib/errors';
 import { findOrCreateCustomer } from './workshop';
 import { customerFormValues, customerInputFrom } from './customer-form-input';
+import { NeedsConfirmation, confirmedKinds, type StepWarning } from '@/lib/skips-core';
 import {
   updateCustomer, setCustomerPortalAccess, sendCustomerSetPasswordLink, addCustomerAddress, updateCustomerAddress, removeCustomerAddress,
   addCustomerContact, updateCustomerContact, removeCustomerContact, addCustomerNote, setCustomerNotePinned, deleteCustomerNote, setCustomerCreditTerms, setCustomerPrivate, setPrivateReminders,
@@ -23,20 +25,23 @@ function done(path: string, status: string): never {
   redirect(`${path}${path.includes('?') ? '&' : '?'}status=${status}`);
 }
 
-export type CustomerFormState = { error: string | null; values: Record<string, string> };
+export type CustomerFormState = { error: string | null; values: Record<string, string>; warning?: StepWarning | null; confirmed?: string[] };
 
-/** Register a customer — what was typed stays when something is wrong. */
+/** Register a customer — what was typed stays when something is wrong, and a warning is one tap ("Continue"). */
 export async function registerCustomerAction(_prev: CustomerFormState, f: FormData): Promise<CustomerFormState> {
   const values = customerFormValues(f);
+  const confirmed = confirmedKinds(f);
   let target = '';
   try {
-    const r = await findOrCreateCustomer(customerInputFrom(values));
+    const r = await findOrCreateCustomer(customerInputFrom(values, confirmed));
     const status = r.wasExisting ? 'existing' : r.portal === 'no_email' ? 'registered_no_portal' : r.welcomeEmailSent ? 'registered' : 'registered_no_email';
     target = `${page(r.customer.id)}?status=${status}`;
   } catch (err) {
-    return { error: friendlyError(err, 'Could not register the customer.', 'crm-form-handlers'), values };
+    if (err instanceof NeedsConfirmation) return { error: null, values, warning: err.warning, confirmed };
+    return { error: friendlyError(err, 'Could not register the customer.', 'crm-form-handlers'), values, confirmed };
   }
   revalidatePath('/crm');
+  revalidatePath('/workshop/customers');
   redirect(target);
 }
 
@@ -74,7 +79,7 @@ export async function sendCustomerSetPasswordLinkFormAction(f: FormData) {
   const id = str(f, 'customerId');
   let status = 'link_sent';
   try {
-    const r = await sendCustomerSetPasswordLink(id);
+    const r = throwIfRefused(await sendCustomerSetPasswordLink(id));
     if (!r.sent) status = 'link_failed';
   } catch (err) {
     back(page(id), err, 'Could not send the link.');
@@ -130,17 +135,27 @@ export async function customerNoteFormAction(f: FormData) {
   done(path, `note_${op}`);
 }
 
-/** Credit terms for an organisation customer (Finance or a Manager). */
+/**
+ * Credit terms for an organisation customer: the MD alone (finance.credit_terms.set, an owner-only permission
+ * no other role can be given; setCustomerCreditTerms refuses everyone else, Accounts, the Administrator and the
+ * Manager included). The form is on the customer page and the fleet page, shown to the MD only.
+ */
 export async function customerCreditTermsFormAction(f: FormData): Promise<void> {
   const id = str(f, 'customerId');
+  const remove = str(f, 'remove') === 'true';
   const days = str(f, 'paymentTermsDays');
   const limit = str(f, 'creditLimit').replace(/[,\s₦]/g, '');
+  // Digits only: "1e2" or "0x1F" is not a number of days (Number() would read 100 and 31).
+  const daysNumber = /^\d{1,3}$/.test(days) ? Number(days) : days === '' ? null : Number.NaN;
+  const limitNumber = /^\d{1,12}(\.\d{1,2})?$/.test(limit) ? Number(limit) : limit === '' ? null : Number.NaN;
+  // Saved from the customer page or the fleet page: back to whichever it was.
+  const to = str(f, 'returnTo') === 'fleet' ? `/fleet/${encodeURIComponent(id)}` : page(id);
   try {
-    await setCustomerCreditTerms(id, { paymentTermsDays: days === '' ? null : Number(days), creditLimit: limit === '' ? null : Number(limit) });
+    await setCustomerCreditTerms(id, { paymentTermsDays: daysNumber, creditLimit: limitNumber, remove });
   } catch (err) {
-    back(page(id), err, 'Could not save the credit terms.');
+    back(to, err, 'Could not save the credit terms.');
   }
-  done(page(id), Number(days) > 0 ? 'credit_saved' : 'credit_removed');
+  done(to, remove ? 'credit_removed' : 'credit_saved');
 }
 
 export async function setCustomerPrivateFormAction(f: FormData) {

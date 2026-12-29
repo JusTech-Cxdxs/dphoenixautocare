@@ -36,7 +36,7 @@ test('the colour is optional on registering and editing a vehicle, and saved thr
   assert.ok(picker.indexOf('{colour}') > picker.indexOf('name="engineType"'), 'under Engine');
   assert.match(src('app/(app)/workshop/vehicles/[id]/edit/page.tsx'), /<VehicleColourField id="vehicles-edit-colour" defaultValue=\{vehicle\.colour\}/);
   const actions = src('lib/actions/workshop.ts');
-  assert.match(actions, /registerVehicleCore\(currentUser\.id, \{ \.\.\.input, make: input\.make \?\? '', model: input\.model \?\? '' \}, cleanColour\(input\.colour\)\)/, 'create');
+  assert.match(actions, /registerVehicleCore\(currentUser\.id, input, cleanColour\(input\.colour\)\)/, 'create');
   assert.match(actions, /colour: cleanColour\(input\.colour\)/, 'update');
   assert.match(src('../../packages/database/prisma/schema.prisma'), /\n  colour       String\?\n  mileage/);
 });

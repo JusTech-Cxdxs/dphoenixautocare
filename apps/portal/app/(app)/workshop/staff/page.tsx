@@ -5,7 +5,10 @@ import { StaffRecordForm } from '@/components/StaffRecordForm';
 import { LOGIN_ROLES_WITHOUT_PEOPLE_MANAGEMENT } from '@/lib/staff-roles';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { SubmitButton } from '@/components/SubmitButton';
+import { LiveSearchInput } from '@/components/LiveSearchInput';
 import { PageHeader } from '@/components/ui';
+import { ListPager } from '@/components/ListPager';
+import { readPaging } from '@/lib/list-paging';
 import { ROLE_NOT_SET } from '@/lib/staff-roles';
 
 export const metadata = { title: 'Staff records' };
@@ -27,12 +30,14 @@ const STATUS: Record<string, { kind: 'success' | 'warning'; text: string }> = {
  * added later to send the invitation. Roles, switching off and deleting stay
  * with the MD on Users.
  */
-export default async function StaffRecordsPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; error?: string }> }) {
+export default async function StaffRecordsPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; error?: string; page?: string; size?: string }> }) {
   const refused = await layoutGuardRoute('/workshop/staff');
   if (refused) return refused;
   const sp = await searchParams;
   const q = (sp.q ?? '').slice(0, 80);
-  const { staff, departments, roles, managesPeople } = await listStaffRecords(q);
+  // One page at a time (25 or 50 people), read from the database with the real total; the page and the search stay in the address.
+  const { staff, departments, roles, managesPeople, total, paging: pagingOrNull } = await listStaffRecords(q, readPaging(sp));
+  const paging = pagingOrNull ?? readPaging(sp);
   const status = sp.status ? STATUS[sp.status] : undefined;
   return (
     <div className="w-full max-w-5xl p-4 pb-24 sm:p-8">
@@ -47,7 +52,7 @@ export default async function StaffRecordsPage({ searchParams }: { searchParams:
 
       <form className="mb-4 flex gap-2" role="search">
         <label htmlFor="staff-q" className="sr-only">Search staff</label>
-        <input id="staff-q" name="q" defaultValue={q} placeholder="Search by name, phone or job title" className={`${small} min-h-11 flex-1`} />
+        <LiveSearchInput id="staff-q" name="q" defaultValue={q} placeholder="Search by name, staff ID, phone or job title" className={`${small} min-h-11 flex-1`} />
         <button type="submit" className="min-h-11 rounded-full border border-[var(--ejo-border)] px-4 text-sm font-medium">Search</button>
       </form>
 
@@ -57,9 +62,10 @@ export default async function StaffRecordsPage({ searchParams }: { searchParams:
             <li key={s.id} className={card} data-testid="staff-record">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="font-semibold text-[var(--ejo-text)]">{s.fullName}</p>
+                  <p className="font-semibold text-[var(--ejo-text)] [overflow-wrap:anywhere]">{s.fullName}{s.jobTitle ? <span className="font-normal text-[var(--ejo-text-muted)]"> · {s.jobTitle}</span> : null}</p>
+                  {s.employeeId ? <p className="text-xs text-[var(--ejo-text-muted)]" data-testid="staff-record-id">Staff ID {s.employeeId}</p> : null}
                   <p className="text-sm text-[var(--ejo-text)]" data-testid="staff-record-role-line">{s.roles.length ? s.roles.map((r) => r.name).join(', ') : <span className="font-medium text-[var(--ejo-warning-text)]">{ROLE_NOT_SET}</span>}</p>
-                  <p className="text-sm text-[var(--ejo-text-muted)]">{[s.jobTitle, s.department, s.phone].filter(Boolean).join(' · ') || 'No details yet'}</p>
+                  <p className="text-sm text-[var(--ejo-text-muted)] [overflow-wrap:anywhere]">{[s.department, s.phone].filter(Boolean).join(' · ') || (s.jobTitle ? '' : 'No details yet')}</p>
                 </div>
                 <span className={`${chip} ${s.verification.label === 'Verified' ? 'bg-[var(--ejo-success)]/15 text-[var(--ejo-success)]' : 'bg-[var(--ejo-warning)]/15 text-[var(--ejo-warning)]'}`} title={s.verification.hint} data-testid="staff-verification">{s.verification.label}</span>
               </div>
@@ -72,12 +78,27 @@ export default async function StaffRecordsPage({ searchParams }: { searchParams:
                     <input type="hidden" name="userId" value={s.id} /><input type="hidden" name="q" value={q} />
                     <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Full name<input name="fullName" required minLength={2} maxLength={120} defaultValue={s.fullName} aria-label={`Full name of ${s.fullName}`} className={small} /></label>
                     {s.roleEditable ? (
+                      <>
                       <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Role
                       <select name="roleId" defaultValue={s.roles[0]?.id ?? ''} aria-label={`Role of ${s.fullName}`} className={small}>
                         <option value="">{s.roles.length ? 'Keep as it is' : ROLE_NOT_SET}</option>
                         {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
                       </select>
                       </label>
+                      {roles.length > 1 ? (
+                        <fieldset className="min-w-0 sm:col-span-2" data-testid="staff-record-also-roles">
+                          <legend className="text-[11px] font-medium text-[var(--ejo-text-muted)]">Also does (tick every other job they do)</legend>
+                          <div className="mt-1 flex flex-wrap gap-2">
+                            {roles.map((r) => (
+                              <label key={r.id} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--ejo-border)] px-3 text-sm">
+                                <input type="checkbox" name="roleIds" value={r.id} defaultChecked={s.roles.slice(1).some((h) => h.id === r.id)} aria-label={`${s.fullName} also does ${r.name}`} className="h-5 w-5" />
+                                {r.name}
+                              </label>
+                            ))}
+                          </div>
+                        </fieldset>
+                      ) : null}
+                      </>
                     ) : <p className="text-[11px] text-[var(--ejo-text-muted)]">Role: {s.roles.map((r) => r.name).join(', ')} (changed by the MD on Users)</p>}
                     <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Job title<input name="jobTitle" maxLength={120} defaultValue={s.jobTitle ?? ''} aria-label={`Job title of ${s.fullName}`} placeholder="e.g. Panel beater" className={small} /></label>
                     <label className="block min-w-0 text-[11px] font-medium text-[var(--ejo-text-muted)]">Phone<input name="phone" type="tel" maxLength={40} defaultValue={s.phone ?? ''} aria-label={`Phone of ${s.fullName}`} placeholder="Phone" className={small} /></label>
@@ -106,6 +127,7 @@ export default async function StaffRecordsPage({ searchParams }: { searchParams:
           ))}
         </ul>
       )}
+      <ListPager basePath="/workshop/staff" params={{ q: q || undefined }} paging={paging} total={total} noun="people" testId="staff-pager" />
     </div>
   );
 }

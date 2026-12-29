@@ -1,3 +1,4 @@
+import { paymentMethodLabel } from '@ejo/utils/billing';
 import { printGuard } from '@/lib/authz/print-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
@@ -66,7 +67,7 @@ export default async function PrintReceiptPage({ params }: { params: Promise<{ i
         <Field label="RECEIVED FROM" value={payerName} />
         <Field label="JOB CARD" value={jc.jobNumber} />
         <Field label="VEHICLE" value={[vehicle, vehicleTag(jc.vehicle, reveal)].filter(Boolean).join(' · ')} />
-        <Field label="PAID BY" value={payment.method === 'CASH' ? 'Cash' : 'Bank Transfer'} />
+        <Field label="PAID BY" value={paymentMethodLabel(payment.method)} />
         {payment.notes ? <Field label="REFERENCE / NOTE" value={payment.notes} /> : null}
         <Field label="RECEIVED BY" value={payment.recordedBy.fullName} />
       </div>

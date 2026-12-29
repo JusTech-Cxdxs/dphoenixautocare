@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { prisma } from '@ejo/database';
+import { prisma, vehicleAsKnownBy } from '@ejo/database';
 import { requireCustomer } from '@/lib/customer-portal/session';
 import { customerEstimateLines, estimateSentFigures, jobCardEstimateSelect, jobCardItem, jobCardItemSelect } from '@/lib/customer-portal/data';
 import { ServiceDetail } from '@/components/customer/ServiceDetail';
@@ -41,6 +41,8 @@ export default async function JobCardPage({ params }: { params: Promise<{ id: st
     },
   });
   if (!jc) notFound();
+  // Extra A: a car the customer has since sold, as they knew it (never its new owner's plate).
+  jc.vehicle = await vehicleAsKnownBy(prisma, me.id, jc.vehicle);
   const [checkIn, revision, work, sent, ticks, est] = await Promise.all([
     customerCheckIn(jc.id, me.id), waitingRevisionFor(jc.id, me.id), customerWorkPhotos(jc.id, me.id), estimateSentFigures([jc.id]),
     // Phase 3: the check-in tick boxes, and the Terms the estimate was sent with.

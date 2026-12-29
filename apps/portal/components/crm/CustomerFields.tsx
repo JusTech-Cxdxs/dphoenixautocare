@@ -26,8 +26,9 @@ export function TitleInput({ id, name = 'title', defaultValue, label = 'Title' }
 
 /**
  * The customer fields, shared by the Customers form, the Workshop form and the quick check-in.
- * Individual or Fleet comes first. An individual has a title (optional), a name and a phone; a fleet
- * has the company name and a contact person (title, name, phone). Email is optional (none means no
+ * Individual or Fleet comes first. Only the name (a fleet: the company name) is compulsory; for a private
+ * customer it may be a short name or a code. The phone and a fleet's contact person are optional, and what is
+ * missing shows on the customer as "details missing". Email is optional (none means no
  * Client Portal account), the address is optional (under "More details"). The private tick shows
  * only to people who may see private customers.
  */
@@ -59,16 +60,16 @@ export function CustomerFields({ idPrefix = 'cf', values = {}, canPrivate = fals
         <>
           <div className={`${wide}`}>
             <label className={labelCls} htmlFor={`${idPrefix}-name`}>Company name {req}</label>
-            <input id={`${idPrefix}-name`} name="fullName" required minLength={2} maxLength={120} defaultValue={v.fullName ?? ''} placeholder="e.g. Dangote Transport Ltd" className={field} />
+            <input id={`${idPrefix}-name`} name="fullName" required maxLength={120} defaultValue={v.fullName ?? ''} placeholder="e.g. Dangote Transport Ltd" className={field} />
           </div>
           <TitleInput id={`${idPrefix}-contact-title`} name="contactTitle" label="Contact person’s title" defaultValue={v.contactTitle} />
           <div>
-            <label className={labelCls} htmlFor={`${idPrefix}-contact-name`}>Contact person {req}</label>
-            <input id={`${idPrefix}-contact-name`} name="contactName" required minLength={2} maxLength={120} defaultValue={v.contactName ?? ''} placeholder="First and last name" className={field} />
+            <label className={labelCls} htmlFor={`${idPrefix}-contact-name`}>Contact person <span className="font-normal">(optional)</span></label>
+            <input id={`${idPrefix}-contact-name`} name="contactName" maxLength={120} defaultValue={v.contactName ?? ''} placeholder="First and last name" className={field} />
           </div>
           <div>
-            <label className={labelCls} htmlFor={`${idPrefix}-phone`}>Contact phone {req}</label>
-            <input id={`${idPrefix}-phone`} name="phone" type="tel" required minLength={7} maxLength={20} pattern={PHONE_PATTERN} title="Digits, spaces and a leading + (7–20 characters)" defaultValue={v.phone ?? ''} placeholder="0803 123 4567" className={field} />
+            <label className={labelCls} htmlFor={`${idPrefix}-phone`}>Contact phone <span className="font-normal">(optional)</span></label>
+            <input id={`${idPrefix}-phone`} name="phone" type="tel" minLength={7} maxLength={20} pattern={PHONE_PATTERN} title="Digits, spaces and a leading + (7–20 characters)" defaultValue={v.phone ?? ''} placeholder="0803 123 4567" className={field} />
           </div>
         </>
       ) : (
@@ -76,11 +77,11 @@ export function CustomerFields({ idPrefix = 'cf', values = {}, canPrivate = fals
           <TitleInput id={`${idPrefix}-title`} defaultValue={v.title} />
           <div>
             <label className={labelCls} htmlFor={`${idPrefix}-name`}>Full name {req}</label>
-            <input id={`${idPrefix}-name`} name="fullName" required minLength={2} maxLength={120} defaultValue={v.fullName ?? ''} placeholder="First and last name" className={field} />
+            <input id={`${idPrefix}-name`} name="fullName" required maxLength={120} defaultValue={v.fullName ?? ''} placeholder="A name, or a short name or code" className={field} />
           </div>
           <div>
-            <label className={labelCls} htmlFor={`${idPrefix}-phone`}>Phone {req}</label>
-            <input id={`${idPrefix}-phone`} name="phone" type="tel" required minLength={7} maxLength={20} pattern={PHONE_PATTERN} title="Digits, spaces and a leading + (7–20 characters)" defaultValue={v.phone ?? ''} placeholder="0803 123 4567" className={field} />
+            <label className={labelCls} htmlFor={`${idPrefix}-phone`}>Phone <span className="font-normal">(optional)</span></label>
+            <input id={`${idPrefix}-phone`} name="phone" type="tel" minLength={7} maxLength={20} pattern={PHONE_PATTERN} title="Digits, spaces and a leading + (7–20 characters)" defaultValue={v.phone ?? ''} placeholder="0803 123 4567" className={field} />
           </div>
         </>
       )}

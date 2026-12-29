@@ -368,30 +368,29 @@ test('the Front Desk adds a technician staff record with the role from the picke
   const tl = await db().user.findUniqueOrThrow({ where: { email: TECH_LOGIN_EMAIL }, select: { hasLogin: true, roles: { select: { role: { select: { slug: true } } } } } });
   expect(tl.hasLogin).toBe(true);
   expect(tl.roles.map((r) => r.role.slug)).toEqual(['technician']);
-  // With an email typed, Manager cannot be picked; forced anyway, the server refuses it.
+  // Manager is not offered to the Front Desk at all (round 2: no role wider than Technician, with or without a
+  // login); forced anyway, with an email or without, the server refuses it and nothing is saved.
+  const forceRole = async (form: Locator, value: string) => form.getByTestId('staff-record-role').evaluate((el, v) => {
+    const sel = el as HTMLSelectElement;
+    if (![...sel.options].some((o) => o.value === v)) { const o = document.createElement('option'); o.value = v; o.text = 'Forged'; sel.appendChild(o); }
+    sel.value = v;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  }, value);
+  for (const email of [MANAGER_EMAIL, '']) {
+    await page.goto('/workshop/staff');
+    f = page.getByTestId('add-staff-record').filter({ visible: true });
+    await expect(f.getByTestId('staff-record-role').locator(`option[value="${managerRole.id}"]`)).toHaveCount(0);
+    await f.getByLabel('Full name').fill(MANAGER_REC);
+    if (email) await f.getByLabel('Email').fill(email);
+    await forceRole(f, managerRole.id);
+    await f.getByRole('button', { name: 'Add the staff record' }).click();
+    await expect(f.getByRole('alert')).toContainText(`Only the MD gives the ${managerRole.name} role: it can do more than a Technician.`);
+  }
+  expect(await db().user.count({ where: { OR: [{ email: MANAGER_EMAIL }, { fullName: MANAGER_REC }] } })).toBe(0);
+  // A Manager record without a login, as the MD adds it (only the MD may).
+  const mgr = await db().user.create({ data: { email: `mgr-${tag}@no-login.invalid`, fullName: MANAGER_REC, organisationId: org.id, accountType: 'EMPLOYEE', hasLogin: false, emailVerified: false, isActive: true }, select: { id: true } });
+  await db().userRole.create({ data: { userId: mgr.id, roleId: managerRole.id } });
   await page.goto('/workshop/staff');
-  f = page.getByTestId('add-staff-record').filter({ visible: true });
-  await f.getByLabel('Full name').fill(MANAGER_REC);
-  await f.getByLabel('Email').fill(MANAGER_EMAIL);
-  await expect(f.getByTestId('staff-record-role').locator(`option[value="${managerRole.id}"]`)).toBeDisabled();
-  await f.getByTestId('staff-record-role').evaluate((el, value) => {
-    const s = el as HTMLSelectElement;
-    for (const o of s.options) if (o.value === value) o.disabled = false;
-    s.value = value;
-    s.dispatchEvent(new Event('change', { bubbles: true }));
-  }, managerRole.id);
-  await f.getByRole('button', { name: 'Add the staff record' }).click();
-  await expect(f.getByRole('alert')).toContainText(`Only the MD can give a login with the ${managerRole.name} role — ask the MD to do it under Users.`);
-  expect(await db().user.count({ where: { email: MANAGER_EMAIL } })).toBe(0);
-  // Without an email (no login) a Manager record is fine: the role only decides the pickers.
-  await page.goto('/workshop/staff');
-  f = page.getByTestId('add-staff-record').filter({ visible: true });
-  await f.getByLabel('Full name').fill(MANAGER_REC);
-  await f.getByTestId('staff-record-role').selectOption(managerRole.id);
-  await f.getByRole('button', { name: 'Add the staff record' }).click();
-  await waitOutcome(page, /status=record_added/);
-  const mgr = await db().user.findFirstOrThrow({ where: { fullName: MANAGER_REC }, select: { id: true, hasLogin: true } });
-  expect(mgr.hasLogin).toBe(false);
   // "Send the invitation" later: not offered for the Manager record, and refused if posted anyway.
   // (A streamed page briefly holds a hidden copy of each row: only the visible one counts.)
   const mgrRow = page.getByTestId('staff-record').filter({ hasText: MANAGER_REC, visible: true });
@@ -433,7 +432,7 @@ test('the Front Desk adds a technician staff record with the role from the picke
   await ctx.close();
 });
 
-test('a role change and an invitation sent at the same moment never give the Front Desk a Manager login', async ({ browser }) => {
+test('a forged Manager role and an invitation sent at the same moment never give the Front Desk a Manager login', async ({ browser }) => {
   // The Front Desk has the record open in two tabs: in one they change the role to Manager, in the
   // other they send the invitation, and both are pressed at the same moment.
   const ctx = await browser.newContext();
@@ -463,7 +462,8 @@ test('a role change and an invitation sent at the same moment never give the Fro
     const invite = rowB.getByTestId('staff-record-invite');
     await hydrated(details);
     await hydrated(invite);
-    await details.locator('select[name="roleId"]').selectOption(manager.id);
+    // Manager is not offered to the Front Desk (round 2): the forged choice is refused on the server whatever the timing.
+    await details.locator('select[name="roleId"]').evaluate((el, v) => { const sel = el as HTMLSelectElement; const o = document.createElement('option'); o.value = v; o.text = 'Forged'; sel.appendChild(o); sel.value = v; }, manager.id);
     await invite.getByLabel(`Email for ${name}`).fill(`race.${tag}.${i}@e2e.test`);
     const delay = [0, 0, 5, 10, 20, 30, 40, 60, 80, 120][i]!;
     await Promise.all([
@@ -472,13 +472,14 @@ test('a role change and an invitation sent at the same moment never give the Fro
     ]);
     const state = () => db().user.findUniqueOrThrow({ where: { id: u.id }, select: { hasLogin: true, roles: { select: { role: { select: { slug: true } } } } } });
     // Wait until at least one of the two has been saved (or 20 s), then a moment more for the other.
-    await expect.poll(async () => { const s = await state(); return s.hasLogin || s.roles.some((r) => r.role.slug === 'workshop-manager'); }, { timeout: 20_000 }).toBe(true).catch(() => undefined);
+    await expect.poll(async () => (await state()).hasLogin, { timeout: 20_000 }).toBe(true).catch(() => undefined);
     await tabA.waitForTimeout(1500);
     const after = await state();
     const slugs = after.roles.map((r) => r.role.slug);
     if (after.hasLogin && slugs.some((x) => x !== 'technician')) bad.push(`${i}: login with ${slugs.join(',')}`);
-    // One of the two always went through (the race was real): a login, or the Manager role on a record without one.
-    if (!after.hasLogin && !slugs.includes('workshop-manager')) bad.push(`${i}: neither post went through (${slugs.join(',')})`);
+    // The Front Desk never gives Manager, with or without a login; the invitation (Technician) goes through.
+    if (slugs.includes('workshop-manager')) bad.push(`${i}: the Front Desk gave Manager (${after.hasLogin ? 'with' : 'without'} a login)`);
+    if (!after.hasLogin) bad.push(`${i}: the invitation did not go through (${slugs.join(',')})`);
   }
   expect(bad, 'no Front Desk login with a role other than Technician').toEqual([]);
   await ctx.close();
@@ -503,8 +504,11 @@ test('the MD gives the Manager record a login (only the MD may)', async ({ brows
 test('the Organisation check shows the accounts and counts, read-only, and flags test leftovers', async ({ browser }) => {
   const { ctx, page } = await platformContext(browser, true);
   await page.goto('/organisation');
-  await page.getByRole('link', { name: 'Organisation check' }).click();
-  await expect(page).toHaveURL(/\/organisation\/check/);
+  // A click made while the page is still starting up can be lost: click again until it opens.
+  await expect(async () => {
+    if (!/\/organisation\/check/.test(page.url())) await page.getByRole('link', { name: 'Organisation check' }).click({ timeout: 5_000 });
+    await expect(page).toHaveURL(/\/organisation\/check/, { timeout: 5_000 });
+  }).toPass({ timeout: 30_000 });
   await expect(page.getByRole('heading', { name: 'Organisation check', level: 1 })).toBeVisible();
   const counts = page.getByTestId('check-counts');
   for (const label of ['Staff records', 'Customers', 'Vehicles', 'Job cards', 'Estimates', 'Invoices', 'Payments']) await expect(counts.getByText(label, { exact: true })).toBeVisible();

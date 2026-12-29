@@ -297,14 +297,21 @@ test('examination, QC and release times are shown in Lagos time (the server runs
 
 test('whoever may release finishes the release: the close is part of it, checked against the release itself', () => {
   const release = read('lib/actions/release.ts');
-  assert.match(release, /closeJobAlone\(job\.id, Boolean\(input\.overCreditLimit\), \{ byRelease: true \}\)/);
+  assert.match(release, /closeJobAlone\(job\.id, overLimitTick, \{ byRelease: true \}\)/);
   const w = read('lib/actions/workshop.ts');
-  const alone = w.slice(w.indexOf('export async function closeJobAlone'), w.indexOf('export async function closeJobAlone') + 1400);
-  assert.match(alone, /authorize\(opts\?\.byRelease \? 'workshop\.vehicle\.release' : 'workshop\.job\.run_alone'/);
+  // Stage 5: closeJobAlone holds the company's credit lock and runs closeJobAloneNow inside it.
+  const alone = w.slice(w.indexOf('async function closeJobAloneNow'), w.indexOf('async function closeJobAloneNow') + 1800);
+  // Row 27: inside the release being saved (lib/release-context, set by the server only), the close is the release's;
+  // any other call is checked on the release permission as before.
+  assert.match(alone, /if \(!\(opts\?\.byRelease && inTheRelease\(jobCardId\)\)\) await authorize\(opts\?\.byRelease \? 'workshop\.vehicle\.release' : 'workshop\.job\.run_alone'/);
   const req = w.slice(w.indexOf('export async function requestJobCardClose'));
-  assert.match(req, /opts\?\.byRelease && \(await allows\('workshop\.vehicle\.release', \{ branchId: jobCard\.branchId \}\)\) \? await requireUser\(\) : await requireJobCardCreatorOrSupervisor\(jobCard\)/);
+  assert.match(req, /opts\?\.byRelease && \(inTheRelease\(jobCardId\) \|\| \(await allows\('workshop\.vehicle\.release', \{ branchId: jobCard\.branchId \}\)\)\) \? await requireUser\(\) : await requireJobCardCreatorOrSupervisor\(jobCard\)/);
   const approve = w.slice(w.indexOf('export async function approveCloseRequest'));
-  assert.match(approve, /const releasing = Boolean\(opts\?\.byRelease\) && \(await allows\('workshop\.vehicle\.release', \{ branchId: request\.jobCard\.branchId \}\)\);/, 'the release itself is checked, not just the flag');
+  assert.match(approve, /const releasing = Boolean\(opts\?\.byRelease\) && \(releaseOwn \|\| \(await allows\('workshop\.vehicle\.release', \{ branchId: request\.jobCard\.branchId \}\)\)\);/, 'the release itself is checked, not just the flag');
+  assert.match(approve, /const releaseOwn = inRelease && inTheRelease\(request\.jobCardId\);/);
+  const ctx = read('lib/release-context.ts');
+  assert.match(ctx, /new AsyncLocalStorage/);
+  assert.doesNotMatch(ctx, /'use server'/, 'set by the server only, never an action a browser can call');
   assert.match(alone, /overCreditLimit, \{ byRelease: opts\?\.byRelease \}\)/);
 });
 
@@ -329,17 +336,22 @@ test('release is the MD’s alone in D’Phoenix: no other role holds it unless 
 test('every way to release checks the release permission on the server, not only on the page', () => {
   const rel = read('lib/actions/release.ts');
   // releaseVehicle → releasing(): refuses before anything is written.
-  assert.match(rel, /if \(!\(await allows\('workshop\.vehicle\.release', rec\)\)\) await refuse\('workshop\.vehicle\.release'/);
+  // Row 27: the MD, or the staff member the MD gave the right to (read on every call).
+  assert.match(rel, /const md = await allows\('workshop\.vehicle\.release', rec\);\s*if \(!md\) \{\s*if \(!\(await holdsReleaseRight\(user\.id, j\.branchId\)\)\) await refuse\('workshop\.vehicle\.release'/);
   const w = read('lib/actions/workshop.ts');
   // The plain status change to Checked Out.
-  assert.match(w, /status === JobCardStatus\.CHECKED_OUT && priorStatus !== JobCardStatus\.CANCELLED\) \{\s*if \(!\(await allows\('workshop\.vehicle\.release'/);
+  // Checked first (Stage 5), before any money rule, so the refusal says nothing about money.
+  assert.match(w, /status === JobCardStatus\.CHECKED_OUT && jobCard\.status !== JobCardStatus\.CANCELLED\) \{\s*\/\/[^\n]*\n\s*if \(!\(releasing && inTheRelease\(id\)\) && !\(await allows\('workshop\.vehicle\.release'/);
   // Closing at release: authorised on the release permission itself, and the self-approval bypass only with it.
   assert.match(w, /await authorize\(opts\?\.byRelease \? 'workshop\.vehicle\.release' : 'workshop\.job\.run_alone'/);
-  assert.match(w, /opts\?\.byRelease && \(await allows\('workshop\.vehicle\.release', \{ branchId: jobCard\.branchId \}\)\) \? await requireUser\(\) : await requireJobCardCreatorOrSupervisor/);
-  assert.match(w, /const releasing = Boolean\(opts\?\.byRelease\) && \(await allows\('workshop\.vehicle\.release'/);
+  assert.match(w, /opts\?\.byRelease && \(inTheRelease\(jobCardId\) \|\| \(await allows\('workshop\.vehicle\.release', \{ branchId: jobCard\.branchId \}\)\)\) \? await requireUser\(\) : await requireJobCardCreatorOrSupervisor/);
+  assert.match(w, /const releasing = Boolean\(opts\?\.byRelease\) && \(releaseOwn \|\| \(await allows\('workshop\.vehicle\.release'/);
   // The Authority to Release printout and the release page.
-  assert.match(rel, /if \(!\(await allows\('workshop\.vehicle\.release', \{ branchId: j\.branchId \}\)\)\) return null;/);
-  assert.match(read('app/(app)/workshop/job-cards/[id]/release/page.tsx'), /if \(!\(await allows\('workshop\.vehicle\.release', \{ branchId: jobCard\.branchId \}\)\)\) notFound\(\);/);
+  assert.match(rel, /const md = await allows\('workshop\.vehicle\.release', rec\);\s*if \(!md && !\(await holdsReleaseRight\(me\.id, j\.branchId\)\)\) return null;/);
+  assert.match(read('app/(app)/workshop/job-cards/[id]/release/page.tsx'), /if \(!delegate && !\(await allows\('workshop\.vehicle\.release', \{ branchId: jobCard\.branchId \}\)\)\) notFound\(\);/);
+  // The right given by the MD covers an ordinary release only.
+  assert.match(rel, /if \(qcOverride && !md\) throw new ReleaseError\('Only the MD can release a car with the quality check not passed\.'\);/);
+  assert.match(rel, /if \(\(overriding \|\| overLimitTick\) && !md\) throw new ReleaseError/);
 });
 
 test('QC and release are separate: the Workshop Manager still does QC without the release; Front Desk only when the setting says so', () => {

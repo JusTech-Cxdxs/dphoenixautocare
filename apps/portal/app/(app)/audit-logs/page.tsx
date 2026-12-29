@@ -69,9 +69,9 @@ export default async function AuditLogsPage({ searchParams }: { searchParams: Pr
         {kind !== 'all' ? <input type="hidden" name="kind" value={kind} /> : null}
         <div className="relative z-30 w-full sm:w-72"><label className="mb-1 block text-xs text-[var(--ejo-text-muted)]">Who — everyone, or type a name or employee ID</label>
           <SearchableSelect name="userId" search={searchStaffOptions} loadDefaultOptions={loadStaffOptions} defaultOptionsLabel="Staff" placeholder="Everyone" emptyMessage="No staff match." minQueryLength={1} defaultValue={sp.userId} defaultLabel={whoLabel} /></div>
-        <div><label htmlFor="app-audit-logs-from" className="mb-1 block text-xs text-[var(--ejo-text-muted)]">From</label><input id="app-audit-logs-from" type="date" name="from" defaultValue={sp.from ?? ''} className={input} /></div>
-        <div><label htmlFor="app-audit-logs-to" className="mb-1 block text-xs text-[var(--ejo-text-muted)]">To</label><input id="app-audit-logs-to" type="date" name="to" defaultValue={sp.to ?? ''} className={input} /></div>
-        <div className="min-w-0 flex-1"><label className="mb-1 block text-xs text-[var(--ejo-text-muted)]">Search</label><LiveSearchInput name="q" defaultValue={sp.q ?? ''} placeholder="Search a number (JC-2026-000013), a name or an action…" className={`${input} w-full`} /></div>
+        <div className="min-w-0 max-w-full"><label htmlFor="app-audit-logs-from" className="mb-1 block text-xs text-[var(--ejo-text-muted)]">From</label><input id="app-audit-logs-from" type="date" name="from" defaultValue={sp.from ?? ''} className={`${input} max-w-full`} /></div>
+        <div className="min-w-0 max-w-full"><label htmlFor="app-audit-logs-to" className="mb-1 block text-xs text-[var(--ejo-text-muted)]">To</label><input id="app-audit-logs-to" type="date" name="to" defaultValue={sp.to ?? ''} className={`${input} max-w-full`} /></div>
+        <div className="min-w-0 max-w-full flex-1 basis-full sm:basis-0"><label className="mb-1 block text-xs text-[var(--ejo-text-muted)]">Search</label><LiveSearchInput name="q" defaultValue={sp.q ?? ''} placeholder="Search a number (JC-2026-000013), a name or an action…" className={`${input} w-full`} /></div>
         <button type="submit" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-1.5 text-sm font-medium text-white">Filter</button>
         <LoadingLink href="/audit-logs" className="px-2 py-1.5 text-sm text-[var(--ejo-text-muted)] hover:underline">Clear</LoadingLink>
       </form>

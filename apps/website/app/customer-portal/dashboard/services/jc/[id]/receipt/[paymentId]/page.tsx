@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { titledName } from '@ejo/utils/customer-name';
-import { prisma } from '@ejo/database';
-import { jobTotalAt, receiptFigures } from '@ejo/utils/billing';
+import { prisma, vehicleAsKnownBy } from '@ejo/database';
+import { jobTotalAt, receiptFigures, shownToCustomer } from '@ejo/utils/billing';
 import { requireCustomer } from '@/lib/customer-portal/session';
 import { fmtDateTime, naira, num } from '@/lib/customer-portal/format';
 import { BackLink } from '@/components/customer/ui';
@@ -11,7 +11,7 @@ import { termsForVersion } from '@/lib/document-terms';
 
 export const metadata = { title: 'Receipt' };
 
-const METHOD: Record<string, string> = { CASH: 'Cash', BANK_TRANSFER: 'Bank transfer' };
+const METHOD: Record<string, string> = { CASH: 'Cash', BANK_TRANSFER: 'Bank transfer', CUSTOMER_CREDIT: 'Your credit from another job' };
 const PRINT_ONLY_RECEIPT = '@media print { body * { visibility: hidden; } #customer-receipt, #customer-receipt * { visibility: visible; } #customer-receipt { position: absolute; inset: 0 auto auto 0; width: 100%; box-shadow: none; border: 0; } }';
 
 /**
@@ -32,12 +32,12 @@ export default async function CustomerReceiptPage({ params }: { params: Promise<
       jobCard: {
         select: {
           jobNumber: true,
-          vehicle: { select: { make: true, model: true, year: true, plateNumber: true, workshopNumber: true } },
+          vehicle: { select: { id: true, make: true, model: true, year: true, plateNumber: true, workshopNumber: true } },
           branch: { select: { name: true, address: true, businessUnit: { select: { organisation: { select: { name: true, legalName: true, hqAddress: true, rcNumber: true, hotlines: true, email: true, vatEnabled: true, vatRate: true } } } } } },
           payments: { select: { id: true, amount: true, recordedAt: true } },
           refunds: { select: { amount: true, recordedAt: true } },
           // Only what the customer pays counts; each approved revision keeps the lines it replaced.
-          estimate: { select: { customerNotifiedAt: true, discountAmount: true, vatRate: true, lineItems: { where: { billTo: 'CUSTOMER' }, select: { amount: true, discountAmount: true } }, revisions: { where: { status: 'APPROVED' }, select: { customerApprovedAt: true, before: true } } } },
+          estimate: { select: { customerNotifiedAt: true, discountAmount: true, vatRate: true, lineItems: { where: { billTo: 'CUSTOMER' }, select: { amount: true, discountAmount: true } }, snapshots: { where: { kind: 'ORIGINAL' }, select: { kind: true, lines: true, discountAmount: true, vatRate: true } }, revisions: { where: { status: 'APPROVED' }, select: { customerApprovedAt: true, before: true } } } },
           invoice: { select: { invoiceNumber: true, total: true, issuedAt: true, creditNotes: { where: { status: 'APPROVED' }, orderBy: { decidedAt: 'asc' }, select: { creditNoteNumber: true, amount: true, decidedAt: true } } } },
         },
       },
@@ -53,11 +53,14 @@ export default async function CustomerReceiptPage({ params }: { params: Promise<
   const invoiced = Boolean(jc.invoice && jc.invoice.issuedAt.getTime() <= at.getTime());
   const notes = (jc.invoice?.creditNotes ?? []).filter((c) => c.decidedAt && c.decidedAt.getTime() <= at.getTime());
   const priced = Boolean(jc.estimate?.customerNotifiedAt) || invoiced;
-  const total = jobTotalAt({ at, estimate: jc.estimate, vat: org, revisions: jc.estimate?.revisions ?? [], invoice: jc.invoice });
+  // Stage 5: before the invoice, the estimate the customer was sent (never the half-prepared invoice), as on the staff receipt.
+  const shown = jc.estimate && !invoiced ? shownToCustomer(jc.estimate, { snapshots: jc.estimate.snapshots, invoiced: false, customerOnly: true }) : null;
+  const total = jobTotalAt({ at, estimate: shown ?? jc.estimate, vat: org, revisions: shown?.kept ? [] : (jc.estimate?.revisions ?? []), invoice: jc.invoice });
   const m = receiptFigures({ at, total, payments: jc.payments, refunds: jc.refunds, creditNotes: notes });
   const paidToDate = m.paidToDate;
   const left = priced ? m.balance : null;
-  const v = jc.vehicle;
+  // Extra A: a car the customer has since sold, as they knew it.
+  const v = await vehicleAsKnownBy(prisma, me.id, jc.vehicle);
   const billTo = me.customerType === 'ORGANIZATION' && me.companyName ? me.companyName : titledName(me);
   const row = 'flex justify-between gap-3 py-1';
 

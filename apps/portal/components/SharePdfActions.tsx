@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { canShareFile, messageInWhatsAppUrl, pdfAddress, shareNote, sharePdf, type ShareKind, type ShareNavigator } from '@/lib/share-pdf';
 
-const green = 'inline-flex min-h-9 items-center rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-60';
-const plain = 'inline-flex min-h-9 items-center rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-xs font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]';
+const green = 'inline-flex min-h-11 items-center rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-60';
+const plain = 'inline-flex min-h-11 items-center rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-xs font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]';
 
 /**
  * The ways to get a customer document onto WhatsApp, free, from the
