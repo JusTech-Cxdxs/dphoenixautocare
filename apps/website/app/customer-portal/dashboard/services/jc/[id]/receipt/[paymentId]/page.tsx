@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { titledName } from '@ejo/utils/customer-name';
-import { prisma } from '@ejo/database';
+import { prisma, vehicleAsKnownBy } from '@ejo/database';
 import { jobTotalAt, receiptFigures, shownToCustomer } from '@ejo/utils/billing';
 import { requireCustomer } from '@/lib/customer-portal/session';
 import { fmtDateTime, naira, num } from '@/lib/customer-portal/format';
@@ -32,7 +32,7 @@ export default async function CustomerReceiptPage({ params }: { params: Promise<
       jobCard: {
         select: {
           jobNumber: true,
-          vehicle: { select: { make: true, model: true, year: true, plateNumber: true, workshopNumber: true } },
+          vehicle: { select: { id: true, make: true, model: true, year: true, plateNumber: true, workshopNumber: true } },
           branch: { select: { name: true, address: true, businessUnit: { select: { organisation: { select: { name: true, legalName: true, hqAddress: true, rcNumber: true, hotlines: true, email: true, vatEnabled: true, vatRate: true } } } } } },
           payments: { select: { id: true, amount: true, recordedAt: true } },
           refunds: { select: { amount: true, recordedAt: true } },
@@ -59,7 +59,8 @@ export default async function CustomerReceiptPage({ params }: { params: Promise<
   const m = receiptFigures({ at, total, payments: jc.payments, refunds: jc.refunds, creditNotes: notes });
   const paidToDate = m.paidToDate;
   const left = priced ? m.balance : null;
-  const v = jc.vehicle;
+  // Extra A: a car the customer has since sold, as they knew it.
+  const v = await vehicleAsKnownBy(prisma, me.id, jc.vehicle);
   const billTo = me.customerType === 'ORGANIZATION' && me.companyName ? me.companyName : titledName(me);
   const row = 'flex justify-between gap-3 py-1';
 

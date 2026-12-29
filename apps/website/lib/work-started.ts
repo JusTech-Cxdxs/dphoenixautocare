@@ -1,5 +1,5 @@
 import 'server-only';
-import { prisma } from '@ejo/database';
+import { prisma, vehicleAsKnownBy } from '@ejo/database';
 import { sendEmail, websiteBaseUrl } from '@/lib/email';
 import { whatsAppToCustomer } from '@/lib/whatsapp';
 import { renderCustomerJobInProgressEmail } from '@/lib/email-templates/customer-job-in-progress';
@@ -19,11 +19,13 @@ export async function tellCustomerWorkStarted(jobCardId: string): Promise<void> 
     select: {
       id: true, jobNumber: true, customerId: true,
       customer: { select: { fullName: true, email: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true, workshopNumber: true } },
+      vehicle: { select: { id: true, make: true, model: true, plateNumber: true, workshopNumber: true } },
       branch: { select: { name: true, businessUnit: { select: { organisation: { select: { name: true } } } } } },
     },
   });
   if (!jc) return;
+  // Extra A: a car the customer has since sold, as they knew it.
+  jc.vehicle = await vehicleAsKnownBy(prisma, jc.customerId, jc.vehicle);
   const base = websiteBaseUrl();
   const link = `${base}/customer-portal/dashboard/services/jc/${encodeURIComponent(jc.id)}`;
   const name = [jc.vehicle.make, jc.vehicle.model].filter(Boolean).join(' ');

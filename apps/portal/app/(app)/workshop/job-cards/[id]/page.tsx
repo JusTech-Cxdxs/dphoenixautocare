@@ -765,6 +765,7 @@ export default async function JobCardDetailPage({
   // Row 18: the customer's credit (paid over a balance): on this job, and on their other jobs, to use here in one tap.
   const customerCreditNow = mayMoney && !isCancelled ? await customerCredit(jobCard.customerId) : null;
   const creditHere = customerCreditNow?.jobs.find((j) => j.jobCardId === jobCard.id)?.amount ?? 0;
+  const advanceHere = customerCreditNow?.advances.find((j) => j.jobCardId === jobCard.id)?.amount ?? 0;
   const creditToUse = customerCreditNow && outstanding > 0 && estimateTotal > 0 ? customerCreditNow.jobs.filter((j) => j.jobCardId !== jobCard.id).slice(0, 3) : [];
   const mayLeaveOnCredit = Boolean(credit?.onCredit && (jobCard.status === 'CLOSED' || credit.withinLimit));
   // "Send on WhatsApp" next to the emails: the message is written here, the colleague sends it from their own phone.
@@ -1919,6 +1920,11 @@ export default async function JobCardDetailPage({
               {creditHere > 0 ? (
                 <p data-testid="job-customer-credit" className="mt-3 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-surface-muted)] px-3 py-2 text-xs">
                   <span className="font-semibold">Customer’s credit: {formatNaira(creditHere)}</span> — paid over the balance, kept for the customer (never sales or profit). Use it on another job of this customer, or refund it.
+                </p>
+              ) : null}
+              {advanceHere > 0 ? (
+                <p data-testid="job-advance-held" className="mt-3 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-surface-muted)] px-3 py-2 text-xs">
+                  <span className="font-semibold">Advance held for this job: {formatNaira(advanceHere)}</span> — it counts towards this job’s deposit and total once the estimate goes ahead. It stays with this job (it can be refunded).
                 </p>
               ) : null}
               {creditToUse.map((c) => (

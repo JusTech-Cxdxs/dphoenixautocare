@@ -9,7 +9,7 @@ import { retryOnNumberClash } from '@/lib/integrity-core';
 import { highestSequence } from '@/lib/recycle-bin/numbers';
 import { lagosYear } from '@/lib/utils/format-date';
 import { startWorkIfReady } from '@/lib/customer-approval';
-import { CREDIT_JOB_SELECT, creditOnJob, owedOnJob } from '@/lib/customer-credit';
+import { CREDIT_JOB_SELECT, heldOnJob, owedOnJob } from '@/lib/customer-credit';
 import { requireEligibleFinanceOfficer } from '@/lib/actions/workshop';
 
 /**
@@ -44,8 +44,10 @@ export async function applyCustomerCredit(toJobCardId: string, fromJobCardId: st
       tx.jobCard.findUnique({ where: { id: fromJobCardId }, select: CREDIT_JOB_SELECT }),
     ]);
     if (!toNow || !fromNow || toNow.customerId !== fromNow.customerId) return { ok: false as const, message: 'This changed a moment ago — refresh the page.' };
-    const credit = await creditOnJob(tx, fromNow);
+    const { credit, advance } = await heldOnJob(tx, fromNow);
     const owed = await owedOnJob(tx, toNow);
+    // Money on a job whose price is not settled is an advance held for that job: never moved (it can be refunded).
+    if (advance > 0) return { ok: false as const, message: `The money on ${fromNow.jobNumber} is an advance held for that job until its estimate goes ahead. It can be refunded, not used elsewhere.` };
     if (credit <= 0) return { ok: false as const, message: `There is no credit left on ${fromNow.jobNumber} (it was used or refunded a moment ago).` };
     if (owed <= 0) return { ok: false as const, message: `${toNow.jobNumber} owes nothing.` };
     const amount = Math.min(credit, owed);

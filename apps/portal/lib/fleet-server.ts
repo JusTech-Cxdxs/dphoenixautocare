@@ -45,8 +45,8 @@ export async function loadFleetData(customerIds: string[], organisationId: strin
         cancellationRequests: { where: { status: 'APPROVED' }, orderBy: { decidedAt: 'desc' }, take: 1, select: { decidedAt: true } },
         // Stage 5: before the invoice is issued the fleet is told only what it was last sent (never the half-prepared lines).
         estimate: { select: { ...ESTIMATE_TOTALS_SELECT, snapshots: KEPT_ORIGINAL_SELECT } },
-        payments: { select: { amount: true, recordedAt: true } },
-        refunds: { select: { amount: true, recordedAt: true } },
+        payments: { select: { amount: true, recordedAt: true, method: true } },
+        refunds: { select: { amount: true, recordedAt: true, method: true } },
         invoice: { select: { invoiceNumber: true, total: true, creditNotes: { where: { status: 'APPROVED' }, select: { amount: true } } } },
       },
     }),
@@ -81,8 +81,9 @@ export async function loadFleetData(customerIds: string[], organisationId: strin
       status: j.status, open: isOpenJob('JC', j.status), cancelled, service: j.isService, mileage: j.mileageAtCheckIn,
       summary: j.directInvoice ? DIRECT_LABEL : short(j.complaints.map((c: { description: string }) => c.description).join('; ') || j.complaint) || (j.isService ? 'Service' : 'Repair'),
       billed: jobCardTotals(j.estimate ? shownToCustomer(j.estimate, { snapshots: j.estimate.snapshots as KeptOriginal[], invoiced: Boolean(j.invoice) }) : null, billingOf(j)).total,
-      payments: j.payments.map((p: { amount: unknown; recordedAt: Date }) => ({ at: p.recordedAt, amount: num(p.amount) })),
-      refunds: j.refunds.map((p: { amount: unknown; recordedAt: Date }) => ({ at: p.recordedAt, amount: num(p.amount) })),
+      // Row 18: the customer's credit moved between their jobs pays the job but is no money collected.
+      payments: j.payments.map((p: { amount: unknown; recordedAt: Date; method: string }) => ({ at: p.recordedAt, amount: num(p.amount), credit: p.method === 'CUSTOMER_CREDIT' })),
+      refunds: j.refunds.map((p: { amount: unknown; recordedAt: Date; method: string }) => ({ at: p.recordedAt, amount: num(p.amount), credit: p.method === 'CUSTOMER_CREDIT' })),
       invoice: j.invoice ? { total: num(j.invoice.total), credited: j.invoice.creditNotes.reduce((s: number, c: { amount: unknown }) => s + num(c.amount), 0) } : null,
     });
   }

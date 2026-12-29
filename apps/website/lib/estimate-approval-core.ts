@@ -1,7 +1,7 @@
 import 'server-only';
 import { customerApproved, goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
 import { after } from 'next/server';
-import { prisma, Prisma, keepApprovedPrice } from '@ejo/database';
+import { prisma, Prisma, keepApprovedPrice, vehicleAsKnownBy } from '@ejo/database';
 import { ESTIMATE_CHANGED, estimatePrice, shownToCustomer, shownKobo, shownMatches, shownTermsMatch, shownTermsVersion } from '@ejo/utils/billing';
 import { billingTotals, depositFractionFor, depositOf, vatSettingFor, workMayStart } from '@ejo/utils';
 import { hashApprovalToken, isApprovalToken } from '@ejo/utils/approval-link';
@@ -63,7 +63,7 @@ export const LINK_PROBLEM: Record<Exclude<AnswerOutcome, { ok: true }>['reason']
 const JOB_SELECT = {
   id: true, status: true, jobNumber: true, branchId: true, customerId: true, createdById: true, supervisorId: true, workStartedAt: true,
   customer: { select: { fullName: true, customerType: true } },
-  vehicle: { select: { make: true, model: true, year: true, plateNumber: true, workshopNumber: true } },
+  vehicle: { select: { id: true, make: true, model: true, year: true, plateNumber: true, workshopNumber: true } },
   branch: { select: { name: true, hotlines: true, bankName: true, bankAccountName: true, bankAccountNumber: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, hotlines: true, vatEnabled: true, vatRate: true, depositRequired: true, depositPercent: true } } } } } },
   payments: { select: { amount: true } },
   refunds: { select: { amount: true } },
@@ -135,6 +135,8 @@ export async function viewApprovalLink(token: string, now = new Date()): Promise
   if (link.expiresAt.getTime() <= now.getTime()) return { state: 'expired' };
   const jc = await prisma.jobCard.findUnique({ where: { id: link.estimate.jobCardId }, select: JOB_SELECT });
   if (!jc || !awaitingAnswer(jc)) return { state: 'not-waiting' };
+  // Extra A: a car the customer has since sold, as they knew it.
+  jc.vehicle = await vehicleAsKnownBy(prisma, jc.customerId, jc.vehicle);
   return {
     state: wentAhead(jc.estimate) ? 'answered' : 'open',
     organisationName: jc.branch.businessUnit.organisation.name,

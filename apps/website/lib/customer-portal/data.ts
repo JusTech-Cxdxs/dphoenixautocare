@@ -1,7 +1,7 @@
 import { cache } from 'react';
 import { goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
 import { lineQuantity, shownToCustomer } from '@ejo/utils/billing';
-import { prisma, type Prisma } from '@ejo/database';
+import { prisma, vehiclesAsKnownBy, type Prisma } from '@ejo/database';
 import { serviceCycleFrom } from '@ejo/utils';
 import { depositFractionFor, vatSettingFor } from '@ejo/utils';
 import {
@@ -290,13 +290,19 @@ async function qcNotesFor(jobCardIds: string[]): Promise<Map<string, string>> {
   return out;
 }
 
+/** Extra A: a car the customer sold shows on their own old records as they knew it (never its new owner's plate). */
+async function asKnown<J extends { vehicle: { id: string } }, V extends { vehicle: { id: string } }>(customerId: string, jcs: J[], vss: V[]): Promise<[J[], V[]]> {
+  const known = new Map((await vehiclesAsKnownBy(prisma, customerId, [...jcs, ...vss].map((x) => x.vehicle))).map((v) => [v.id, v]));
+  return [jcs.map((j) => ({ ...j, vehicle: known.get(j.vehicle.id) ?? j.vehicle })), vss.map((v) => ({ ...v, vehicle: known.get(v.vehicle.id) ?? v.vehicle }))];
+}
+
 /** All of a customer's Job Cards and Vehicle Services, newest first, in one shape. */
 export const loadServices = cache(async (customerId: string, take = 100): Promise<ServiceItem[]> => {
   const now = new Date();
   const [jobCards, services] = await Promise.all([
     prisma.jobCard.findMany({ where: { customerId }, orderBy: { createdAt: 'desc' }, take, select: jobCardItemSelect }),
     prisma.vehicleService.findMany({ where: { customerId }, orderBy: { createdAt: 'desc' }, take, select: serviceItemSelect }),
-  ]);
+  ]).then(([jcs, vss]) => asKnown(customerId, jcs, vss));
   const sent = await estimateSentFigures(jobCards.filter((jc) => jc.estimate?.customerNotifiedAt).map((jc) => jc.id));
   const qc = await qcNotesFor(jobCards.map((jc) => jc.id));
   const items = [...jobCards.map((jc) => ({ ...jobCardItem(jc, now, sent.get(jc.id) ?? null), qcNote: qc.get(jc.id) ?? null })), ...services.map((vs) => serviceItem(vs, now))];
@@ -392,7 +398,8 @@ export const loadWarranties = cache(async (customerId: string): Promise<Warranty
       },
     },
   });
-  return rows.map((w) => ({
+  const known = new Map((await vehiclesAsKnownBy(prisma, customerId, rows.flatMap((w) => (w.vehicle ? [w.vehicle] : [])))).map((v) => [v.id, v]));
+  return rows.map((w) => ({ ...w, vehicle: w.vehicle ? known.get(w.vehicle.id) ?? w.vehicle : null })).map((w) => ({
     id: w.id, number: w.warrantyNumber, kind: String(w.kind), status: String(w.status), state: warrantyState({ status: String(w.status), endsAt: w.endsAt }, now),
     subject: w.subjectDescription, startsAt: w.startsAt, endsAt: w.endsAt, issuedAt: w.issuedAt, distanceLimit: w.distanceLimit, startReading: w.startReading,
     coverage: w.coverageSnapshot, exclusions: w.exclusionsSnapshot, conditions: w.conditionsSnapshot,

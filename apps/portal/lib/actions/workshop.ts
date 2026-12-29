@@ -66,7 +66,7 @@ import { ESTIMATE_CHANGED_STAFF } from '@/lib/approved-price-core';
 import { moduleIsOn } from '@/lib/modules';
 import { cleanEntry, diffLines, entryTotals, lineTotal, placementChanges, EstimateEntryError, ENTRY_TYPE_LABEL, type EntryType, type SavedLine } from '@/lib/estimate-entry';
 import { estimateLineOrder, pastLineSuggestions, MAX_SUGGESTIONS, type LineSuggestion } from '@/lib/estimate-sections';
-import { prisma, JobCardStatus, keepApprovedPrice, setAuditActor, setAuditActorResolver, type Prisma } from '@ejo/database';
+import { prisma, JobCardStatus, keepApprovedPrice, setAuditActor, setAuditActorResolver, type Prisma, vehicleAsKnownBy } from '@ejo/database';
 import { clampPaging, type Paging } from '@/lib/list-paging';
 import { claimed, lockExisting } from '@/lib/integrity';
 import { exceedsBalance, NUMBER_CLASH_TRIES, numberClashPause, retryOnNumberClash } from '@/lib/integrity-core';
@@ -5604,6 +5604,8 @@ export async function getJobCard(id: string) {
   const [money, contact] = await Promise.all([allows('workshop.job_card.money'), allows('workshop.customer.contact')]);
   return presentPrivate({
     ...rec,
+    // Extra A: a job of a customer who has since sold the car shows it as it was then (never its new owner's plate).
+    vehicle: await vehicleAsKnownBy(prisma, rec.customerId, rec.vehicle),
     customer: contact ? rec.customer : withoutContact(rec.customer),
     estimate: money ? rec.estimate : withoutEstimatePrices(rec.estimate),
     payments: money ? rec.payments : [],

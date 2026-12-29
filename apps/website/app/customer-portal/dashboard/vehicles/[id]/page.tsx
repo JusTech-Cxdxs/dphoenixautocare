@@ -22,6 +22,8 @@ export default async function VehiclePage({ params }: { params: Promise<{ id: st
     select: { id: true, make: true, model: true, year: true, plateNumber: true, workshopNumber: true, chassisNumber: true, engineType: true, mileage: true, vehicleType: true, createdAt: true },
   });
   if (!v) notFound();
+  // Extra A: a car bought from another customer is "with us" for this customer from the day it became theirs.
+  const since = (await prisma.vehicleOwnerChange.findFirst({ where: { vehicleId: v.id, toCustomerId: me.id }, orderBy: { changedAt: 'desc' }, select: { changedAt: true } }))?.changedAt ?? v.createdAt;
   // Warranties are read and shown only while the warranty module is on (lib/edition.ts).
   const warrantyOn = moduleOn('warranty');
   const [items, warranties] = await Promise.all([loadServices(me.id), warrantyOn ? loadWarranties(me.id) : Promise.resolve([] as Awaited<ReturnType<typeof loadWarranties>>)]);
@@ -51,7 +53,7 @@ export default async function VehiclePage({ params }: { params: Promise<{ id: st
           <KeyValue label="Mileage">{v.mileage ? `${v.mileage.toLocaleString('en-NG')} km` : '—'}</KeyValue>
           <KeyValue label="Type">{v.vehicleType === 'COMMERCIAL' ? 'Commercial' : v.vehicleType === 'PASSENGER' ? 'Passenger' : '—'}</KeyValue>
           <KeyValue label="VIN / chassis" className="col-span-2 sm:col-span-1"><span className="font-mono tracking-wide [overflow-wrap:anywhere]">{v.chassisNumber ?? '—'}</span></KeyValue>
-          <KeyValue label="With us since">{fmtDate(v.createdAt)}</KeyValue>
+          <KeyValue label="With us since">{fmtDate(since)}</KeyValue>
         </dl>
       </section>
 

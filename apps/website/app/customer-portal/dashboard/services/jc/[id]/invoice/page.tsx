@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { titledName } from '@ejo/utils/customer-name';
-import { prisma } from '@ejo/database';
+import { prisma, vehicleAsKnownBy } from '@ejo/database';
 import { invoiceFigures } from '@ejo/utils/billing';
 import { requireCustomer } from '@/lib/customer-portal/session';
 import { fmtDate, naira, num } from '@/lib/customer-portal/format';
@@ -38,7 +38,7 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
       // Stage 4: approved credit notes lower what is owed (the invoice itself never changes).
       creditNotes: { where: { status: 'APPROVED' }, orderBy: { decidedAt: 'asc' }, select: { creditNoteNumber: true, amount: true } },
       branch: { select: { name: true, address: true, hotlines: true, bankName: true, bankAccountName: true, bankAccountNumber: true } },
-      jobCard: { select: { jobNumber: true, mileageAtCheckIn: true, continuedWithoutCustomerHow: true, vehicle: { select: { make: true, model: true, year: true, plateNumber: true, workshopNumber: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } },
+      jobCard: { select: { jobNumber: true, mileageAtCheckIn: true, continuedWithoutCustomerHow: true, vehicle: { select: { id: true, make: true, model: true, year: true, plateNumber: true, workshopNumber: true } }, payments: { select: { amount: true } }, refunds: { select: { amount: true } } } },
     },
   });
   if (!inv) notFound();
@@ -52,7 +52,8 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
   const warranty = inv.warrantyText;
   const vatRate = num(inv.vatRate);
   const discounts = r2(num(inv.lineDiscounts) + num(inv.discountAmount));
-  const v = inv.jobCard.vehicle;
+  // Extra A: a car the customer has since sold, as they knew it.
+  const v = await vehicleAsKnownBy(prisma, me.id, inv.jobCard.vehicle);
   const billTo = me.customerType === 'ORGANIZATION' && me.companyName ? me.companyName : titledName(me);
   const row = 'flex justify-between gap-3 py-1';
 

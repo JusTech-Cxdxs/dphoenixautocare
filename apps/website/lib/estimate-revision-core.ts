@@ -1,6 +1,6 @@
 import 'server-only';
 import { after } from 'next/server';
-import { prisma, answerEstimateRevision, revisionPrices, revisionRemovals, RevisionAnswerRefused, type Prisma } from '@ejo/database';
+import { prisma, answerEstimateRevision, revisionPrices, revisionRemovals, RevisionAnswerRefused, type Prisma, vehicleAsKnownBy } from '@ejo/database';
 import { ESTIMATE_CHANGED, estimatePrice, shownKobo, shownMatches } from '@ejo/utils/billing';
 import type { ShownNow } from '@/lib/estimate-answer-words';
 import { hashApprovalToken, isApprovalToken } from '@ejo/utils/approval-link';
@@ -44,7 +44,7 @@ const REVISION_SELECT = {
         select: {
           id: true, jobNumber: true, customerId: true, createdById: true, supervisorId: true, assignedTechnicianId: true,
           customer: { select: { fullName: true } },
-          vehicle: { select: { make: true, model: true, year: true, plateNumber: true, workshopNumber: true } },
+          vehicle: { select: { id: true, make: true, model: true, year: true, plateNumber: true, workshopNumber: true } },
           branch: { select: { name: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true } } } } } },
         },
       },
@@ -74,6 +74,8 @@ function findRevision(where: { id: string }) {
 async function viewOf(r: RevisionRow): Promise<RevisionView> {
   const prices = await revisionPrices(prisma, r.id, estimatePrice);
   const jc = r.estimate.jobCard;
+  // Extra A: a car the customer has since sold, as they knew it.
+  jc.vehicle = await vehicleAsKnownBy(prisma, jc.customerId, jc.vehicle);
   const removals = revisionRemovals(r.removals);
   return {
     revisionId: r.id, number: r.number, reason: r.reason,

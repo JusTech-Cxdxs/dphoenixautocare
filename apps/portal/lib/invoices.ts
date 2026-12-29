@@ -1,7 +1,7 @@
 import { addressee } from '@/lib/addressee';
 import { titledName } from '@ejo/utils/customer-name';
 import { renderToBuffer } from '@react-pdf/renderer';
-import { prisma, type Prisma } from '@ejo/database';
+import { prisma, type Prisma, vehicleAsKnownBy } from '@ejo/database';
 import { lockExisting } from '@/lib/integrity';
 import { isUniqueClashOn, retryOnNumberClash } from '@/lib/integrity-core';
 import { highestSequence } from '@/lib/recycle-bin/numbers';
@@ -251,7 +251,7 @@ export const INVOICE_DOCUMENT_SELECT = {
       continuedWithoutCustomerHow: true,
       payments: { select: { amount: true } },
       refunds: { select: { amount: true } },
-      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
+      vehicle: { select: { id: true, workshopNumber: true, isPrivate: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
     },
   },
   customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, phone: true, email: true, address: true, customerType: true, customerCompany: { select: { companyName: true } } } },
@@ -262,6 +262,12 @@ export const INVOICE_DOCUMENT_SELECT = {
 } satisfies Prisma.InvoiceSelect;
 
 export type InvoiceDocument = Prisma.InvoiceGetPayload<{ select: typeof INVOICE_DOCUMENT_SELECT }>;
+
+/** Extra A: an invoice names a car the customer has since sold as they knew it (never its new owner's plate). Before any masking. */
+export async function invoiceAsKnown<T extends { customer: { id: string }; jobCard: { vehicle: { id: string } } } | null>(inv: T): Promise<T> {
+  if (!inv) return inv;
+  return { ...inv, jobCard: { ...inv.jobCard, vehicle: await vehicleAsKnownBy(prisma, inv.customer.id, inv.jobCard.vehicle) } };
+}
 
 /** What the customer has paid towards the invoice now (payments less refunds): lib/receipt-money invoiceMoney. */
 export const paidTowards = (inv: InvoiceDocument) => invoiceMoney(inv).paidToDate;
@@ -326,7 +332,7 @@ export async function sendInvoiceEmail(invoiceId: string): Promise<boolean> {
   await dueDateIfOnCredit(invoiceId).catch((err) => logFailure('Failed to set the invoice due date', invoiceId, err));
   await whatsAppInvoice(invoiceId, null);
   try {
-    const inv = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: INVOICE_DOCUMENT_SELECT });
+    const inv = await invoiceAsKnown(await prisma.invoice.findUnique({ where: { id: invoiceId }, select: INVOICE_DOCUMENT_SELECT }));
     if (!inv?.customer.email) return false;
     const websiteUrl = websiteBaseUrl();
     const paid = paidTowards(inv);
@@ -380,7 +386,7 @@ export async function sendCreditNoteEmail(creditNoteId: string): Promise<boolean
   try {
     const cn = await prisma.creditNote.findUnique({ where: { id: creditNoteId }, select: { status: true, creditNoteNumber: true, amount: true, invoiceId: true } });
     if (!cn || cn.status !== 'APPROVED' || !cn.creditNoteNumber) return false;
-    const inv = await prisma.invoice.findUnique({ where: { id: cn.invoiceId }, select: INVOICE_DOCUMENT_SELECT });
+    const inv = await invoiceAsKnown(await prisma.invoice.findUnique({ where: { id: cn.invoiceId }, select: INVOICE_DOCUMENT_SELECT }));
     if (!inv?.customer.email) return false;
     const websiteUrl = websiteBaseUrl();
     const balance = invoiceBalance(inv);

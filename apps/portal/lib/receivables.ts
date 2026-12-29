@@ -1,5 +1,5 @@
 import 'server-only';
-import { prisma, type Prisma } from '@ejo/database';
+import { prisma, type Prisma, vehicleAsKnownBy } from '@ejo/database';
 import { sendEmail } from '@/lib/email';
 import { logFailure } from '@/lib/log';
 import { websiteBaseUrl } from '@/lib/portal-url';
@@ -34,7 +34,7 @@ const ROW_SELECT = {
     select: {
       id: true, jobNumber: true, status: true,
       payments: { select: { amount: true } }, refunds: { select: { amount: true } },
-      vehicle: { select: { make: true, model: true, plateNumber: true, workshopNumber: true, isPrivate: true } },
+      vehicle: { select: { id: true, make: true, model: true, plateNumber: true, workshopNumber: true, isPrivate: true } },
       release: { select: { paymentRule: true, releasedAt: true } },
     },
   },
@@ -43,6 +43,17 @@ const ROW_SELECT = {
 } satisfies Prisma.InvoiceSelect;
 
 type Row = Prisma.InvoiceGetPayload<{ select: typeof ROW_SELECT }>;
+
+/** Extra A: an unpaid invoice names a car the customer has since sold as they knew it (never its new owner's plate). */
+async function asKnownRows(rows: Row[]): Promise<Row[]> {
+  if (!rows.length) return rows;
+  // One read: only cars that changed owner are looked at again.
+  const sold = new Set((await prisma.vehicleOwnerChange.findMany({ where: { vehicleId: { in: [...new Set(rows.map((r) => r.jobCard.vehicle.id))] } }, select: { vehicleId: true } })).map((c) => c.vehicleId));
+  if (!sold.size) return rows;
+  const out: Row[] = [];
+  for (const r of rows) out.push(sold.has(r.jobCard.vehicle.id) ? { ...r, jobCard: { ...r.jobCard, vehicle: await vehicleAsKnownBy(prisma, r.customer.id, r.jobCard.vehicle) } } : r);
+  return out;
+}
 
 export type ReceivableReminder = { id: string; stage: string; channel: string; sentAt: Date; sentTo: string | null; sentBy: string | null };
 
@@ -107,7 +118,7 @@ function unpaidScope(where: Prisma.InvoiceWhereInput, dueBy?: Date): UnpaidScope
 export async function receivables(where: Prisma.InvoiceWhereInput, now = new Date(), reveal = true, dueBy?: Date): Promise<Receivable[]> {
   const unpaid = await unpaidInvoiceBalances(unpaidScope(where, dueBy));
   if (unpaid.size === 0) return [];
-  const rows = await prisma.invoice.findMany({ where: { AND: [where, { id: { in: [...unpaid.keys()] } }, { jobCard: { status: { not: 'CANCELLED' } } }] }, orderBy: { issuedAt: 'asc' }, select: ROW_SELECT });
+  const rows = await asKnownRows(await prisma.invoice.findMany({ where: { AND: [where, { id: { in: [...unpaid.keys()] } }, { jobCard: { status: { not: 'CANCELLED' } } }] }, orderBy: { issuedAt: 'asc' }, select: ROW_SELECT }));
   const ids = [...new Set(rows.flatMap((r) => r.reminders.map((m) => m.sentById)).filter((x): x is string => Boolean(x)))];
   const people = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true } }) : [];
   const names = new Map(people.map((p) => [p.id, p.fullName] as const));

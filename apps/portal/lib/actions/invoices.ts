@@ -2,10 +2,10 @@
 
 import { goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
 import { presentPrivate, privateContactRefusalJobCard, type ContactRefused } from '@/lib/private-customers';
-import { prisma } from '@ejo/database';
+import { prisma, vehicleAsKnownBy } from '@ejo/database';
 import { allows, authorize, seeJobCard } from '@/lib/authz/server';
 import { INVOICE_ISSUE } from '@/lib/authz/catalogue';
-import { ensureInvoice, sendInvoiceEmail, INVOICEABLE_STATUSES, INVOICE_DOCUMENT_SELECT } from '@/lib/invoices';
+import { ensureInvoice, sendInvoiceEmail, INVOICEABLE_STATUSES, INVOICE_DOCUMENT_SELECT, invoiceAsKnown } from '@/lib/invoices';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { BILLING_SETTINGS_SELECT } from '@/lib/estimate-billing';
 import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT } from '@/lib/receipt-money';
@@ -89,7 +89,7 @@ export async function getInvoice(invoiceId: string) {
 
 async function getInvoiceRaw(invoiceId: string) {
   await requireUser();
-  const inv = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: INVOICE_DOCUMENT_SELECT });
+  const inv = await invoiceAsKnown(await prisma.invoice.findUnique({ where: { id: invoiceId }, select: INVOICE_DOCUMENT_SELECT }));
   if (!inv) return null;
   await seeJobCard(inv.jobCard.id, 'getInvoice');
   return inv;
@@ -115,7 +115,7 @@ async function getReceiptRaw(paymentId: string) {
           estimate: { select: ESTIMATE_RECEIPT_SELECT },
           invoice: { select: INVOICE_RECEIPT_SELECT },
           customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, phone: true, customerType: true, customerCompany: { select: { companyName: true } } } },
-          vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
+          vehicle: { select: { id: true, workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
           payments: { select: { id: true, amount: true, recordedAt: true } },
           refunds: { select: { amount: true, recordedAt: true } },
         },
@@ -124,5 +124,6 @@ async function getReceiptRaw(paymentId: string) {
   });
   if (!p?.jobCard || !p.receiptNumber) return null;
   await seeJobCard(p.jobCard.id, 'getReceipt');
-  return p;
+  // Extra A: a car the customer has since sold, as they knew it.
+  return { ...p, jobCard: { ...p.jobCard, vehicle: await vehicleAsKnownBy(prisma, p.jobCard.customer.id, p.jobCard.vehicle) } };
 }

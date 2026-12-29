@@ -38,7 +38,9 @@ test('row 18: the credit is used on another job of the same customer once, under
   assert.match(a, /^'use server';/);
   assert.match(a, /if \(to\.customerId !== from\.customerId\) return \{ ok: false, message: 'The credit can only be used on a job of the same customer\.' \}/);
   assert.match(a, /await lockExisting\(tx, 'jobCard', \[toJobCardId, fromJobCardId\]\.sort\(\)/);
-  assert.match(a, /const credit = await creditOnJob\(tx, fromNow\);/);
+  assert.match(a, /const \{ credit, advance \} = await heldOnJob\(tx, fromNow\);/);
+  // An advance held for a job whose estimate has not gone ahead is never moved (it can be refunded).
+  assert.match(a, /if \(advance > 0\) return \{ ok: false as const, message: `The money on \$\{fromNow\.jobNumber\} is an advance held for that job until its estimate goes ahead\. It can be refunded, not used elsewhere\.` \};/);
   assert.match(a, /const amount = Math\.min\(credit, owed\);/);
   assert.match(a, /await refuseDuringAssist\('useCustomerCredit'\)|await refuseDuringAssist\('applyCustomerCredit'\)/);
   // A refund of the same credit locks the same job and reads the same position (lib/actions/refunds.ts).
@@ -93,7 +95,11 @@ test('extra A: "New owner" moves the car only; the old owner’s jobs and money 
   assert.match(a, /await authorize\('workshop\.customer\.manage', undefined, 'changeVehicleOwner'\);\n\s+await refuseDuringAssist\('changeVehicleOwner'\);/);
   assert.match(a, /prisma\.customer\.findFirst\(\{ where: \{ id: String\(newCustomerId \?\? ''\), \.\.\.org \}/);
   assert.match(a, /await lockExisting\(tx, 'customerVehicle', \[vehicle\.id\]/);
-  assert.match(a, /tx\.customerVehicle\.update\(\{ where: \{ id: vehicle\.id \}, data: \{ customerId: buyer\.id, isPrivate: buyer\.isPrivate, \.\.\.\(number \?\? \{\}\) \} \}\)/);
+  // Privacy follows the car's records: a car that was private, or is sold by or to a private customer, stays private,
+  // so the private seller's old jobs, invoices, lists, exports, notifications and history never show its plate.
+  assert.match(a, /const isPrivate = now\.isPrivate \|\| vehicle\.customer\.isPrivate \|\| buyer\.isPrivate;/);
+  assert.match(a, /tx\.customerVehicle\.update\(\{ where: \{ id: vehicle\.id \}, data: \{ customerId: buyer\.id, isPrivate, \.\.\.\(number \?\? \{\}\) \} \}\)/);
+  assert.doesNotMatch(a, /isPrivate: buyer\.isPrivate/);
   assert.match(a, /tx\.vehicleOwnerChange\.create\(/);
   // Nothing else is moved: no job card, invoice, payment, refund or warranty is touched.
   assert.doesNotMatch(a, /jobCard\.update|invoice\.update|payment\.update|refund\.update|warranty\.update/);
@@ -106,4 +112,75 @@ test('extra A: "New owner" moves the car only; the old owner’s jobs and money 
   assert.match(r, /where: \{ primaryServiceDate: \{ not: null \}, customerId: ownerId \}/);
   assert.match(r, /where: \{ \.\.\.SERVICE_JOB_CARD_WHERE, customerId: ownerId \}/);
   assert.match(read('../../packages/database/prisma/schema.prisma'), /model VehicleOwnerChange \{[\s\S]*?@@map\("vehicle_owner_changes"\)/);
+});
+
+test('row 18: money held for customers is never cut short; the database finds the jobs that could hold it', () => {
+  const c = read('lib/customer-credit.ts');
+  assert.doesNotMatch(c, /take: \d/, 'no cap on the jobs read');
+  assert.match(c, /export async function heldJobIds\(db: Db, scope: \{ customerId: string \} \| \{ organisationId: string \}\): Promise<string\[\]>/);
+  // The total is worked out in kobo as billingTotals does: customer lines less line discounts, less the estimate's
+  // discount, plus VAT at the estimate's fixed rate or the organisation's.
+  assert.match(c, /SELECT GREATEST\(0, ROUND\(COALESCE\(li\."amount", 0\) \* 100\)\) AS k, GREATEST\(0, ROUND\(COALESCE\(li\."discountAmount", 0\) \* 100\)\) AS d\n\s+FROM "estimate_line_items" li WHERE li\."estimateId" = e\."id" AND li\."billTo" = 'CUSTOMER'/);
+  assert.match(c, /CASE WHEN e\."vatRate" IS NOT NULL THEN e\."vatRate" WHEN o\."vatEnabled" THEN o\."vatRate" ELSE 0 END \* 100/);
+  assert.match(c, /SELECT m\.subtotal - LEAST\(m\.subtotal, GREATEST\(0, ROUND\(COALESCE\(e\."discountAmount", 0\) \* 100\)\)\) AS after/);
+  assert.match(c, /WHERE \$\{where\} AND j\."status" <> 'CANCELLED' AND m\.paid > 0/);
+  assert.match(c, /NOT \(j\."directInvoice" OR j\."continuedWithoutCustomerAt" IS NOT NULL OR e\."customerApprovedAt" IS NOT NULL OR EXISTS \(SELECT 1 FROM "invoices" i2 WHERE i2\."jobCardId" = j\."id"\)\)/);
+  assert.match(c, /OR m\.paid \+ m\.credited > a\.after \+ ROUND\(a\.after \* m\."rateH" \/ 10000\.0\)/);
+  // Those jobs are then worked out exactly, 1,000 at a time.
+  assert.match(c, /for \(let i = 0; i < ids\.length; i \+= 1000\)/);
+  assert.match(c, /const h = await held\(db, await heldJobIds\(db, \{ customerId \}\)\);/);
+  assert.match(c, /const h = await held\(prisma, await heldJobIds\(prisma, \{ organisationId \}\)\);/);
+});
+
+test('row 18: an advance (price not settled) is held for its job, not credit; only money over a total that went ahead is credit', () => {
+  const c = read('lib/customer-credit.ts');
+  assert.match(c, /return Boolean\(j\.directInvoice \|\| j\.continuedWithoutCustomerAt \|\| j\.invoice \|\| wentAhead\(j\.estimate\)\);/);
+  assert.match(c, /if \(!priceSettled\(j\)\) return \{ credit: 0, advance: r2\(paid\) \};/);
+  assert.match(c, /return \{ credit: Math\.max\(0, r2\(paid - owes\)\), advance: 0 \};/);
+  const job = read('app/(app)/workshop/job-cards/[id]/page.tsx');
+  assert.match(job, /data-testid="job-advance-held"/);
+  assert.match(job, /Advance held for this job/);
+  assert.match(read('app/(app)/crm/customers/[id]/page.tsx'), /data-testid="customer-advances"/);
+  const owed = read('app/(app)/workshop/owed/page.tsx');
+  assert.match(owed, /data-advances=/);
+  assert.match(owed, /data-credit=/);
+});
+
+test('extra A: the seller sees the car on their own old records as they knew it, never with what the new owner gives it later', () => {
+  const schema = read('../../packages/database/prisma/schema.prisma');
+  const model = schema.slice(schema.indexOf('model VehicleOwnerChange {'), schema.indexOf('@@map("vehicle_owner_changes")'));
+  for (const f of ['plateNumber    String?', 'workshopNumber String?', 'chassisNumber  String?', 'make           String?', 'model          String?', 'year           Int?', 'colour         String?']) assert.ok(model.includes(f), f);
+  const a = read('lib/actions/vehicle-owner.ts');
+  assert.match(a, /plateNumber: now\.plateNumber, workshopNumber: number\?\.workshopNumber \?\? now\.workshopNumber, chassisNumber: now\.chassisNumber, make: now\.make, model: now\.model, year: now\.year, colour: now\.colour,/);
+  const k = read('../../packages/database/src/vehicle-as-known.ts');
+  // The latest change made them the owner: as it is. Else the car as it was when they sold it.
+  assert.match(k, /if \(!mine\.length \|\| mine\[0\]!\.toCustomerId === customerId\) continue;/);
+  assert.match(k, /const sold = mine\.find\(\(c\) => c\.fromCustomerId === customerId\);/);
+  assert.match(read('../../packages/database/src/index.ts'), /export \{ vehicleAsKnownBy, vehiclesAsKnownBy, type KnownVehicleFields \} from '\.\/vehicle-as-known';/);
+  // Every customer-facing reader of an old job: Client Portal lists, warranties, the invoice and receipt pages, the
+  // estimate and revision pages, the feedback page, the work-started message; and the staff's prints, PDFs, emails
+  // and reminders of that customer's documents.
+  const web = (p: string) => read(`../website/${p}`);
+  const portal = web('lib/customer-portal/data.ts');
+  assert.match(portal, /\]\)\.then\(\(\[jcs, vss\]\) => asKnown\(customerId, jcs, vss\)\);/);
+  assert.match(portal, /const known = new Map\(\(await vehiclesAsKnownBy\(prisma, customerId, rows\.flatMap\(\(w\) => \(w\.vehicle \? \[w\.vehicle\] : \[\]\)\)\)\)/);
+  assert.match(web('app/customer-portal/dashboard/services/jc/[id]/receipt/[paymentId]/page.tsx'), /const v = await vehicleAsKnownBy\(prisma, me\.id, jc\.vehicle\);/);
+  assert.match(web('app/customer-portal/dashboard/services/jc/[id]/invoice/page.tsx'), /const v = await vehicleAsKnownBy\(prisma, me\.id, inv\.jobCard\.vehicle\);/);
+  assert.match(web('app/feedback/[token]/page.tsx'), /r\.jobCard\.vehicle = await vehicleAsKnownBy\(prisma, r\.jobCard\.customerId, r\.jobCard\.vehicle\);/);
+  for (const f of ['lib/estimate-approval-core.ts', 'lib/estimate-revision-core.ts', 'lib/work-started.ts']) assert.match(web(f), /jc\.vehicle = await vehicleAsKnownBy\(prisma, jc\.customerId, jc\.vehicle\);/, f);
+  // A car bought from another customer is "with us" for its new owner from the day it became theirs.
+  assert.match(web('app/customer-portal/dashboard/vehicles/[id]/page.tsx'), /<KeyValue label="With us since">\{fmtDate\(since\)\}<\/KeyValue>/);
+  assert.match(read('lib/invoices.ts'), /export async function invoiceAsKnown/);
+  assert.match(read('lib/actions/invoices.ts'), /const inv = await invoiceAsKnown\(await prisma\.invoice\.findUnique/);
+  assert.match(read('lib/actions/invoices.ts'), /vehicle: await vehicleAsKnownBy\(prisma, p\.jobCard\.customer\.id, p\.jobCard\.vehicle\)/);
+  assert.match(read('lib/actions/workshop.ts'), /vehicle: await vehicleAsKnownBy\(prisma, rec\.customerId, rec\.vehicle\),/);
+  assert.match(read('lib/receivables.ts'), /const rows = await asKnownRows\(await prisma\.invoice\.findMany/);
+  assert.match(read('lib/whatsapp/documents.ts'), /vehicleText\(await vehicleAsKnownBy\(prisma, jc\.customerId, jc\.vehicle\)\)/);
+  // The reverse: the new owner is never given what happened to the car before it was theirs (their data copy reads
+  // the car's reminders and gate exits from the day it became theirs; the seller's, up to the day they sold it).
+  const pack = read('lib/privacy/pack-server.ts');
+  assert.match(pack, /const owned = await ownedWindows\(db, customerId, vehicles\);/);
+  assert.match(pack, /db\.serviceReminderLog, \{ OR: owned\.map\(\(w\) => \(\{ vehicleId: w\.vehicleId, sentAt: w\.at \}\)\) \}/);
+  assert.match(pack, /db\.vehicleGateExit, \{ OR: owned\.map\(\(w\) => \(\{ vehicleId: w\.vehicleId, exitedAt: w\.at \}\)\) \}/);
+  assert.doesNotMatch(pack, /vehicleId: \{ in: vehicles \}/);
 });
