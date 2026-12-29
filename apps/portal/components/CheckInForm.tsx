@@ -209,7 +209,7 @@ export function CheckInForm({ jobCardId, values, photoCounts, photosReady }: { j
         <section className={card} data-testid="inventory">
           <h2 className="mb-1 text-base font-semibold text-[var(--ejo-text)]">Vehicle inventory</h2>
           <p className="mb-3 text-sm text-[var(--ejo-text-muted)]">
-            Tap Present, Missing or Damaged for each item. {unanswered ? <span data-testid="inventory-left">{unanswered} left to answer.</span> : <span data-testid="inventory-left">All answered.</span>}
+            Tap Present, Missing or Damaged for each item. Anything left unanswered is saved and printed as not checked. {unanswered ? <span data-testid="inventory-left">{unanswered} left to answer.</span> : <span data-testid="inventory-left">All answered.</span>}
           </p>
           {unanswered ? (
             <button type="button" onClick={markEverything} data-testid="inventory-all-present" className="mb-4 min-h-11 w-full rounded-full bg-[var(--ejo-success)] px-4 text-sm font-semibold text-white hover:opacity-90 sm:w-auto">Everything is present (change any item after)</button>

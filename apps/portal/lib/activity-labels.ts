@@ -22,6 +22,9 @@ export const WORKSHOP_ACTION_LABEL: Record<string, string> = {
   'job_card.supervisor_reassigned': 'Supervisor reassigned',
   'job_card.status_updated': 'Status updated',
   'job_card.step_skipped': 'A step was skipped',
+  // Flexible steps: a warning gone past in one tap (recorded), and a close or cancel by the MD alone (row 28).
+  'step.skipped': 'Went on past a warning',
+  'job_card.md_alone': 'Done by the MD alone',
   'job_card.inspection_recorded': 'Inspection done',
   'job_card.inspection_skipped': 'Inspection skipped',
   'job_card.people_set': 'Supervisor and technician chosen',
@@ -86,6 +89,7 @@ export const WORKSHOP_ACTION_LABEL: Record<string, string> = {
   'estimate.nudge_to_technician': 'Supervisor notified technician about estimate',
   'estimate.nudge_to_supervisor': 'Technician notified supervisor about estimate',
   'estimate.customer_approved': 'The customer approved the estimate',
+  'estimate.started_on_payment': 'Started on a payment (not the customer’s approval)',
   'estimate.customer_declined': 'The customer declined the estimate',
   // Stage 5: continuing without the customer, and the invoice prepared from the work done.
   'job_card.continued_without_customer': 'Continued without waiting for the customer',
@@ -122,6 +126,7 @@ export const WORKSHOP_ACTION_LABEL: Record<string, string> = {
   'refund.recorded': 'Refund recorded',
   'refund.completed': 'Refund completed — all money returned',
   'invoice.issued': 'Invoice issued',
+  'invoice.waiting': 'Invoice waiting (invoices switched off for this role)',
   'invoice.emailed': 'Invoice emailed to the customer',
   'invoice.payment_reminder_sent': 'Payment reminder sent to the customer',
   'credit.closed_over_limit': 'Closed on credit over the credit limit (the MD)',

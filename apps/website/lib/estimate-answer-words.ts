@@ -14,8 +14,11 @@ export type PayDetails = { amount: number; isDeposit: boolean; bankName: string;
  * Stage 5: the figures that apply now, sent back with a "changed" refusal (read under the Job Card's lock). The form
  * shows them and its next Approve carries them, whether or not the page around it has been read again yet.
  */
+/** Stage 5: when only the Terms changed, the customer is told that (never "check the new total" with the same total). */
+export const TERMS_CHANGED = 'Our Terms and Conditions have changed since you opened this page. Please read them below, then answer again.';
+
 export type ShownNow =
-  | { kind: 'estimate'; total: number; fields: { totalKobo: string; termsVersion: string } }
+  | { kind: 'estimate'; total: number; fields: { totalKobo: string; termsVersion: string }; /** Stage 5: only the Terms changed (the total is the same). */ termsOnly?: boolean }
   | { kind: 'revision'; change: number; newTotal: number; fields: { changeKobo: string; newTotalKobo: string } };
 
 export type AnswerState = { ok: boolean; message: string; answered?: EstimateAnswer; /** "Approve and pay": what to pay and where. */ pay?: PayDetails | null; /** Stage 5: the estimate changed since the page opened: show it again with the new price. */ reload?: boolean; /** Stage 5: with `reload`, the figures that apply now. */ now?: ShownNow } | null;
@@ -33,9 +36,15 @@ export function answerThanks(o: {
   amountLeft?: number;
   /** The branch's phone, for "call the branch" (null when none is on file). */
   branchPhone?: string | null;
+  /**
+   * Stage 5: they pressed Approve on a page opened before the work went ahead without their approval: on a payment
+   * that covered the deposit, or as a free rework. Nothing is stored, so it never says "your estimate is approved".
+   */
+  alreadyUnderWay?: 'payment' | 'free' | null;
 }): AnswerState {
   const { answer, workStarted, pay } = o;
   if (answer === 'decline') return { ok: true, answered: answer, message: 'Thank you for letting us know. We have told the team, and the branch will contact you about your vehicle.' };
+  if (o.alreadyUnderWay) return { ok: true, answered: answer, message: o.alreadyUnderWay === 'payment' ? 'Thank you. The work on your vehicle has already started on your payment, so there is nothing more to approve. You will not be charged more than this estimate without a new approval.' : 'Thank you. The work on your vehicle is already going ahead, so there is nothing to approve.' };
   // "Approve and pay" with the amount and the bank details to pay into.
   if (o.wantsToPay && pay) {
     return {
@@ -64,7 +73,7 @@ export function revisionThanks(answer: EstimateAnswer): AnswerState {
   return {
     ok: true, answered: answer,
     message: answer === 'approve'
-      ? 'Thank you. The extra work is approved and our team will go ahead with it. The work you approved before is not affected.'
-      : 'Thank you for letting us know. We will do only the work you approved before, and the team will contact you if anything else is needed.',
+      ? 'Thank you. The extra work is approved and our team will go ahead with it. The rest of the work stays as it is.'
+      : 'Thank you for letting us know. We will leave the extra work out and do the rest as before, and the team will contact you if anything else is needed.',
   };
 }

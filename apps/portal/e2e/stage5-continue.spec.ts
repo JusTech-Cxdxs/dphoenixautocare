@@ -105,7 +105,7 @@ async function forge(page: Page, captured: Request, job: Job, choice: 'CUSTOMER_
   body = field('choice', choice, body);
   expect(body).toContain(job.id);
   const res = await page.request.post(job.url, {
-    headers: { 'next-action': captured.headers()['next-action']!, 'content-type': captured.headers()['content-type']!, accept: 'text/x-component' },
+    headers: { 'next-action': captured.headers()['next-action']!, 'content-type': captured.headers()['content-type']!, accept: 'text/x-component', connection: 'close' },
     data: Buffer.from(body, 'latin1'), maxRedirects: 0, timeout: 60_000,
   });
   expect(res.status()).toBeLessThan(500);
@@ -233,7 +233,7 @@ test('only the MD switches it: the Front Desk and the Organisation Administrator
     let body = captured.postDataBuffer()!.toString('latin1');
     body = body.replace(/(name="(?:_?\d+_)?roleId"\r?\n\r?\n)[^\r\n]*/, `$1${receptionistRole.id}`).replace(/(name="(?:_?\d+_)?on"\r?\n\r?\n)[^\r\n]*/, '$1true');
     const res = await page.request.post('/roles', {
-      headers: { 'next-action': captured.headers()['next-action']!, 'content-type': captured.headers()['content-type']!, accept: 'text/x-component' },
+      headers: { 'next-action': captured.headers()['next-action']!, 'content-type': captured.headers()['content-type']!, accept: 'text/x-component', connection: 'close' },
       data: Buffer.from(body, 'latin1'), maxRedirects: 0, timeout: 60_000,
     });
     expect(res.status()).toBeLessThan(500);
@@ -371,20 +371,24 @@ test('the invoice edited down below what was paid (the overpayment shown), and l
   await expect(page.getByTestId('release-blocked')).toContainText('Issue the invoice first');
   await page.getByTestId('release-prepare-invoice').click();
   await page.waitForURL(/\/invoice$/);
+  await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
   const editor = page.getByTestId('estimate-editor');
-  await editor.getByRole('button', { name: 'Remove line 2' }).click();
+  // A click that lands while the page is still hydrating is lost (the save then sent both lines): press until it is gone.
+  await expect(async () => {
+    if (await editor.getByLabel('Line 2 description').count()) await editor.getByRole('button', { name: 'Remove line 2' }).click();
+    await expect(editor.getByLabel('Line 2 description')).toHaveCount(0, { timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await editor.getByRole('button', { name: 'Save the lines' }).click();
   await expect(editor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('prepare-total')).toHaveText('₦12,000.00');
   await expect(page.getByTestId('prepare-overpaid')).toContainText('₦5,500.00');
   // Someone saves again from another screen before the issue: the old page is refused, nothing issued.
-  const before = await page.getByTestId('prepare-issue').locator('input[name="shownTotalKobo"]').inputValue();
+  await expect(page.getByTestId('prepare-issue-total')).toHaveText('₦12,000.00');
   await db().estimateLineItem.updateMany({ where: { estimate: { jobCardId: down.id }, description: 'Brake pads, front' }, data: { unitPrice: 11000, amount: 11000 } });
   await page.getByTestId('prepare-issue').getByRole('button', { name: 'Issue the invoice' }).click();
-  await page.waitForURL(/error=/);
-  expect(urlError(page)).toContain('The invoice has changed since you opened this page');
+  await expect(page.getByTestId('editor-error')).toContainText('Someone else changed this invoice after you opened it, so nothing was saved or issued', { timeout: 30_000 });
+  await expect(page.getByTestId('editor-changes')).toContainText('Brake pads, front');
   expect((await jobOf(down.id)).invoice).toBeNull();
-  expect(before).toBe('1200000');
   await open(page, `${down.url}/invoice`);
   await page.getByTestId('prepare-issue').getByRole('button', { name: 'Issue the invoice' }).click();
   await waitOutcome(page, /status=invoice-issued/);

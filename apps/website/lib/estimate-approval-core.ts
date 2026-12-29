@@ -1,7 +1,8 @@
 import 'server-only';
+import { customerApproved, goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
 import { after } from 'next/server';
-import { prisma, Prisma, keepApprovedPrice, partsStatusReason, settleJobPartsStatus } from '@ejo/database';
-import { ESTIMATE_CHANGED, estimatePrice, shownKobo, shownMatches, shownTermsMatch, shownTermsVersion } from '@ejo/utils/billing';
+import { prisma, Prisma, keepApprovedPrice, partsStatusReason, settleJobPartsStatus, vehicleAsKnownBy } from '@ejo/database';
+import { ESTIMATE_CHANGED, estimatePrice, shownToCustomer, shownKobo, shownMatches, shownTermsMatch, shownTermsVersion } from '@ejo/utils/billing';
 import { billingTotals, depositFractionFor, depositOf, vatSettingFor, workMayStart } from '@ejo/utils';
 import { hashApprovalToken, isApprovalToken } from '@ejo/utils/approval-link';
 import { sendEmail, websiteBaseUrl } from '@/lib/email';
@@ -44,7 +45,7 @@ export type { EstimateAnswer, PayDetails } from '@/lib/estimate-answer-words';
 export type AnswerVia = 'LINK' | 'PORTAL';
 
 export type AnswerOutcome =
-  | { ok: true; answer: EstimateAnswer; workStarted: boolean; pay: PayDetails | null; /** The branch has bank details to pay into (else the customer is told to call). */ bankOnFile: boolean; /** The deposit still to pay before work starts (0 when none). */ depositDue: number; /** What is left to pay on the estimate (total less paid). */ amountLeft: number; /** The branch's phone (else the organisation's), for "call the branch"; null when none. */ branchPhone: string | null; /** The same answer was already recorded (a second press, or two at once): nothing was changed or sent again. */ repeat?: boolean }
+  | { ok: true; answer: EstimateAnswer; workStarted: boolean; pay: PayDetails | null; /** The branch has bank details to pay into (else the customer is told to call). */ bankOnFile: boolean; /** The deposit still to pay before work starts (0 when none). */ depositDue: number; /** What is left to pay on the estimate (total less paid). */ amountLeft: number; /** The branch's phone (else the organisation's), for "call the branch"; null when none. */ branchPhone: string | null; /** The work went ahead without their approval (see answerThanks). */ alreadyUnderWay?: 'payment' | 'free'; /** The same answer was already recorded (a second press, or two at once): nothing was changed or sent again. */ repeat?: boolean }
   | { ok: false; reason: 'not-found' | 'used' | 'revoked' | 'expired' | 'not-waiting' | 'answered' | 'changed'; /** 'changed': the figures that apply now. */ now?: ShownNow };
 
 /** Why a link cannot be used, in the customer's words. */
@@ -62,18 +63,21 @@ export const LINK_PROBLEM: Record<Exclude<AnswerOutcome, { ok: true }>['reason']
 const JOB_SELECT = {
   id: true, status: true, jobNumber: true, branchId: true, customerId: true, createdById: true, supervisorId: true, workStartedAt: true,
   customer: { select: { fullName: true, customerType: true } },
-  vehicle: { select: { make: true, model: true, year: true, plateNumber: true, workshopNumber: true } },
+  vehicle: { select: { id: true, make: true, model: true, year: true, plateNumber: true, workshopNumber: true } },
   branch: { select: { name: true, hotlines: true, bankName: true, bankAccountName: true, bankAccountNumber: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true, hotlines: true, vatEnabled: true, vatRate: true, depositRequired: true, depositPercent: true } } } } } },
   payments: { select: { amount: true } },
   refunds: { select: { amount: true } },
   estimate: {
     select: {
-      id: true, status: true, customerNotifiedAt: true, customerApprovedAt: true, customerDeclinedAt: true, discountAmount: true, vatRate: true,
+      id: true, status: true, customerNotifiedAt: true, customerApprovedAt: true, customerApprovedVia: true, customerDeclinedAt: true, discountAmount: true, vatRate: true,
       // Only the lines the customer pays for; never internal types, costs or who entered them.
       // In the order shown on the estimate (lines saved before that existed: the order they were added), with their headings.
       lineItems: { where: { billTo: 'CUSTOMER' as const }, orderBy: [{ position: { sort: 'asc' as const, nulls: 'last' as const } }, { createdAt: 'asc' as const }], select: { id: true, description: true, quantity: true, exactQuantity: true, unitOfMeasure: true, amount: true, discountAmount: true, section: true } },
+      // Stage 5: the estimate as the customer was sent it, kept when the invoice is being prepared (shown until it is issued).
+      snapshots: { where: { kind: 'ORIGINAL' as const }, select: { kind: true, lines: true, discountAmount: true, vatRate: true } },
     },
   },
+  invoice: { select: { id: true } },
 } satisfies Prisma.JobCardSelect;
 type JobRow = Prisma.JobCardGetPayload<{ select: typeof JOB_SELECT }>;
 
@@ -82,8 +86,10 @@ const sum = (rows: { amount: unknown }[]) => rows.reduce((s, r) => s + Number(r.
 /** The figures the customer sees (the one shared calculation) and the deposit that applies, if any. */
 export function estimateFigures(jc: JobRow) {
   const org = jc.branch.businessUnit.organisation;
-  const lines = jc.estimate?.lineItems ?? [];
-  const t = billingTotals({ lines, discountAmount: jc.estimate?.discountAmount, vat: vatSettingFor(jc.estimate, org) });
+  // Stage 5: until the invoice is issued, what the customer was sent (never the half-prepared invoice).
+  const shown = jc.estimate ? shownToCustomer(jc.estimate, { snapshots: jc.estimate.snapshots, invoiced: Boolean(jc.invoice), customerOnly: true }) : null;
+  const lines = shown?.lineItems ?? [];
+  const t = billingTotals({ lines, discountAmount: shown?.discountAmount, vat: vatSettingFor(shown, org) });
   const fraction = depositFractionFor(org, String(jc.customer.customerType));
   const deposit = depositOf(t.total, fraction);
   const paid = Math.max(0, Math.round((sum(jc.payments) - sum(jc.refunds)) * 100) / 100);
@@ -100,26 +106,39 @@ export type LinkView =
   | { state: Exclude<Exclude<AnswerOutcome, { ok: true }>['reason'], 'answered'>; answered?: { answer: 'approved' | 'declined'; at: Date } };
 
 /**
+ * A link that stopped working: "a newer one was sent to you" only when one was. Otherwise the estimate was answered
+ * another way (the workshop recorded the customer's agreement, or the work went ahead on the MD's instruction): it is
+ * no longer waiting for an answer.
+ */
+async function revokedWhy(db: Pick<Prisma.TransactionClient, 'estimateApprovalLink'>, l: { estimateId: string; createdAt: Date }): Promise<'revoked' | 'not-waiting'> {
+  const newer = await db.estimateApprovalLink.count({ where: { estimateId: l.estimateId, createdAt: { gt: l.createdAt } } });
+  return newer > 0 ? 'revoked' : 'not-waiting';
+}
+
+/**
  * What the link page shows (GET): reads only, never changes anything (so an
  * email scanner following the link answers nothing). Nothing about the
  * customer beyond this one estimate.
  */
 export async function viewApprovalLink(token: string, now = new Date()): Promise<LinkView> {
   if (!isApprovalToken(token)) return { state: 'not-found' };
-  const link = await prisma.estimateApprovalLink.findUnique({ where: { tokenHash: hashApprovalToken(token) }, select: { usedAt: true, revokedAt: true, expiresAt: true, estimate: { select: { jobCardId: true, customerApprovedAt: true, customerDeclinedAt: true } } } });
+  const link = await prisma.estimateApprovalLink.findUnique({ where: { tokenHash: hashApprovalToken(token) }, select: { estimateId: true, createdAt: true, usedAt: true, revokedAt: true, expiresAt: true, estimate: { select: { jobCardId: true, customerApprovedAt: true, customerApprovedVia: true, customerDeclinedAt: true } } } });
   if (!link) return { state: 'not-found' };
   // A used link says what was answered, so the customer is never left wondering.
   if (link.usedAt) {
     const e = link.estimate;
-    const answered = e.customerApprovedAt ? { answer: 'approved' as const, at: e.customerApprovedAt } : e.customerDeclinedAt ? { answer: 'declined' as const, at: e.customerDeclinedAt } : undefined;
+    // Only the customer's own approval reads "You approved" (@ejo/utils/go-ahead); a payment or a free rework says nothing here.
+    const answered = customerApproved(e) ? { answer: 'approved' as const, at: e.customerApprovedAt! } : e.customerDeclinedAt && !wentAhead(e) ? { answer: 'declined' as const, at: e.customerDeclinedAt } : undefined;
     return { state: 'used', answered };
   }
-  if (link.revokedAt) return { state: 'revoked' };
+  if (link.revokedAt) return { state: await revokedWhy(prisma, link) };
   if (link.expiresAt.getTime() <= now.getTime()) return { state: 'expired' };
   const jc = await prisma.jobCard.findUnique({ where: { id: link.estimate.jobCardId }, select: JOB_SELECT });
   if (!jc || !awaitingAnswer(jc)) return { state: 'not-waiting' };
+  // Extra A: a car the customer has since sold, as they knew it.
+  jc.vehicle = await vehicleAsKnownBy(prisma, jc.customerId, jc.vehicle);
   return {
-    state: jc.estimate?.customerApprovedAt ? 'answered' : 'open',
+    state: wentAhead(jc.estimate) ? 'answered' : 'open',
     organisationName: jc.branch.businessUnit.organisation.name,
     branchName: jc.branch.name,
     jobNumber: jc.jobNumber,
@@ -147,7 +166,7 @@ export function payDetailsFor(jc: JobRow, f: ReturnType<typeof estimateFigures>)
   const amount = f.depositDue > 0 ? f.depositDue : left;
   const b = jc.branch;
   if (amount <= 0 || !b.bankName || !b.bankAccountName || !b.bankAccountNumber) return null;
-  return { amount, isDeposit: f.depositDue > 0, bankName: b.bankName, accountName: b.bankAccountName, accountNumber: b.bankAccountNumber, reference: [jc.jobNumber, jc.vehicle.plateNumber].filter(Boolean).join(' ') };
+  return { amount, isDeposit: f.depositDue > 0, bankName: b.bankName, accountName: b.bankAccountName, accountNumber: b.bankAccountNumber, reference: [jc.jobNumber, jc.vehicle.plateNumber ?? jc.vehicle.workshopNumber].filter(Boolean).join(' ') };
 }
 
 /** How to pay when there is no account to pay into: what is left on the estimate, and the number to call. */
@@ -194,19 +213,19 @@ export async function recordEstimateAnswer(o: {
         // Single use: only an unused, unrevoked, unexpired link is claimed — one answer, ever.
         const claim = await tx.estimateApprovalLink.updateMany({ where: { tokenHash, usedAt: null, revokedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } });
         if (claim.count !== 1) {
-          const l = await tx.estimateApprovalLink.findUnique({ where: { tokenHash }, select: { usedAt: true, revokedAt: true } });
+          const l = await tx.estimateApprovalLink.findUnique({ where: { tokenHash }, select: { estimateId: true, createdAt: true, usedAt: true, revokedAt: true } });
           // The link was just used for this same answer (pressed twice, or two at once): the same thanks, nothing again.
           if (l && sameAnswer(jc, o.answer, Boolean(l.usedAt))) return { jc, workStarted: workUnderWay(jc), figures: estimateFigures(jc), repeat: true, firstStart: false };
-          throw new Refused(!l ? 'not-found' : l.usedAt ? 'used' : l.revokedAt ? 'revoked' : 'expired');
+          throw new Refused(!l ? 'not-found' : l.usedAt ? 'used' : l.revokedAt ? await revokedWhy(tx, l) : 'expired');
         }
       }
       // Already approved (a second press, two at once, or another tab): the same thanks, nothing recorded or sent again.
-      if (o.answer === 'approve' && jc.estimate?.customerApprovedAt) return { jc, workStarted: workUnderWay(jc), figures: estimateFigures(jc), repeat: true, firstStart: false };
+      if (o.answer === 'approve' && wentAhead(jc.estimate)) return { jc, workStarted: workUnderWay(jc), figures: estimateFigures(jc), repeat: true, firstStart: false };
       // A repeated decline in the client portal (a double press, or another tab) is recognised before the waiting-state guard: the first decline leaves the job awaiting follow-up, not an open answer.
       // By a link, a double press was already caught where the link is claimed; a FRESH link sent after a decline is a new decline (its note is kept, staff are told, the other links stop).
       if (o.via === 'PORTAL' && o.answer === 'decline' && jc.estimate?.customerDeclinedAt && sameAnswer(jc, o.answer, true)) return { jc, workStarted: false, figures: estimateFigures(jc), repeat: true, firstStart: false };
       if (!awaitingAnswer(jc)) throw new Refused('not-waiting');
-      if (jc.estimate!.customerApprovedAt) throw new Refused('answered');
+      if (wentAhead(jc.estimate)) throw new Refused('answered');
       const estimateId = jc.estimate!.id;
       if (o.answer === 'approve') {
         // Phase 3: the approval notes the Terms version the customer agreed to (shown on the approval screen).
@@ -217,7 +236,7 @@ export async function recordEstimateAnswer(o: {
         // The refusal carries the figures that apply now, so the customer's page shows them without waiting to be read again.
         const total = estimateFigures(jc).totals.total;
         if (!o.shown || !shownMatches(o.shown.totalKobo, total) || !shownTermsMatch(o.shown.termsVersion, agreed)) {
-          throw new Refused('changed', { kind: 'estimate', total, fields: { totalKobo: shownKobo(total), termsVersion: shownTermsVersion(agreed) } });
+          throw new Refused('changed', { kind: 'estimate', total, fields: { totalKobo: shownKobo(total), termsVersion: shownTermsVersion(agreed) }, termsOnly: Boolean(o.shown) && shownMatches(o.shown!.totalKobo, total) });
         }
         const set = await tx.estimate.updateMany({
           where: { id: estimateId, status: 'MANAGER_APPROVED', customerApprovedAt: null },
@@ -283,7 +302,7 @@ export async function recordEstimateAnswer(o: {
       const send = () => tellCustomerWorkStarted(id).catch((err) => logCustomerError('estimate.answer.work_started', err));
       try { after(send); } catch { void send(); }
     }
-    return { ok: true, answer: o.answer, workStarted: done.workStarted, pay: o.answer === 'approve' && mayPayFirst(done.jc) ? payDetailsFor(done.jc, done.figures) : null, bankOnFile: bankOnFile(done.jc), depositDue: done.figures.depositDue, ...callDetailsFor(done.jc, done.figures), ...(done.repeat ? { repeat: true } : {}) };
+    return { ok: true, answer: o.answer, workStarted: done.workStarted, pay: o.answer === 'approve' && mayPayFirst(done.jc) ? payDetailsFor(done.jc, done.figures) : null, bankOnFile: bankOnFile(done.jc), depositDue: done.figures.depositDue, ...callDetailsFor(done.jc, done.figures), ...(done.repeat ? { repeat: true, ...underWayWithoutApproval(done.jc, o.answer) } : {}) };
   } catch (err) {
     if (err instanceof Refused) return { ok: false, reason: err.reason, ...(err.now ? { now: err.now } : {}) };
     throw err;
@@ -315,7 +334,7 @@ export async function answerOnRecord(o: { answer: EstimateAnswer; token?: string
   if (!jc || (!o.token && jc.customerId !== o.customerId)) return null;
   if (!sameAnswer(jc, o.answer, true)) return null;
   const f = estimateFigures(jc);
-  return { ok: true, answer: o.answer, workStarted: o.answer === 'approve' && workUnderWay(jc), pay: o.answer === 'approve' && mayPayFirst(jc) ? payDetailsFor(jc, f) : null, bankOnFile: bankOnFile(jc), depositDue: f.depositDue, ...callDetailsFor(jc, f), repeat: true };
+  return { ok: true, answer: o.answer, workStarted: o.answer === 'approve' && workUnderWay(jc), pay: o.answer === 'approve' && mayPayFirst(jc) ? payDetailsFor(jc, f) : null, bankOnFile: bankOnFile(jc), depositDue: f.depositDue, ...callDetailsFor(jc, f), repeat: true, ...underWayWithoutApproval(jc, o.answer) };
 }
 
 /**
@@ -328,8 +347,14 @@ export async function answerOnRecord(o: { answer: EstimateAnswer; token?: string
 export function sameAnswer(jc: Pick<JobRow, 'estimate'>, answer: EstimateAnswer, declineCounts: boolean): boolean {
   const e = jc.estimate;
   if (!e) return false;
-  if (answer === 'approve') return Boolean(e.customerApprovedAt);
-  return declineCounts && Boolean(e.customerDeclinedAt) && !e.customerApprovedAt;
+  if (answer === 'approve') return wentAhead(e);
+  return declineCounts && Boolean(e.customerDeclinedAt) && !wentAhead(e);
+}
+
+/** Approve pressed after the work went ahead without the customer's approval (a payment, a free rework): the thanks says so, never "approved". */
+function underWayWithoutApproval(jc: Pick<JobRow, 'estimate'>, answer: EstimateAnswer): { alreadyUnderWay?: 'payment' | 'free' } {
+  const how = goAheadHow(jc.estimate);
+  return answer === 'approve' && (how === 'payment' || how === 'free') ? { alreadyUnderWay: how } : {};
 }
 
 /** The work has started (the approval, or a payment, moved the Job Card on). */

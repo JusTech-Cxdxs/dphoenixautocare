@@ -1,3 +1,4 @@
+import { paymentMethodLabel } from '@ejo/utils/billing';
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
@@ -107,7 +108,7 @@ export default async function RefundsRegisterPage({ searchParams }: { searchPara
                     <td data-label="Customer" className="px-3 py-2 text-[var(--ejo-text)]">{record ? <CustomerLink id={record.customerId} name={record.customer} canView={canSeeCustomers} /> : '—'}</td>
                     <td data-label="Amount" className="px-3 py-2 text-right font-medium text-[var(--ejo-text)]">{naira(Number(r.amount))}</td>
                     <td data-label="Paid by / Received by" className="px-3 py-2 text-xs text-[var(--ejo-text-muted)]">
-                      {r.method === 'CASH' ? 'Cash' : 'Bank Transfer'} → {r.paidToName}
+                      {paymentMethodLabel(r.method)} → {r.paidToName}
                       {r.notes ? <div>Ref: {r.notes}</div> : null}
                     </td>
                     <td data-label="Refunded by (Finance)" className="px-3 py-2 text-xs text-[var(--ejo-text-muted)]">

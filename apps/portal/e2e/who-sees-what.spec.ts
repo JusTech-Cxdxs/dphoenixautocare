@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { decide, grantScopes, withheldFor, type PermissionKey, type Principal } from '../lib/authz/catalogue';
-import { AREAS as ALL_AREAS, BOTH as ALL_BOTH, EVERYONE } from '../lib/authz/page-areas';
+import { AREAS as ALL_AREAS, BOTH as ALL_BOTH, EVERYONE, SWITCHED_BY_MD } from '../lib/authz/page-areas';
+import { opensForRoles } from '../lib/authz/page-table';
 import { E2E_PASSWORD, MASTER, MATRIX_ADMIN, MATRIX_MD, who, type Person } from './people';
 import { gotoSettled, menuLinks, signIn, watchServerErrors } from './helpers';
 import { db } from './db';
@@ -40,6 +41,9 @@ const principal = (a: Account): Principal => ({
 });
 const may = (a: Account, url: string): boolean => {
   if (EVERYONE.includes(url)) return true;
+  // A page the MD switches on or off for each role (the direct invoice): the organisation's list as seeded (the
+  // defaults), as the server reads it (lib/authz/server, page-table opensForRoles).
+  if (SWITCHED_BY_MD[url] && !a.platform && !a.roles.includes('owner')) return opensForRoles(a.roles, url);
   // A page listed in both maps needs the section's permission (any of) AND the pair's (all of).
   const both = BOTH.find((b) => b.url === url);
   const area = AREAS.find((x) => x.url === url);

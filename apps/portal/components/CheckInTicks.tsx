@@ -18,7 +18,7 @@ export function CheckInTicks({ boxes, ticked, onChange, name }: {
   return (
     <section className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5" data-testid="check-in-ticks">
       <h2 className="mb-1 text-base font-semibold text-[var(--ejo-text)]">With the customer</h2>
-      <p className="mb-3 text-sm text-[var(--ejo-text-muted)]">Read each one to the customer and tick it when they agree.{missing ? <span data-testid="ticks-missing"> {missing === 1 ? 'One required box is' : `${missing} required boxes are`} not ticked yet.</span> : null}</p>
+      <p className="mb-3 text-sm text-[var(--ejo-text-muted)]">Read each one to the customer and tick it when they agree.{missing ? <span data-testid="ticks-missing"> {missing === 1 ? 'One required box is' : `${missing} required boxes are`} not ticked yet. You can still save: it is kept as not ticked, and the MD sees it.</span> : null}</p>
       <ul className="space-y-2">
         {boxes.map((b) => {
           // The customer's own tick stays: a colleague cannot untick it (the server refuses to as well).

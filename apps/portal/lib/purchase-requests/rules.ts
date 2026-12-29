@@ -40,19 +40,19 @@ export function lineSellingPrice(line: { amount: unknown; discountAmount?: unkno
 
 // ── Raising ───────────────────────────────────────────────────────────
 
-export const OVERRIDE_REASON_MIN = 5;
 export type RaiseCheck = { ok: true; override: boolean } | { ok: false; reason: string };
 
 /**
- * May a Purchase Request be raised on this line now? Yes once the customer
- * has approved it. Before that, only with the MD's override and a reason.
+ * May a Purchase Request be raised on this line now? Yes once the job went
+ * ahead (the customer approved, agreed by phone or in person, the MD's
+ * instruction, a payment, a free rework). Before that (row 19, flexible
+ * steps) the MD or the Front Desk may still raise it: a warning, recorded,
+ * with the reason if they give one. The MD still approves the cash.
  */
-export function raiseCheck(o: { customerApproved: boolean; mayOverride: boolean; overrideReason?: string | null; priced: boolean }): RaiseCheck {
+export function raiseCheck(o: { wentAhead: boolean; mayOverride: boolean; priced: boolean }): RaiseCheck {
   if (!o.priced) return { ok: false, reason: 'Price this line on the estimate first.' };
-  if (o.customerApproved) return { ok: true, override: false };
-  if (!o.mayOverride) return { ok: false, reason: 'The customer has not approved this line yet. Only the MD can raise a Purchase Request before then, with a reason.' };
-  const why = (o.overrideReason ?? '').trim();
-  if (why.length < OVERRIDE_REASON_MIN) return { ok: false, reason: 'Give the reason for raising it before the customer has approved.' };
+  if (o.wentAhead) return { ok: true, override: false };
+  if (!o.mayOverride) return { ok: false, reason: 'The customer has not given the go-ahead for this line yet. Only the MD or the Front Desk can raise a Purchase Request before then.' };
   return { ok: true, override: true };
 }
 

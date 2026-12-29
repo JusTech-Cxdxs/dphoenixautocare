@@ -1,3 +1,4 @@
+import { paymentMethodLabel } from '@ejo/utils/billing';
 import { salutation } from '@ejo/utils/customer-name';
 /**
  * The messages behind "Send on WhatsApp" (pure): a colleague clicks, WhatsApp
@@ -166,7 +167,7 @@ export function refundMessage(o: {
 }): string {
   return [
     greeting(o.customerName, Boolean(o.customerOrganisation ?? o.organisation), o.customerTitle),
-    `We have refunded ${nairaText(o.amount)} on ${dayText(o.refundedAt)} (${o.method === 'CASH' ? 'cash' : 'bank transfer'}) for ${o.recordLabel} ${o.recordNumber}. Your refund receipt number is ${o.referenceNumber}.`,
+    `We have refunded ${nairaText(o.amount)} on ${dayText(o.refundedAt)} (${paymentMethodLabel(o.method, true)}) for ${o.recordLabel} ${o.recordNumber}. Your refund receipt number is ${o.referenceNumber}.`,
     o.remaining > 0 ? `Still to be refunded: ${nairaText(o.remaining)}. You will get a receipt for each payment.` : 'Your refund is complete.',
     signOff(o.workshop),
   ].join('\n');
@@ -233,7 +234,7 @@ export function revisionMessage(o: {
   return [
     greeting(o.customerName, Boolean(o.customerOrganisation ?? o.organisation), o.customerTitle),
     `While working on your ${vehicleText(o.vehicle)} for job card ${o.jobNumber}, we found something else that needs attention: ${o.reason.trim().replace(/[.!\s]+$/, '')}.`,
-    `The extra work comes to ${nairaText(o.added)}.${takenOff} ${o.removed > 0 ? 'You are approving the new items and what comes off; the rest of the work you approved before is not affected.' : 'You are only approving the new items; the work you approved before is not affected.'}`,
+    `The extra work comes to ${nairaText(o.added)}.${takenOff} ${o.removed > 0 ? 'You are approving the new items and what comes off; the rest of the work stays as it is.' : 'You are only approving the new items; the rest of the work stays as it is.'}`,
     `Please approve or decline it here: ${o.approvalUrl}`,
     signOff(o.workshop),
   ].join('\n');

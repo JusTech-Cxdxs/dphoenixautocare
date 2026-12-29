@@ -157,7 +157,8 @@ test('Attend To, Stop tracking, links, reminders and the 30-day count all know s
   assert.match(vs, /vehicle: \{ OR: \[\{ vehicleServices: \{ some: \{ branchId \} \} \}, \{ jobCards: \{ some: \{ branchId, isService: true \} \} \}\] \}/);
   assert.match(read('app/(app)/workshop/service-tracker/page.tsx'), /href=\{serviceAnchorHref\(v\)\}/);
   const remind = read('lib/service-reminders-core.ts');
-  assert.match(remind, /jobCards: \{\s*where: SERVICE_JOB_CARD_WHERE,\s*orderBy: \{ checkedOutAt: 'desc' \},\s*take: 1/);
+  // Extra A (flexible steps): the current owner's own service job cards only.
+  assert.match(remind, /jobCards: \{\s*where: \{ \.\.\.SERVICE_JOB_CARD_WHERE, customerId: ownerId \},\s*orderBy: \{ checkedOutAt: 'desc' \},\s*take: 1/);
   assert.match(remind, /serviceCard\.checkedOutAt > serviceRow\.primaryServiceDate/);
 });
 

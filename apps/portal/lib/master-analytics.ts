@@ -38,8 +38,9 @@ export type Job = {
   partsCost: number;
   partsIssuedWithoutCost: number;
   subletCost: number;
-  payments: { at: Date; amount: number }[];
-  refunds: { at: Date; amount: number }[];
+  /** `credit`: the customer's credit moved from another job (row 18): it pays this job, but it is no money collected. */
+  payments: { at: Date; amount: number; credit?: boolean }[];
+  refunds: { at: Date; amount: number; credit?: boolean }[];
   /** An organisation (company or fleet) customer: owed on account when it left with a balance. */
   organisation?: boolean;
   /** Its invoice's due date (an organisation on credit); null = due before collection. */
@@ -112,8 +113,10 @@ function periodTotals(jobs: Job[], purchases: Purchase[], settlements: Settlemen
       bySource[j.kind] += l.amount || 0;
     }
   }
-  const refundsInPeriod = r2(sum(jobs.flatMap((j) => j.refunds.filter((p) => inRange(p.at, from, to)).map((p) => p.amount))));
-  const collections = r2(sum(jobs.flatMap((j) => j.payments.filter((p) => inRange(p.at, from, to)).map((p) => p.amount))) - sum(jobs.flatMap((j) => j.refunds.filter((p) => inRange(p.at, from, to)).map((p) => p.amount))));
+  // Money that came in or went out in the period: never the customer's credit moved between their jobs (row 18).
+  const moved = (p: { at: Date; credit?: boolean }) => !p.credit && inRange(p.at, from, to);
+  const refundsInPeriod = r2(sum(jobs.flatMap((j) => j.refunds.filter(moved).map((p) => p.amount))));
+  const collections = r2(sum(jobs.flatMap((j) => j.payments.filter(moved).map((p) => p.amount))) - sum(jobs.flatMap((j) => j.refunds.filter(moved).map((p) => p.amount))));
   return {
     jobsCompleted: done.length,
     jobCardsCompleted: done.filter((j) => j.kind === 'JC').length,

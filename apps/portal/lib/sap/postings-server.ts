@@ -112,7 +112,8 @@ export async function collect(db: Db, kind: PostingKind, s: Scope, start: Date, 
     out.sort((a, b) => +a.at - +b.at);
   } else if (kind === 'REFUND') {
     const rows = await db.refund.findMany({
-      where: { recordedAt: { gte: start, lt: end }, OR: [{ jobCard: { branchId: s.branchId!, importJobId: null } }, { vehicleService: { branchId: s.branchId!, importJobId: null } }] },
+      // Row 18: the customer's credit moved between jobs is not cash: never posted.
+      where: { recordedAt: { gte: start, lt: end }, method: { not: 'CUSTOMER_CREDIT' }, OR: [{ jobCard: { branchId: s.branchId!, importJobId: null } }, { vehicleService: { branchId: s.branchId!, importJobId: null } }] },
       orderBy: { recordedAt: 'asc' }, take: MAX_LINES * 2,
       select: { id: true, referenceNumber: true, amount: true, method: true, reason: true, recordedAt: true, jobCard: { select: { id: true, jobNumber: true, customer: { select: { externalId: true, externalSource: true } } } }, vehicleService: { select: { id: true, serviceNumber: true, customer: { select: { externalId: true, externalSource: true } } } } },
     });
@@ -164,7 +165,7 @@ export async function collect(db: Db, kind: PostingKind, s: Scope, start: Date, 
     }
   } else {
     const rows = await db.payment.findMany({
-      where: { recordedAt: { gte: start, lt: end }, OR: [{ jobCard: { branchId: s.branchId!, importJobId: null } }, { vehicleService: { branchId: s.branchId!, importJobId: null } }] },
+      where: { recordedAt: { gte: start, lt: end }, method: { not: 'CUSTOMER_CREDIT' }, OR: [{ jobCard: { branchId: s.branchId!, importJobId: null } }, { vehicleService: { branchId: s.branchId!, importJobId: null } }] },
       orderBy: { recordedAt: 'asc' }, take: MAX_LINES * 2,
       select: { id: true, amount: true, method: true, recordedAt: true, jobCard: { select: { id: true, jobNumber: true, customer: { select: { externalId: true, externalSource: true } } } }, vehicleService: { select: { id: true, serviceNumber: true, customer: { select: { externalId: true, externalSource: true } } } } },
     });

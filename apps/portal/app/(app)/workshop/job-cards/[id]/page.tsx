@@ -1,4 +1,7 @@
+import { paymentMethodLabel } from '@ejo/utils/billing';
 import { addressee } from '@/lib/addressee';
+import { INVOICE_WAITING, INVOICE_WAITING_NOTE } from '@/lib/invoice-gate-core';
+import { goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
 import { PaymentMethodChoice } from '@/components/PaymentMethodChoice';
 import { VehicleRecordLink } from '@/components/VehicleRecordLink';
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
@@ -9,7 +12,8 @@ import { actorLabel } from '@/lib/assist/rules';
 import { readPaymentError } from '@/lib/payment-flash';
 import { getReworkView } from '@/lib/actions/rework';
 import { ReworkPanel } from '@/components/workshop/ReworkPanel';
-import { balanceDue, lineQuantity, paidNet, shownKobo, shownTermsVersion } from '@ejo/utils/billing';
+import { balanceDue, lineQuantity, paidNet, shownKobo, shownTermsVersion, shownToCustomer, type KeptOriginal } from '@ejo/utils/billing';
+import { KEPT_ORIGINAL_SELECT } from '@/lib/receipt-money';
 import { agreedTermsVersion } from '@/lib/document-terms';
 import { canRequestRoadTestOn } from '@/lib/actions/security';
 import { jobCardVisible, can, allows, getPrincipal } from '@/lib/authz/server';
@@ -26,6 +30,7 @@ import { LoadingLink } from '@/components/LoadingLink';
 import { depositDueOn, vatIsFixed, discountNeedsManager, discountPercent, isCustomerLine, jobCardTotals, paidInFull } from '@/lib/estimate-billing';
 import { creditStanding } from '@/lib/credit';
 import { APPROVED_VIA_LABEL } from '@/lib/customer-approval';
+import { PAYMENT_RECORDED_CONTINUE, PAYMENT_RECORDED_STILL_WAITING, depositThatStarts, historyActionOf, sentFigures, startedOnPaymentWords } from '@/lib/started-on-payment-core';
 import { ApprovalLinkPanel } from '@/components/ApprovalLinkPanel';
 import { recordCustomerApprovalByPhoneFormAction } from '@/lib/actions/customer-approval-form-handlers';
 import { canIssueInvoices, getJobCardInvoice } from '@/lib/actions/invoices';
@@ -42,6 +47,9 @@ import { ContinueWithoutCustomer } from '@/components/ContinueWithoutCustomer';
 import { DIRECT_LABEL } from '@/lib/direct-invoice-core';
 import { CONTINUE_CHOICE_WORDS, IN_PERSON_VIA, mayContinue, noCustomerApproval, prepareRefusal, skipsTheCustomersAnswer } from '@/lib/continue-without-approval-core';
 import { issuePreparedInvoiceFormAction } from '@/lib/actions/prepare-invoice-form-handlers';
+import { loadPrepareJob } from '@/lib/prepare-original';
+import { prisma } from '@ejo/database';
+import { preparedStateOf, preparedVersion } from '@/lib/prepare-invoice-core';
 import { CONTINUE_WITHOUT_APPROVAL } from '@/lib/authz/catalogue';
 import { AuditTrail } from '@/components/AuditTrail';
 import { getSelectableJobCardStatuses, isReworkTransition } from '@/lib/job-card-status-rules';
@@ -65,9 +73,15 @@ import { COMMON_ESTIMATE_LINE_DESCRIPTIONS } from '@/lib/workshop-constants';
 import { EstimateEditor } from '@/components/estimate/EstimateEditor';
 import { ENTRY_TYPES, isEntryType, type EntryType } from '@/lib/estimate-entry';
 import { groupBySection, hasSections } from '@/lib/estimate-sections';
-import { approveEstimateAloneFormAction, approveJobCardFormAction, rejectJobCardFormAction, reassignSupervisorFormAction, updateEstimateLineItemFormAction, deleteEstimateLineItemFormAction, notifySupervisorAboutEstimateFormAction, notifyTechnicianAboutEstimateFormAction, submitEstimateForValidationFormAction, approveEstimateFormAction, approveEstimateAsManagerFormAction, setEstimateDiscountFormAction, setEstimateLineDiscountFormAction, returnEstimateForChangesFormAction, recordPaymentFormAction, requestJobCardCancellationFormAction, approveCancellationRequestFormAction, declineCancellationRequestFormAction, requestJobCardCloseFormAction, approveCloseRequestFormAction, declineCloseRequestFormAction, updateJobCardStatusFormAction } from '@/lib/actions/workshop-form-handlers';
+import { OneTapResend } from '@/components/OneTapWarning';
+import { SKIP_KINDS, isSkipKind, readDraft } from '@/lib/skips-core';
+import { holdsReleaseRight } from '@/lib/release-delegation';
+import { qcNotPassedLine } from '@/lib/qc-papers';
+import { markReadyFormAction } from '@/lib/actions/job-flow-form-handlers';
+import { approveEstimateAloneFormAction, approveJobCardFormAction, rejectJobCardFormAction, reassignSupervisorFormAction, updateEstimateLineItemFormAction, deleteEstimateLineItemFormAction, notifySupervisorAboutEstimateFormAction, notifyTechnicianAboutEstimateFormAction, submitEstimateForValidationFormAction, approveEstimateFormAction, approveEstimateAsManagerFormAction, setEstimateDiscountFormAction, setEstimateLineDiscountFormAction, returnEstimateForChangesFormAction, recordPaymentFormAction, applyCustomerCreditFormAction, requestJobCardCancellationFormAction, approveCancellationRequestFormAction, declineCancellationRequestFormAction, requestJobCardCloseFormAction, approveCloseRequestFormAction, declineCloseRequestFormAction, updateJobCardStatusFormAction } from '@/lib/actions/workshop-form-handlers';
 import { formatDateOnly, formatDateTime } from '@/lib/utils/format-date';
 import { SubmitButton } from '@/components/SubmitButton';
+import { customerCredit } from '@/lib/customer-credit';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { getImportOrigin } from '@/lib/actions/data-exchange';
 import { RecycleBinPanel } from '@/components/RecycleBinPanel';
@@ -173,13 +187,29 @@ function formatAuditDetail(entry: { action: string; metadata: unknown }): string
       return [typeof meta.description === 'string' ? `"${meta.description}"` : null, typeof meta.to === 'number' ? formatNaira(meta.to) : null, typeof meta.reason === 'string' ? `Reason: ${meta.reason}` : null].filter(Boolean).join(' — ') || null;
     case 'estimate.customer_notified':
       return typeof meta.total === 'number' ? `total ${formatNaira(meta.total)}` : null;
+    case 'estimate.started_on_payment':
+    case 'estimate.customer_approved':
+      if (entry.action === 'estimate.customer_approved' && meta.via !== 'DEPOSIT') return null;
+      return [typeof meta.amount === 'number' ? `${formatNaira(meta.amount)} received` : null, typeof meta.receiptNumber === 'string' ? meta.receiptNumber : null].filter(Boolean).join(', ') || null;
     case 'estimate.discount_approved':
       return typeof meta.amount === 'number' ? `${formatNaira(meta.amount)}${typeof meta.percentOfSubtotal === 'number' ? ` (${meta.percentOfSubtotal}%)` : ''}` : null;
     case 'invoice.issued':
+      // Stage 5: issued by the step itself (no person): said so, with the number.
+      return typeof meta.invoiceNumber === 'string' ? `${meta.invoiceNumber}${typeof meta.automatic === 'string' ? ` · ${meta.automatic}` : ''}` : null;
     case 'invoice.emailed':
       return typeof meta.invoiceNumber === 'string' ? meta.invoiceNumber : null;
+    case 'invoice.waiting':
+      return typeof meta.reason === 'string' ? meta.reason : null;
     case 'job_card.created_from_vehicle_service':
       return typeof meta.serviceNumber === 'string' ? `From Vehicle Service ${meta.serviceNumber}` : null;
+    case 'step.skipped': {
+      const kind = typeof meta.kind === 'string' && isSkipKind(meta.kind) ? SKIP_KINDS[meta.kind] : 'A warning';
+      const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+      const detail = [list(meta.notChecked).length ? `Not checked: ${list(meta.notChecked).join(', ')}` : '', list(meta.notOk).length ? `Not OK: ${list(meta.notOk).join(', ')}` : '', typeof meta.reason === 'string' && meta.reason ? `Reason: ${meta.reason}` : ''].filter(Boolean).join('. ');
+      return detail ? `${kind}. ${detail}` : kind;
+    }
+    case 'job_card.md_alone':
+      return meta.what === 'cancel' ? `Cancelled by the MD alone${typeof meta.reason === 'string' ? ` — Reason: ${meta.reason}` : ''}` : 'Closed by the MD alone';
     case 'job_card.step_skipped':
       return `${STATUS_LABEL[String(meta.from)] ?? String(meta.from)} → ${STATUS_LABEL[String(meta.to)] ?? String(meta.to)}${typeof meta.reason === 'string' ? ` — Reason: ${meta.reason}` : ''}`;
     case 'job_card.inspection_recorded':
@@ -281,7 +311,7 @@ function formatAuditDetail(entry: { action: string; metadata: unknown }): string
     case 'payment.recorded': {
       const parts: string[] = [];
       if (typeof meta.amount === 'number') parts.push(formatNaira(meta.amount));
-      if (typeof meta.method === 'string') parts.push(meta.method === 'CASH' ? 'Cash' : 'Bank Transfer');
+      if (typeof meta.method === 'string') parts.push(paymentMethodLabel(meta.method));
       if (typeof meta.notes === 'string' && meta.notes) parts.push(meta.notes);
       return parts.join(' — ') || null;
     }
@@ -422,13 +452,15 @@ export default async function JobCardDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ status?: string; error?: string; paymentError?: string; editLineId?: string; editStatus?: string; technician?: string }>;
+  searchParams: Promise<{ status?: string; error?: string; paymentError?: string; editLineId?: string; editStatus?: string; technician?: string; oneTap?: string; draft?: string }>;
 }) {
   const refused = await layoutGuardRoute('/workshop/job-cards/[id]');
   if (refused) return refused;
   const reveal = await canRevealPrivate();
   const { id } = await params;
-  const { status, error, paymentError: paymentErrorFlag, editLineId, editStatus, technician: technicianParam } = await searchParams;
+  const { status, error, paymentError: paymentErrorFlag, editLineId, editStatus, technician: technicianParam, oneTap: oneTapFor, draft } = await searchParams;
+  // Flexible but documented: a step that answered with a one-line warning shows it here, with one "Continue".
+  const oneTap = oneTapFor === 'ready' || oneTapFor === 'status' || oneTapFor === 'payment' ? readDraft(draft) : null;
   // Why a payment was refused: the address only says "yes"; the words come from this browser's own short-lived cookie.
   const paymentError = await readPaymentError(id, paymentErrorFlag);
   // Round 1: everything that needs only the id, in parallel (each database
@@ -538,10 +570,14 @@ export default async function JobCardDetailPage({
     // Stage 5: continuing without the customer (the MD, the Front Desk, a role the MD switched on; never a technician).
     allows(CONTINUE_WITHOUT_APPROVAL, { branchId: jobCard.branchId }),
   ]);
+  // Row 27: the staff member the MD gave the right to release (an ordinary release) sees the release step too.
+  const releaseRightHere = mayReleaseHere || (viewerId ? await holdsReleaseRight(viewerId, jobCard.branchId) : false);
   const mayOpenCheckIn = mayCreateHere || mayRemoveAnyPhoto;
   const checkIn = mayOpenCheckIn ? await checkInStatus(id).catch(() => null) : null;
   const isAssignedTechnician = isMasterAdmin || jobCard.assignedTechnician?.id === viewerId;
   const qcPassedNow = Boolean(qcView?.passedAt) && (qcView?.result.notOk.length ?? 0) === 0;
+  // Row 16: gone past with the check not passed (one tap, recorded): say exactly what, here and on every paper.
+  const qcNotPassed = qcPassedNow ? null : await qcNotPassedLine(jobCard.id);
   const qcNotOkNow = qcView?.result.notOk.length ?? 0;
   const workPhotoCounts: Record<string, number> = {};
   for (const p of photoData.photos as { stage?: string | null; slot?: string | null }[]) if (p.slot) workPhotoCounts[p.slot] = (workPhotoCounts[p.slot] ?? 0) + 1;
@@ -585,18 +621,22 @@ export default async function JobCardDetailPage({
   const shownTerms = estimate && estimate.status === 'MANAGER_APPROVED' && !estimate.customerApprovedAt ? shownTermsVersion(await agreedTermsVersion(estimate.id)) : '';
   // The deposit before work starts: the one rule (none when switched off, never for an organisation).
   const deposit = depositDueOn(estimateTotal, jobCard.branch.businessUnit.organisation, jobCard.customer.customerType);
-  const minimumDeposit = deposit.amount;
+  // While the estimate waits: the amount that really starts the job, the deposit setting changed since it was sent included.
+  const sentWith = estimate && jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' && !estimate.customerApprovedAt
+    ? sentFigures((await prisma.auditLog.findFirst({ where: { entityType: 'JobCard', entityId: id, action: 'estimate.customer_notified' }, orderBy: { createdAt: 'desc' }, select: { metadata: true } }))?.metadata)
+    : null;
+  const minimumDeposit = sentWith ? depositThatStarts({ depositKobo: Math.round(deposit.amount * 100), totalKobo: Math.round(estimateTotal * 100), sent: sentWith }) / 100 : deposit.amount;
   // Stage 4: approved credit notes lower what is owed (the invoice itself never changes),
   // as in the payment check, the release and the close.
   const owedTotal = Math.max(0, Math.round((estimateTotal - creditedHere) * 100) / 100);
-  const depositPct = Math.round(deposit.fraction * 100);
+  const depositPct = Math.round((minimumDeposit !== deposit.amount && estimateTotal > 0 ? minimumDeposit / estimateTotal : deposit.fraction) * 100);
   // The same figures on the lines as shown (a draft Store Part line follows its part's price).
   const liveTotals = jobCardTotals(estimate ? { discountAmount: estimate.discountAmount, vatRate: estimate.vatRate, lineItems: estimateLineItems.map((li: (typeof estimateLineItems)[number]) => ({ amount: getLiveLineAmount(li), billTo: li.billTo, discountAmount: li.discountAmount })) } : null, billingSettings);
   const discountForManager = Boolean(estimate && !estimate.discountApprovedAt && discountNeedsManager(liveTotals, billingSettings?.discountApprovalPercent ?? null));
   const canDiscount = Boolean(mayMoney && estimate && isEstimateContributor && (estimate.status === 'DRAFT' || estimate.status === 'SUBMITTED') && estimateLineItems.length > 0);
   // The one-screen estimate entry (components/estimate/EstimateEditor) for the people writing it.
   // With the Store on, Store Part lines need its part types and matching, so the line-by-line form stays.
-  const useEstimateEditor = !moduleIsOn('inventory') && jobCard.approvalStatus === 'APPROVED' && isEstimateContributor && (!estimate || estimate.status === 'DRAFT' || estimate.status === 'SUBMITTED');
+  const useEstimateEditor = !moduleIsOn('inventory') && isEstimateContributor && (!estimate || estimate.status === 'DRAFT' || estimate.status === 'SUBMITTED');
   const invoiceable = ['COMPLETED', 'READY_FOR_COLLECTION', 'CHECKED_OUT', 'CLOSED'].includes(jobCard.status) && estimate?.status === 'MANAGER_APPROVED';
   // A cancelled job that took money shows refund progress, not payment progress.
   const paymentStatus: 'AWAITING_PAYMENT' | 'PARTIAL' | 'DEPOSIT_MET' | 'PAID_IN_FULL' | 'REFUND_DUE' | 'REFUNDED' | 'OVERPAID' =
@@ -629,12 +669,25 @@ export default async function JobCardDetailPage({
   // An organisation on credit leaves with a balance once invoiced, within its
   // credit limit; a Job Card a Manager has closed has had that decision.
   const credit = mayMoney && !isPaidInFull && !isCancelled && jobCard.customer.customerType === 'ORGANIZATION' ? await creditStanding(id, outstanding) : null;
+  // Row 18: the customer's credit (paid over a balance): on this job, and on their other jobs, to use here in one tap.
+  const customerCreditNow = mayMoney && !isCancelled ? await customerCredit(jobCard.customerId) : null;
+  const creditHere = customerCreditNow?.jobs.find((j) => j.jobCardId === jobCard.id)?.amount ?? 0;
+  const advanceHere = customerCreditNow?.advances.find((j) => j.jobCardId === jobCard.id)?.amount ?? 0;
+  const creditToUse = customerCreditNow && outstanding > 0 && estimateTotal > 0 ? customerCreditNow.jobs.filter((j) => j.jobCardId !== jobCard.id).slice(0, 3) : [];
   const mayLeaveOnCredit = Boolean(credit?.onCredit && (jobCard.status === 'CLOSED' || credit.withinLimit));
   // "Send on WhatsApp" next to the emails: the message is written here, the colleague sends it from their own phone.
   const asOrganisation = jobCard.customer.customerType === 'ORGANIZATION';
   const waVehicle = { make: jobCard.vehicle.make, model: jobCard.vehicle.model, plateNumber: vehicleTag(jobCard.vehicle, reveal) };
+  // Stage 5 (N2): before the invoice is issued the customer is told only what they were last sent (the kept original
+  // once "Prepare the invoice" changed the lines), never the half-prepared figure.
+  const keptForCustomer = mayMoney && jobCard.status === 'READY_FOR_COLLECTION' && estimate && !invoice
+    ? await prisma.estimateSnapshot.findMany({ where: { estimateId: estimate.id, ...KEPT_ORIGINAL_SELECT.where }, select: KEPT_ORIGINAL_SELECT.select })
+    : [];
+  const customerOutstanding = keptForCustomer.length && estimate
+    ? balanceDue(Math.max(0, Math.round((jobCardTotals(shownToCustomer(estimate, { snapshots: keptForCustomer as KeptOriginal[], invoiced: false }), billingSettings).total - creditedHere) * 100) / 100), paidTotal)
+    : outstanding;
   const readyWhatsApp = mayMoney && jobCard.status === 'READY_FOR_COLLECTION'
-    ? customerWhatsAppUrl(jobCard.customer, readyForCollectionMessage({ ...addressed, organisation: asOrganisation, vehicle: waVehicle, jobNumber: jobCard.jobNumber, balance: outstanding, onCredit: Boolean(credit?.onCredit), workshop: workshopContact }))
+    ? customerWhatsAppUrl(jobCard.customer, readyForCollectionMessage({ ...addressed, organisation: asOrganisation, vehicle: waVehicle, jobNumber: jobCard.jobNumber, balance: customerOutstanding, onCredit: Boolean(credit?.onCredit), workshop: workshopContact }))
     : null;
   // The estimate, the invoice and each receipt go with their PDF (a secure
   // link): the button asks the server to prepare the message, as the email
@@ -681,17 +734,31 @@ export default async function JobCardDetailPage({
   // Stage 5: "Continue without the customer", while waiting for them (the estimate sent or not yet).
   const continueOffered = mayContinueHere && !isCancelled && mayContinue({
     status: jobCard.status, reworkOfId: jobCard.reworkOfId, reworkCharge: jobCard.reworkCharge ? String(jobCard.reworkCharge) : null,
-    estimate: estimate ? { status: estimate.status, approved: Boolean(estimate.customerApprovedAt), lines: estimate.lineItems.length } : null,
+    estimate: estimate ? { status: estimate.status, approved: wentAhead(estimate), lines: estimate.lineItems.length } : null,
   });
   // Stage 5: a job that went ahead with no price agreed is invoiced through "Prepare the invoice".
-  const needsPrepare = mayMoney && mayInvoice && !invoice && prepareRefusal({ status: jobCard.status, workStartedAt: jobCard.workStartedAt, reworkOfId: jobCard.reworkOfId, reworkCharge: jobCard.reworkCharge ? String(jobCard.reworkCharge) : null, invoiced: false, approved: Boolean(estimate?.customerApprovedAt) }) === null;
+  // Stage 5: the payments that reached the deposit while the estimate waited (all received by then, less refunds by then;
+  // recorded by whoever recorded the last one): never "the customer approved".
+  const startPayment = goAheadHow(estimate) === 'payment' && estimate?.customerApprovedAt
+    ? (() => {
+        const by = new Date(estimate.customerApprovedAt!).getTime() + 1000;
+        const paid = [...payments].filter((p) => new Date(p.recordedAt).getTime() <= by);
+        if (paid.length === 0) return null;
+        const back = refunds.filter((r: (typeof refunds)[number]) => new Date(r.recordedAt).getTime() <= by).reduce((sum: number, r: (typeof refunds)[number]) => sum + Number(r.amount), 0);
+        return { amount: paid.reduce((sum, p) => sum + Number(p.amount), 0) - back, recordedBy: paid[paid.length - 1]!.recordedBy };
+      })()
+    : null;
+  const needsPrepare = mayMoney && mayInvoice && !invoice && prepareRefusal({ status: jobCard.status, workStartedAt: jobCard.workStartedAt, reworkOfId: jobCard.reworkOfId, reworkCharge: jobCard.reworkCharge ? String(jobCard.reworkCharge) : null, invoiced: false, approved: wentAhead(estimate), how: goAheadHow(estimate) }) === null;
+  // Stage 5: "Use the estimate as it is" issues exactly the estimate this page shows (refused once someone changes it).
+  const preparedVersionShown = needsPrepare && !invoice ? preparedVersion(preparedStateOf((await loadPrepareJob(prisma, jobCard.id))?.estimate)) : '';
   const continueAgreedTotal = mayMoney && estimate?.status === 'MANAGER_APPROVED' && estimate.lineItems.length > 0 ? formatNaira(estimateTotal) : null;
   // The MD's "No customer approval" tag: information only (the work went ahead without the customer's answer).
   const showNoApprovalTag = mayReleaseHere && noCustomerApproval({ status: jobCard.status, workStartedAt: jobCard.workStartedAt, directInvoice: jobCard.directInvoice, reworkCharge: jobCard.reworkCharge ? String(jobCard.reworkCharge) : null, estimate: estimate ? { customerApprovedAt: estimate.customerApprovedAt, customerApprovedVia: estimate.customerApprovedVia } : null });
 
   // Where a refused payment's message goes: beside the payment form when it is on the page, else at the top (never lost).
-  const paymentsSectionShown = mayMoney && (payments.length > 0 || (direct && Boolean(invoice)) || jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' || (credit?.onCredit && Boolean(invoice)) || (estimateTotal > 0 && estimate?.status === 'MANAGER_APPROVED' && ['IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status)));
-  const paymentFormMayShow = (['AWAITING_CUSTOMER_APPROVAL', 'IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status) || (['CLOSED', 'CHECKED_OUT'].includes(jobCard.status) && Boolean(invoice))) && isEligibleFinance;
+  // Row 17: an advance can be taken from check-in on, so the payments show on every open job.
+  const paymentsSectionShown = mayMoney && (payments.length > 0 || (direct && Boolean(invoice)) || (!direct && ['CHECKED_IN', 'IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status)) || jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' || (credit?.onCredit && Boolean(invoice)) || (estimateTotal > 0 && estimate?.status === 'MANAGER_APPROVED' && ['IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status)));
+  const paymentFormMayShow = (['CHECKED_IN', 'AWAITING_CUSTOMER_APPROVAL', 'IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status) || (['CLOSED', 'CHECKED_OUT'].includes(jobCard.status) && Boolean(invoice))) && isEligibleFinance;
   const paymentErrorBesideForm = paymentsSectionShown && !(estimateTotal > 0 && isPaidInFull) && paymentFormMayShow;
   return (
     <div className="p-8">
@@ -722,6 +789,12 @@ export default async function JobCardDetailPage({
       {status === 'continued_md' || status === 'continued_agreed' || status === 'continued_agreed_started' ? (
         <div className="mb-6 mt-4 max-w-xl">
           <FormFeedbackBanner kind="success" message={status === 'continued_md' ? 'Recorded as the MD’s instruction, and the Job Card is In Progress: the work can start. Prepare the invoice from the work done before it is issued.' : status === 'continued_agreed_started' ? 'Recorded: the customer agreed by phone or in person. The Job Card is In Progress — the work can start.' : 'Recorded: the customer agreed by phone or in person. The work starts once the deposit is recorded.'} />
+        </div>
+      ) : null}
+      {status === 'payment_still_waiting' ? (
+        <div className="mb-6 mt-4 max-w-xl scroll-mt-24" id="payment-still-waiting" data-testid="payment-still-waiting">
+          <FormFeedbackBanner kind="success" message={continueOffered ? PAYMENT_RECORDED_CONTINUE : PAYMENT_RECORDED_STILL_WAITING} />
+          {continueOffered ? <a href="#continue-without-customer" className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-[var(--ejo-primary)] underline">Continue the job</a> : null}
         </div>
       ) : null}
       {status === 'customer_approved' || status === 'customer_approved_started' ? (
@@ -857,11 +930,21 @@ export default async function JobCardDetailPage({
         })()}
       </div>
 
+      {oneTap ? (
+        <div id="one-tap" className="mb-4 scroll-mt-24">
+          <OneTapResend action={oneTapFor === 'ready' ? markReadyFormAction : oneTapFor === 'payment' ? recordPaymentFormAction : updateJobCardStatusFormAction} draft={oneTap} />
+        </div>
+      ) : null}
+      {qcNotPassed ? (
+        <p className="mb-4 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/50 bg-[var(--ejo-warning)]/[0.08] px-3 py-2 text-sm text-[var(--ejo-text)]" data-testid="qc-not-passed">
+          QC {qcNotPassed.charAt(0).toLowerCase()}{qcNotPassed.slice(1)}. Only the MD can release the car, with a short reason.
+        </p>
+      ) : null}
       <div className="mb-6">
         <JobFlowPanel
           jobCardId={jobCard.id}
           status={jobCard.status}
-          steps={jobFlowSteps({ ...jobCard, qcPassedAt: qcPassedNow ? qcView?.passedAt ?? null : null, estimate: estimate ? { status: estimate.status, managerApprovedAt: estimate.managerApprovedAt, customerNotifiedAt: estimate.customerNotifiedAt, customerApprovedVia: estimate.customerApprovedVia, customerApprovedAt: estimate.customerApprovedAt } : null })}
+          steps={jobFlowSteps({ ...jobCard, qcNotPassed, qcPassedAt: qcPassedNow ? qcView?.passedAt ?? null : null, estimate: estimate ? { status: estimate.status, managerApprovedAt: estimate.managerApprovedAt, customerNotifiedAt: estimate.customerNotifiedAt, customerApprovedVia: estimate.customerApprovedVia, customerApprovedAt: estimate.customerApprovedAt } : null })}
           runsAlone={runsAlone}
           staff={flowStaff}
           needsSignOff={jobCard.needsSignOff}
@@ -872,7 +955,7 @@ export default async function JobCardDetailPage({
           mayDoQc={Boolean(qcView?.mayDo)}
           qcNotOk={qcNotOkNow}
           qcPassed={qcPassedNow}
-          mayRelease={mayReleaseHere}
+          mayRelease={releaseRightHere}
         />
       </div>
 
@@ -885,7 +968,7 @@ export default async function JobCardDetailPage({
           photosOn={photoData.canAdd && photoData.storageReady}
           photoCounts={workPhotoCounts}
           qc={qcView ? { open: qcView.open, passed: qcPassedNow, notOk: qcNotOkNow, started: Boolean(qcView.submittedAt), mayDo: qcView.mayDo, qcBy: qcView.qcBy } : null}
-          mayRelease={mayReleaseHere}
+          mayRelease={releaseRightHere}
           released={isCheckedOut}
         />
       ) : null}
@@ -1051,8 +1134,8 @@ export default async function JobCardDetailPage({
                       ))}
                     </ol>
                   ) : jobCard.complaints.length === 0 ? (
-                    // Job Cards created before per-item complaints only have the old `complaint` field.
-                    <p className="mt-2 text-sm text-[var(--ejo-text)]">{jobCard.complaint}</p>
+                    // Job Cards created before per-item complaints only have the old `complaint` field; a complaint is not compulsory.
+                    jobCard.complaint ? <p className="mt-2 text-sm text-[var(--ejo-text)]">{jobCard.complaint}</p> : <p className="mt-2 inline-flex rounded-full bg-[var(--ejo-warning)]/10 px-2 py-0.5 text-xs font-medium text-[var(--ejo-text)]" data-testid="no-complaint">No complaint written</p>
                   ) : (
                     <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">No complaints recorded. See the inspection findings below.</p>
                   )}
@@ -1109,7 +1192,7 @@ export default async function JobCardDetailPage({
                       align="right"
                     />
                   ) : null}
-                  {mayMoney && estimate.status === 'MANAGER_APPROVED' && estimate.customerApprovedAt && jobCard.customer.customerType === 'ORGANIZATION' && !invoice ? (
+                  {mayMoney && estimate.status === 'MANAGER_APPROVED' && wentAhead(estimate) && jobCard.customer.customerType === 'ORGANIZATION' && !invoice ? (
                     // Stage 4: the fleet customer's proforma invoice (not a tax invoice), from the estimate the customer approved.
                     <a href={`/print/job-cards/${jobCard.id}/estimate?variant=proforma`} target="_blank" rel="noopener" data-testid="proforma-print"
                       className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-xs font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]">
@@ -1120,13 +1203,13 @@ export default async function JobCardDetailPage({
               ) : null}
             </div>
 
-            {mayMoney && estimate && estimate.status === 'MANAGER_APPROVED' && estimate.customerApprovedAt ? (() => {
+            {mayMoney && estimate && estimate.status === 'MANAGER_APPROVED' && wentAhead(estimate) ? (() => {
               // Stage 4: extra work found after the customer approved: a revision (approved lines never change).
               const openRev = estimate.revisions.find((r: { status: string }) => ['DRAFT', 'SUBMITTED', 'MD_APPROVED'].includes(r.status));
               return (
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2" data-testid="estimate-revisions-bar">
                   <p className="text-sm text-[var(--ejo-text)]">
-                    {openRev ? <>{revisionName(openRev.number)}: {revisionStatusLabel(openRev.status).toLowerCase()} ({openRev.reason})</> : estimate.revisions.length ? <>{estimate.revisions.length} revision{estimate.revisions.length === 1 ? '' : 's'} so far.</> : <>Extra work found? Add it as a revision: the approved lines stay as they are.</>}
+                    {openRev ? <>{revisionName(openRev.number)}: {revisionStatusLabel(openRev.status).toLowerCase()} ({openRev.reason})</> : estimate.revisions.length ? <>{estimate.revisions.length} revision{estimate.revisions.length === 1 ? '' : 's'} so far.</> : <>Extra work found? Add it as a revision: the lines above stay as they are.</>}
                   </p>
                   <LoadingLink href={`/workshop/job-cards/${jobCard.id}/revisions`} className="inline-flex min-h-10 items-center rounded-full border border-[var(--ejo-border)] px-3 text-sm font-semibold text-[var(--ejo-text)]" data-testid="estimate-revisions-open">
                     {openRev ? 'Open the revision' : estimate.revisions.length ? 'Versions and extra work' : 'Extra work found'}
@@ -1160,9 +1243,9 @@ export default async function JobCardDetailPage({
                   : undefined}
                 suggestions={COMMON_ESTIMATE_LINE_DESCRIPTIONS}
               />
-            ) : jobCard.approvalStatus !== 'APPROVED' ? (
+            ) : jobCard.approvalStatus !== 'APPROVED' && (!estimate || estimate.lineItems.length === 0) ? (
               <p className="mt-2 text-sm text-[var(--ejo-text-muted)]">
-                This Job Card must be approved by its supervisor before an estimate can be started.
+                The supervisor has not approved this Job Card yet, and no estimate lines are written.
               </p>
             ) : !estimate || estimate.lineItems.length === 0 ? (
               <p className="mt-2 text-sm text-[var(--ejo-text-muted)]">No estimate lines yet.</p>
@@ -1359,14 +1442,14 @@ export default async function JobCardDetailPage({
               </>
             )}
 
-            {jobCard.approvalStatus === 'APPROVED' && isEstimateContributor && (!estimate || estimate.status === 'DRAFT') ? (
+            {isEstimateContributor && (!estimate || estimate.status === 'DRAFT') ? (
               // Enyo (Suggest mode only): lines similar jobs had; "Add" fills in the form below.
               <Suspense fallback={null}>
                 <LikelyLinesCard kind="JOB_CARD" id={jobCard.id} existing={estimateLineItems} />
               </Suspense>
             ) : null}
 
-            {!useEstimateEditor && jobCard.approvalStatus === 'APPROVED' && isEstimateContributor && (!estimate || estimate.status === 'DRAFT') ? (
+            {!useEstimateEditor && isEstimateContributor && (!estimate || estimate.status === 'DRAFT') ? (
               <EstimateLineItemForm
                 key={estimate?.lineItems.length ?? 0}
                 jobCardId={jobCard.id}
@@ -1548,14 +1631,14 @@ export default async function JobCardDetailPage({
             ) : null}
             {estimate?.status === 'MANAGER_APPROVED' && estimate.customerNotifiedAt ? (
               <div className="mt-3 space-y-3" data-testid="customer-approval">
-                {estimate.customerApprovedAt && estimate.customerApprovedVia === 'FREE_REWORK' ? (
+                {goAheadHow(estimate) === 'free' ? (
                   <p className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-info)]/40 bg-[var(--ejo-info)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]" data-testid="approval-not-needed">
-                    <span className="font-medium">No customer approval</span>: a free rework, started on {formatDateTime(estimate.customerApprovedAt)}{estimate.customerApprovedByStaff ? ` by ${estimate.customerApprovedByStaff.fullName}` : ''}. The customer did not approve anything and is charged nothing.
+                    <span className="font-medium">No customer approval</span>: a free rework, started on {formatDateTime(estimate.customerApprovedAt!)}{estimate.customerApprovedByStaff ? ` by ${estimate.customerApprovedByStaff.fullName}` : ''}. The customer did not approve anything and is charged nothing.
                   </p>
-                ) : estimate.customerApprovedAt ? (
+                ) : wentAhead(estimate) ? (
                   <p className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-success)]/40 bg-[var(--ejo-success)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]">
-                    {estimate.customerApprovedVia === IN_PERSON_VIA ? <span className="font-medium">{CONTINUE_CHOICE_WORDS.CUSTOMER_AGREED}{estimate.customerApprovedByStaff ? `, recorded by ${estimate.customerApprovedByStaff.fullName}` : ''}</span> : <><span className="font-medium">Approved by the customer</span> — {APPROVED_VIA_LABEL[estimate.customerApprovedVia ?? ''] ?? 'recorded'}</>}
-                    {(estimate.customerApprovedVia === 'PHONE' || estimate.customerApprovedVia === 'WHATSAPP') && estimate.customerApprovedByStaff ? ` (taken by ${estimate.customerApprovedByStaff.fullName})` : ''} on {formatDateTime(estimate.customerApprovedAt)}.
+                    {goAheadHow(estimate) === 'payment' ? <span className="font-medium" data-testid="started-on-payment">{startedOnPaymentWords(startPayment ? Number(startPayment.amount) : null, startPayment?.recordedBy?.fullName ?? estimate.customerApprovedByStaff?.fullName ?? null)}</span> : estimate.customerApprovedVia === IN_PERSON_VIA ? <span className="font-medium">{CONTINUE_CHOICE_WORDS.CUSTOMER_AGREED}{estimate.customerApprovedByStaff ? `, recorded by ${estimate.customerApprovedByStaff.fullName}` : ''}</span> : <><span className="font-medium">Approved by the customer</span> — {APPROVED_VIA_LABEL[estimate.customerApprovedVia ?? ''] ?? 'recorded'}</>}
+                    {(estimate.customerApprovedVia === 'PHONE' || estimate.customerApprovedVia === 'WHATSAPP') && estimate.customerApprovedByStaff ? ` (taken by ${estimate.customerApprovedByStaff.fullName})` : ''} on {formatDateTime(estimate.customerApprovedAt!)}.
                     {estimate.customerApprovalNote ? ` ${estimate.customerApprovalNote}` : ''}
                     {jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' && minimumDeposit > 0 ? ` The work starts once the deposit (${formatNaira(minimumDeposit)}) is recorded.` : ''}
                   </p>
@@ -1589,7 +1672,7 @@ export default async function JobCardDetailPage({
                           <label className="inline-flex min-h-10 items-center gap-1.5"><input type="radio" name="via" value="WHATSAPP" /> On WhatsApp</label>
                         </fieldset>
                         <label htmlFor="jc-spoke-with" className="block text-xs font-medium text-[var(--ejo-text-muted)]">Who approved? (name)</label>
-                        <input id="jc-spoke-with" name="spokeWith" required minLength={2} maxLength={120} defaultValue={customerName(jobCard.customer, reveal)} className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-2 py-2 text-xs text-[var(--ejo-text)]" />
+                        <input id="jc-spoke-with" name="spokeWith" maxLength={120} defaultValue={customerName(jobCard.customer, reveal)} className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-2 py-2 text-xs text-[var(--ejo-text)]" />
                         <input name="note" maxLength={500} placeholder="Note (optional), e.g. the time of the call" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-2 py-2 text-xs text-[var(--ejo-text)]" />
                         <p className="text-[11px] text-[var(--ejo-text-muted)]">Recorded with your name. {minimumDeposit > 0 ? `The work starts once the deposit (${formatNaira(minimumDeposit)}) is paid.` : 'No deposit applies, so the Job Card moves to In Progress at once.'}</p>
                         <SubmitButton label="Record the approval" pendingLabel="Recording…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90" />
@@ -1609,7 +1692,7 @@ export default async function JobCardDetailPage({
 
           {WARRANTY_ON ? <WarrantyList warranties={warranties} title="Warranties issued" /> : null}
 
-          {mayMoney && (invoice || (invoiceable && mayInvoice) || needsPrepare) ? (
+          {mayMoney && (invoice || invoiceable || needsPrepare) ? (
             <div id="invoice" className="scroll-mt-20 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-6" data-testid="invoice-panel">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Invoice</h2>
@@ -1652,16 +1735,23 @@ export default async function JobCardDetailPage({
                         <input type="hidden" name="jobCardId" value={jobCard.id} />
                         <input type="hidden" name="back" value="job" />
                         <input type="hidden" name="shownTotalKobo" value={shownKobo(estimateTotal)} />
+                        <input type="hidden" name="version" value={preparedVersionShown} />
                         <SubmitButton label={`Use the estimate as it is (${formatNaira(estimateTotal)})`} pendingLabel="Issuing…" className="min-h-11 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-4 text-sm font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]" />
                       </SaveForm>
                     ) : null}
                   </div>
                 </div>
+              ) : !mayInvoice ? (
+                // Stage 5 (N3): invoices are switched off for this person's role: the job's invoice waits for the MD or
+                // someone who issues invoices (it is on their to-do list). Nothing was emailed.
+                <p className="mt-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/40 bg-[var(--ejo-warning)]/10 px-3 py-2 text-xs text-[var(--ejo-text)]" data-testid="invoice-waiting">
+                  <span className="font-semibold">{INVOICE_WAITING}.</span> {INVOICE_WAITING_NOTE}
+                </p>
               ) : (
                 <SaveForm action={issueInvoiceFormAction} className="mt-2">
                   <FormPendingOverlay />
                   <input type="hidden" name="jobCardId" value={jobCard.id} />
-                  <p className="mb-2 text-xs text-[var(--ejo-text-muted)]">The work is finished but no invoice has been issued yet. Issuing one fixes its figures as they are now and emails the customer a copy.</p>
+                  <p className="mb-2 text-xs text-[var(--ejo-text-muted)]"><span className="font-semibold text-[var(--ejo-text)]" data-testid="invoice-waiting">{INVOICE_WAITING}.</span> The work is finished but no invoice has been issued yet. Issuing one fixes its figures as they are now and emails the customer a copy.</p>
                   <SubmitButton label="Issue invoice" pendingLabel="Issuing…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white hover:opacity-90" />
                 </SaveForm>
               )}
@@ -1698,7 +1788,7 @@ export default async function JobCardDetailPage({
                     <div key={p.id} className="flex items-center justify-between border-b border-[var(--ejo-border)] pb-2 last:border-0">
                       <div>
                         <p className="text-[var(--ejo-text)]">
-                          {formatNaira(p.amount)} — {p.method === 'CASH' ? 'Cash' : 'Bank Transfer'}
+                          {formatNaira(p.amount)} — {paymentMethodLabel(p.method)}
                         </p>
                         <p className="text-xs text-[var(--ejo-text-muted)]">
                           Receipt {p.receiptNumber ?? '—'} · {p.recordedBy.fullName} · {formatDateTime(p.recordedAt)}
@@ -1734,6 +1824,25 @@ export default async function JobCardDetailPage({
                 </div>
               )}
 
+              {creditHere > 0 ? (
+                <p data-testid="job-customer-credit" className="mt-3 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-surface-muted)] px-3 py-2 text-xs">
+                  <span className="font-semibold">Customer’s credit: {formatNaira(creditHere)}</span> — paid over the balance, kept for the customer (never sales or profit). Use it on another job of this customer, or refund it.
+                </p>
+              ) : null}
+              {advanceHere > 0 ? (
+                <p data-testid="job-advance-held" className="mt-3 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-surface-muted)] px-3 py-2 text-xs">
+                  <span className="font-semibold">Advance held for this job: {formatNaira(advanceHere)}</span> — it counts towards this job’s deposit and total once the estimate goes ahead. It stays with this job (it can be refunded).
+                </p>
+              ) : null}
+              {creditToUse.map((c) => (
+                <SaveForm key={c.jobCardId} action={applyCustomerCreditFormAction} className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                  <input type="hidden" name="jobCardId" value={jobCard.id} />
+                  <input type="hidden" name="fromJobCardId" value={c.jobCardId} />
+                  <span>The customer has {formatNaira(c.amount)} credit on {c.jobNumber}.</span>
+                  <SubmitButton testId="use-customer-credit" label={`Use ${formatNaira(Math.min(c.amount, outstanding))} of it here`} pendingLabel="Using…" className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-xs font-medium" />
+                </SaveForm>
+              ))}
+
               {estimateTotal > 0 && isPaidInFull ? (
                 <p className="mt-4 border-t border-[var(--ejo-border)] pt-4 text-xs font-medium text-[var(--ejo-success)]">
                   Paid in full — nothing further to record.
@@ -1741,11 +1850,13 @@ export default async function JobCardDetailPage({
               ) : paymentFormMayShow ? (
                 <>
                   <p className="mt-4 border-t border-[var(--ejo-border)] pt-4 text-xs text-[var(--ejo-text-muted)]">
-                    {jobCard.status !== 'AWAITING_CUSTOMER_APPROVAL'
+                    {!estimate?.customerNotifiedAt || estimateTotal <= 0
+                      ? 'Before the estimate is sent, a payment is an advance: it counts towards the deposit and the total, and nothing starts by itself.'
+                      : jobCard.status !== 'AWAITING_CUSTOMER_APPROVAL'
                       ? 'Record payments towards the balance as they come in.'
                       : minimumDeposit > 0
-                        ? `Paying the ${depositPct}% deposit (${formatNaira(minimumDeposit)}) counts as the customer’s approval, and the Job Card moves to In Progress.`
-                        : 'No deposit applies. A payment here counts as the customer’s approval, and the Job Card moves to In Progress.'}
+                        ? `When the ${depositPct}% deposit (${formatNaira(minimumDeposit)}) is paid in full, the work starts by itself, kept as “Started on a payment” (not as the customer’s approval). A smaller payment is recorded only.`
+                        : 'No deposit applies. A payment here is recorded only: the job keeps waiting for the customer, and the MD or the Front Desk can start it in one tap.'}
                     {' '}Pick a suggested amount or choose &quot;Other&quot; to enter a different one.
                   </p>
                   {paymentError && paymentErrorBesideForm ? <div id="payment-error" className="mt-3 scroll-mt-24"><FormFeedbackBanner kind="error" message={paymentError} /></div> : null}
@@ -2019,8 +2130,8 @@ export default async function JobCardDetailPage({
             {jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' ? (
               <p className="mt-3 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-xs text-[var(--ejo-text)]">
                 {minimumDeposit > 0
-                  ? `Moves to In Progress by itself once the customer approves and the ${depositPct}% deposit (${formatNaira(minimumDeposit)}) is recorded under Payments.`
-                  : 'Moves to In Progress by itself as soon as the customer approves — by link, in the portal, by phone, or by paying at the counter.'}
+                  ? `Moves to In Progress by itself once the customer approves and the ${depositPct}% deposit (${formatNaira(minimumDeposit)}) is recorded under Payments, or once payments cover that deposit in full. A smaller payment is recorded only: the job keeps waiting.`
+                  : 'Moves to In Progress by itself as soon as the customer approves (by link, in the portal or by phone). A payment is recorded only: the job keeps waiting.'}
               </p>
             ) : null}
             {jobCard.status === 'READY_FOR_COLLECTION' && !pendingCloseRequest ? (
@@ -2067,7 +2178,7 @@ export default async function JobCardDetailPage({
                 {/* Releasing a finished job is the MD's, on the release page (QC, payment, who and when). Only a cancelled job is handed back here. */}
                 {!isCancelled && ['READY_FOR_COLLECTION', 'CLOSED'].includes(jobCard.status) && !runsAlone ? (
                   mayReleaseHere
-                    ? <LoadingLink href={`/workshop/job-cards/${jobCard.id}/release`} className="block w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-4 py-2 text-center text-sm font-medium text-white" data-testid="status-release-link">Release the vehicle</LoadingLink>
+                    ? <LoadingLink href={`/workshop/job-cards/${jobCard.id}/release`} className="flex min-h-11 w-full items-center justify-center rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-4 py-2 text-center text-sm font-medium text-white" data-testid="status-release-link">Release the vehicle</LoadingLink>
                     : <p className="text-xs text-[var(--ejo-text-muted)]" data-testid="status-md-releases">The MD releases the vehicle.</p>
                 ) : null}
                 {nextSteps.includes('CHECKED_OUT') && isCancelled ? (
@@ -2230,9 +2341,10 @@ export default async function JobCardDetailPage({
             </div>
           ) : !pendingCancellationRequest && canRequestCancellation && jobCard.status !== 'CANCELLED' && jobCard.status !== 'CLOSED' && !isCheckedOut ? (
             <div className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-error)]/30 bg-[var(--ejo-error)]/5 p-5">
-              <h2 className="text-sm font-semibold text-[var(--ejo-error)]">Request cancellation</h2>
-              <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">
-                Use this when the customer asks to cancel. A Manager must approve it.
+              <h2 className="text-sm font-semibold text-[var(--ejo-error)]">{viewerIsOwner ? 'Cancel the job' : 'Request cancellation'}</h2>
+              <p className="mt-1 text-xs text-[var(--ejo-text-muted)]" data-testid="cancel-who-decides">
+                {/* Row 28: the MD cancels alone (kept in the history); anyone else asks, and a second person decides. */}
+                {viewerIsOwner ? 'Use this when the customer asks to cancel. As the MD you cancel it alone: it is kept in the job’s history, and any payment is refunded before the car goes back.' : 'Use this when the customer asks to cancel. A Manager must approve it.'}
               </p>
               <form action={requestJobCardCancellationFormAction} className="mt-3 space-y-2">
                 <FormPendingOverlay />
@@ -2246,8 +2358,8 @@ export default async function JobCardDetailPage({
                 />
                 <RefineTextButton targetId="jc-cancel-reason" />
                 <SubmitButton
-                  label="Request cancellation"
-                  pendingLabel="Requesting…"
+                  label={viewerIsOwner ? 'Cancel the job' : 'Request cancellation'}
+                  pendingLabel={viewerIsOwner ? 'Cancelling…' : 'Requesting…'}
                   className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-error)] px-4 py-2 text-sm font-medium text-[var(--ejo-error)] hover:bg-[var(--ejo-error)]/10"
                 />
               </form>
@@ -2380,7 +2492,7 @@ export default async function JobCardDetailPage({
           <AuditTrail
             entries={auditTrail.filter((entry) => !activityHidden(entry.action, activityMay)).map((entry) => ({
               id: entry.id,
-              actionLabel: workshopActionLabel(entry.action) ?? securityActionLabel(entry.action),
+              actionLabel: workshopActionLabel(historyActionOf(entry)) ?? securityActionLabel(entry.action),
               userName: actorLabel(entry.user?.fullName ?? null, entry.metadata),
               detail: formatAuditDetail(entry),
               dateLabel: formatDateTime(entry.createdAt),

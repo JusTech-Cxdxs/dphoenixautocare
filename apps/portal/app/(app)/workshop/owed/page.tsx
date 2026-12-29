@@ -1,3 +1,4 @@
+import { owedToCustomers } from '@/lib/customer-credit';
 import Link from 'next/link';
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { readPaging } from '@/lib/list-paging';
@@ -14,7 +15,7 @@ import { Chip, Empty, Kpi, Section } from '@/components/crm/ui';
 import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { ReminderButtons } from '@/components/receivables/ReminderButtons';
 import { CustomerLink } from '@/components/CustomerLink';
-import { allows } from '@/lib/authz/server';
+import { allows, myOrganisationId } from '@/lib/authz/server';
 
 export const metadata = { title: 'Owed and overdue' };
 
@@ -58,6 +59,8 @@ export default async function OwedAndOverduePage({ searchParams }: { searchParam
   const companies = data.companies.items;
   const who = customerId ? companies[0]?.name ?? null : null;
   const canSeeCustomers = await allows('crm.view');
+  const orgId = await myOrganisationId();
+  const owedToThem = orgId ? await owedToCustomers(orgId) : null;
   const params = { view: view === 'invoice' ? 'invoice' : undefined, customer: customerId, show: onlyOverdue ? 'overdue' : undefined, q: q || undefined };
   const tab = (on: boolean) => `inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium ${on ? 'bg-[var(--ejo-primary)] text-white' : 'border border-[var(--ejo-border)] text-[var(--ejo-text)] hover:border-[var(--ejo-primary)]'}`;
 
@@ -76,6 +79,8 @@ export default async function OwedAndOverduePage({ searchParams }: { searchParam
         <Kpi icon="clock" label="Due in the next 7 days" value={t.dueSoon} format="naira" tone={t.dueSoon > 0 ? 'warning' : undefined} />
         <Kpi icon="car" label="Still here, to pay before collection" value={t.beforeCollection} format="naira" />
       </div>
+      {/* Row 18: what is owed TO customers (paid over a balance): the MD's figures, never sales or profit. */}
+      {owedToThem && owedToThem.total > 0 ? <p className="mt-3 text-sm text-[var(--ejo-text)]" data-testid="owed-to-customers" data-amount={owedToThem.total} data-credit={owedToThem.credit} data-advances={owedToThem.advances}>Held for customers: <span className="font-semibold">{naira(owedToThem.total)}</span> — {naira(owedToThem.credit)} their credit (paid over a balance: used on their next job or refunded) and {naira(owedToThem.advances)} advances held for jobs whose estimates have not gone ahead. Not sales, not profit.</p> : null}
 
       <div className="mt-5 flex flex-wrap items-center gap-2" role="navigation" aria-label="How to list">
         <Link href="/workshop/owed" className={tab(view === 'company')} data-testid="owed-tab-company">By company</Link>

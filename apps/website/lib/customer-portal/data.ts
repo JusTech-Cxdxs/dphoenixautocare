@@ -1,11 +1,12 @@
 import { cache } from 'react';
-import { lineQuantity } from '@ejo/utils/billing';
-import { prisma, type Prisma } from '@ejo/database';
+import { goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
+import { lineQuantity, shownToCustomer } from '@ejo/utils/billing';
+import { prisma, vehiclesAsKnownBy, type Prisma } from '@ejo/database';
 import { serviceCycleFrom } from '@ejo/utils';
 import { depositFractionFor, vatSettingFor } from '@ejo/utils';
 import {
   DIRECT_INVOICE_STATUS, jobCardPhase, jobCardStatusFor, jobCardStep, servicePhase, serviceStatus, serviceStep,
-  JOB_CARD_STEPS, SERVICE_STEPS, warrantyState, type Phase, type StatusInfo, type WarrantyState,
+  JOB_CARD_STEPS, SERVICE_STEPS, goAheadOf, warrantyState, type Phase, type StatusInfo, type WarrantyState,
 } from './status';
 import {
   addWorkingDays, daysBetween, moneyFor, naira, num, round2, vehicleLabel,
@@ -69,6 +70,8 @@ export type ServiceItem = {
   waitingDays: number | null;
   inCustody: boolean;
   linked: { kind: 'jc' | 'vs'; id: string; number: string; relation: 'continued-as' | 'started-as' } | null;
+  /** Row 16 (flexible steps): the work went on with the quality check not passed: exactly what was not checked or Not OK. */
+  qcNote?: string | null;
   nextServiceDueDate: Date | null;
   nextServiceDueOdometer: number | null;
   /** When the visit that set the next-service point was done (the latest one wins). */
@@ -88,6 +91,12 @@ function latest(...dates: (Date | null | undefined)[]): Date {
 const toPay = (p: { id: string; amount: unknown; method: unknown; recordedAt: Date; receiptNumber?: string | null }): PaymentRow => ({ id: p.id, amount: num(p.amount), method: String(p.method), recordedAt: p.recordedAt, receipt: p.receiptNumber ?? null });
 const toRefund = (r: { id: string; amount: unknown; method: unknown; recordedAt: Date; referenceNumber: string }): RefundRow => ({ id: r.id, amount: num(r.amount), method: String(r.method), recordedAt: r.recordedAt, reference: r.referenceNumber });
 
+/**
+ * Stage 5: the estimate kept as the customer was last sent it, before "Prepare the invoice" first changed it. Until
+ * the invoice is issued the customer sees only that (shownToCustomer), never the half-prepared lines and total.
+ */
+const keptOriginalSelect = { where: { kind: 'ORIGINAL' as const }, select: { kind: true, lines: true, discountAmount: true, vatRate: true } };
+
 export const jobCardItemSelect = {
   id: true, jobNumber: true, status: true, createdAt: true, updatedAt: true,
   workStartedAt: true, completedAt: true, readyForCollectionAt: true, closedAt: true, checkedOutAt: true,
@@ -98,7 +107,7 @@ export const jobCardItemSelect = {
   // …and its deposit switch (the one rule, depositFractionFor), with the customer's type.
   branch: { select: { name: true, businessUnit: { select: { organisation: { select: { primaryServiceIntervalKm: true, primaryServiceIntervalDays: true, vatEnabled: true, vatRate: true, depositRequired: true, depositPercent: true } } } } } },
   customer: { select: { customerType: true } },
-  estimate: { select: { customerNotifiedAt: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerApprovedVia: true, customerDeclinedAt: true, customerDeclineNote: true, lineItems: { where: { billTo: 'CUSTOMER' as const }, select: { amount: true, discountAmount: true } } } },
+  estimate: { select: { customerNotifiedAt: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerApprovedVia: true, customerDeclinedAt: true, customerDeclineNote: true, lineItems: { where: { billTo: 'CUSTOMER' as const }, select: { amount: true, discountAmount: true } }, snapshots: keptOriginalSelect } },
   invoice: { select: { id: true, invoiceNumber: true, issuedAt: true, total: true, creditNotes: { where: { status: 'APPROVED' as const }, orderBy: { decidedAt: 'asc' as const }, select: { amount: true, creditNoteNumber: true } } } },
   payments: { select: paySelect, orderBy: { recordedAt: 'asc' as const } },
   refunds: { select: refundSelect, orderBy: { recordedAt: 'asc' as const } },
@@ -168,17 +177,18 @@ export function jobCardItem(jc: JobCardRow, now = new Date(), sent: SentEstimate
   const status = String(jc.status);
   const due = serviceJobCardDue(jc);
   const notifiedAt = jc.estimate?.customerNotifiedAt ?? null;
+  // Stage 5: until the invoice is issued, the estimate the customer was sent (never the half-prepared invoice).
+  const shown = jc.estimate ? shownToCustomer(jc.estimate, { snapshots: jc.estimate.snapshots, invoiced: Boolean(jc.invoice), customerOnly: true }) : null;
   // Once the work has started the deposit question is over: extra work approved later never asks for a fresh deposit on the new total.
-  const money = moneyFor({ notified: Boolean(notifiedAt), lines: jc.estimate?.lineItems ?? [], discountAmount: jc.estimate?.discountAmount, vat: vatSettingFor(jc.estimate, jc.branch?.businessUnit.organisation), depositFraction: jc.workStartedAt ? 0 : depositFractionFor(jc.branch?.businessUnit.organisation, String(jc.customer.customerType)), payments: jc.payments, refunds: jc.refunds, credited: round2((jc.invoice?.creditNotes ?? []).reduce((s, c) => s + num(c.amount), 0)) });
+  const money = moneyFor({ notified: Boolean(notifiedAt), lines: shown?.lineItems ?? [], discountAmount: shown?.discountAmount, vat: vatSettingFor(shown, jc.branch?.businessUnit.organisation), depositFraction: jc.workStartedAt ? 0 : depositFractionFor(jc.branch?.businessUnit.organisation, String(jc.customer.customerType)), payments: jc.payments, refunds: jc.refunds, credited: round2((jc.invoice?.creditNotes ?? []).reduce((s, c) => s + num(c.amount), 0)) });
   const cancelledAt = status === 'CANCELLED' ? (jc.cancellationRequests[0]?.decidedAt ?? jc.updatedAt) : null;
-  const approvedAt = jc.estimate?.customerApprovedAt ?? null;
   const awaitingApproval = status === 'AWAITING_CUSTOMER_APPROVAL' && Boolean(notifiedAt);
   const direct = Boolean(jc.directInvoice);
   const waitingForCollection = !direct && (status === 'READY_FOR_COLLECTION' || status === 'CLOSED') && !jc.checkedOutAt;
   const readyAt = jc.readyForCollectionAt;
   return {
     kind: 'jc', id: jc.id, number: direct && jc.invoice ? jc.invoice.invoiceNumber : jc.jobNumber, status,
-    info: direct ? DIRECT_INVOICE_STATUS : jobCardStatusFor(status, Boolean(approvedAt)), phase: direct ? 'completed' : jobCardPhase(status),
+    info: direct ? DIRECT_INVOICE_STATUS : jobCardStatusFor(status, wentAhead(jc.estimate), jc.estimate?.customerApprovedVia), phase: direct ? 'completed' : jobCardPhase(status),
     step: jobCardStep(status), steps: JOB_CARD_STEPS, direct,
     vehicle: { id: jc.vehicle.id, label: vehicleLabel(jc.vehicle), plate: jc.vehicle.plateNumber ?? jc.vehicle.workshopNumber },
     branchName: jc.branch?.name ?? null,
@@ -204,7 +214,7 @@ export function jobCardItem(jc: JobCardRow, now = new Date(), sent: SentEstimate
     nextServiceFrom: due?.from ?? null,
     isServiceJobCard: jc.isService,
     // Stage 5: a free rework started without the customer's approval (nothing to approve) is not shown as their answer.
-    answer: jc.estimate && jc.estimate.customerApprovedVia !== 'FREE_REWORK' && (jc.estimate.customerApprovedAt || jc.estimate.customerDeclinedAt) ? { approvedAt: jc.estimate.customerApprovedAt, via: jc.estimate.customerApprovedVia, declinedAt: jc.estimate.customerDeclinedAt, declineNote: jc.estimate.customerDeclineNote } : null,
+    answer: jc.estimate && goAheadHow(jc.estimate) !== 'free' && (wentAhead(jc.estimate) || jc.estimate.customerDeclinedAt) ? { approvedAt: jc.estimate.customerApprovedAt, via: jc.estimate.customerApprovedVia, declinedAt: jc.estimate.customerDeclinedAt, declineNote: jc.estimate.customerDeclineNote } : null,
     invoice: jc.invoice ? { id: jc.invoice.id, number: jc.invoice.invoiceNumber, issuedAt: jc.invoice.issuedAt, total: num(jc.invoice.total), credits: jc.invoice.creditNotes.map((c) => ({ number: c.creditNoteNumber ?? 'Credit note', amount: num(c.amount) })) } : null,
   };
 }
@@ -249,15 +259,53 @@ export function serviceItem(vs: ServiceRow, now = new Date()): ServiceItem {
   };
 }
 
+/**
+ * Row 16: the customer's own jobs that went on with the quality check not passed, in the words the workshop's papers
+ * use: what was kept at the release, or (before it) what was recorded when the job went on. Never "passed".
+ */
+async function qcNotesFor(jobCardIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!jobCardIds.length) return out;
+  const [releases, skips, checks] = await Promise.all([
+    prisma.jobCardRelease.findMany({ where: { jobCardId: { in: jobCardIds }, qcOverrideReason: { not: null } }, select: { jobCardId: true, qcExceptions: true } }),
+    prisma.auditLog.findMany({
+      where: { action: 'step.skipped', entityType: 'JobCard', entityId: { in: jobCardIds }, OR: [{ metadata: { path: ['kind'], equals: 'qc-unfinished' } }, { metadata: { path: ['kind'], equals: 'qc-not-ok' } }] },
+      orderBy: { createdAt: 'desc' }, select: { entityId: true, metadata: true }, take: 500,
+    }),
+    prisma.jobCardQualityCheck.findMany({ where: { jobCardId: { in: jobCardIds }, passedAt: { not: null } }, select: { jobCardId: true, answers: true } }),
+  ]);
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 40) : []);
+  const words = (e: unknown) => {
+    const r = (e ?? {}) as { notChecked?: unknown; notOk?: unknown };
+    const parts = [list(r.notChecked).length ? `Not checked: ${list(r.notChecked).join(', ')}` : '', list(r.notOk).length ? `Not OK: ${list(r.notOk).join(', ')}` : ''].filter(Boolean);
+    return `Quality check not passed.${parts.length ? ` ${parts.join('. ')}.` : ''}`;
+  };
+  // Passed later (after rework), with nothing Not OK now: no note.
+  const passed = new Set(checks.filter((c) => !Object.values((c.answers ?? {}) as Record<string, { answer?: string }>).some((a) => a?.answer === 'NOT_OK')).map((c) => c.jobCardId));
+  for (const s of skips) {
+    const id = s.entityId;
+    if (id && !out.has(id) && !passed.has(id)) out.set(id, words(s.metadata));
+  }
+  for (const r of releases) out.set(r.jobCardId, words(r.qcExceptions));
+  return out;
+}
+
+/** Extra A: a car the customer sold shows on their own old records as they knew it (never its new owner's plate). */
+async function asKnown<J extends { vehicle: { id: string } }, V extends { vehicle: { id: string } }>(customerId: string, jcs: J[], vss: V[]): Promise<[J[], V[]]> {
+  const known = new Map((await vehiclesAsKnownBy(prisma, customerId, [...jcs, ...vss].map((x) => x.vehicle))).map((v) => [v.id, v]));
+  return [jcs.map((j) => ({ ...j, vehicle: known.get(j.vehicle.id) ?? j.vehicle })), vss.map((v) => ({ ...v, vehicle: known.get(v.vehicle.id) ?? v.vehicle }))];
+}
+
 /** All of a customer's Job Cards and Vehicle Services, newest first, in one shape. */
 export const loadServices = cache(async (customerId: string, take = 100): Promise<ServiceItem[]> => {
   const now = new Date();
   const [jobCards, services] = await Promise.all([
     prisma.jobCard.findMany({ where: { customerId }, orderBy: { createdAt: 'desc' }, take, select: jobCardItemSelect }),
     prisma.vehicleService.findMany({ where: { customerId }, orderBy: { createdAt: 'desc' }, take, select: serviceItemSelect }),
-  ]);
+  ]).then(([jcs, vss]) => asKnown(customerId, jcs, vss));
   const sent = await estimateSentFigures(jobCards.filter((jc) => jc.estimate?.customerNotifiedAt).map((jc) => jc.id));
-  const items = [...jobCards.map((jc) => jobCardItem(jc, now, sent.get(jc.id) ?? null)), ...services.map((vs) => serviceItem(vs, now))];
+  const qc = await qcNotesFor(jobCards.map((jc) => jc.id));
+  const items = [...jobCards.map((jc) => ({ ...jobCardItem(jc, now, sent.get(jc.id) ?? null), qcNote: qc.get(jc.id) ?? null })), ...services.map((vs) => serviceItem(vs, now))];
   items.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   return items;
 });
@@ -277,7 +325,11 @@ export function outstanding(i: ServiceItem): number {
 export function balanceLine(i: ServiceItem): string {
   const deposit = i.money.depositDue ?? 0;
   if (i.awaitingApproval) {
-    if (i.answer?.approvedAt) return deposit > 0 ? `You approved the estimate. Waiting for your deposit of ${naira(deposit)}` : 'You approved the estimate. Work starts soon';
+    if (i.answer?.approvedAt) {
+      const g = goAheadOf(i.answer.via);
+      const said = g === 'payment' ? 'The work went ahead on your payment.' : g === 'recorded' ? 'You agreed to the estimate (recorded by the workshop).' : 'You approved the estimate.';
+      return deposit > 0 ? `${said} Waiting for your deposit of ${naira(deposit)}` : `${said} Work starts soon`;
+    }
     return deposit > 0 ? `Waiting for your approval and the deposit of ${naira(deposit)}` : 'Waiting for your approval';
   }
   const total = i.invoice ? i.invoice.total : (i.money.estimateTotal ?? 0);
@@ -346,7 +398,8 @@ export const loadWarranties = cache(async (customerId: string): Promise<Warranty
       },
     },
   });
-  return rows.map((w) => ({
+  const known = new Map((await vehiclesAsKnownBy(prisma, customerId, rows.flatMap((w) => (w.vehicle ? [w.vehicle] : [])))).map((v) => [v.id, v]));
+  return rows.map((w) => ({ ...w, vehicle: w.vehicle ? known.get(w.vehicle.id) ?? w.vehicle : null })).map((w) => ({
     id: w.id, number: w.warrantyNumber, kind: String(w.kind), status: String(w.status), state: warrantyState({ status: String(w.status), endsAt: w.endsAt }, now),
     subject: w.subjectDescription, startsAt: w.startsAt, endsAt: w.endsAt, issuedAt: w.issuedAt, distanceLimit: w.distanceLimit, startReading: w.startReading,
     coverage: w.coverageSnapshot, exclusions: w.exclusionsSnapshot, conditions: w.conditionsSnapshot,
@@ -432,6 +485,9 @@ export const jobCardEstimateSelect = {
   customerDeclineNote: true,
   // In the order shown on the estimate (lines saved before that existed: the order they were added).
   lineItems: { where: { billTo: 'CUSTOMER' as const }, orderBy: [{ position: { sort: 'asc' as const, nulls: 'last' as const } }, { createdAt: 'asc' as const }], select: { ...estimateLineFields, exactQuantity: true, discountAmount: true } },
+  snapshots: keptOriginalSelect,
+  // Whether the invoice is issued: until then a job whose invoice is being prepared shows the estimate the customer was sent.
+  jobCard: { select: { invoice: { select: { id: true } } } },
 } satisfies Prisma.EstimateSelect;
 export const serviceEstimateSelect = {
   customerNotifiedAt: true,
@@ -442,9 +498,12 @@ export type CustomerEstimateLine = { id: string; type: string; description: stri
 
 type RawLine = { id: string; type: unknown; description: string; quantity: unknown; exactQuantity?: unknown; unitPrice: unknown; amount: unknown; unitOfMeasure: string | null; discountAmount?: unknown };
 
-export function customerEstimateLines(est: { customerNotifiedAt: Date | null; lineItems: RawLine[] } | null | undefined): CustomerEstimateLine[] | null {
+type KeptSelected = { kind: string; lines: unknown; discountAmount: unknown; vatRate: unknown };
+export function customerEstimateLines(est: { customerNotifiedAt: Date | null; lineItems: RawLine[]; snapshots?: KeptSelected[]; jobCard?: { invoice: { id: string } | null } | null } | null | undefined): CustomerEstimateLine[] | null {
   if (!est?.customerNotifiedAt) return null;
-  return est.lineItems.map((l) => ({
+  // Stage 5: until the invoice is issued, what the customer was sent (a Vehicle Service estimate has no kept original).
+  const lines = est.snapshots ? shownToCustomer(est, { snapshots: est.snapshots, invoiced: Boolean(est.jobCard?.invoice), customerOnly: true }).lineItems : est.lineItems;
+  return lines.map((l) => ({
     id: l.id, type: String(l.type), description: l.description, quantity: lineQuantity(l),
     unitPrice: l.unitPrice === null || l.unitPrice === undefined ? null : num(l.unitPrice),
     amount: l.amount === null || l.amount === undefined ? null : num(l.amount),

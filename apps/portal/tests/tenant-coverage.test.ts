@@ -133,6 +133,8 @@ const RECORD_CHECKS = [
   'invoiceInReach(',
   // Staff records (Front Desk): a record without a login in the person's own organisation, never the platform account.
   'recordOnly(',
+  // Row 27, the right to release: the staff member and the giving are looked up in the MD's own organisation (releaseMdOf).
+  'releaseMdOf(',
 ];
 /** authorize(key, { branchId … }) — a role check WITH the record's branch. */
 const AUTHORIZE_WITH_RECORD = /\bauthorize\([^,]+,\s*\{\s*branchId/;

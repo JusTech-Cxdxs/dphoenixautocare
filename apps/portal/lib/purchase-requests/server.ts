@@ -13,6 +13,7 @@ import {
   dailyCash, holdsPrice, jobProfit, lagosDayOf, lagosMonth, lineCostFor, lineSellingPrice, outstandingByPerson, outstandingOf,
   purchaseStatusLabel, purchaseStatusTone, reconRow, reportPeriod, sumProfits, type CashKind, type JobProfit, type ReconRow,
 } from './rules';
+import { wentAhead } from '@ejo/utils/go-ahead';
 
 /**
  * Stage 6: reading Purchase Requests, cost prices and profit (server only,
@@ -114,11 +115,11 @@ export type JobLine = {
   cost: number | null; costSource: string | null;
 };
 
-export async function jobLines(jobCardId: string): Promise<{ lines: JobLine[]; estimate: { id: string; status: string; customerApprovedAt: Date | null; discountAmount: number } | null }> {
+export async function jobLines(jobCardId: string): Promise<{ lines: JobLine[]; estimate: { id: string; status: string; customerApprovedAt: Date | null; customerApprovedVia: string | null; discountAmount: number } | null }> {
   const e = await prisma.estimate.findUnique({
     where: { jobCardId },
     select: {
-      id: true, status: true, customerApprovedAt: true, discountAmount: true,
+      id: true, status: true, customerApprovedAt: true, customerApprovedVia: true, discountAmount: true,
       lineItems: {
         orderBy: [{ position: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
         select: { id: true, type: true, description: true, quantity: true, exactQuantity: true, unitOfMeasure: true, amount: true, discountAmount: true, billTo: true, revisionNumber: true, cost: { select: { costAmount: true, source: true } } },
@@ -127,7 +128,7 @@ export async function jobLines(jobCardId: string): Promise<{ lines: JobLine[]; e
   });
   if (!e) return { lines: [], estimate: null };
   return {
-    estimate: { id: e.id, status: e.status, customerApprovedAt: e.customerApprovedAt, discountAmount: Number(e.discountAmount ?? 0) },
+    estimate: { id: e.id, status: e.status, customerApprovedAt: e.customerApprovedAt, customerApprovedVia: e.customerApprovedVia, discountAmount: Number(e.discountAmount ?? 0) },
     lines: e.lineItems.map((l) => {
       const customerLine = isCustomerLine(l);
       return {
@@ -139,8 +140,12 @@ export async function jobLines(jobCardId: string): Promise<{ lines: JobLine[]; e
   };
 }
 
-/** Is the estimate approved by the customer (its lines can be bought for)? */
-export const customerApproved = (e: { status: string; customerApprovedAt: Date | null } | null): boolean => Boolean(e?.customerApprovedAt) && e?.status === 'MANAGER_APPROVED';
+/**
+ * Did the job go ahead on this estimate (its lines can be bought for)? The customer's approval, or a go-ahead recorded
+ * without it (by phone or in person, the MD's instruction, a payment, a free rework: @ejo/utils/go-ahead). Never
+ * stored or worded as the customer's approval.
+ */
+export const goneAhead = (e: { status: string; customerApprovedAt: Date | null; customerApprovedVia: string | null } | null): boolean => wentAhead(e) && e?.status === 'MANAGER_APPROVED';
 
 // ── Reconciliation and profit on one job (the MD) ─────────────────────
 
@@ -278,9 +283,10 @@ export type CashEntry = { day: string; kind: CashKind; amount: number; at: Date;
  */
 export async function dailyCashReport(o: { gte: Date; lt: Date; jobs: JobReach; jobsOrServices: Prisma.PaymentWhereInput; cashOnly: boolean }) {
   const range = { gte: o.gte, lt: o.lt };
+  // Row 18: the customer's credit moved between their jobs is no money in or out: left out (as every sum by date).
   const [payments, refunds, moves] = await Promise.all([
-    everyRow((page) => prisma.payment.findMany({ ...page, where: { recordedAt: range, ...o.jobsOrServices, ...(o.cashOnly ? { method: 'CASH' } : {}) }, select: { id: true, amount: true, recordedAt: true, method: true, jobCard: { select: JOB_REF_SELECT }, vehicleService: { select: { serviceNumber: true } } } })),
-    everyRow((page) => prisma.refund.findMany({ ...page, where: { recordedAt: range, ...(o.jobsOrServices as Prisma.RefundWhereInput), ...(o.cashOnly ? { method: 'CASH' } : {}) }, select: { id: true, amount: true, recordedAt: true, method: true, paidToName: true, jobCard: { select: JOB_REF_SELECT }, vehicleService: { select: { serviceNumber: true } } } })),
+    everyRow((page) => prisma.payment.findMany({ ...page, where: { recordedAt: range, ...o.jobsOrServices, ...(o.cashOnly ? { method: 'CASH' } : { method: { not: 'CUSTOMER_CREDIT' } }) }, select: { id: true, amount: true, recordedAt: true, method: true, jobCard: { select: JOB_REF_SELECT }, vehicleService: { select: { serviceNumber: true } } } })),
+    everyRow((page) => prisma.refund.findMany({ ...page, where: { recordedAt: range, ...(o.jobsOrServices as Prisma.RefundWhereInput), ...(o.cashOnly ? { method: 'CASH' } : { method: { not: 'CUSTOMER_CREDIT' } }) }, select: { id: true, amount: true, recordedAt: true, method: true, paidToName: true, jobCard: { select: JOB_REF_SELECT }, vehicleService: { select: { serviceNumber: true } } } })),
     everyRow((page) => prisma.purchaseCashMovement.findMany({ ...page, where: { at: range, request: { jobCard: o.jobs }, ...(o.cashOnly ? { method: 'CASH' } : {}) }, select: { id: true, kind: true, amount: true, at: true, method: true, personName: true, request: { select: { referenceNumber: true, jobCard: { select: JOB_REF_SELECT } } } } })),
   ]);
   const entries: CashEntry[] = [

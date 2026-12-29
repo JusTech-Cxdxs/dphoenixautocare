@@ -43,6 +43,14 @@ async function fencedCustomer(id: string) {
   return c;
 }
 
+/** The cars of this customer that an earlier, private owner sold (privacy stays with those cars). */
+async function carsOfAPrivateSeller(tx: Prisma.TransactionClient, customerId: string): Promise<string[]> {
+  const changes = await tx.vehicleOwnerChange.findMany({ where: { vehicle: { customerId }, fromCustomerId: { not: customerId } }, select: { vehicleId: true, fromCustomerId: true } });
+  if (!changes.length) return [];
+  const priv = new Set((await tx.customer.findMany({ where: { id: { in: [...new Set(changes.map((x) => x.fromCustomerId))] }, isPrivate: true }, select: { id: true } })).map((x) => x.id));
+  return [...new Set(changes.filter((x) => priv.has(x.fromCustomerId)).map((x) => x.vehicleId))];
+}
+
 export async function canSeeCrm(): Promise<boolean> {
   try {
     await requireUser();
@@ -227,7 +235,7 @@ export async function getCrmHub(params: CrmHubParams = {}, opts: { all?: boolean
         COUNT(*) FILTER (WHERE ${lastSignIn} IS NOT NULL)::int AS "signedIn",
         COUNT(*) FILTER (WHERE c."isActive" AND ${lastSignIn} IS NULL)::int AS "neverSignedIn",
         COUNT(*) FILTER (WHERE NOT c."isActive")::int AS "portalOff",
-        COUNT(*) FILTER (WHERE COALESCE(btrim(c.phone), '') = '')::int AS "profileGaps",
+        COUNT(*) FILTER (WHERE COALESCE(btrim(c.phone), '') = '' OR COALESCE(btrim(c.address), '') = '')::int AS "profileGaps",
         COALESCE(SUM(s."netYear"), 0)::float8 AS "spendThisYear",
         COUNT(*) FILTER (WHERE s."openJobs" > 0)::int AS "withOpenJobs"
       ${base} ${kpiWhere}`,
@@ -647,7 +655,8 @@ export async function updateCustomer(input: UpdateCustomerInput): Promise<{ chan
     // A customer without an email may stay without one (or get one now); an email already on
     // file can be changed but never removed, since the customer signs in to the portal with it.
     email: before.email ? cleanEmail(input.email) : cleanOptionalEmail(input.email),
-    phone: cleanPhone(input.phone, { required: true, label: 'Phone number' }),
+    // Only the name is compulsory: a phone can be removed or added later ("details missing" shows until it is).
+    phone: cleanPhone(input.phone, { required: false, label: 'Phone number' }),
     altPhone: cleanPhone(input.altPhone, { required: false, label: 'Second phone number' }),
     address: cleanPrimaryAddress(input.address),
     tags: normaliseTags(input.tags),
@@ -720,7 +729,15 @@ export async function setCustomerPrivate(customerId: string, isPrivate: boolean)
         privateReminders: false,
       },
     });
-    await tx.customerVehicle.updateMany({ where: { customerId: c.id }, data: { isPrivate } });
+    // Extra A: a car bought from a private customer stays private (that seller's old records stay hidden), whatever
+    // its owner today chooses for themselves.
+    const keep = isPrivate ? [] : await carsOfAPrivateSeller(tx, c.id);
+    await tx.customerVehicle.updateMany({ where: { customerId: c.id, ...(keep.length ? { id: { notIn: keep } } : {}) }, data: { isPrivate } });
+    // And a customer who turns private takes the cars they sold with them: their old records on those cars stay hidden.
+    if (isPrivate) {
+      const sold = await tx.vehicleOwnerChange.findMany({ where: { fromCustomerId: c.id }, select: { vehicleId: true } });
+      if (sold.length) await tx.customerVehicle.updateMany({ where: { id: { in: [...new Set(sold.map((x) => x.vehicleId))] } }, data: { isPrivate: true } });
+    }
     return n;
   });
   // The history names the customer by number only.
@@ -846,7 +863,7 @@ export type ContactInput = { title?: string; name: string; role?: string; phone?
 function cleanContact(c: ContactInput) {
   const email = c.email?.trim() ? cleanEmail(c.email) : null;
   const phone = cleanPhone(c.phone, { required: false, label: 'Contact phone' });
-  if (!email && !phone) throw new CrmError('Give the contact person a phone number or an email address.');
+  // Only the contact's name is needed; a phone or email can be added later.
   return { title: cleanTitle(c.title), name: cleanName(c.name, 'Contact name'), role: cleanOptional(c.role, 60, 'Role'), phone, email };
 }
 

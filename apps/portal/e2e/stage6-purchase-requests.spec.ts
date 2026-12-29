@@ -163,11 +163,14 @@ test('the estimate: a part bought outside, an outside job and labour; only once 
   await page.getByRole('button', { name: 'Send estimate', exact: true }).click();
   await expect(page.getByTestId('estimate-sent')).toBeVisible();
 
-  // Not approved by the customer yet: Front Desk cannot raise one (the MD could, with a reason).
+  // Row 19: no go-ahead yet. The Front Desk may still raise one: a one-line warning, recorded; the MD approves the cash.
   await page.getByTestId('open-purchases').click();
   await page.waitForURL(/\/purchases$/);
-  await expect(page.getByTestId('purchase-not-approved')).toContainText('Only the MD can raise one before then');
-  await expect(page.getByTestId('purchase-raise')).toHaveCount(0);
+  await expect(page.getByTestId('purchase-not-approved')).toContainText('it is recorded, and the MD still approves the cash');
+  const deskPart = page.getByTestId('purchase-line').filter({ hasText: LINES.part });
+  await deskPart.getByText('Raise a Purchase Request').click();
+  await expect(deskPart.getByTestId('purchase-before-go-ahead')).toContainText('The customer has not given the go-ahead yet');
+  await expect(deskPart.getByLabel('Why now? (optional)')).not.toHaveAttribute('required', /.*/);
   await as(page, SOLO_OWNER);
   await open(page, `${J.url}/purchases`);
   // The MD raises the part now (it is scarce), with the reason; the expected profit shows at once (item 32).
@@ -176,7 +179,7 @@ test('the estimate: a part bought outside, an outside job and labour; only once 
   const mf = mdPart.getByTestId('purchase-raise-form');
   await mf.getByLabel('Cash needed (₦)').fill('45000');
   await expect(mf.getByTestId('purchase-expected-profit')).toContainText('Selling price ₦60,000.00 · expected profit ₦15,000.00 (25.0%)');
-  await mf.getByLabel(/The customer has not approved yet\. Why raise it now\?/).fill('Alternators are scarce; the customer agreed on the phone');
+  await mf.getByLabel('Why now? (optional)').fill('Alternators are scarce; the customer agreed on the phone');
   await mf.getByLabel('Where from, or a note (optional)').fill('Ladipo market');
   await mf.getByRole('button', { name: 'Raise the Purchase Request' }).click();
   await waitOutcome(page, /status=raised/);
@@ -184,6 +187,8 @@ test('the estimate: a part bought outside, an outside job and labour; only once 
   const a = await db().externalProcurementRequest.findFirstOrThrow({ where: { jobCardId: J.id }, select: { id: true, referenceNumber: true, status: true, overrideReason: true } });
   expect(a.status, 'the MD’s own request is approved at once').toBe('APPROVED');
   expect(a.overrideReason).toContain('scarce');
+  // On the MD's page of skipped steps, with the reason.
+  expect(await db().auditLog.count({ where: { action: 'step.skipped', entityId: J.id, metadata: { path: ['kind'], equals: 'purchase-before-go-ahead' } } })).toBe(1);
   Object.assign(A, { id: a.id, ref: a.referenceNumber });
   // Still waiting for the customer: the job is not moved.
   expect((await db().jobCard.findUniqueOrThrow({ where: { id: J.id }, select: { status: true } })).status).toBe('AWAITING_CUSTOMER_APPROVAL');

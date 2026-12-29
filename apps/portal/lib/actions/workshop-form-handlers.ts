@@ -1,11 +1,13 @@
 'use server';
 
 import { flashPaymentError } from '@/lib/payment-flash';
+import { applyCustomerCredit } from '@/lib/actions/customer-credit';
+import { changeVehicleOwner } from '@/lib/actions/vehicle-owner';
 import { throwIfRefused } from '@/lib/private-customers';
 import { jobsAssignedOnly } from '@/lib/authz/server';
-import { customerFormValues, customerInputFrom } from './customer-form-input';
 import { friendlyError } from '@/lib/errors';
 import { syncJobPartsStatusQuietly } from '@/lib/job-parts-status';
+import { NeedsConfirmation, confirmedKinds, draftParam } from '@/lib/skips-core';
 
 /**
  * <form action={...}> wrappers around lib/actions/workshop.ts: FormData in,
@@ -19,7 +21,6 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { JobCardStatus } from '@ejo/database';
 import {
-  findOrCreateCustomer,
   createVehicle,
   updateVehicle,
   createJobCard,
@@ -71,27 +72,6 @@ function num(formData: FormData, key: string): number | undefined {
   if (!raw) return undefined;
   const parsed = Number(raw);
   return Number.isFinite(parsed) ? parsed : undefined;
-}
-
-export async function createCustomerFormAction(formData: FormData) {
-  let query: string;
-  try {
-    const { customer, wasExisting, welcomeEmailSent, portal } = await findOrCreateCustomer(customerInputFrom(customerFormValues(formData)));
-    revalidatePath('/workshop/customers');
-    if (wasExisting) {
-      query = 'status=customer_existing';
-    } else if (portal === 'no_email') {
-      query = `status=customer_created_no_portal&customer=${encodeURIComponent(customer.id)}`;
-    } else if (welcomeEmailSent) {
-      query = `status=customer_created_emailed&customer=${encodeURIComponent(customer.id)}`;
-    } else {
-      query = `status=customer_created_no_email&customer=${encodeURIComponent(customer.id)}`;
-    }
-  } catch (err) {
-    const message = friendlyError(err, 'Could not add customer.', 'workshop-form-handlers');
-    redirect(`/workshop/customers?error=${encodeURIComponent(message)}`);
-  }
-  redirect(`/workshop/customers?${query}`);
 }
 
 export async function createVehicleFormAction(formData: FormData) {
@@ -148,6 +128,7 @@ export async function updateVehicleFormAction(formData: FormData) {
 
 export async function createJobCardFormAction(formData: FormData) {
   let jobCardId: string;
+  const confirmed = confirmedKinds(formData);
   try {
     const jobCard = await createJobCard({
       customerId: str(formData, 'customerId'),
@@ -160,9 +141,11 @@ export async function createJobCardFormAction(formData: FormData) {
       isService: str(formData, 'visitType') === 'SERVICE',
       // Stage 5: "This is a rework (comeback) of job card …".
       reworkOfJobNumber: str(formData, 'reworkOfJobNumber') || undefined,
+      confirmed,
     });
     jobCardId = jobCard.id;
   } catch (err) {
+    if (err instanceof NeedsConfirmation) redirect(`/workshop/job-cards?draft=${draftParam(formData, err.warning, confirmed)}#one-tap`);
     const message = friendlyError(err, 'Could not open Job Card.', 'workshop-form-handlers');
     redirect(`/workshop/job-cards?error=${encodeURIComponent(message)}`);
   }
@@ -174,10 +157,11 @@ export async function updateJobCardStatusFormAction(formData: FormData) {
   const id = str(formData, 'jobCardId');
   try {
     const status = str(formData, 'status') as JobCardStatus;
-    await updateJobCardStatus(id, status, str(formData, 'collectedByName'), str(formData, 'reworkReason'), str(formData, 'skipReason'));
+    await updateJobCardStatus(id, status, str(formData, 'collectedByName'), str(formData, 'reworkReason'), str(formData, 'skipReason'), false, confirmedKinds(formData));
     // Back to In progress while a request on the job is still open: it waits for that part.
     if (status === 'IN_PROGRESS') await syncJobPartsStatusQuietly(id, 'job_card.status.parts_status');
   } catch (err) {
+    if (err instanceof NeedsConfirmation) redirect(`/workshop/job-cards/${id}?oneTap=status&draft=${draftParam(formData, err.warning, confirmedKinds(formData))}#one-tap`);
     const message = friendlyError(err, 'Could not update status.', 'workshop-form-handlers');
     redirect(`/workshop/job-cards/${id}?error=${encodeURIComponent(message)}`);
   }
@@ -397,6 +381,7 @@ export async function sendEstimateAction(_prev: SendEstimateState, formData: For
 export async function recordPaymentFormAction(formData: FormData) {
   const jobCardId = str(formData, 'jobCardId');
   let refused: string | null = null;
+  let stillWaiting = false;
   try {
     const r = await recordPayment(
       jobCardId,
@@ -406,9 +391,13 @@ export async function recordPaymentFormAction(formData: FormData) {
       str(formData, 'idempotencyKey') || undefined,
       // Stage 5: the estimate total the page showed (checked only when this payment is the customer's go-ahead).
       str(formData, 'shownTotalKobo') || undefined,
+      confirmedKinds(formData),
     );
     if (!r.ok) refused = r.message;
+    else stillWaiting = r.stillWaiting;
   } catch (err) {
+    // Row 18: more than the balance: the one-line warning with the exact extra, and one "Continue" (the same fields).
+    if (err instanceof NeedsConfirmation) redirect(`/workshop/job-cards/${encodeURIComponent(jobCardId)}?oneTap=payment&draft=${draftParam(formData, err.warning, confirmedKinds(formData))}#one-tap`);
     refused = friendlyError(err, 'Could not record payment.', 'workshop-form-handlers');
   }
   if (refused) {
@@ -416,6 +405,8 @@ export async function recordPaymentFormAction(formData: FormData) {
     redirect(`/workshop/job-cards/${encodeURIComponent(jobCardId)}?paymentError=1#payment-error`);
   }
   revalidatePath(`/workshop/job-cards/${jobCardId}`);
+  // Stage 5: recorded, and the job still waits for the customer: the page says so (and offers the one tap to those who may).
+  if (stillWaiting) redirect(`/workshop/job-cards/${encodeURIComponent(jobCardId)}?status=payment_still_waiting#payment-still-waiting`);
 }
 
 export async function assignTechnicianFormAction(formData: FormData) {
@@ -645,4 +636,38 @@ export async function setEstimateLineDiscountFormAction(formData: FormData) {
   }
   revalidatePath(`/workshop/job-cards/${jobCardId}`);
   redirect(`/workshop/job-cards/${jobCardId}?status=discount-saved`);
+}
+
+/** Row 18: use the customer's credit from another of their jobs on this one (one tap). */
+export async function applyCustomerCreditFormAction(formData: FormData) {
+  const jobCardId = str(formData, 'jobCardId');
+  let refused: string | null = null;
+  try {
+    const r = await applyCustomerCredit(jobCardId, str(formData, 'fromJobCardId'));
+    if (!r.ok) refused = r.message;
+  } catch (err) {
+    refused = friendlyError(err, 'Could not use the customer’s credit.', 'workshop-form-handlers');
+  }
+  if (refused) {
+    await flashPaymentError(jobCardId, refused);
+    redirect(`/workshop/job-cards/${encodeURIComponent(jobCardId)}?paymentError=1#payment-error`);
+  }
+  revalidatePath(`/workshop/job-cards/${jobCardId}`);
+}
+
+/** Extra A: "New owner" for a sold car (the old owner's jobs and money stay theirs). */
+export async function changeVehicleOwnerFormAction(formData: FormData) {
+  const id = str(formData, 'vehicleId');
+  let message: string | null = null;
+  let openJob: string | null = null;
+  try {
+    const r = await changeVehicleOwner(id, str(formData, 'newCustomerId'), str(formData, 'note') || undefined);
+    if (!r.ok) message = r.message;
+    else openJob = r.openJobNumber;
+  } catch (err) {
+    message = friendlyError(err, 'Could not change the owner.', 'workshop-form-handlers');
+  }
+  if (message) redirect(`/workshop/vehicles/${encodeURIComponent(id)}/edit?error=${encodeURIComponent(message)}`);
+  revalidatePath(`/workshop/vehicles/${id}/edit`);
+  redirect(`/workshop/vehicles/${encodeURIComponent(id)}/edit?status=${openJob ? 'owner_changed_open' : 'owner_changed'}`);
 }

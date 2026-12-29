@@ -39,6 +39,7 @@ export function ServiceCard({ item, delay }: { item: ServiceItem; delay?: number
         <span className="inline-flex items-center gap-1"><Icon name="calendar" size={13} /> {fmtDate(item.createdAt)}</span>
         {item.money.estimateTotal !== null ? <span className="inline-flex items-center gap-1"><Icon name="receipt" size={13} /> Estimate {naira(item.money.estimateTotal)}</span> : null}
         {owe !== null && owe > 0 ? <span className="inline-flex items-center gap-1 font-semibold text-[var(--ejo-warning-text)]"><Icon name="wallet" size={13} /> {naira(owe)} to pay</span> : null}
+        {owe === 0 && item.phase !== 'cancelled' && item.money.overpaid > 0 ? <span className="inline-flex items-center gap-1 font-medium text-[var(--ejo-text)]" data-testid="portal-credit"><Icon name="wallet" size={13} /> {naira(item.money.overpaid)} credit kept for you</span> : null}
         {owe === 0 && item.money.estimateTotal ? <span className="inline-flex items-center gap-1 font-medium text-[var(--ejo-success)]"><Icon name="checkCircle" size={13} /> Paid in full</span> : null}
         <span className="ml-auto inline-flex items-center gap-1 font-medium text-[var(--ejo-primary)]">Updated {timeAgo(item.lastUpdate)} <Icon name="chevronRight" size={14} /></span>
       </div>

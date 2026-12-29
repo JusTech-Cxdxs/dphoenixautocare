@@ -160,7 +160,7 @@ export const WHATSAPP_TEMPLATES = [
   {
     key: 'estimate_revision', name: 'dpa_estimate_revision', category: 'UTILITY', audience: 'customer', header: null,
     when: 'Extra work is found after the customer approved the estimate, and the MD has approved it (a revision).',
-    body: 'Hello {{1}}, while working on your {{2}} under {{3}} we found something else that needs attention: {{4}}\n\nThe extra work comes to {{5}}. You only approve the new items; the work you approved before is not affected. Approve or decline it here: {{6}}\n\nThe link works once and stops working on {{7}}.\n\nThank you.',
+    body: 'Hello {{1}}, while working on your {{2}} under {{3}} we found something else that needs attention: {{4}}\n\nThe extra work comes to {{5}}. You only approve the new items; the rest of the work stays as it is. Approve or decline it here: {{6}}\n\nThe link works once and stops working on {{7}}.\n\nThank you.',
     params: [SAMPLE.name, SAMPLE.vehicle, SAMPLE.record, { key: 'reason', example: 'front brake discs worn below the limit.' }, { key: 'added', example: '₦45,000.00' }, { key: 'link', example: 'https://www.example.com/approve/AbCdEf123' }, { key: 'expiresOn', example: '28 November 2026' }],
     footer: CUSTOMER_FOOTER,
   },

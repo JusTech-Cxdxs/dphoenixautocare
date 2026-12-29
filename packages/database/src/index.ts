@@ -72,5 +72,6 @@ if (process.env.NODE_ENV !== 'production') {
 export { answerEstimateRevision, revisionPrices, revisionRemovals, RevisionAnswerRefused, type RevisionAnswerVia, type RevisionPrices, type RevisionRemoval } from './estimate-revision';
 export { jobHasOpenPartsRequests, partsStatusReason, partsStatusTarget, settleJobPartsStatus, type PartsStatusMove } from './job-parts';
 export { ESTIMATE_PRICE_SELECT, estimateForPrice, keepApprovedPrice, type EstimateForPrice, type PriceOf } from './approved-price';
+export { vehicleAsKnownBy, vehiclesAsKnownBy, type KnownVehicleFields } from './vehicle-as-known';
 export { setAuditActor, getAuditActor, currentAuditActor, setAuditActorResolver, redactForJournal } from './audit-journal';
 export * from '@prisma/client';

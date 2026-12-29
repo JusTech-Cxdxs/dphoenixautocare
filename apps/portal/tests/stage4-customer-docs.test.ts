@@ -225,7 +225,7 @@ test('the revision message: what was found, what it adds, only the new items, on
   const m = revisionMessage({ customerName: 'Ada Example', vehicle: { make: 'Toyota', model: 'Hilux' }, jobNumber: 'JC-2026-000123', reason: 'Front brake discs worn below the limit.', added: 45000, removed: 0, approvalUrl: 'https://www.example.com/estimate/approve/x', workshop: { name: 'Lagos Fleet Services', phone: null } });
   assert.match(m, /we found something else that needs attention: Front brake discs worn below the limit\.\n/);
   assert.doesNotMatch(m, /\.\./);
-  assert.match(m, /You are only approving the new items; the work you approved before is not affected\./);
+  assert.match(m, /You are only approving the new items; the rest of the work stays as it is\./);
   const e = renderCustomerEstimateRevisionEmail({ customerName: 'Ada Example', companyName: 'Lagos Fleet Services', jobNumber: 'JC-2026-000123', vehicleDescription: 'Toyota Hilux', reason: 'Front brake discs worn.', added: '₦45,000.00', approvalUrl: 'https://www.example.com/a', expiresOn: 'Friday, 16 October 2026', portalUrl: 'https://www.example.com/p', logoUrl: 'https://www.example.com/l.png' });
   assert.equal(e.subject, 'Extra work found on your vehicle: job card JC-2026-000123');
   assert.doesNotMatch(htmlToText(e.html), /worn\.\./);
@@ -244,9 +244,10 @@ test('a recorded payment counts as approval: the first payment with no deposit, 
   assert.equal(paymentApproves({ total: 100000, deposit: 70000, paidBefore: 0, paidAfter: 100000 }), true, 'paid in full');
   const pay = read('lib/actions/workshop.ts');
   const rp = pay.slice(pay.indexOf('export async function recordPayment('), pay.indexOf('async function requireJobCardCreatorOrSupervisor('));
-  assert.match(rp, /const approvesNow = now\.status === JobCardStatus\.AWAITING_CUSTOMER_APPROVAL[\s\S]*paymentApproves\(/);
-  assert.match(rp, /customerApprovedVia: 'DEPOSIT'/);
-  assert.match(read('lib/customer-approval.ts'), /DEPOSIT: 'by paying at the counter'/);
+  // Stage 5: the owner's rule in one place (lib/started-on-payment-core paymentGoesAhead).
+  assert.match(rp, /const waiting = now\.status === JobCardStatus\.AWAITING_CUSTOMER_APPROVAL[^\n]*\n[\s\S]*const ahead = paymentGoesAhead\(\{\s*waiting,/);
+  assert.match(rp, /customerApprovedVia: STARTED_ON_PAYMENT_VIA/);
+  assert.match(read('lib/customer-approval.ts'), /DEPOSIT: 'started on a payment'/, 'never worded as the customer’s approval');
 });
 
 test('staff record "approved by phone / on WhatsApp", with the customer’s name and who took it', () => {
@@ -254,8 +255,8 @@ test('staff record "approved by phone / on WhatsApp", with the customer’s name
   const fn = body(a, 'recordCustomerApprovalByPhone');
   assert.match(fn, /const via = viaRaw === 'WHATSAPP' \? 'WHATSAPP' : 'PHONE';/);
   assert.match(fn, /customerApprovedVia: via, customerApprovedByStaffId: user\.id/);
-  assert.match(fn, /customerApprovalNote: \[`Spoke with \$\{who\}\.`/);
-  assert.match(fn, /if \(who\.length < 2\) throw new CustomerApprovalError\('Enter who you spoke with/);
+  assert.match(fn, /customerApprovalNote: \[who \? `Spoke with \$\{who\}\.` : 'Name not written\.'/);
+  assert.match(fn, /a name\s+\/\/ that was not given is never printed/, 'who you spoke with is optional');
   const labels = read('lib/customer-approval.ts');
   assert.match(labels, /PHONE: 'by phone'/);
   assert.match(labels, /WHATSAPP: 'on WhatsApp'/);
@@ -291,7 +292,7 @@ test('the invoice is issued once, at completion, from the approved lines, and lo
   assert.match(readRepo('packages/database/prisma/schema.prisma'), /model Invoice \{[\s\S]*?jobCardId\s+String\s+@unique/);
   // Issued when the work is marked complete.
   // Stage 5: once, at completion, where it issues itself (the customer approved, or a free rework).
-  assert.match(read('lib/actions/workshop.ts'), /if \(issuesItself\) \{\s*try \{\s*const issued = await ensureInvoice\(id, user\.id\);/);
+  assert.match(read('lib/actions/workshop.ts'), /if \(issuesItself\) \{\s*try \{\s*await issueAfterStep\(id, user\.id, 'JOB_COMPLETED'\);/);
   // Locked: nothing rewrites an issued invoice (only a missing due date is filled in).
   const writes: string[] = [];
   for (const d of ['lib', 'app']) {
@@ -427,11 +428,11 @@ test('the fleet proforma is marked "Proforma: not a tax invoice", for organisati
   assert.equal(p.warrantyText, null);
   assert.equal(invoiceOf({ paid: 0 }).notice, null);
   const page = read('app/print/job-cards/[id]/estimate/page.tsx');
-  assert.match(page, /if \(proforma && \(jobCard\.customer\.customerType !== 'ORGANIZATION' \|\| !estimate\.customerApprovedAt \|\| \(await getJobCardInvoice\(id\)\.catch\(\(\) => null\)\)\)\) notFound\(\);/, 'only once the customer approved the estimate');
-  assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /estimate\.status === 'MANAGER_APPROVED' && estimate\.customerApprovedAt && jobCard\.customer\.customerType === 'ORGANIZATION' && !invoice \? \(/);
+  assert.match(page, /if \(proforma && \(jobCard\.customer\.customerType !== 'ORGANIZATION' \|\| !wentAhead\(estimate\) \|\| \(await getJobCardInvoice\(id\)\.catch\(\(\) => null\)\)\)\) notFound\(\);/, 'only once the customer approved the estimate');
+  assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /estimate\.status === 'MANAGER_APPROVED' && wentAhead\(estimate\) && jobCard\.customer\.customerType === 'ORGANIZATION' && !invoice \? \(/);
   const doc = read('components/print/EstimatePrintDocument.tsx');
   assert.match(doc, /data-testid="proforma-notice"[\s\S]*?Proforma: not a tax invoice\./);
-  assert.match(doc, /\{proforma( \|\| original)? \? null : minimumDeposit > 0 \?/, 'no deposit box on the proforma');
+  assert.match(doc, /\{proforma( \|\| original)? \? null : (wentAhead \? \([\s\S]{0,900}\) : )?(started === 'payment' \? \([\s\S]{0,900}\) : started \? null : )?minimumDeposit > 0 \?/, 'no deposit box on the proforma');
 });
 
 test('the warranty line on the invoice is a setting, off by default', () => {

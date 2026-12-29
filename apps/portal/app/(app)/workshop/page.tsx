@@ -16,6 +16,8 @@ const allSections: { name: string; href: string; desc: string; icon: IconName }[
   { name: 'Vehicles', href: '/workshop/vehicles', icon: 'car', desc: 'Vehicle registry, chassis/VIN, and service history.' },
   { name: 'Job Cards', href: '/workshop/job-cards', icon: 'clipboard', desc: separateVehicleServiceOn() ? 'Repair jobs, open and past.' : 'Repairs and routine services, open and past.' },
   // Stage 5: what customers owe and what is overdue, with the reminders sent (the MD's).
+  // Flexible but documented: everything skipped, by whom and when (the MD's).
+  { name: 'Skipped steps', href: '/workshop/skipped', icon: 'clipboard', desc: 'Every warning gone past, every job gone ahead without the customer, and what you did alone: who and when.' },
   { name: 'Owed and overdue', href: '/workshop/owed', icon: 'money', desc: 'What each customer owes, invoice by invoice, days overdue, and the payment reminders sent.' },
   // Stage 6: profit per job, vehicle, customer and month, the daily cash and cash still out (the MD alone).
   { name: 'Profit and cash', href: '/workshop/profit', icon: 'chart', desc: 'Profit per job, vehicle, customer and month, the daily cash summary, and cash still out per person.' },

@@ -80,7 +80,8 @@ test('a vehicle with no plate is named by its workshop number in customer messag
 test('a colleague’s PDF is masked for a private customer; the customer’s own copy is a separate, explicit mode', () => {
   const pdfs = read('lib/document-pdfs.ts');
   for (const fn of ['estimatePdfFor', 'invoicePdfFor', 'receiptPdfFor', 'serviceEstimatePdfFor']) assert.match(pdfs, new RegExp(`export async function ${fn}\\([^)]*reveal = true\\)`), fn);
-  assert.equal((pdfs.match(/maskPrivate\(await prisma\./g) ?? []).length, 4, 'every drawing masks what it read');
+  // Extra A: the car as this customer knew it is read first, then masked (a private car stays masked).
+  assert.equal((pdfs.match(/maskPrivate\(ownCustomerDecides\(await (?:asKnown|asKnownPayment|invoiceAsKnown)\(await prisma\./g) ?? []).length, 4, 'every drawing masks what it read');
   // The customer's copy (email, WhatsApp link, Client Portal) says "true" out loud.
   assert.match(pdfs, /export function documentPdf[\s\S]*estimatePdfFor\(recordId, organisationId, true\)[\s\S]*invoicePdfFor\(recordId, organisationId, true\)/);
   // The staff route asks whether the colleague may see private customers.

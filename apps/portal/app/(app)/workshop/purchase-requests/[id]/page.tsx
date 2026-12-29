@@ -73,7 +73,7 @@ export default async function PurchaseRequestPage({ params, searchParams }: { pa
           {profit?.kind === 'actual' ? <Fact label="Profit"><ProfitText profit={profit.profit} margin={profit.margin} testId="purchase-profit" /></Fact> : null}
           {expected && r.status !== 'REJECTED' ? <Fact label={r.retiredAt ? 'Expected profit (when raised)' : 'Expected profit'}><ProfitText profit={expected.profit} margin={expected.margin} testId="purchase-expected" /></Fact> : null}
           <Fact label="Raised">{r.requestedBy}, {formatDateTime(r.createdAt)}</Fact>
-          {r.overrideReason ? <Fact label="Raised before the customer approved" testId="purchase-override">{r.overrideReason}</Fact> : null}
+          {r.overrideAt ? <Fact label="Raised before the customer’s go-ahead" testId="purchase-override">{r.overrideReason ?? 'No reason given'}</Fact> : null}
           {r.financeReviewedAt ? <Fact label="Reviewed by Finance">{r.financeReviewedBy}, {formatDateTime(r.financeReviewedAt)}</Fact> : null}
           {r.approvedAt ? <Fact label="Approved by the MD" testId="purchase-approved-by">{r.approvedBy}, {formatDateTime(r.approvedAt)}{r.approvalNote ? ` (${r.approvalNote})` : ''}</Fact> : null}
           {r.rejectedAt ? <Fact label="Turned down">{r.rejectedBy}, {formatDateTime(r.rejectedAt)}: {r.rejectionReason}</Fact> : null}

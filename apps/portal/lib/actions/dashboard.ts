@@ -365,8 +365,8 @@ export async function getDashboardTrend(): Promise<DashboardTrendPoint[]> {
   const [jobCards, services, payments, refunds] = await Promise.all([
     prisma.jobCard.findMany({ where: { ...reach, createdAt: { gte: start } }, select: { createdAt: true } }),
     prisma.vehicleService.findMany({ where: { ...reach, createdAt: { gte: start } }, select: { createdAt: true } }),
-    money ? prisma.payment.findMany({ where: { ...viaJob, recordedAt: { gte: start } }, select: { recordedAt: true, amount: true } }) : none,
-    money ? prisma.refund.findMany({ where: { ...viaJob, recordedAt: { gte: start } }, select: { recordedAt: true, amount: true } }) : none,
+    money ? prisma.payment.findMany({ where: { ...viaJob, recordedAt: { gte: start }, method: { not: 'CUSTOMER_CREDIT' } }, select: { recordedAt: true, amount: true } }) : none,
+    money ? prisma.refund.findMany({ where: { ...viaJob, recordedAt: { gte: start }, method: { not: 'CUSTOMER_CREDIT' } }, select: { recordedAt: true, amount: true } }) : none,
   ]);
   const onDay = (t: Date, ymd: string) => lagosYmd(t) === ymd;
   return days.map((ymd) => {

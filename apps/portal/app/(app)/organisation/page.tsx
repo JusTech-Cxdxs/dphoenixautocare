@@ -284,7 +284,7 @@ function BillingAndTax({ organisation, isEditing, maySetReleaseShare }: { organi
               <label htmlFor="depositPercent" className="mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]">Deposit (%)</label>
               <input id="depositPercent" name="depositPercent" type="number" min="1" max="100" step="1" defaultValue={organisation.depositPercent} className={inputClass} />
             </div>
-            <p className="text-xs text-[var(--ejo-text-muted)]">Off: the customer&apos;s approval (by link, in the portal or by phone) starts the work. On: an individual customer also pays this share of the estimate first. Organisations (company and fleet customers) never pay a deposit.</p>
+            <p className="text-xs text-[var(--ejo-text-muted)]">Off: the customer&apos;s approval (by link, in the portal or by phone) starts the work; a payment is recorded only. On: an individual customer also pays this share of the estimate first, and payments that cover it in full start the work by themselves. Organisations (company and fleet customers) never pay a deposit.</p>
           </div>
           <div className="space-y-2 border-t border-[var(--ejo-border)] pt-4">
             <div className="max-w-[16rem]">

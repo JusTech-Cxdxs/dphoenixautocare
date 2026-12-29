@@ -1,5 +1,7 @@
 'use server';
 
+import { ownCustomerDecides } from '@/lib/private-mask';
+import { wentAhead } from '@ejo/utils/go-ahead';
 import { organisationOfBranchId } from '@/lib/branch-org';
 import { withCompanyCreditLock, withJobCreditLock } from '@/lib/credit-lock';
 import { vehicleWithPlate, customerIdsByPhone, vehicleIdsByPlate } from '@/lib/match-keys-server';
@@ -21,10 +23,13 @@ import { emailColleaguesLater } from '@/lib/workflow-notify';
 
 import { historyWithoutMoney, withoutContact, withoutEstimatePrices } from '@/lib/authz/redact';
 import { allows, authorize, authorizeOnJobCard, getPrincipal, authorizeOnService, canSeeRecord, inMyOrganisation, jobReach, mayOpenJobCard, onMyJobsOnly, myOrganisationId, orgWhere, reachWhere, refuse, seeJobCard, seeVehicle, seePart, NOT_AVAILABLE, refuseDuringAssist } from '@/lib/authz/server';
-import { CONTINUE_WITHOUT_APPROVAL, givesFinalEstimateWord } from '@/lib/authz/catalogue';
+import { CONTINUE_WITHOUT_APPROVAL, INVOICE_ISSUE, givesFinalEstimateWord } from '@/lib/authz/catalogue';
 import { ASK_FOR_CONTINUE, USE_CONTINUE_CONTROL, skipsTheCustomersAnswer } from '@/lib/continue-without-approval-core';
 import { registerCustomerCore, registerVehicleCore, checkVehicleFields, normalizePlate } from '@/lib/register-customer';
 import { canFindPrivate, canRevealPrivate, isContactRefused, nextWorkshopNumber, presentPrivate, withoutPrivateCustomers, privateContactRefusal, privateContactRefusalJobCard, privateNumberMatch, privateSearchFence, type ContactRefused, type PrivateSearchFence } from '@/lib/private-customers';
+import { NeedsConfirmation, type SkipKind } from '@/lib/skips-core';
+import { continuedBefore, recordSkip } from '@/lib/skips';
+import { inTheRelease, releaseInProgress } from '@/lib/release-context';
 import { sendCustomerAccessEmail } from '@/lib/customer-access';
 import { withdrawOpenSourcing } from '@/lib/sourcing-lifecycle';
 import { ESCALATION_CLAIM_MS } from '@/lib/vehicle-service-cycle';
@@ -47,22 +52,23 @@ import { unstable_cache } from 'next/cache';
  */
 
 import { notifyGateOfRelease } from '@/lib/security-notify';
-import { readQcAnswers } from '@/lib/workshop/qc-checklist';
-import { isCustomerLine, coveredLabel, vatSettingFor, BILLING_SETTINGS_SELECT, jobCardTotals, billingOf, paidInFull, balanceDue, depositDueOn, depositFractionFor, paymentApproves, discountNeedsManager, discountPercent, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT, type BillingTotals } from '@/lib/estimate-billing';
-import { creditedOnJobCard, ensureInvoice, gateJobOf, invoiceBeforeLeaving, sendInvoiceEmail, setInvoiceDueDate, setInvoiceDueNow } from '@/lib/invoices';
-import { invoiceIssuesItself } from '@/lib/invoice-gate-core';
+import { qcFact, qcStanding, qcWarning, readQcAnswers } from '@/lib/workshop/qc-checklist';
+import { isCustomerLine, coveredLabel, vatSettingFor, BILLING_SETTINGS_SELECT, jobCardTotals, billingOf, paidInFull, balanceDue, depositDueOn, depositFractionFor, discountNeedsManager, discountPercent, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT, type BillingTotals } from '@/lib/estimate-billing';
+import { creditedOnJobCard, ensureInvoice, gateJobOf, invoiceBeforeLeaving, issueAfterStep, sendInvoiceEmail, setInvoiceDueDate, setInvoiceDueNow } from '@/lib/invoices';
+import { INVOICE_FIRST_SWITCHED_OFF, invoiceIssuesItself } from '@/lib/invoice-gate-core';
+import { STARTED_ON_PAYMENT_ACTION, STARTED_ON_PAYMENT_VIA, paymentGoesAhead, sentFigures } from '@/lib/started-on-payment-core';
 import { ESTIMATE_RECEIPT_SELECT, INVOICE_RECEIPT_SELECT, receiptMoney } from '@/lib/receipt-money';
 import { findReworkOriginal, mdPeopleOf, type ReworkOriginal } from '@/lib/workshop/rework';
 import { creditStanding } from '@/lib/credit';
 import { syncJobPartsStatusQuietly } from '@/lib/job-parts-status';
 import { CLEARED_CUSTOMER_ANSWER, issueApprovalLink, revokeApprovalLinks, startWorkIfReady } from '@/lib/customer-approval';
 import { approvalLinkUrl } from '@ejo/utils/approval-link';
-import { estimatePrice, lineQuantity, paidNet, shownMatches, wholeQuantity } from '@ejo/utils/billing';
+import { estimatePrice, lineQuantity, paidNet, shownMatches, toKobo, wholeQuantity } from '@ejo/utils/billing';
 import { ESTIMATE_CHANGED_STAFF } from '@/lib/approved-price-core';
 import { moduleIsOn } from '@/lib/modules';
 import { cleanEntry, diffLines, entryTotals, lineTotal, placementChanges, EstimateEntryError, ENTRY_TYPE_LABEL, type EntryType, type SavedLine } from '@/lib/estimate-entry';
 import { estimateLineOrder, pastLineSuggestions, MAX_SUGGESTIONS, type LineSuggestion } from '@/lib/estimate-sections';
-import { prisma, JobCardStatus, keepApprovedPrice, setAuditActor, setAuditActorResolver, type Prisma } from '@ejo/database';
+import { prisma, JobCardStatus, keepApprovedPrice, setAuditActor, setAuditActorResolver, type Prisma, vehicleAsKnownBy } from '@ejo/database';
 import { clampPaging, type Paging } from '@/lib/list-paging';
 import { claimed, lockExisting } from '@/lib/integrity';
 import { exceedsBalance, NUMBER_CLASH_TRIES, numberClashPause, retryOnNumberClash } from '@/lib/integrity-core';
@@ -127,6 +133,12 @@ import { PRICE_LOCKED, priceLockRefusal } from '@/lib/purchase-requests/rules';
 
 /** Stage 5: in the words of the rule: paid in full, or released by the MD once the set share is paid. */
 const PAY_BEFORE_LEAVING = 'The balance must be paid before the vehicle leaves: record the payment under Payments first. The MD can release it with part paid once the share set for release is paid (Release), and the job closes with the release.';
+/** Stage 5: with the release share at 100% nothing leaves part paid, so the refusal never offers it. */
+async function payBeforeLeaving(jobCardId: string): Promise<string> {
+  const jc = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branch: { select: { businessUnit: { select: { organisation: { select: { releaseMinPaidPercent: true } } } } } } } });
+  const share = jc?.branch.businessUnit.organisation.releaseMinPaidPercent ?? 80;
+  return share >= 100 ? 'The balance must be paid in full before the vehicle leaves: record the payment under Payments first.' : PAY_BEFORE_LEAVING;
+}
 
 class WorkshopActionError extends Error {}
 
@@ -215,6 +227,17 @@ async function actsForAnyRoleUncached(branchId: string | null): Promise<boolean>
   return org?.businessUnit.organisation.frontDeskActsAsSupervisor !== false;
 }
 const actsForAnyRoleCached = perRequest('actsForAnyRole', actsForAnyRoleUncached);
+/**
+ * Row 28 (flexible steps): the MD (the owner role, on this job's organisation) closes and cancels a job alone, and
+ * decides a request he made himself; recorded in the job's history. Everyone else, the Front Desk included, still
+ * needs a second person. (The platform support account keeps its own bypass.)
+ */
+async function isTheMd(branchId: string | null | undefined): Promise<boolean> {
+  if (await currentUserIsMasterAdmin()) return true;
+  if (!branchId || !(await allows('workshop.job.run_alone', { branchId }))) return false;
+  return (await getPrincipal()).roleSlugs.includes('owner');
+}
+
 export async function actsForAnyRole(branchId?: string | null): Promise<boolean> {
   return actsForAnyRoleCached(branchId ?? null);
 }
@@ -450,14 +473,26 @@ const PICKER_SELECT = { id: true, title: true, fullName: true, isPrivate: true, 
 
 /**
  * Conditions that find a customer by what a phone says rather than how it was typed ("08037911001" for "0803 791 1001"),
- * and, for the MD alone, a private customer by their number ("P-0006"). Private customers are still left out of the
- * query itself for everyone who may not find them (withoutPrivateCustomers).
+ * by a vehicle's plate however it is spaced, its system (workshop) number, the company name and a job number, and, for
+ * the MD alone, a private customer by their number ("P-0006"). Private customers are still left out of the query itself
+ * for everyone who may not find them (withoutPrivateCustomers), and a private customer's vehicle is never matched for them.
  */
 async function customerKeyMatches(q: string, organisationId: string | null): Promise<Prisma.CustomerWhereInput[]> {
   const mayFind = await canFindPrivate();
   const phoneIds = looksLikePhone(q) ? await customerIdsByPhone(q, organisationId, mayFind) : [];
+  const plateIds = q.trim().length >= 3 ? await vehicleIdsByPlate(q, organisationId, mayFind, 20) : [];
   const privateNo = mayFind ? /^p-?(\d{1,6})$/i.exec(q.trim()) : null;
-  return [...(phoneIds.length ? [{ id: { in: phoneIds } }] : []), ...(privateNo ? [{ isPrivate: true, privateNumber: Number(privateNo[1]) }] : [])];
+  const vehicleFence = mayFind ? {} : { isPrivate: false };
+  return [
+    ...(phoneIds.length ? [{ id: { in: phoneIds } }] : []),
+    ...(plateIds.length ? [{ vehicles: { some: { id: { in: plateIds } } } }] : []),
+    ...(q.trim().length >= 2 ? [
+      { vehicles: { some: { ...vehicleFence, workshopNumber: { contains: q.trim(), mode: 'insensitive' as const } } } },
+      { customerCompany: { is: { companyName: { contains: q.trim(), mode: 'insensitive' as const } } } },
+      { jobCards: { some: { jobNumber: { equals: q.trim(), mode: 'insensitive' as const } } } },
+    ] : []),
+    ...(privateNo ? [{ isPrivate: true, privateNumber: Number(privateNo[1]) }] : []),
+  ];
 }
 
 /**
@@ -515,8 +550,8 @@ export type CreateCustomerInput = {
   address?: string;
   /** Optional: with none there is no Client Portal account and no welcome email. */
   email?: string;
-  /** Primary phone: the one contact a customer needs. */
-  phone: string;
+  /** Primary phone: optional (only the name is compulsory); missing shows as "details missing". */
+  phone?: string;
   altPhone?: string;
   tags?: string[];
   /** The customer agrees to receive updates on WhatsApp (the registration tick box; recorded with who and when). */
@@ -525,11 +560,13 @@ export type CreateCustomerInput = {
   isPrivate?: boolean;
   /** A fleet's contact person (title, name, phone). */
   contact?: { title?: string; name?: string; phone?: string };
+  /** The warnings already continued past with one tap (lib/skips-core.ts), e.g. 'same-name'. */
+  confirmed?: SkipKind[];
 };
 
 /** Returns the existing customer with this email (or, with no email, this name and phone), or
- * creates one, so a returning customer never gets a duplicate record. New customers need a
- * phone; a new customer WITH an email receives a welcome email with a one-time set-password
+ * creates one, so a returning customer never gets a duplicate record. Only the name is
+ * compulsory; someone else with the same name is a one-tap warning ('same-name'). A new customer WITH an email receives a welcome email with a one-time set-password
  * link (never a password); one without an email, and a private customer, get no portal and no
  * welcome. Front desk registers customers; CRM managers and administrators may too. */
 export async function findOrCreateCustomer(input: CreateCustomerInput) {
@@ -538,7 +575,7 @@ export async function findOrCreateCustomer(input: CreateCustomerInput) {
   if (input.isPrivate && !(await canRevealPrivate())) throw new WorkshopActionError('Only the MD and the Administrator can mark a customer as private.');
   const organisationId = (await myOrganisationId()) ?? (await organisationOfBranchId(await getWorkshopBranchId()));
   if (!organisationId) throw new WorkshopActionError('The workshop could not be found.');
-  const { customer, wasExisting, portal } = await registerCustomerCore(currentUser.id, { ...input, organisationId });
+  const { customer, wasExisting, portal } = await registerCustomerCore(currentUser.id, { ...input, organisationId, canFindPrivate: await canFindPrivate() });
   if (wasExisting && !(await inMyOrganisation(customer.organisationId))) throw new WorkshopActionError('That email address is already registered on the platform — use a different email for this customer.');
   // The welcome email only when there is an address of the customer's own and the customer is not private.
   const welcome = !wasExisting && portal === 'welcome' ? await sendCustomerAccessEmail(customer.id, 'welcome', currentUser.id) : null;
@@ -703,7 +740,7 @@ export async function createVehicle(input: CreateVehicleInput) {
   if (owner.isPrivate && !(await canRevealPrivate())) throw new WorkshopActionError('That customer could not be found.');
   // Make and model are enough to start; the plate, the chassis number (VIN) and the year are optional.
   // With no plate (and for every private customer) the vehicle gets the workshop's own number.
-  return registerVehicleCore(currentUser.id, { ...input, make: input.make ?? '', model: input.model ?? '' }, cleanColour(input.colour));
+  return registerVehicleCore(currentUser.id, input, cleanColour(input.colour));
 }
 
 export type UpdateVehicleInput = {
@@ -1026,6 +1063,8 @@ export type CreateJobCardInput = {
   isService?: boolean;
   /** Stage 5: a rework (comeback) of this earlier, finished Job Card on the same vehicle. */
   reworkOfJobNumber?: string;
+  /** The warnings already continued past with one tap, e.g. 'second-open-job' (lib/skips-core.ts). */
+  confirmed?: SkipKind[];
 };
 
 
@@ -1049,9 +1088,10 @@ export async function createJobCard(input: CreateJobCardInput) {
     await authorize('workshop.job_card.create', undefined, 'createJobCard');
   }
   const user = await requireUser();
+  // Flexible but documented: a complaint is not compulsory (the job card shows "No complaint written" until one is).
   const complaints = input.complaints.map((c) => c.trim()).filter((c) => c.length > 0);
-  if (!input.customerId || !input.vehicleId || complaints.length === 0) {
-    throw new WorkshopActionError('Customer, vehicle, and at least one complaint are required to open a Job Card.');
+  if (!input.customerId || !input.vehicleId) {
+    throw new WorkshopActionError('Choose the customer and the vehicle to open a Job Card.');
   }
   if (input.mileageAtCheckIn !== undefined && input.mileageAtCheckIn !== null && (!Number.isInteger(input.mileageAtCheckIn) || input.mileageAtCheckIn < 0 || input.mileageAtCheckIn > 5_000_000)) {
     throw new WorkshopActionError('Enter the mileage as a whole number of kilometres.');
@@ -1059,16 +1099,14 @@ export async function createJobCard(input: CreateJobCardInput) {
   if (complaints.some((c) => c.length > 500)) {
     throw new WorkshopActionError('Keep each complaint under 500 characters.');
   }
-  // A service visit starts the next-service clock from this reading.
-  if (input.isService === true && (input.mileageAtCheckIn === undefined || input.mileageAtCheckIn === null)) {
-    throw new WorkshopActionError('Enter the mileage at check-in: the next service is worked out from it.');
-  }
+  // A service visit starts the next-service clock from this reading; without one only the next-service mileage is
+  // unknown (the date still counts), so it is not compulsory.
 
   // The department is derived from the vehicle's recorded type, never from
   // client input. The vehicle must belong to this organisation.
   const vehicle = await prisma.customerVehicle.findFirst({
     where: { id: input.vehicleId, customer: await orgWhere() },
-    select: { vehicleType: true, make: true, model: true, plateNumber: true, customerId: true },
+    select: { vehicleType: true, make: true, model: true, plateNumber: true, workshopNumber: true, customerId: true },
   });
   if (!vehicle) {
     throw new WorkshopActionError('That vehicle could not be found.');
@@ -1077,10 +1115,12 @@ export async function createJobCard(input: CreateJobCardInput) {
   if (vehicle.customerId !== input.customerId) {
     throw new WorkshopActionError('That vehicle belongs to a different customer — choose the customer again.');
   }
+  // A vehicle brought in with no Passenger or Commercial on file is taken as Passenger and saved so (one tap to change
+  // it on the vehicle), as new vehicles already are.
   if (!vehicle.vehicleType) {
-    throw new WorkshopActionError(
-      'This vehicle has no Passenger/Commercial type on file yet — set it on the Vehicles page before opening a Job Card for it.',
-    );
+    await prisma.customerVehicle.updateMany({ where: { id: input.vehicleId, vehicleType: null }, data: { vehicleType: 'PASSENGER' } });
+    await writeAuditLog({ userId: user.id, action: 'vehicle.updated', entityType: 'CustomerVehicle', entityId: input.vehicleId, metadata: { changes: { vehicleType: { from: null, to: 'PASSENGER' } }, why: 'Taken as Passenger when the job card was opened; change it on the vehicle if it is commercial.' } });
+    vehicle.vehicleType = 'PASSENGER';
   }
   const department = await getWorkshopDepartmentForVehicleType(vehicle.vehicleType);
   const branchId = await getWorkshopBranchId();
@@ -1129,12 +1169,18 @@ export async function createJobCard(input: CreateJobCardInput) {
   // run once, outside the retry loop.
   async function attemptCreate(jobNumber: string) {
     return prisma.$transaction(async (tx) => {
-    // One open Job Card per vehicle: the vehicle row is locked while this is
-    // decided, so a double click (or two desks at once) opens exactly one.
+    // A second open Job Card on one vehicle is a one-tap warning naming the open one (flexible but documented). The
+    // vehicle row is locked while this is decided, so a double click (or two desks at once) opens exactly one.
     await lockExisting(tx, 'customerVehicle', [input.vehicleId], 'That vehicle could not be found.');
-    const open = await tx.jobCard.findFirst({ where: { vehicleId: input.vehicleId, status: { notIn: [JobCardStatus.CANCELLED, JobCardStatus.CLOSED, JobCardStatus.CHECKED_OUT] } }, select: { jobNumber: true } });
-    if (open) throw new WorkshopActionError(`This vehicle already has an open Job Card (${open.jobNumber}) — continue on that one.`);
-    return tx.jobCard.create({
+    const open = await tx.jobCard.findFirst({ where: { vehicleId: input.vehicleId, directInvoice: false, status: { notIn: [JobCardStatus.CANCELLED, JobCardStatus.CLOSED, JobCardStatus.CHECKED_OUT] } }, orderBy: { createdAt: 'desc' }, select: { id: true, jobNumber: true, createdAt: true, createdById: true } });
+    if (open && Date.now() - open.createdAt.getTime() < 20_000 && open.createdById === user.id) {
+      // The same press arriving twice: one Job Card.
+      throw new WorkshopActionError(`This vehicle's Job Card ${open.jobNumber} was opened just now — open it from Job Cards.`);
+    }
+    if (open && !(input.confirmed ?? []).includes('second-open-job')) {
+      throw new NeedsConfirmation({ kind: 'second-open-job', fact: open.jobNumber, message: `This vehicle already has an open Job Card, ${open.jobNumber}. Continue to open a second one, or carry on with ${open.jobNumber}.` });
+    }
+    const made = await tx.jobCard.create({
       data: {
         jobNumber,
         branchId,
@@ -1164,6 +1210,8 @@ export async function createJobCard(input: CreateJobCardInput) {
         complaints: { orderBy: { sequenceNumber: 'asc' } },
       },
     });
+    if (open) await recordSkip(tx, { kind: 'second-open-job', userId: user.id, organisationId: await organisationOfBranchId(branchId), jobCardId: made.id, customerId: input.customerId, vehicleId: input.vehicleId, fact: open.jobNumber, detail: { openJobNumber: open.jobNumber } });
+    return made;
     });
   }
 
@@ -1276,7 +1324,7 @@ export async function createJobCard(input: CreateJobCardInput) {
         notice: {
           subject: reworkOf.owed > 0 ? `Rework opened, original not fully paid: job card ${created.jobNumber}` : `Rework opened: job card ${created.jobNumber}`,
           heading: reworkOf.owed > 0 ? 'A rework was opened on a job that is not fully paid' : 'A rework (comeback) was opened',
-          intro: `Job card ${created.jobNumber} is a rework of job card ${reworkOf.jobNumber} (${vehicle.plateNumber ?? 'no plate'}). Decide whether it is free or charged.`,
+          intro: `Job card ${created.jobNumber} is a rework of job card ${reworkOf.jobNumber} (${vehicle.plateNumber ?? vehicle.workshopNumber ?? 'no plate'}). Decide whether it is free or charged.`,
           facts: [['Rework', created.jobNumber], ['Original job', reworkOf.jobNumber], ...(reworkOf.owed > 0 ? [['Still owed on the original', nairaText(reworkOf.owed)] as [string, string]] : [])],
           next: 'Open the job card and choose Free (our workmanship) or Charged.',
           status: { label: reworkOf.owed > 0 ? 'Original unpaid' : 'Decision needed', tone: 'warning' },
@@ -1327,12 +1375,12 @@ async function qcPassedNow(jobCardId: string): Promise<boolean> {
  * Stage 5: a check-out may leave the vehicle on credit, so it holds the company's credit lock (lib/credit-lock:
  * the company first, then the Job Card) from before what is owed is read until the check-out is saved.
  */
-export async function updateJobCardStatus(id: string, status: JobCardStatus, collectedByName?: string, reworkReason?: string, skipReason?: string, releasing = false) {
-  const go = () => updateJobCardStatusNow(id, status, collectedByName, reworkReason, skipReason, releasing);
+export async function updateJobCardStatus(id: string, status: JobCardStatus, collectedByName?: string, reworkReason?: string, skipReason?: string, releasing = false, confirmed: readonly SkipKind[] = []) {
+  const go = () => updateJobCardStatusNow(id, status, collectedByName, reworkReason, skipReason, releasing, confirmed);
   return status === JobCardStatus.CHECKED_OUT ? withJobCreditLock(id, go) : go();
 }
 
-async function updateJobCardStatusNow(id: string, status: JobCardStatus, collectedByName?: string, reworkReason?: string, skipReason?: string, releasing = false) {
+async function updateJobCardStatusNow(id: string, status: JobCardStatus, collectedByName?: string, reworkReason?: string, skipReason?: string, releasing = false, confirmed: readonly SkipKind[] = []) {
   const user = await requireUser();
   const jobCard = await prisma.jobCard.findUnique({
     where: { id },
@@ -1389,8 +1437,8 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
   // Stage 5 (the owner's decision): past the customer's answer before they gave it only through "Continue without
   // the customer" (the choice and who made it are recorded there); running the job alone is no longer enough.
   if (jobCard.status !== status) {
-    const answer = await prisma.estimate.findUnique({ where: { jobCardId: id }, select: { customerApprovedAt: true } });
-    if (skipsTheCustomersAnswer(String(jobCard.status), String(status), Boolean(answer?.customerApprovedAt))) {
+    const answer = await prisma.estimate.findUnique({ where: { jobCardId: id }, select: { customerApprovedAt: true, customerApprovedVia: true } });
+    if (skipsTheCustomersAnswer(String(jobCard.status), String(status), wentAhead(answer))) {
       throw new WorkshopActionError((await allows(CONTINUE_WITHOUT_APPROVAL, { branchId: jobCard.branchId })) ? USE_CONTINUE_CONTROL : ASK_FOR_CONTINUE);
     }
   }
@@ -1415,7 +1463,8 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
   // Releasing the vehicle is the MD's alone: anyone else is refused before any money rule is read, so a forged status
   // change tells a technician nothing about what is paid or owed.
   if (status === JobCardStatus.CHECKED_OUT && jobCard.status !== JobCardStatus.CANCELLED) {
-    if (!(await allows('workshop.vehicle.release', { branchId: jobCard.branchId, assigneeIds: [jobCard.supervisorId, jobCard.assignedTechnicianId], ownerIds: [jobCard.createdById] }))) {
+    // Row 27: the check-out made inside the release being saved (lib/release-context) is the release's own.
+    if (!(releasing && inTheRelease(id)) && !(await allows('workshop.vehicle.release', { branchId: jobCard.branchId, assigneeIds: [jobCard.supervisorId, jobCard.assignedTechnicianId], ownerIds: [jobCard.createdById] }))) {
       return refuse('workshop.vehicle.release', 'workshop.updateJobCardStatus', 'Releasing the vehicle is the MD’s.');
     }
   }
@@ -1437,7 +1486,7 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
       await leaveOnCredit(id, balanceDue(totalEstimate, totalPaid), user.id, {
         // Always checked (Stage 5): over the limit only after the MD's own tick at release (CREDIT_OVER_LIMIT), never because a Manager closed it.
         checkLimit: true,
-        refusal: PAY_BEFORE_LEAVING,
+        refusal: await payBeforeLeaving(id),
       });
     }
   }
@@ -1445,20 +1494,34 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
   // Stage 3: the work is checked before it is finished. Completing the job or
   // making it ready for collection needs QC passed, with every Not OK fixed and
   // rechecked OK (a job already completed before QC existed keeps going).
+  // Row 16 (flexible but documented): the MD and the Front Desk may go on with the check not finished or an item Not
+  // OK, in one tap, recorded; the car is then released by the MD alone, with a reason (lib/actions/release.ts).
+  // Once continued, the same exceptions are not asked about again on this job; another item Not OK is a new warning.
   const reworking = isReworkMove(priorStatus, status);
+  let qcSkip: { kind: SkipKind; fact: string; standing: ReturnType<typeof qcStanding> } | null = null;
   if (!reworking && priorStatus !== JobCardStatus.CANCELLED && (status === JobCardStatus.COMPLETED || (status === JobCardStatus.READY_FOR_COLLECTION && !jobCard.completedAt))) {
     if (!(await qcPassedNow(id))) {
-      throw new WorkshopActionError('QC has not passed yet: the vehicle goes through the QC checklist first, and any Not OK is fixed and rechecked.');
+      const standing = qcStanding(await prisma.jobCardQualityCheck.findUnique({ where: { jobCardId: id }, select: { passedAt: true, answers: true, finalAnswers: true, mileageOut: true, roadTestKm: true } }));
+      if (!(await actsForAnyRole(jobCard.branchId))) {
+        throw new WorkshopActionError('QC has not passed yet: the vehicle goes through the QC checklist first, and any Not OK is fixed and rechecked. The MD or the Front Desk can go on without it.');
+      }
+      const kind: SkipKind = standing.notOk.length ? 'qc-not-ok' : 'qc-unfinished';
+      const fact = qcFact(standing);
+      if (!(await continuedBefore(prisma, id, kind, fact))) {
+        if (!confirmed.includes(kind)) throw new NeedsConfirmation({ kind, fact, message: qcWarning(standing) });
+        qcSkip = { kind, fact, standing };
+      }
     }
   }
   // Releasing the vehicle is the MD's alone, from the release page (it keeps
   // who and when). Handing back a cancelled job is not a release.
   if (status === JobCardStatus.CHECKED_OUT && priorStatus !== JobCardStatus.CANCELLED) {
-    const released = releasing ? await prisma.jobCardRelease.findUnique({ where: { jobCardId: id }, select: { id: true } }) : null;
+    const released = releasing ? await prisma.jobCardRelease.findUnique({ where: { jobCardId: id }, select: { id: true, qcOverrideReason: true } }) : null;
     // Stage 5: the release record must exist (releaseVehicle writes it after its payment rule), so a direct
     // status change, even one claiming to be the release, never skips the 80% rule.
     if (!released) throw new WorkshopActionError('Release the vehicle from its Release page: it checks QC and payment and keeps the Authority to Release.');
-    if (!(await qcPassedNow(id))) throw new WorkshopActionError('QC has not passed yet: fix and recheck every Not OK first.');
+    // Row 16: with the check not passed, only the MD's release with a reason (kept on the release) lets it go.
+    if (!released.qcOverrideReason && !(await qcPassedNow(id))) throw new WorkshopActionError('QC has not passed yet: fix and recheck every Not OK first.');
   }
   // The collector's name is required on checkout, as on a parts release.
   if (status === JobCardStatus.CHECKED_OUT && priorStatus !== JobCardStatus.CHECKED_OUT && !collectedByName?.trim()) {
@@ -1478,7 +1541,8 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
       const problem = skipReasonProblem(priorStatus, status, skipReason);
       if (problem) throw new WorkshopActionError(problem);
     }
-    if (!isMasterAdmin) {
+    // Row 27: the check-out made by the release being saved (its record already written) is the release's own.
+    if (!isMasterAdmin && !(releasing && status === JobCardStatus.CHECKED_OUT && inTheRelease(id))) {
       const managers = await listEligibleManagersForBranch(jobCard.branchId);
       const roleContext = {
         isMasterAdmin: false,
@@ -1492,12 +1556,10 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
       }
     }
   }
-  // Rework is the one allowed backward move (see job-card-status-rules.ts).
-  // It needs a reason and is logged as its own action.
+  // Rework is the one allowed backward move (see job-card-status-rules.ts), logged as its own action. The reason is
+  // optional (flexible but documented): who and when are always kept, and "No reason given" stands in for none.
   const isReworkTransition = isReworkMove(priorStatus, status);
-  if (isReworkTransition && !visibleText(reworkReason)) {
-    throw new WorkshopActionError('A reason is required to send this Job Card back for rework.');
-  }
+  if (isReworkTransition && !visibleText(reworkReason)) reworkReason = 'No reason given';
   // Reworking a vehicle whose close is already being decided would leave
   // a Manager approving a close for unfinished work.
   if (isReworkTransition) {
@@ -1509,7 +1571,8 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
   // Compare-and-set: the move only happens if the Job Card is still in the
   // status this person saw. Two concurrent moves can't both win, and a
   // cancellation approved meanwhile can't be overwritten.
-  claimed(await prisma.jobCard.updateMany({
+  await prisma.$transaction(async (tx) => {
+  claimed(await tx.jobCard.updateMany({
     where: { id, status: priorStatus },
     data: {
       status,
@@ -1525,6 +1588,14 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
       collectedByName: status === JobCardStatus.CHECKED_OUT ? collectedByName?.trim() : undefined,
     },
   }));
+  // Row 16: who went on with the check not passed, and exactly what was not checked or Not OK, with the move.
+  if (qcSkip) {
+    await recordSkip(tx, {
+      kind: qcSkip.kind, userId: user.id, organisationId: await organisationOfBranchId(jobCard.branchId), jobCardId: id, fact: qcSkip.fact,
+      detail: { notChecked: qcSkip.standing.notChecked, notOk: qcSkip.standing.notOk, to: status },
+    });
+  }
+  });
   const result = (await prisma.jobCard.findUnique({ where: { id } }))!;
   // Rework: the vehicle goes through QC again.
   if (isReworkTransition) await prisma.jobCardQualityCheck.updateMany({ where: { jobCardId: id }, data: { passedAt: null } });
@@ -1535,11 +1606,12 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
   // Job Card page catches up.
   // Stage 5: only where the price is settled (the customer approved, or a free rework). Work that went ahead
   // without the customer's approval is invoiced from "Prepare the invoice", after the real work and price.
+  // Stage 5 (N3): by the MD's invoice switch: issued by this person, issued automatically (the switch is not for
+  // their role), or waiting for someone who issues invoices (switched off for their role: nothing is emailed).
   const issuesItself = status === JobCardStatus.COMPLETED && priorStatus !== JobCardStatus.COMPLETED ? await gateJobOf(id).then((g) => Boolean(g && invoiceIssuesItself(g))) : false;
   if (issuesItself) {
     try {
-      const issued = await ensureInvoice(id, user.id);
-      if (issued?.created) await sendInvoiceEmail(issued.invoice.id);
+      await issueAfterStep(id, user.id, 'JOB_COMPLETED');
     } catch (err) {
       logFailure('Failed to issue the invoice on completion', id, err);
     }
@@ -2447,6 +2519,16 @@ export async function getJobCardEstimate(jobCardId: string) {
   return (await allows('workshop.job_card.money')) ? estimate : withoutEstimatePrices(estimate);
 }
 
+/** The estimate written before the supervisor approved the Job Card: recorded once per job (who and when). */
+async function noteEstimateBeforeApproval(jobCardId: string, userId: string): Promise<void> {
+  const organisationId = await organisationOfJobCard(jobCardId);
+  await prisma.$transaction(async (tx) => {
+    await lockExisting(tx, 'jobCard', [jobCardId], 'Job Card not found.');
+    if (await continuedBefore(tx, jobCardId, 'no-supervisor-approval')) return;
+    await recordSkip(tx, { kind: 'no-supervisor-approval', userId, organisationId, jobCardId });
+  });
+}
+
 /** Adds a line, creating the estimate on first use. Only on a Job Card its
  * supervisor has approved. `amount` is always computed here from
  * quantity × unitPrice (null while the price is blank), never taken from
@@ -2477,10 +2559,10 @@ export async function addEstimateLineItem(jobCardId: string, input: EstimateLine
   if (!jobCard) {
     throw new WorkshopActionError('Job Card not found.');
   }
-  if (jobCard.approvalStatus !== 'APPROVED') {
-    throw new WorkshopActionError('This Job Card must be approved by its supervisor before an estimate can be started.');
-  }
   const contributor = await requireEstimateContributor(jobCard);
+  // Flexible but documented: the estimate can be written before the supervisor approves the Job Card; the job shows
+  // "Supervisor has not approved", and the first time it is recorded for the MD's page. The approver is still never the preparer.
+  if (jobCard.approvalStatus !== 'APPROVED') await noteEstimateBeforeApproval(jobCardId, contributor.id);
 
   const estimate = await prisma.estimate.upsert({
     where: { jobCardId },
@@ -2845,10 +2927,8 @@ export async function saveEstimate(jobCardId: string, raw: unknown): Promise<{ l
     },
   });
   if (!jobCard) throw new WorkshopActionError('Job Card not found.');
-  if (jobCard.approvalStatus !== 'APPROVED') {
-    throw new WorkshopActionError('This Job Card must be approved by its supervisor before an estimate can be started.');
-  }
   const editor = await requireEstimateContributor(jobCard);
+  if (jobCard.approvalStatus !== 'APPROVED') await noteEstimateBeforeApproval(jobCardId, editor.id);
   const status = jobCard.estimate?.status ?? 'DRAFT';
   if (status === 'APPROVED' || status === 'MANAGER_APPROVED') {
     throw new WorkshopActionError(status === 'APPROVED'
@@ -3053,7 +3133,10 @@ async function closeJobAloneNow(jobCardId: string, overCreditLimit = false, opts
   const jobCard = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true } });
   if (!jobCard) throw new WorkshopActionError('Job Card not found.');
   // At the release, the person releasing (the MD, or a Manager where that role is used) closes the job as part of it.
-  await authorize(opts?.byRelease ? 'workshop.vehicle.release' : 'workshop.job.run_alone', { branchId: jobCard.branchId }, 'closeJobAlone');
+  // Row 27: inside the release being saved, the close is the release's (the MD, or the person given the right).
+  if (!(opts?.byRelease && inTheRelease(jobCardId))) await authorize(opts?.byRelease ? 'workshop.vehicle.release' : 'workshop.job.run_alone', { branchId: jobCard.branchId }, 'closeJobAlone');
+  // Row 28: closing alone (outside the release) is the MD's; everyone else asks, and a second person decides.
+  if (!opts?.byRelease && !(await isTheMd(jobCard.branchId))) throw new WorkshopActionError('Closing a job alone is the MD’s: ask for the close, and another person decides it.');
   const pending = await prisma.closeRequest.findFirst({ where: { jobCardId, status: 'PENDING' }, select: { id: true } });
   if (!pending) await requestJobCardClose(jobCardId, { alone: true, byRelease: opts?.byRelease });
   const request = pending ?? (await prisma.closeRequest.findFirst({ where: { jobCardId, status: 'PENDING' }, orderBy: { requestedAt: 'desc' }, select: { id: true } }));
@@ -3679,7 +3762,7 @@ export async function notifyCustomerOfApprovedEstimate(jobCardId: string): Promi
 
     const websiteUrl = websiteBaseUrl();
     const vehicleDescription = [estimate.jobCard.vehicle.make, estimate.jobCard.vehicle.model].filter(Boolean).join(' ') || 'Vehicle';
-    const paymentRemarkSuggestion = [estimate.jobCard.jobNumber, vehicleDescription, estimate.jobCard.vehicle.plateNumber]
+    const paymentRemarkSuggestion = [estimate.jobCard.jobNumber, vehicleDescription, estimate.jobCard.vehicle.plateNumber ?? estimate.jobCard.vehicle.workshopNumber]
       .filter(Boolean)
       .join(' ');
 
@@ -3813,12 +3896,14 @@ async function generateReceiptNumber(db: Pick<typeof prisma, 'payment'>): Promis
  * the total past the estimate are refused. There is no per-payment minimum:
  * what matters is the cumulative total.
  *
- * Paying at the counter while the estimate awaits the customer counts as
- * their approval (DEPOSIT): the payment that reaches the deposit when one
- * applies (depositFractionFor), else the first money in. Work starts (the
- * Job Card moves to IN_PROGRESS) once the customer has approved — by link,
- * portal, phone or this payment — and any deposit is paid. A Job Card that
- * left on credit takes payments until it is paid. */
+ * A payment while the estimate awaits the customer is never their approval.
+ * Where a deposit is required and the payments now cover it in full (and the
+ * estimate is as it was sent), the job starts by itself, kept as "Started on a
+ * payment" (DEPOSIT). Otherwise it is recorded only: the job keeps waiting
+ * (lib/started-on-payment-core). Work starts (the Job Card moves to
+ * IN_PROGRESS) once the customer has approved — by link, portal or phone —
+ * and any deposit is paid. A Job Card that left on credit takes payments
+ * until it is paid. */
 export async function recordPayment(
   jobCardId: string,
   amount: number,
@@ -3827,12 +3912,14 @@ export async function recordPayment(
   idempotencyKey?: string,
   /** Stage 5: the estimate total the page showed (whole kobo as digits). Needed only when this payment is the customer's go-ahead. */
   shownTotalKobo?: string,
-): Promise<{ ok: true } | { ok: false; message: string }> {
+  /** Flexible steps: the warnings already continued past ("overpayment": more than the balance, kept as credit). */
+  confirmed: readonly SkipKind[] = [],
+): Promise<{ ok: true; stillWaiting: boolean } | { ok: false; message: string }> {
   // A refusal (an overpayment, a replayed form, the wrong moment) is a plain message for whoever called, never an
   // error page: the form shows it beside the payment form, and a direct caller reads it.
+  // Stage 5: `stillWaiting`: recorded, and the job still waits for the customer (no deposit in full).
   try {
-    await recordPaymentNow(jobCardId, amount, method, notes, idempotencyKey, shownTotalKobo);
-    return { ok: true };
+    return { ok: true, stillWaiting: await recordPaymentNow(jobCardId, amount, method, notes, idempotencyKey, shownTotalKobo, confirmed) };
   } catch (err) {
     if (err instanceof WorkshopActionError) return { ok: false, message: err.message };
     throw err;
@@ -3846,7 +3933,8 @@ async function recordPaymentNow(
   notes?: string,
   idempotencyKey?: string,
   shownTotalKobo?: string,
-): Promise<void> {
+  confirmed: readonly SkipKind[] = [],
+): Promise<boolean> {
   // Catalogue check first (who may attempt this); branch eligibility and
   // workflow state are checked below.
   await authorize('workshop.payment.record', undefined, 'recordPayment');
@@ -3865,7 +3953,7 @@ async function recordPaymentNow(
       workStartedAt: true,
       customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
       department: { select: { name: true } },
-      estimate: { select: ESTIMATE_TOTALS_SELECT },
+      estimate: { select: { ...ESTIMATE_TOTALS_SELECT, customerNotifiedAt: true } },
       ...JOB_CARD_BILLING_SELECT,
       payments: { select: { amount: true } },
       refunds: { select: { amount: true } },
@@ -3882,7 +3970,10 @@ async function recordPaymentNow(
   // IN_PROGRESS only happens from AWAITING_CUSTOMER_APPROVAL. A Job Card that
   // was closed or checked out on credit (its invoice issued, a balance left)
   // still takes payments until it is paid.
+  // Row 17 (flexible steps): from check-in on. Money received before the estimate is sent (or while nothing is
+  // priced) is an advance: recorded, counted towards the total and the deposit, and it never starts the job by itself.
   const PAYABLE_STATUSES: JobCardStatus[] = [
+    JobCardStatus.CHECKED_IN,
     JobCardStatus.AWAITING_CUSTOMER_APPROVAL,
     JobCardStatus.IN_PROGRESS,
     JobCardStatus.AWAITING_PARTS,
@@ -3893,7 +3984,7 @@ async function recordPaymentNow(
   const ON_ACCOUNT_STATUSES: JobCardStatus[] = [JobCardStatus.CLOSED, JobCardStatus.CHECKED_OUT];
   const payable = (status: JobCardStatus, invoiced: boolean) => PAYABLE_STATUSES.includes(status) || (invoiced && ON_ACCOUNT_STATUSES.includes(status));
   if (!payable(jobCard.status, Boolean(jobCard.invoice))) {
-    throw new WorkshopActionError('Payments can be recorded from the moment the customer is notified until the vehicle is ready for collection (or, on credit, until its invoice is paid).');
+    throw new WorkshopActionError('Payments can be recorded from check-in until the vehicle is ready for collection (or, on credit, until its invoice is paid).');
   }
   const user = await requireEligibleFinanceOfficer(jobCard.branchId, 'workshop.payment.record');
   // Same form submitted again (e.g. after a dropped connection): if it is the
@@ -3902,7 +3993,7 @@ async function recordPaymentNow(
   if (idempotencyKey) {
     const done = await prisma.payment.findUnique({ where: { idempotencyKey }, select: { jobCardId: true, amount: true, method: true } });
     if (done) {
-      if (done.jobCardId === jobCardId && Number(done.amount) === amount && done.method === method) return;
+      if (done.jobCardId === jobCardId && Number(done.amount) === amount && done.method === method) return false;
       throw new WorkshopActionError('This form was already used for a different payment — refresh the page and enter it again.');
     }
   }
@@ -3920,18 +4011,17 @@ async function recordPaymentNow(
   const alreadyPaid = paidNet(jobCard.payments, jobCard.refunds);
   const formatNaira = (value: number) => `₦${value.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-  if (total > 0 && paidInFull(alreadyPaid, total)) {
-    throw new WorkshopActionError('This estimate has already been paid in full — nothing left to record.');
-  }
-
   const roundedAmount = Math.round(amount * 100) / 100;
   const roundedTotal = Math.round(total * 100) / 100;
-  if (exceedsBalance(alreadyPaid, roundedAmount, roundedTotal)) {
-    const remaining = balanceDue(roundedTotal, alreadyPaid);
-    throw new WorkshopActionError(
-      `This amount exceeds the remaining balance on this estimate. Please review — up to ${formatNaira(remaining)} can be recorded.`,
-    );
-  }
+  // Row 17: an advance (the estimate not sent yet, or nothing priced): no balance to go over yet.
+  const advance = !jobCard.estimate?.customerNotifiedAt || roundedTotal <= 0;
+  // Row 18: more than the balance is a one-tap warning naming the exact extra; the extra is the customer's credit.
+  const overBy = (paid: number, of: number) => Math.round((paid + roundedAmount - of) * 100) / 100;
+  const overpaymentWarning = (paid: number, of: number) => new NeedsConfirmation({
+    kind: 'overpayment', fact: `${toKobo(overBy(paid, of))}`,
+    message: `${formatNaira(overBy(paid, of))} more than the balance (${formatNaira(balanceDue(of, paid))}). Continue, and ${formatNaira(overBy(paid, of))} is kept as the customer’s credit, never as sales.`,
+  });
+  if (!advance && exceedsBalance(alreadyPaid, roundedAmount, roundedTotal) && !confirmed.includes('overpayment')) throw overpaymentWarning(alreadyPaid, roundedTotal);
 
   // Two cashiers at once: the checks above are only a fast answer. The
   // decision is made again here with the Job Card row locked, against the
@@ -3946,27 +4036,38 @@ async function recordPaymentNow(
     if (idempotencyKey && (await tx.payment.findUnique({ where: { idempotencyKey }, select: { id: true } }))) return null;
     const now = await tx.jobCard.findUnique({
       where: { id: jobCardId },
-      select: { status: true, workStartedAt: true, customer: { select: { customerType: true } }, estimate: { select: { ...ESTIMATE_TOTALS_SELECT, id: true, customerApprovedAt: true } }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true } }, refunds: { select: { amount: true } }, invoice: { select: { id: true } } },
+      select: { status: true, workStartedAt: true, customer: { select: { customerType: true } }, estimate: { select: { ...ESTIMATE_TOTALS_SELECT, id: true, customerApprovedAt: true, customerNotifiedAt: true } }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true } }, refunds: { select: { amount: true } }, invoice: { select: { id: true } } },
     });
     if (!now || !payable(now.status, Boolean(now.invoice))) {
       throw new WorkshopActionError('This Job Card changed while you were recording the payment — refresh the page.');
     }
     const totalNow = Math.max(0, Math.round((jobCardTotals(now.estimate, billingOf(now)).total - credited) * 100) / 100);
     const paidNow = paidNet(now.payments, now.refunds);
-    if (exceedsBalance(paidNow, roundedAmount, totalNow)) {
-      const remaining = balanceDue(totalNow, paidNow);
-      throw new WorkshopActionError(
-        `Another payment was recorded on this Job Card just now. Up to ${formatNaira(remaining)} can still be recorded — refresh to see it.`,
-      );
-    }
+    // Decided again under the lock, against the payments as they are now: a payment recorded a moment ago that makes
+    // this one go over is a new warning (with the new extra), never a silent overpayment.
+    const advanceNow = !now.estimate?.customerNotifiedAt || totalNow <= 0;
+    const overNow = !advanceNow && exceedsBalance(paidNow, roundedAmount, totalNow);
+    if (overNow && (!confirmed.includes('overpayment') || overBy(paidNow, totalNow) !== overBy(alreadyPaid, roundedTotal))) throw overpaymentWarning(paidNow, totalNow);
     // The deposit for this customer (the one rule; 0 when none applies).
     const depositNow = depositDueOn(totalNow, billingOf(now), String(now.customer.customerType)).amount;
     const afterNow = Math.round((paidNow + roundedAmount) * 100) / 100;
     const metDeposit = depositNow > 0 && !paidInFull(paidNow, depositNow) && paidInFull(afterNow, depositNow);
     const metTotal = !paidInFull(paidNow, totalNow) && paidInFull(afterNow, totalNow);
-    // Paying at the counter while the estimate awaits the customer is their go-ahead.
-    const approvesNow = now.status === JobCardStatus.AWAITING_CUSTOMER_APPROVAL && Boolean(now.estimate) && !now.estimate!.customerApprovedAt
-      && paymentApproves({ total: totalNow, deposit: depositNow, paidBefore: paidNow, paidAfter: afterNow });
+    // A payment while the estimate awaits the customer (the owner's rule, lib/started-on-payment-core): the job starts
+    // by itself only when a deposit is required, the payments (net of refunds, all of them, read under this lock) now
+    // cover it in full, and the estimate and its deposit are as they were sent. Otherwise the payment is recorded and
+    // nothing else. Never worded as the customer's approval: "Started on a payment".
+    const waiting = now.status === JobCardStatus.AWAITING_CUSTOMER_APPROVAL && Boolean(now.estimate) && !now.estimate!.customerApprovedAt;
+    const estimateTotalNow = jobCardTotals(now.estimate, billingOf(now)).total;
+    const sent = waiting ? await tx.auditLog.findFirst({ where: { entityType: 'JobCard', entityId: jobCardId, action: 'estimate.customer_notified' }, orderBy: { createdAt: 'desc' }, select: { metadata: true } }) : null;
+    const ahead = paymentGoesAhead({
+      waiting,
+      depositKobo: toKobo(depositDueOn(estimateTotalNow, billingOf(now), String(now.customer.customerType)).amount),
+      paidAfterKobo: toKobo(afterNow),
+      totalKobo: toKobo(estimateTotalNow),
+      sent: sentFigures(sent?.metadata),
+    });
+    const approvesNow = ahead.goesAhead;
     // Stage 5: a payment that is the customer's go-ahead counts only for the total on the colleague's screen, to the
     // kobo (the estimate changed since the page opened, or a page from before this check: refused, nothing recorded).
     if (approvesNow && !shownMatches(shownTotalKobo, jobCardTotals(now.estimate, billingOf(now)).total)) throw new WorkshopActionError(ESTIMATE_CHANGED_STAFF);
@@ -3984,15 +4085,22 @@ async function recordPaymentNow(
       },
       select: { id: true, receiptNumber: true },
     });
+    // Row 18: the extra, kept as the customer's credit, recorded with the payment (the MD's page of steps gone past).
+    if (overNow) {
+      await recordSkip(tx, {
+        kind: 'overpayment', userId: user.id, organisationId: await organisationOfBranchId(jobCard.branchId), jobCardId, customerId: jobCard.customer.id,
+        fact: `${toKobo(overBy(paidNow, totalNow))}`, detail: { extra: overBy(paidNow, totalNow), balance: balanceDue(totalNow, paidNow), amount: roundedAmount, paymentId: payment.id },
+      });
+    }
     if (approvesNow) {
       // The approval notes the Terms version the customer agreed to (the estimate's, else the one in force).
       const agreed = (await tx.estimate.findUnique({ where: { id: now.estimate!.id }, select: { termsVersion: true } }))?.termsVersion ?? termsVersion;
       claimed(await tx.estimate.updateMany({
         where: { id: now.estimate!.id, customerApprovedAt: null },
-        data: { customerApprovedAt: new Date(), customerApprovedVia: 'DEPOSIT', customerDeclinedAt: null, customerDeclineNote: null, customerApprovedTermsVersion: agreed },
+        data: { customerApprovedAt: new Date(), customerApprovedVia: STARTED_ON_PAYMENT_VIA, customerApprovedByStaffId: user.id, customerDeclinedAt: null, customerDeclineNote: null, customerApprovedTermsVersion: agreed },
       }));
-      // Stage 5: paying the deposit agrees to the estimate's price as it stands.
-      await keepApprovedPrice(tx, now.estimate!.id, estimatePrice);
+      // Stage 5: the price the customer was sent stays the limit (they paid the deposit asked on that estimate).
+      if (ahead.holdsPrice) await keepApprovedPrice(tx, now.estimate!.id, estimatePrice);
       await revokeApprovalLinks(tx, now.estimate!.id);
     }
     // Approved (now or earlier) and any deposit paid: work starts — the same
@@ -4002,6 +4110,7 @@ async function recordPaymentNow(
       // No work start recorded before: the customer hears "work has started" (once per job).
       firstStart: autoApprove && !now.workStartedAt,
       approvedByPayment: approvesNow,
+      stillWaiting: waiting && !approvesNow,
       newTotal: afterNow,
       totalNow,
       autoApprove,
@@ -4009,9 +4118,11 @@ async function recordPaymentNow(
       justCompletedFull: metTotal,
       paymentId: payment.id,
       receiptNumber: payment.receiptNumber!,
+      advance: advanceNow,
+      extra: overNow ? overBy(paidNow, totalNow) : 0,
     };
   }));
-  if (!settled) return;
+  if (!settled) return false;
   const newTotal = settled.newTotal;
   const shouldAutoApprove = settled.autoApprove;
   const { justMetDeposit, justCompletedFull } = settled;
@@ -4021,7 +4132,7 @@ async function recordPaymentNow(
     action: 'payment.recorded',
     entityType: 'JobCard',
     entityId: jobCardId,
-    metadata: { amount: roundedAmount, method, notes: notes?.trim() || undefined, receiptNumber: settled.receiptNumber },
+    metadata: { amount: roundedAmount, method, notes: notes?.trim() || undefined, receiptNumber: settled.receiptNumber, ...(settled.advance ? { advance: true } : {}), ...(settled.extra > 0 ? { keptAsCredit: settled.extra } : {}) },
   });
   await writeAuditLog({
     userId: user.id,
@@ -4031,7 +4142,7 @@ async function recordPaymentNow(
     metadata: { receiptNumber: settled.receiptNumber, jobCardId, jobNumber: jobCard.jobNumber, amount: roundedAmount },
   });
   if (settled.approvedByPayment) {
-    await writeAuditLog({ userId: user.id, action: 'estimate.customer_approved', entityType: 'JobCard', entityId: jobCardId, metadata: { via: 'DEPOSIT', receiptNumber: settled.receiptNumber, workStarted: shouldAutoApprove } });
+    await writeAuditLog({ userId: user.id, action: STARTED_ON_PAYMENT_ACTION, entityType: 'JobCard', entityId: jobCardId, metadata: { via: STARTED_ON_PAYMENT_VIA, amount: roundedAmount, receiptNumber: settled.receiptNumber, workStarted: shouldAutoApprove } });
   }
   if (shouldAutoApprove) {
     await writeAuditLog({
@@ -4195,6 +4306,7 @@ async function recordPaymentNow(
   } catch (err) {
     logFailure('Failed to send customer payment-received email', jobCardId, err);
   }
+  return settled.stillWaiting;
 }
 
 // ---------------------------------------------------------------------------
@@ -4255,6 +4367,8 @@ async function leaveOnCreditNow(jobCardId: string, balance: number, userId: stri
   // Stage 5: the gate issues it only where it issues itself; otherwise "Issue the invoice first".
   const noInvoice = await invoiceBeforeLeaving(jobCardId, userId);
   if (noInvoice) throw new WorkshopActionError(noInvoice);
+  // Stage 5: an invoice issued here is issued by this person: only with invoices switched on for them (the MD always).
+  if (!(await prisma.invoice.findUnique({ where: { jobCardId }, select: { id: true } })) && !(await allows(INVOICE_ISSUE))) throw new WorkshopActionError(INVOICE_FIRST_SWITCHED_OFF);
   const issued = await ensureInvoice(jobCardId, userId);
   if (!issued) throw new WorkshopActionError('The invoice could not be issued for this Job Card, so it cannot leave on credit — check that its estimate is approved and the work is finished.');
   if (standing.onCredit) await setInvoiceDueDate(issued.invoice.id, standing.paymentTermsDays ?? 0);
@@ -4325,6 +4439,16 @@ export async function requestJobCardCancellation(jobCardId: string, reason: stri
     entityId: jobCardId,
     metadata: { reason: trimmedReason },
   });
+
+  // Row 28: the MD cancels alone, in the same step (a cancelled job is still refunded before the car goes back).
+  if (await isTheMd(jobCard.branchId)) {
+    const mine = await prisma.cancellationRequest.findFirst({ where: { jobCardId, status: 'PENDING', requestedById: user.id }, orderBy: { requestedAt: 'desc' }, select: { id: true } });
+    if (mine) {
+      await approveCancellationRequest(mine.id, 'Cancelled by the MD alone.');
+      await writeAuditLog({ userId: user.id, action: 'job_card.md_alone', entityType: 'JobCard', entityId: jobCardId, metadata: { what: 'cancel', reason: trimmedReason } });
+      return;
+    }
+  }
 
   try {
     // Independent lookups for the email, run in parallel.
@@ -4399,7 +4523,7 @@ export async function approveCancellationRequest(requestId: string, decisionNote
   }
   const user = await requireEligibleManager(request.jobCard.branchId, 'workshop.close.approve');
   // Segregation of duties: whoever asked for this cannot also approve it.
-  if (request.requestedById === user.id && !(await actsForAnyRole(request.jobCard.branchId))) {
+  if (request.requestedById === user.id && !(await isTheMd(request.jobCard.branchId))) {
     throw new WorkshopActionError('You asked for this — another Manager decides it.');
   }
 
@@ -4632,7 +4756,7 @@ async function requestJobCardCloseNow(jobCardId: string, opts?: { alone?: boolea
     throw new WorkshopActionError('A close can only be requested once this Job Card is Ready for Collection. To stop a Job Card before then, request a cancellation instead.');
   }
   // The person releasing the vehicle closes it as part of the release, whoever opened or supervised the job.
-  const user = opts?.byRelease && (await allows('workshop.vehicle.release', { branchId: jobCard.branchId })) ? await requireUser() : await requireJobCardCreatorOrSupervisor(jobCard);
+  const user = opts?.byRelease && (inTheRelease(jobCardId) || (await allows('workshop.vehicle.release', { branchId: jobCard.branchId }))) ? await requireUser() : await requireJobCardCreatorOrSupervisor(jobCard);
   // Stage 5: never closed without its invoice (lib/invoice-gate-core).
   const noInvoice = await invoiceBeforeLeaving(jobCardId, user.id);
   if (noInvoice) throw new WorkshopActionError(noInvoice);
@@ -4646,7 +4770,7 @@ async function requestJobCardCloseNow(jobCardId: string, opts?: { alone?: boolea
   if (!paidInFull(totalPaid, totalEstimate)) {
     await leaveOnCredit(jobCardId, balanceDue(totalEstimate, totalPaid), user.id, {
       checkLimit: false,
-      refusal: PAY_BEFORE_LEAVING,
+      refusal: await payBeforeLeaving(jobCardId),
     });
   }
 
@@ -4719,7 +4843,8 @@ async function approveCloseRequestNow(requestId: string, decisionNotes?: string,
   await refuseDuringAssist('approveCloseRequest');
   // Catalogue check first (who may attempt this); branch eligibility and
   // workflow state are checked below.
-  await authorize('workshop.close.approve', undefined, 'approveCloseRequest');
+  const inRelease = Boolean(opts?.byRelease) && Boolean(releaseInProgress());
+  if (!inRelease) await authorize('workshop.close.approve', undefined, 'approveCloseRequest');
   const request = await prisma.closeRequest.findUnique({
     where: { id: requestId },
     select: {
@@ -4753,11 +4878,14 @@ async function approveCloseRequestNow(requestId: string, decisionNotes?: string,
   if (request.jobCard.status !== JobCardStatus.READY_FOR_COLLECTION) {
     throw new WorkshopActionError('This Job Card is no longer Ready for Collection, so it cannot be closed — decline this request.');
   }
-  const user = await requireEligibleManager(request.jobCard.branchId, 'workshop.close.approve');
+  // Row 27: inside the release being saved (of this very job), the person releasing closes it in the one act.
+  if (inRelease && !inTheRelease(request.jobCardId)) await authorize('workshop.close.approve', undefined, 'approveCloseRequest');
+  const releaseOwn = inRelease && inTheRelease(request.jobCardId);
+  const user = releaseOwn ? await requireUser() : await requireEligibleManager(request.jobCard.branchId, 'workshop.close.approve');
   // Segregation of duties: whoever asked for this cannot also approve it, except
   // at the release, where the person releasing closes the job in the one act.
-  const releasing = Boolean(opts?.byRelease) && (await allows('workshop.vehicle.release', { branchId: request.jobCard.branchId }));
-  if (request.requestedById === user.id && !releasing && !(await actsForAnyRole(request.jobCard.branchId))) {
+  const releasing = Boolean(opts?.byRelease) && (releaseOwn || (await allows('workshop.vehicle.release', { branchId: request.jobCard.branchId })));
+  if (request.requestedById === user.id && !releasing && !(await isTheMd(request.jobCard.branchId))) {
     throw new WorkshopActionError('You asked for this — another Manager decides it.');
   }
   // Money is checked again at the decision: paid in full, or an organisation
@@ -5213,6 +5341,7 @@ export async function sendApprovalReminder(jobCardId: string): Promise<void | Co
           id: true,
           customerNotifiedAt: true,
           customerApprovedAt: true,
+          customerApprovedVia: true,
           ...ESTIMATE_TOTALS_SELECT,
         },
       },
@@ -5255,7 +5384,7 @@ export async function sendApprovalReminder(jobCardId: string): Promise<void | Co
     where: { entityId: jobCardId, action: 'approval.reminder_sent' },
   });
   // Not answered yet: a fresh approval link (the older one stops working).
-  const approvalUrl = jobCard.estimate.customerApprovedAt
+  const approvalUrl = wentAhead(jobCard.estimate)
     ? null
     : await issueApprovalLink(jobCard.estimate.id, user.id).then((l) => approvalLinkUrl(websiteUrl, l.token)).catch((err) => { logFailure('Failed to make the estimate approval link', jobCardId, err); return null; });
 
@@ -5491,8 +5620,11 @@ export async function getJobCard(id: string) {
   if (!allowed) return null;
   // Cut where it is read: no prices, payments or refunds without the money permission, no phone, email or address without the contact one.
   const [money, contact] = await Promise.all([allows('workshop.job_card.money'), allows('workshop.customer.contact')]);
+  // Extra A: a job of a customer who has since sold the car shows it as it was then (never its new owner's plate),
+  // and on the customer's own job the car is private exactly when they are (lib/private-mask ownCustomerDecides).
   return presentPrivate({
     ...rec,
+    vehicle: ownCustomerDecides({ customer: rec.customer, vehicle: await vehicleAsKnownBy(prisma, rec.customerId, rec.vehicle) }).vehicle,
     customer: contact ? rec.customer : withoutContact(rec.customer),
     estimate: money ? rec.estimate : withoutEstimatePrices(rec.estimate),
     payments: money ? rec.payments : [],

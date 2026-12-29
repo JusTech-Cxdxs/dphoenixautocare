@@ -268,6 +268,8 @@ test('rework: linked when opened, the MD told (and told plainly when the origina
   assert.match(decide, /if \(j\.invoice\) throw/, 'not after the invoice');
   const inv = body(read('lib/invoices.ts'), 'issueInvoiceIn');
   assert.match(inv, /if \(rw\?\.reworkOfId && !rw\.reworkCharge\) return null;/, 'the invoice waits for the decision');
+  // Stage 5: "Issue invoice" on an undecided rework says the MD decides first (never "refresh and try again").
+  assert.match(read('lib/actions/invoices.ts'), /if \(jc\.reworkOfId && !jc\.reworkCharge\) throw new InvoiceActionError\('This is a rework: the MD decides first/);
   const panel = read('components/workshop/ReworkPanel.tsx');
   assert.ok(panel.includes('The original job is not fully paid'));
   assert.ok(panel.includes('Open a rework (comeback) for this job'));
@@ -303,30 +305,31 @@ test('the 80% rule holds on every path to Checked Out: the release page, the rel
   // The release page reads the server's view; the form shows only to the MD, and the override only when the payment is all that is missing.
   const view = body(rel, 'getReleaseView');
   assert.match(view, /minPaidPercent: j\.branch\.businessUnit\.organisation\.releaseMinPaidPercent/);
-  assert.match(view, /mayOverridePayment: !ruleMet && blockers\.length === 1 && blockers\[0\]!\.startsWith\('Payment'\) && \(await allows\('workshop\.vehicle\.release', rec\)\)/);
+  // Row 16: the MD alone, and with the quality check not passed both reasons may be needed at once.
+  assert.match(view, /mayOverridePayment: md && !ruleMet && blockers\.some\(\(b\) => b\.startsWith\('Payment'\)\) && blockers\.every\(\(b\) => b\.startsWith\('Payment'\) \|\| b\.startsWith\('QC'\)\)/);
   const page = read('app/(app)/workshop/job-cards/[id]/release/page.tsx');
-  assert.match(page, /\{!v\.released && \(v\.mayRelease \|\| v\.mayOverridePayment\) \?/);
+  assert.match(page, /\{!v\.released && \(v\.mayRelease \|\| v\.mayOverridePayment \|\| v\.mayOverrideQc\) \?/);
   // The action re-reads the view (never trusts the page), drops the payment blocker only for the credit tick or a real reason.
   const act = body(rel, 'releaseVehicle');
-  assert.match(act, /const \{ job, user \} = await releasing\(jobCardId, 'release\.releaseVehicle'\)/);
+  assert.match(act, /const \{ job, user, md \} = await releasing\(jobCardId, 'release\.releaseVehicle'\)/);
   assert.match(act, /const view = await getReleaseView\(job\.id\)/);
   assert.match(act, /const overLimitTick = Boolean\(input\.overCreditLimit && view\.money\.onCredit && !view\.money\.withinLimit && !view\.money\.ruleMet\)/);
-  assert.match(act, /const blockers = view\.blockers\.filter\(\(b\) => !\(\(overLimitTick \|\| overriding\) && b\.startsWith\('Payment'\)\)\)/);
+  assert.match(act, /const blockers = view\.blockers\.filter\(\(b\) => !\(\(overLimitTick \|\| overriding\) && b\.startsWith\('Payment'\)\) && !\(qcOverride && b\.startsWith\('QC'\)\)\)/);
   assert.match(act, /if \(blockers\.length\) throw new ReleaseError/);
   // The release record (with how the rule was met) is written BEFORE the close and the checkout, which check the money again.
-  const recordAt = act.indexOf('prisma.jobCardRelease.create(');
+  const recordAt = act.indexOf('tx.jobCardRelease.create(');
   assert.ok(recordAt > 0 && recordAt < act.indexOf('closeJobAlone(') && recordAt < act.indexOf('updateJobCardStatus('));
   assert.match(act, /prisma\.jobCardRelease\.delete\(\{ where: \{ id: created\.id \} \}\)/, 'a failed close or checkout undoes the release');
   const w = read('lib/actions/workshop.ts');
   // Close at release, the close request and the close approval all go through leaveOnCredit.
-  assert.match(body(w, 'closeJobAlone'), /authorize\(opts\?\.byRelease \? 'workshop\.vehicle\.release' : 'workshop\.job\.run_alone'/);
+  assert.match(body(w, 'closeJobAlone'), /if \(!\(opts\?\.byRelease && inTheRelease\(jobCardId\)\)\) await authorize\(opts\?\.byRelease \? 'workshop\.vehicle\.release' : 'workshop\.job\.run_alone'/);
   assert.match(body(w, 'requestJobCardClose'), /if \(!paidInFull\(totalPaid, totalEstimate\)\) \{\s*await leaveOnCredit\(/);
   assert.match(body(w, 'approveCloseRequest'), /: await leaveOnCredit\(request\.jobCardId/);
   // A plain status change to Checked Out: the money first, then the MD, then the release record itself (the flag alone is not enough).
   const status = body(w, 'updateJobCardStatus');
   assert.match(status, /status === JobCardStatus\.CHECKED_OUT\s*&& jobCard\.status !== JobCardStatus\.CANCELLED\s*\) \{[\s\S]{0,600}await leaveOnCredit\(id, balanceDue\(totalEstimate, totalPaid\)/);
   assert.match(status, /return refuse\('workshop\.vehicle\.release', 'workshop\.updateJobCardStatus'/);
-  assert.match(status, /const released = releasing \? await prisma\.jobCardRelease\.findUnique\(\{ where: \{ jobCardId: id \}, select: \{ id: true \} \}\) : null;[\s\S]{0,300}if \(!released\) throw/);
+  assert.match(status, /const released = releasing \? await prisma\.jobCardRelease\.findUnique\(\{ where: \{ jobCardId: id \}, select: \{ id: true, qcOverrideReason: true \} \}\) : null;[\s\S]{0,300}if \(!released\) throw/);
   // leaveOnCredit: an individual (never on credit) leaves owing only after the MD's release with the share paid or the MD's reason.
   const leave = body(w, 'leaveOnCredit');
   assert.match(leave, /if \(!standing\.onCredit && !releasedOwing\) throw new WorkshopActionError\(o\.refusal\)/);
@@ -457,7 +460,7 @@ test('a free rework needs no customer approval: one press starts the work, nothi
   assert.ok(panel.includes('<SaveForm action={startFreeReworkFormAction}'), 'saving shows, and it cannot be sent twice');
   assert.ok(panel.includes('<SaveForm action={decideReworkFormAction}'));
   // The Client Portal does not show a free rework's start as the customer's own answer.
-  assert.match(readRepo('apps/website/lib/customer-portal/data.ts'), /jc\.estimate\.customerApprovedVia !== 'FREE_REWORK'/);
+  assert.match(readRepo('apps/website/lib/customer-portal/data.ts'), /goAheadHow\(jc\.estimate\) !== 'free'/);
 });
 
 test('Owed and overdue pages at 25 or 50 with a search, and private clients follow Phase 2', () => {
@@ -602,7 +605,7 @@ test('no terms, or days with no limit (rows from before), means no credit: pay i
 test('the price agreed: a table of the shared rule (lib/approved-price-core priceVerdict)', async () => {
   const { priceVerdict, agreedKobo, workHasStarted } = await import('../lib/approved-price-core');
   const at = new Date('2026-03-01T09:00:00Z');
-  const base = { rework: true, status: 'IN_PROGRESS', workStartedAt: at as Date | null, approvedAt: null as Date | null, approvedVia: null as string | null, approvedTotal: null as unknown };
+  const base = { rework: true, status: 'IN_PROGRESS', workStartedAt: at as Date | null, approvedAt: null as Date | null, approvedVia: null as string | null, approvedTotal: null as unknown, mdInstruction: false as boolean };
   const K = (n: number) => n * 100;
   type Row = [string, Partial<typeof base>, number, number, 'charge' | 'line' | 'invoice', 'ok' | 'refused' | 'asks-again'];
   const rows: Row[] = [
@@ -630,7 +633,10 @@ test('the price agreed: a table of the shared rule (lib/approved-price-core pric
     ['job, approval step skipped (no approval), started: any change (the owner’s decision)', { rework: false }, 2_500, 17_500, 'line', 'ok'],
     ['job, approved before the price was kept: reads as the total before the change; up refused', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: null }, 2_500, 17_500, 'line', 'refused'],
     ['job, approved before the price was kept: the same total is fine', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: null }, 17_500, 17_500, 'line', 'ok'],
-    ['job invoice: never capped here (the line rule guards it)', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: 2_500 }, 17_500, 17_500, 'invoice', 'ok'],
+    // Stage 5 (the owner's rule): the invoice is the last check on an ordinary job too; never above the approved price.
+    ['job invoice: never above what the customer approved', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: 2_500 }, 17_500, 17_500, 'invoice', 'refused'],
+    ['job invoice: within what the customer approved', { rework: false, approvedAt: at, approvedVia: 'PHONE', approvedTotal: 17_500 }, 17_500, 17_500, 'invoice', 'ok'],
+    ['job invoice after the MD’s instruction: no price limit', { rework: false, approvedAt: null, approvedVia: null, approvedTotal: null, mdInstruction: true }, 17_500, 17_500, 'invoice', 'ok'],
   ];
   for (const [name, over, before, after, change, want] of rows) {
     const v = priceVerdict({ ...base, ...over }, { beforeKobo: K(before), afterKobo: K(after), change });
@@ -647,7 +653,7 @@ test('the price agreed: a table of the shared rule (lib/approved-price-core pric
 
 test('every approval keeps the price agreed, in its own transaction; a revision keeps the new total the customer was shown', () => {
   assert.match(read('lib/actions/customer-approval.ts'), /claimed\(won, [^;]+;[\s\S]{0,600}const kept = await keepApprovedPrice\(tx, estimateId, estimatePrice\);\s*if \(!shown \|\| !shownMatches\(shown\.totalKobo, kept\)/);
-  assert.match(read('lib/actions/workshop.ts'), /customerApprovedVia: 'DEPOSIT'[\s\S]{0,300}await keepApprovedPrice\(tx, now\.estimate!\.id, estimatePrice\);/);
+  assert.match(read('lib/actions/workshop.ts'), /customerApprovedVia: STARTED_ON_PAYMENT_VIA[\s\S]{0,300}if \(ahead\.holdsPrice\) await keepApprovedPrice\(tx, now\.estimate!\.id, estimatePrice\);/);
   assert.match(readRepo('apps/website/lib/estimate-approval-core.ts'), /if \(set\.count !== 1\) throw new Refused\('answered'\);[\s\S]{0,300}const kept = await keepApprovedPrice\(tx, estimateId, estimatePrice\);\s*if \(!shownMatches\(o\.shown\?\.totalKobo, kept\)\) throw new Refused\('changed'\);/);
   assert.match(readRepo('apps/website/lib/estimate-revision-core.ts'), /answerEstimateRevision\(tx, \{[^}]*priceOf: estimatePrice, shown: o\.shown, matches: shownMatches \}\)/);
   assert.match(read('lib/actions/estimate-revisions.ts'), /answerEstimateRevision\(tx, \{[^}]*priceOf: estimatePrice, shown, matches: shownMatches \}\)/);
@@ -931,7 +937,7 @@ test('one shared rule hides money-only history from anyone without workshop.job_
   assert.match(crm, /\.\.\.\(seesMoney \? \{\} : \{ NOT: moneyOnlyActionsWhere\(\) \}\)/);
   assert.match(read('lib/actions/workshop.ts'), /return \(await allows\('workshop\.job_card\.money'\)\) \? trail : historyWithoutMoney\(trail\);/);
   assert.match(read('lib/actions/vehicle-service.ts'), /return \(await allows\('workshop\.job_card\.money'\)\) \? trail : historyWithoutMoney\(trail\);/);
-  assert.match(read('lib/actions/release.ts'), /if \(!\(await allows\('workshop\.vehicle\.release', rec\)\)\) return null;/);
+  assert.match(read('lib/actions/release.ts'), /if \(!md && !\(await holdsReleaseRight\(me\.id, j\.branchId\)\)\) return null;/);
   // Search reads no history; the bell, the ticker and the brief all read the activity feed.
   assert.doesNotMatch(read('lib/actions/search.ts'), /auditLog\.findMany/);
   assert.match(read('lib/brief/collect.ts'), /getActivityFeed\(/);
@@ -955,13 +961,15 @@ test('a reason or a company name that only looks written is refused: at least on
   assert.equal(cleanOptional('\u2800\u2800', 160, 'Company name'), null);
   const { skipReasonProblem, skipsAStep, SKIP_REASON_NEEDED } = await import('../lib/job-card-status-rules');
   assert.ok(skipsAStep('CHECKED_IN' as never, 'READY_FOR_COLLECTION' as never));
-  assert.equal(skipReasonProblem('CHECKED_IN' as never, 'READY_FOR_COLLECTION' as never, '\u3164\u3164\u3164\u3164'), SKIP_REASON_NEEDED);
+  // Flexible but documented: the reason is optional (who and when are kept).
+  assert.equal(skipReasonProblem('CHECKED_IN' as never, 'READY_FOR_COLLECTION' as never, '\u3164\u3164\u3164\u3164'), null);
+  assert.equal(typeof SKIP_REASON_NEEDED, 'string');
   assert.equal(skipReasonProblem('CHECKED_IN' as never, 'READY_FOR_COLLECTION' as never, 'Customer waiting'), null);
-  assert.match(read('lib/job-card-status-rules.ts'), /return visibleText\(reason\)\.length < SKIP_REASON_MIN \? SKIP_REASON_NEEDED : null;/);
+  assert.match(read('lib/job-card-status-rules.ts'), /the reason is optional; who and when are always kept/);
   // Saved as typed (typedText), blank by the same check (tests/stage5-tester-r3).
   assert.match(read('lib/actions/estimate-revisions.ts'), /const clean = \(s: unknown, max: number\) => typedText\(s, max\);/);
   assert.match(read('lib/actions/credit-notes.ts'), /const reason = typedText\(reasonRaw, 300\);/);
-  assert.match(read('lib/actions/workshop.ts'), /if \(isReworkTransition && !visibleText\(reworkReason\)\) \{/);
+  assert.match(read('lib/actions/workshop.ts'), /if \(isReworkTransition && !visibleText\(reworkReason\)\) reworkReason = 'No reason given';/);
   assert.match(read('lib/crm.ts'), /const squash = \(s: string\) => typedText\(s\);/);
 });
 
@@ -977,7 +985,7 @@ test('leftover credit rows: the MD is shown Remove credit for any terms, and ter
 test('a forged check-out by someone who may not release is refused before any money rule, in words without money', () => {
   const w = read('lib/actions/workshop.ts');
   const refusal = w.indexOf("return refuse('workshop.vehicle.release', 'workshop.updateJobCardStatus', 'Releasing the vehicle is the MD’s.');");
-  const money = w.indexOf('refusal: PAY_BEFORE_LEAVING,');
+  const money = w.indexOf('refusal: await payBeforeLeaving(id),');
   assert.ok(refusal > 0 && money > 0 && refusal < money, 'the release right is checked first');
 });
 
@@ -1050,14 +1058,14 @@ test('every approval route compares what was shown under the Job Card lock, befo
   const check = answer.indexOf("throw new Refused('changed'");
   const write = answer.indexOf('tx.estimate.updateMany({\n          where: { id: estimateId, status: \'MANAGER_APPROVED\'');
   assert.ok(lock > 0 && claim > lock && check > claim && write > check, 'lock, claim, check, write');
-  assert.match(answer, /if \(o\.answer === 'approve' && jc\.estimate\?\.customerApprovedAt\) return \{[^}]*repeat: true/, 'a repeated press still gets the same thanks');
+  assert.match(answer, /if \(o\.answer === 'approve' && wentAhead\(jc\.estimate\)\) return \{[^}]*repeat: true/, 'a repeated press still gets the same thanks');
   assert.match(answer, /shownTermsMatch\(o\.shown\.termsVersion, agreed\)/, 'the Terms on the page must be the version recorded');
   assert.match(web, /changed: ESTIMATE_CHANGED,/);
   const actions = readRepo('apps/website/lib/estimate-approval.ts');
   // The refusal itself carries the figures that apply now (read under the lock), so nothing depends on a refresh.
-  assert.match(actions, /const changed = \(message: string, now: ShownNow \| undefined\): AnswerState => \(\{ ok: false, message, reload: true, \.\.\.\(now \? \{ now \} : \{\}\) \}\);/);
+  assert.match(actions, /const changed = \(message: string, now: ShownNow \| undefined\): AnswerState => \(\{ ok: false, message: now\?\.kind === 'estimate' && now\.termsOnly \? TERMS_CHANGED : message, reload: true, \.\.\.\(now \? \{ now \} : \{\}\) \}\);/);
   assert.equal((actions.match(/changed\((LINK|REVISION)_PROBLEM\.changed, r?v?\.now\)/g) ?? []).length, 4, 'every route sends the figures back');
-  assert.match(answer, /throw new Refused\('changed', \{ kind: 'estimate', total, fields: \{ totalKobo: shownKobo\(total\), termsVersion: shownTermsVersion\(agreed\) \} \}\);/);
+  assert.match(answer, /throw new Refused\('changed', \{ kind: 'estimate', total, fields: \{ totalKobo: shownKobo\(total\), termsVersion: shownTermsVersion\(agreed\) \}, termsOnly: Boolean\(o\.shown\) && shownMatches\(o\.shown!\.totalKobo, total\) \}\);/);
   assert.match(readRepo('packages/database/src/estimate-revision.ts'), /throw new RevisionAnswerRefused\('changed', prices \? \{ change: prices\.change, after: prices\.after \} : undefined\);/);
   const form = readRepo('apps/website/components/EstimateAnswerForm.tsx');
   assert.match(form, /const fields = now\?\.fields \?\? shown;/, 'the next Approve carries the figures the refusal returned');
@@ -1104,7 +1112,7 @@ test('release, close and check-out hold the company credit lock (company first, 
   assert.match(lock, /if \(mine\?\.has\(customerId\)\) return fn\(\);/, 'taken once per step: a nested close or check-out finds it held');
   assert.match(lock, /if \(locked \|\| !lockNotAvailable\(err\)\) throw err;/, 'only a lock that was not available is tried again, never the step itself');
   const rel = read('lib/actions/release.ts');
-  assert.match(body(rel, 'releaseVehicle'), /await withJobCreditLock\(job\.id, \(\) => releaseVehicleNow\(job, user, input\)\);/);
+  assert.match(body(rel, 'releaseVehicle'), /await withJobCreditLock\(job\.id, \(\) => releaseVehicleNow\(job, user, md, input\)\);/);
   const ws = read('lib/actions/workshop.ts');
   assert.match(body(ws, 'updateJobCardStatus'), /return status === JobCardStatus\.CHECKED_OUT \? withJobCreditLock\(id, go\) : go\(\);/);
   assert.match(body(ws, 'closeJobAlone'), /return withJobCreditLock\(jobCardId, \(\) => closeJobAloneNow\(/);

@@ -59,9 +59,9 @@ export default async function JobPurchasesPage({ params, searchParams }: { param
         <p className="mb-4"><Link href={`/workshop/job-cards/${id}/reconciliation`} className={plain} data-testid="open-reconciliation">Reconciliation and profit</Link></p>
       ) : null}
 
-      {!data.customerApproved && data.lines.length ? (
+      {!data.goneAhead && data.lines.length ? (
         <p className="mb-4 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning,#b45309)]/40 bg-[var(--ejo-warning,#b45309)]/10 px-3 py-2 text-sm text-[var(--ejo-text)]" data-testid="purchase-not-approved">
-          The customer has not approved the estimate yet. A Purchase Request can be raised once they do{may.override ? '; as the MD you can raise one now, with a reason.' : '. Only the MD can raise one before then.'}
+          The customer has not given the go-ahead yet.{may.override ? ' You can still raise a Purchase Request: it is recorded, and the MD still approves the cash.' : ' A Purchase Request can be raised once they do (or by the MD or the Front Desk now).'}
         </p>
       ) : null}
 
@@ -71,7 +71,7 @@ export default async function JobPurchasesPage({ params, searchParams }: { param
           <ul className="mt-3 divide-y divide-[var(--ejo-border)]">
             {data.lines.map((l) => {
               const req = l.activeRequestId ? data.requests.find((q) => q.id === l.activeRequestId) : null;
-              const canRaise = may.raise && data.job.open && !l.locked && l.amount !== null && (data.customerApproved || may.override);
+              const canRaise = may.raise && data.job.open && !l.locked && l.amount !== null && (data.goneAhead || may.override);
               return (
                 <li key={l.id} className="py-3" data-testid="purchase-line" data-line={l.description}>
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -94,7 +94,7 @@ export default async function JobPurchasesPage({ params, searchParams }: { param
                   ) : canRaise ? (
                     <details className="mt-2" data-testid="purchase-raise">
                       <summary className="inline-flex min-h-11 cursor-pointer list-none items-center rounded-full border border-[var(--ejo-border)] px-4 text-sm font-semibold text-[var(--ejo-text)]">Raise a Purchase Request</summary>
-                      <RaiseForm jobCardId={id} lineItemId={l.id} defaultType={defaultPurchaseType(l.type)} sellingPrice={may.seeCost ? l.sellingPrice : null} showProfit={may.reconcile} needsReason={!data.customerApproved} />
+                      <RaiseForm jobCardId={id} lineItemId={l.id} defaultType={defaultPurchaseType(l.type)} sellingPrice={may.seeCost ? l.sellingPrice : null} showProfit={may.reconcile} beforeGoAhead={!data.goneAhead} />
                     </details>
                   ) : null}
                 </li>

@@ -5,6 +5,8 @@
  * fences by branch and organisation exactly as the pages do. A record the
  * person may not see is reported as "not found", never as "exists".
  */
+import { qcNotPassedLine } from '@/lib/qc-papers';
+import { customerApproved } from '@ejo/utils/go-ahead';
 import { canRevealPrivate, withoutPrivateCustomers } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { prisma } from '@ejo/database';
@@ -21,6 +23,7 @@ import { listPartsFittedToVehicle } from '@/lib/actions/vehicle-history';
 import { BILL_TO_LABEL, billingOf, billingSplit, jobCardTotals, type BillTo } from '@/lib/estimate-billing';
 import { depositFractionFor } from '@/lib/estimate-billing';
 import { depositSettingsOfBranch } from '@/lib/customer-approval';
+import { startedOnPayment } from '@/lib/started-on-payment-core';
 import { estimateLineOrder } from '@/lib/estimate-sections';
 import { jobMoneyFigures, nextStep, paymentPosition } from '../next-step';
 import { creditedOnJobCard } from '@/lib/invoices';
@@ -98,6 +101,8 @@ export const recordTools: StaffTool[] = [
       const split = billingSplit(lines);
       // What the customer owes after discounts and VAT (the shared calculation).
       const owes = jobCardTotals(jc.estimate, billingOf(jc)).total;
+      // Stage 5: a payment that went ahead is never reported as the customer's approval.
+      const approvedByCustomer = customerApproved(jc.estimate);
       // Stage 5: the one balance rule, credit notes included, for the words and the numbers alike.
       const credited = await creditedOnJobCard(jc.id);
       const m = jobMoneyFigures({ total: owes, creditNotes: credited > 0 ? [{ amount: credited }] : [], payments: jc.payments, refunds: jc.refunds });
@@ -118,6 +123,8 @@ export const recordTools: StaffTool[] = [
         customer: { name: customerName(jc.customer, await canRevealPrivate()), ...(crm ? { href: `/crm/customers/${jc.customerId}` } : {}) },
         vehicle: { plate: jc.vehicle.plateNumber, description: vehicleLabel(jc.vehicle), mileageAtCheckIn: jc.mileageAtCheckIn, href: await vehicleHref(jc.vehicle) ?? undefined },
         complaints,
+        // Row 16: gone past with the quality check not passed: exactly what was not checked or Not OK.
+        ...(await qcNotPassedLine(jc.id).then((line) => (line ? { qualityCheck: line } : {}))),
         diagnosis: jc.diagnosis ?? null,
         supervisor: person(jc.supervisor),
         technician: person(jc.assignedTechnician),
@@ -134,10 +141,10 @@ export const recordTools: StaffTool[] = [
               notChargedToCustomer: split.covered,
             }
           : null,
-        payments: { paidIn, refunded, netPaid, ...(m.credited > 0 ? { creditNotes: m.credited, owedAfterCreditNotes: m.owed } : {}), balance: m.balance, position: pos.label, minimumDeposit: r2(owes * depositFraction), customerApproved: Boolean(jc.estimate?.customerApprovedAt) },
+        payments: { paidIn, refunded, netPaid, ...(m.credited > 0 ? { creditNotes: m.credited, owedAfterCreditNotes: m.owed } : {}), balance: m.balance, position: pos.label, minimumDeposit: r2(owes * depositFraction), customerApproved: approvedByCustomer, ...(startedOnPayment(jc.estimate?.customerApprovedVia) ? { goAhead: 'Started on a payment, not the customer’s approval' } : {}) },
         nextStep: nextStep({
           kind: 'JC', status: jc.status, approvalStatus: jc.approvalStatus, hasTechnician: Boolean(jc.assignedTechnicianId), technicianAccepted: jc.technicianAcceptanceStatus ?? null,
-          estimateStatus: jc.estimate?.status ?? null, customerNotified: Boolean(jc.estimate?.customerNotifiedAt), total: m.owed, paid: netPaid, depositFraction, customerApproved: Boolean(jc.estimate?.customerApprovedAt),
+          estimateStatus: jc.estimate?.status ?? null, customerNotified: Boolean(jc.estimate?.customerNotifiedAt), total: m.owed, paid: netPaid, depositFraction, customerApproved: customerApproved(jc.estimate),
         }),
         ...(jc.escalatedFromVehicleService ? { escalatedFrom: { number: jc.escalatedFromVehicleService.serviceNumber, href: `/workshop/vehicle-service/${jc.escalatedFromVehicleService.id}` } } : {}),
       }, [{ label: jc.jobNumber, href }]);

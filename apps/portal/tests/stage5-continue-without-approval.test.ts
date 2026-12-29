@@ -35,8 +35,8 @@ test('the permission: the MD always, the Front Desk by default, a role the MD sw
   assert.match(server, /continueWithoutApprovalRoles: true/);
   assert.match(server, /continuesWithoutApproval\(roles\.map[\s\S]{0,120}u\.organisation\.continueWithoutApprovalRoles\)\) \{\s*granted\[CONTINUE_WITHOUT_APPROVAL\] = 'ALL';/);
   const roles = read('portal/lib/actions/roles.ts');
-  // Phase 5: one switch for both (continuing without the customer, the direct invoice), the MD's alone: the Front
-  // Desk holds admin.roles.manage, so it cannot be that permission.
+  // The per-role switches (continuing without the customer, preparing and issuing invoices, the direct invoice) are
+  // the MD's alone: the Front Desk holds admin.roles.manage, so it cannot be that permission.
   assert.match(roles, /export async function setContinueWithoutApproval\(roleId: string, on: boolean\): Promise<void> \{ return setSwitch\('continue', roleId, on\); \}/);
   assert.match(roles, /async function setSwitch[\s\S]{0,300}authorize\('admin\.approval_switches\.set'/);
   assert.match(roles, /async function setSwitch[\s\S]*?mayContinueWithoutApprovalBeSwitched\(role\.slug\)[\s\S]*?writeAuditLog\(\{ userId: p\.userId, action: on \? 'role\.permission_granted' : 'role\.permission_revoked'/);
@@ -76,7 +76,7 @@ test('the switch is the MD\u2019s alone: not the Front Desk, not the Organisatio
   assert.match(roles, /if \(isOwnerOnlyKey\(key\)\) throw new Error/);
   // The Roles page loads the list only for the MD.
   const page = read('portal/app/(app)/roles/page.tsx');
-  assert.match(page, /const mdSwitches = await allows\('admin\.approval_switches\.set'\);[\s\S]{0,200}mdSwitches \? listContinueWithoutApprovalRoles\(\) : \[\], mdSwitches \? listDirectInvoiceRoles\(\) : \[\]/);
+  assert.match(page, /const mdSwitches = await allows\('admin\.approval_switches\.set'\);[\s\S]{0,200}mdSwitches \? listContinueWithoutApprovalRoles\(\) : \[\], mdSwitches \? listInvoiceRoles\(\) : \[\], mdSwitches \? listDirectInvoiceRoles\(\) : \[\]/);
 });
 
 test('the server refuses anyone without the permission, a technician included, whatever the request', () => {
@@ -89,7 +89,7 @@ test('the server refuses anyone without the permission, a technician included, w
   assert.match(action, /continuedWithoutCustomerHow: null \}/);
   // The status form no longer goes past the customer's answer; the server sends people to the one control.
   const ws = read('portal/lib/actions/workshop.ts');
-  assert.match(ws, /skipsTheCustomersAnswer\(String\(jobCard\.status\), String\(status\), Boolean\(answer\?\.customerApprovedAt\)\)[\s\S]{0,200}USE_CONTINUE_CONTROL : ASK_FOR_CONTINUE/);
+  assert.match(ws, /skipsTheCustomersAnswer\(String\(jobCard\.status\), String\(status\), wentAhead\(answer\)\)[\s\S]{0,200}USE_CONTINUE_CONTROL : ASK_FOR_CONTINUE/);
 });
 
 test('the choices: what each stores, and what may continue', async () => {
@@ -157,13 +157,13 @@ test('the tag: the MD only, information only; in lists on open jobs only; gone o
   const steps = jobFlowSteps({
     status: 'IN_PROGRESS', createdAt: new Date(), inspectedAt: null, inspectedByName: null, inspectionSkippedReason: null, needsSignOff: false, supervisorName: null, technicianName: null,
     supervisorSignedAt: null, technicianSignedAt: null, workStartedAt: new Date(), readyForCollectionAt: null, completedAt: null, checkedOutAt: null, closedAt: null, collectedByName: null,
-    estimate: { status: 'DRAFT', managerApprovedAt: null, customerNotifiedAt: null, customerApprovedAt: null }, continuedWithoutCustomerHow: 'MD_INSTRUCTION',
+    estimate: { status: 'DRAFT', managerApprovedAt: null, customerNotifiedAt: null, customerApprovedAt: null, customerApprovedVia: null }, continuedWithoutCustomerHow: 'MD_INSTRUCTION',
   });
   const approved = steps.find((s) => s.key === 'approved')!;
   assert.equal(approved.detail, 'Continued on the MD\u2019s instruction (no customer approval)');
   assert.doesNotMatch(approved.detail ?? '', /customer approved/i);
   // The website never says "you approved" without an approval on record (nothing is stored for the MD's instruction).
-  assert.match(read('website/lib/customer-portal/data.ts'), /jc\.estimate\.customerApprovedVia !== 'FREE_REWORK' && \(jc\.estimate\.customerApprovedAt \|\| jc\.estimate\.customerDeclinedAt\)/);
+  assert.match(read('website/lib/customer-portal/data.ts'), /goAheadHow\(jc\.estimate\) !== 'free' && \(wentAhead\(jc\.estimate\) \|\| jc\.estimate\.customerDeclinedAt\)/);
 });
 
 test('one control: where the new control is offered it is the only one; anywhere else (no permission, an undecided rework) the phone form', () => {
@@ -192,11 +192,11 @@ test('Prepare the invoice: only with no price agreed and no invoice; issued exac
   assert.ok(!PREPARED_STATUSES.includes('IN_PROGRESS'), 'issued once the work is finished');
   const a = read('portal/lib/actions/prepare-invoice.ts');
   assert.match(a, /export async function savePreparedLines[\s\S]{0,900}requirePreparer\(first\.branchId, 'savePreparedLines'\)[\s\S]{0,200}lockExisting\(tx, 'jobCard'/);
-  assert.match(a, /const original = await keepOriginal\(tx, j, user\.id\);/);
+  assert.match(a, /const original = nothing \? false : await keepOriginal\(tx, j, userId\);/);
   assert.match(a, /was already requested from the Store or bought, so it stays on the invoice/);
-  assert.match(a, /if \(!shownMatches\(shownTotalKobo, t\.total\)\) throw new PrepareError\(PREPARED_CHANGED\);/);
-  assert.match(a, /\(lines\.length === 0 \|\| toKobo\(t\.total\) === 0\) && !confirmZero\) throw new PrepareError\(CONFIRM_ZERO\)/);
-  assert.match(a, /ensureInvoice\(jobCardId, user\.id, \{ totalKobo: Number\(shownTotalKobo\), changed: PREPARED_CHANGED \}\)/);
+  assert.match(a, /if \(!shownMatches\(o\.shownTotalKobo, t\.total\)\) throw new PrepareError\(PREPARED_CHANGED\);/);
+  assert.match(a, /\(lines\.length === 0 \|\| toKobo\(t\.total\) === 0\) && !o\.confirmZero\) throw new PrepareError\(CONFIRM_ZERO\)/);
+  assert.match(a, /issueInvoiceIn\(tx, jobCardId, user\.id, \{ totalKobo: Number\(o\.shownTotalKobo\), changed: PREPARED_CHANGED \}\)/);
   assert.match(a, /action: 'estimate\.approved_at_invoice'/);
   // The check is made again under the lock the invoice is frozen in.
   assert.match(read('portal/lib/invoices.ts'), /if \(expect && toKobo\(t\.total\) !== expect\.totalKobo\) throw new Error\(expect\.changed\);/);

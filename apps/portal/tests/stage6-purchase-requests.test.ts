@@ -25,7 +25,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import {
-  OVERRIDE_REASON_MIN, PRICE_LOCKED, PURCHASE_TYPE_LABEL, approveRefusal, changeTopUpRefusal, cleanAmount, cleanMoney, dailyCash, defaultPurchaseType,
+  PRICE_LOCKED, PURCHASE_TYPE_LABEL, approveRefusal, changeTopUpRefusal, cleanAmount, cleanMoney, dailyCash, defaultPurchaseType,
   excessRefusal, expectedProfit, feedsStock, firstStatus, holdsPrice, jobProfit, lineCostFor, lineSellingPrice, marginText, monthLabel, outstandingByPerson,
   outstandingOf, priceLockRefusal, profitOf, purchaseCost, purchaseStatusLabel, raiseCheck, reconRow, reportPeriod, retireCheck, sumProfits,
   excessPaymentMethod, givenMethodOf, requestProfit, requestProfitLabel,
@@ -170,22 +170,26 @@ test('only the MD sees profit: expected and actual profit and margin are worked 
   assert.match(read('components/purchase-requests/ui.tsx'), /\{q\.profit \? <p className="text-xs" data-testid="purchase-row-profit">\{requestProfitLabel\(q\.profit\)\}/);
 });
 
-test('the override needs a reason: before the customer’s yes only the MD raises one, and says why', () => {
-  assert.deepEqual(raiseCheck({ customerApproved: true, mayOverride: false, priced: true }), { ok: true, override: false });
-  const desk = raiseCheck({ customerApproved: false, mayOverride: false, overrideReason: 'Urgent part', priced: true });
-  assert.equal(desk.ok, false, 'Front Desk cannot raise one before the customer approves');
-  const noReason = raiseCheck({ customerApproved: false, mayOverride: true, overrideReason: '  ', priced: true });
-  assert.equal(noReason.ok, false);
-  assert.match((noReason as { reason: string }).reason, /reason/);
-  assert.equal(raiseCheck({ customerApproved: false, mayOverride: true, overrideReason: 'abc', priced: true }).ok, false, `at least ${OVERRIDE_REASON_MIN} characters`);
-  assert.deepEqual(raiseCheck({ customerApproved: false, mayOverride: true, overrideReason: 'Customer agreed by phone', priced: true }), { ok: true, override: true });
-  assert.equal(raiseCheck({ customerApproved: true, mayOverride: true, priced: false }).ok, false, 'an unpriced line cannot be bought against');
-  // On the server: the override right is checked, and the reason is kept.
+test('row 19: before the customer’s go-ahead the MD or the Front Desk raises one, a warning recorded with the reason if given', () => {
+  assert.deepEqual(raiseCheck({ wentAhead: true, mayOverride: false, priced: true }), { ok: true, override: false });
+  const other = raiseCheck({ wentAhead: false, mayOverride: false, priced: true });
+  assert.equal(other.ok, false, 'a role without the right (Accounts, a technician) cannot raise one before the go-ahead');
+  assert.match((other as { reason: string }).reason, /Only the MD or the Front Desk/);
+  assert.deepEqual(raiseCheck({ wentAhead: false, mayOverride: true, priced: true }), { ok: true, override: true }, 'no reason needed: warn, do not block');
+  assert.equal(raiseCheck({ wentAhead: true, mayOverride: true, priced: false }).ok, false, 'an unpriced line cannot be bought against');
+  // The Front Desk holds the right by default; it is no longer the MD's alone. The MD still approves the cash.
+  assert.ok(!MD_ONLY_KEYS.includes('procurement.epr.override'));
+  assert.ok(ROLE_GRANTS['front-desk-admin']?.['procurement.epr.override'], 'the Front Desk raises before the go-ahead');
+  assert.ok(MD_ONLY_KEYS.includes('procurement.epr.approve'));
+  // On the server: the right is checked, a continued job counts as gone ahead (never as approved), and the skip is kept.
   const raise = body(actions, 'raisePurchaseRequest');
   assert.match(raise, /authorizeOnJobCard\('procurement\.epr\.request'/);
   assert.match(raise, /refuse\('procurement\.epr\.override'/);
-  assert.match(raise, /overrideReason/);
-  assert.ok(MD_ONLY_KEYS.includes('procurement.epr.override'));
+  assert.match(raise, /const approved = job\.directInvoice \|\| goneAhead\(line\.estimate\);/);
+  assert.match(raise, /overrideReason: overrideReason \|\| null, overrideById: user\.id, overrideAt: now/);
+  assert.match(raise, /if \(check\.override\) await recordSkip\(tx, \{ kind: 'purchase-before-go-ahead'/);
+  assert.doesNotMatch(raise, /customerApprovedAt: now|customerApprovedVia: '/, 'raising never records an approval');
+  assert.match(read('lib/purchase-requests/server.ts'), /export const goneAhead = \(e: [^)]*\): boolean => wentAhead\(e\) && e\?\.status === 'MANAGER_APPROVED';/);
 });
 
 test('MD-only approval: one approval, by the MD; Front Desk and the technician never hold it', () => {
@@ -195,7 +199,7 @@ test('MD-only approval: one approval, by the MD; Front Desk and the technician n
   assert.match(approveRefusal({ mayApprove: false, status: 'PENDING_MANAGER_APPROVAL' }) ?? '', /Only the MD/);
   assert.equal(approveRefusal({ mayApprove: true, status: 'PENDING_MANAGER_APPROVAL' }), null);
   assert.notEqual(approveRefusal({ mayApprove: true, status: 'APPROVED' }), null, 'not twice');
-  for (const k of ['procurement.epr.approve', 'procurement.epr.override', 'procurement.epr.excess_approve', 'finance.profit.view'] as PermissionKey[]) {
+  for (const k of ['procurement.epr.approve', 'procurement.epr.excess_approve', 'finance.profit.view'] as PermissionKey[]) {
     assert.ok(MD_ONLY_KEYS.includes(k), `${k} is the MD's`);
     assert.match(PERMISSIONS[k].label, /\(the MD; another role only if switched on here\)$/, `${k} says so`);
     assert.ok(ROLE_GRANTS.owner![k], `the MD holds ${k}`);
@@ -540,7 +544,7 @@ test('history entries in plain workshop English: no codes, underscores or short 
   const missing = [...codes].filter((c) => !WORKSHOP_ACTION_LABEL[c] && !security.includes(`'${c}':`));
   assert.deepEqual(missing, [], 'every workshop history entry has plain words');
   // The feed uses them, with the request or record number.
-  assert.match(body(read('lib/actions/notifications.ts'), 'getActivityFeed'), /title: activityTitle\(r\.action, number\)/);
+  assert.match(body(read('lib/actions/notifications.ts'), 'getActivityFeed'), /title: activityTitle\(historyActionOf\(r\), number\)/);
   assert.match(security, /SECURITY_ACTION_LABEL\[action\] \?\? workshopActionLabel\(action\) \?\? humanizeAction\(action\)/);
 });
 

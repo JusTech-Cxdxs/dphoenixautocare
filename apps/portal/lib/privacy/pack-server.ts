@@ -21,6 +21,23 @@ type Finder = (args: { where: Row; take: number; orderBy?: Row }) => Promise<Row
 
 export class PackTooLarge extends Error {}
 
+/** When each car was this customer's: from the day they got it (if bought from another customer), to the day they sold it. */
+async function ownedWindows(db: PrismaClient, customerId: string, current: string[]): Promise<{ vehicleId: string; at: { gte?: Date; lt?: Date } }[]> {
+  const changes = await db.vehicleOwnerChange.findMany({ where: { OR: [{ toCustomerId: customerId }, { fromCustomerId: customerId }] }, orderBy: { changedAt: 'asc' }, select: { vehicleId: true, fromCustomerId: true, toCustomerId: true, changedAt: true } });
+  const out: { vehicleId: string; at: { gte?: Date; lt?: Date } }[] = [];
+  const since = new Map<string, Date>();
+  for (const c of changes) {
+    if (c.toCustomerId === customerId) since.set(c.vehicleId, c.changedAt);
+    else {
+      const from = since.get(c.vehicleId);
+      out.push({ vehicleId: c.vehicleId, at: { ...(from ? { gte: from } : {}), lt: c.changedAt } });
+      since.delete(c.vehicleId);
+    }
+  }
+  for (const v of current) out.push({ vehicleId: v, at: since.has(v) ? { gte: since.get(v)! } : {} });
+  return out;
+}
+
 export async function collectPack(db: PrismaClient, organisationId: string, customerId: string): Promise<{ customerName: string; organisation: string; sections: Section[] } | null> {
   const customer = await db.customer.findFirst({ where: { id: customerId, organisationId } });
   if (!customer) return null;
@@ -56,8 +73,11 @@ export async function collectPack(db: PrismaClient, organisationId: string, cust
 
   await read('warranties.csv', 'Warranties', db.warranty, { customerId });
   await read('warranty-claims.csv', 'Warranty claims', db.warrantyClaim, { customerId });
-  await read('service-reminders.csv', 'Service reminders sent about your vehicles', db.serviceReminderLog, { vehicleId: { in: vehicles } }, 'sentAt');
-  await read('gate-exits.csv', 'Your vehicles leaving our premises', db.vehicleGateExit, { vehicleId: { in: vehicles } });
+  // Extra A: a car changes owner. Each customer gets only what happened while it was theirs: never a previous owner's
+  // reminders or gate exits, and a car they sold up to the day they sold it.
+  const owned = await ownedWindows(db, customerId, vehicles);
+  await read('service-reminders.csv', 'Service reminders sent about your vehicles', db.serviceReminderLog, { OR: owned.map((w) => ({ vehicleId: w.vehicleId, sentAt: w.at })) }, 'sentAt');
+  await read('gate-exits.csv', 'Your vehicles leaving our premises', db.vehicleGateExit, { OR: owned.map((w) => ({ vehicleId: w.vehicleId, exitedAt: w.at })) });
 
   const tickets = ids(await read('support-requests.csv', 'Support requests', db.supportTicket, { customerId, organisationId }));
   await read('support-replies.csv', 'Replies on your support requests', db.supportReply, { ticketId: { in: tickets } });

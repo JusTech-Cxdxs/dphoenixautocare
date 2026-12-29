@@ -1,5 +1,6 @@
 import { prisma, type Prisma } from '@ejo/database';
-import { missingRequired, missingRequiredMessage } from '@ejo/utils/document-terms';
+import { missingRequired } from '@ejo/utils/document-terms';
+import { continuedBefore, recordSkip } from '@/lib/skips';
 import { currentChecklist } from '@/lib/document-terms';
 import { tickChanges } from '@/lib/check-in/ticks-core';
 
@@ -43,20 +44,22 @@ export function tickedPositions(raw: unknown): number[] {
   return [...new Set(list.map((v) => Number(v)).filter((n) => Number.isInteger(n) && n >= 0 && n < 100))];
 }
 
-export type TickPlan = { jobCardId: string; boxes: TickBox[]; version: number | null; saved: boolean; tick: number[]; untick: number[] };
+export type TickPlan = { jobCardId: string; boxes: TickBox[]; version: number | null; saved: boolean; tick: number[]; untick: number[]; organisationId?: string | null;
+  /** Flexible but documented: the required boxes left unticked (saved unticked, recorded for the MD's page; never printed as ticked). */
+  missing?: string[] };
 
 /**
  * Checks the ticks against the boxes before anything is saved. `ticked` is what the form sends as ticked now,
  * `shown` what it showed as ticked when it was opened: only a box shown ticked and unticked on that form is
  * cleared, so a form opened before the customer ticked a box (or before a colleague did) cannot clear it.
- * The refusal names each required box that would be left unticked (the server's own check; the form says the same).
+ * A required box left unticked no longer stops the check-in (the owner's rule, 28 December): it is saved unticked,
+ * shown unticked everywhere, and recorded with who and when for the MD's page.
  */
 export async function planTicks(jobCardId: string | null, organisationId: string | null, ticked: readonly number[], shown: readonly number[] = []): Promise<{ ok: true; plan: Omit<TickPlan, 'jobCardId'> } | { ok: false; message: string }> {
   const { boxes, version, saved } = await tickBoxesFor(jobCardId, organisationId);
   const { tick, untick, after } = tickChanges(boxes, ticked, shown);
   const missing = missingRequired(boxes.map((b) => ({ text: b.text, required: b.required })), new Set(boxes.flatMap((b, i) => (after.has(b.position) ? [i] : []))));
-  if (missing.length) return { ok: false, message: missingRequiredMessage(missing) };
-  return { ok: true, plan: { boxes, version, saved, tick, untick } };
+  return { ok: true, plan: { boxes, version, saved, tick, untick, organisationId, missing: missing.length ? [...missing] : [] } };
 }
 
 /**
@@ -66,6 +69,9 @@ export async function planTicks(jobCardId: string | null, organisationId: string
  */
 export async function writeTicks(tx: Prisma.TransactionClient, plan: TickPlan, by: { id: string; name: string }, now = new Date()): Promise<void> {
   if (!plan.boxes.length || plan.version === null) return;
+  if (plan.missing?.length && !(await continuedBefore(tx, plan.jobCardId, 'required-tick', plan.missing.join(' | ')))) {
+    await recordSkip(tx, { kind: 'required-tick', userId: by.id, organisationId: plan.organisationId ?? null, jobCardId: plan.jobCardId, fact: plan.missing.join(' | '), detail: { boxes: plan.missing } });
+  }
   const tick = new Set(plan.tick);
   if (!plan.saved) {
     await tx.jobCardCheckInTick.createMany({

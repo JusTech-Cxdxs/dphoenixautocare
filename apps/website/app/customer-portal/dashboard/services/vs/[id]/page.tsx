@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { prisma } from '@ejo/database';
+import { prisma, vehicleAsKnownBy } from '@ejo/database';
 import { requireCustomer } from '@/lib/customer-portal/session';
 import { customerEstimateLines, serviceEstimateSelect, serviceItem, serviceItemSelect } from '@/lib/customer-portal/data';
 import { ServiceDetail } from '@/components/customer/ServiceDetail';
@@ -30,6 +30,8 @@ export default async function VehicleServicePage({ params }: { params: Promise<{
     },
   });
   if (!vs) notFound();
+  // Extra A: a car the customer has since sold, as they knew it (never its new owner's plate).
+  vs.vehicle = await vehicleAsKnownBy(prisma, me.id, vs.vehicle);
   const item = serviceItem(vs);
   return (
     <ServiceDetail

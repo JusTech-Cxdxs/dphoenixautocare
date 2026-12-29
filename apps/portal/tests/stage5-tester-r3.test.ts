@@ -132,7 +132,9 @@ test('5. a close asked for before the balance is paid says what the rule is: pai
   const ws = read('lib/actions/workshop.ts');
   assert.doesNotMatch(ws, /must be paid in full before the vehicle is released/);
   assert.match(ws, /The MD can release it with part paid once the share set for release is paid \(Release\)/);
-  assert.equal((ws.match(/refusal: PAY_BEFORE_LEAVING,/g) ?? []).length, 2, 'check-out and the close request');
+  assert.equal((ws.match(/refusal: await payBeforeLeaving\((id|jobCardId)\),/g) ?? []).length, 2, 'check-out and the close request');
+  // Stage 5: at a 100% release share nothing leaves part paid, so the refusal never offers it.
+  assert.match(ws, /return share >= 100 \? 'The balance must be paid in full before the vehicle leaves: record the payment under Payments first\.' : PAY_BEFORE_LEAVING;/);
 });
 
 test('6. phone targets of 44 px: On account numbers, names on Owed, back links', () => {

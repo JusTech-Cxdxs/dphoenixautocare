@@ -1,5 +1,6 @@
 'use server';
 
+import type { SkipKind } from '@/lib/skips-core';
 import { organisationOfBranchId } from '@/lib/branch-org';
 import { revalidatePath } from 'next/cache';
 import { prisma, JobCardStatus } from '@ejo/database';
@@ -8,7 +9,7 @@ import { writeAuditLog } from '@/lib/workshop-core';
 import { requireUser, updateJobCardStatus } from './workshop';
 import { releaseVehicle } from './release';
 import { syncJobPartsStatusQuietly } from '@/lib/job-parts-status';
-import { flowReason, FLOW_REASON_MIN } from '@/lib/job-flow';
+import { flowReason } from '@/lib/job-flow';
 
 /**
  * The short job flow, one tap per step, for the person who runs the job
@@ -18,7 +19,7 @@ import { flowReason, FLOW_REASON_MIN } from '@/lib/job-flow';
  */
 
 class JobFlowError extends Error {}
-const REASON_NEEDED = `Give a short reason (at least ${FLOW_REASON_MIN} letters): it is kept in the job's history.`;
+const NO_REASON_GIVEN = 'No reason given';
 
 async function runningThe(jobCardId: string, where: string) {
   await refuseDuringAssist(where);
@@ -47,7 +48,8 @@ async function staffOf(branchId: string, id: string | null | undefined): Promise
 export async function recordInspection(jobCardId: string, input: { byStaffId?: string; notes?: string }): Promise<void> {
   const { job, user } = await runningThe(jobCardId, 'jobFlow.recordInspection');
   if (['CHECKED_OUT', 'CANCELLED'].includes(job.status)) throw new JobFlowError('This job is finished.');
-  const by = await staffOf(job.branchId, input.byStaffId);
+  // Who examined it: the one chosen, or else the person signed in.
+  const by = await staffOf(job.branchId, input.byStaffId || user.id);
   if (!by) throw new JobFlowError('Choose who examined the vehicle from the staff list.');
   const notes = (input.notes ?? '').trim().slice(0, 2000) || null;
   await prisma.jobCard.update({ where: { id: job.id }, data: { inspectedAt: new Date(), inspectedById: by.id, inspectedByName: by.fullName, inspectionNotes: notes, inspectionSkippedReason: null } });
@@ -58,8 +60,8 @@ export async function recordInspection(jobCardId: string, input: { byStaffId?: s
 /** Inspection: skipped, with a reason. */
 export async function skipInspection(jobCardId: string, reasonRaw: string): Promise<void> {
   const { job, user } = await runningThe(jobCardId, 'jobFlow.skipInspection');
-  const reason = flowReason(reasonRaw);
-  if (!reason) throw new JobFlowError(REASON_NEEDED);
+  // The reason is optional (who and when are always kept); a fixed text marks it as given without one.
+  const reason = flowReason(reasonRaw) || NO_REASON_GIVEN;
   const r = await prisma.jobCard.updateMany({ where: { id: job.id, inspectedAt: null }, data: { inspectionSkippedReason: reason } });
   if (!r.count) throw new JobFlowError('The inspection is already recorded.');
   await writeAuditLog({ userId: user.id, action: 'job_card.inspection_skipped', entityType: 'JobCard', entityId: job.id, metadata: { reason } });
@@ -89,8 +91,8 @@ export async function setJobPeople(jobCardId: string, input: { needsSignOff: boo
 /** The supervisor's approval or the technician's "work done", recorded on their behalf with a reason. */
 export async function signOffOnBehalf(jobCardId: string, who: 'supervisor' | 'technician', reasonRaw: string): Promise<void> {
   const { job, user } = await runningThe(jobCardId, 'jobFlow.signOffOnBehalf');
-  const reason = flowReason(reasonRaw);
-  if (!reason) throw new JobFlowError(REASON_NEEDED);
+  // The reason is optional (who and when are always kept); a fixed text marks it as given without one.
+  const reason = flowReason(reasonRaw) || NO_REASON_GIVEN;
   const j = await prisma.jobCard.findUniqueOrThrow({ where: { id: job.id }, select: { needsSignOff: true, supervisorName: true, technicianName: true, supervisorSignedAt: true, technicianSignedAt: true } });
   if (!j.needsSignOff) throw new JobFlowError('This job has no approval steps.');
   const name = who === 'supervisor' ? j.supervisorName : j.technicianName;
@@ -118,14 +120,15 @@ export async function startWork(jobCardId: string, reasonRaw?: string): Promise<
  * Ready for collection, once QC has passed: the work is finished (the invoice
  * is issued, as at "completed") and the customer is told the vehicle is ready.
  */
-export async function markReady(jobCardId: string, reasonRaw?: string): Promise<void> {
+export async function markReady(jobCardId: string, reasonRaw?: string, confirmed: readonly SkipKind[] = []): Promise<void> {
   const { job } = await runningThe(jobCardId, 'jobFlow.markReady');
   const status = job.status;
   if (status === 'READY_FOR_COLLECTION') return;
   if (status === 'IN_PROGRESS' || status === 'AWAITING_PARTS') throw new JobFlowError('Send the job to QC first: it is ready once QC has passed.');
   const reason = reasonRaw?.trim() || undefined;
-  if (status !== 'COMPLETED') await updateJobCardStatus(job.id, JobCardStatus.COMPLETED, undefined, undefined, reason);
-  await updateJobCardStatus(job.id, JobCardStatus.READY_FOR_COLLECTION, undefined, undefined, reason);
+  // Row 16: with QC not passed, the MD or the Front Desk is warned once ("Continue"), and the release is then the MD's.
+  if (status !== 'COMPLETED') await updateJobCardStatus(job.id, JobCardStatus.COMPLETED, undefined, undefined, reason, false, confirmed);
+  await updateJobCardStatus(job.id, JobCardStatus.READY_FOR_COLLECTION, undefined, undefined, reason, false, confirmed);
   done(job.id);
 }
 

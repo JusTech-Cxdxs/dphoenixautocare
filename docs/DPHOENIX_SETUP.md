@@ -166,8 +166,12 @@ is emailed the estimate (the PDF attached) with a secure **Approve or decline on
 They can also approve or decline on their Job Card in the customer portal, or tell you by phone: on
 the Job Card, **Customer approved by phone** records who you spoke with and your name. **Send approval
 link** emails a fresh link and offers **Share on WhatsApp**, which opens WhatsApp on your phone with
-the message ready to send. Paying the deposit at the counter still counts as approval. The Job Card
-moves to In Progress once the customer has approved and any deposit is paid. A decline shows on the
+the message ready to send. A payment is never the customer's approval. Where a deposit is required and
+the payments received cover it in full (on the estimate as it was sent), the Job Card starts by itself and
+shows "Started on a payment: ₦X received, recorded by [name]"; the price on that estimate stays the limit.
+A smaller payment, or one where no deposit is required, is recorded only: the job keeps waiting, and the MD
+or the front desk can continue it in one tap. The Job Card moves to In Progress once the customer has
+approved and any deposit is paid. A decline shows on the
 Job Card with the customer's note, so the front desk can call them.
 
 **Putting a company on credit.** Open the customer in **Customers** (it must be an **Organisation**

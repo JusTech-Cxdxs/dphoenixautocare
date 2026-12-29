@@ -12,6 +12,7 @@ import { CustomerFields } from '@/components/crm/CustomerFields';
 import { VehicleMakeModelPicker } from '@/components/VehicleMakeModelPicker';
 import { SegmentedCodeInput } from '@/components/SegmentedCodeInput';
 import { ComplaintListInput } from '@/components/ComplaintListInput';
+import { OneTapWarning } from '@/components/OneTapWarning';
 
 const field = 'w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
 const labelCls = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]';
@@ -45,8 +46,9 @@ export function WalkInForm({ canPrivate, runsAlone, staff, colour, ticks = [] }:
   const [vehicleId, setVehicleId] = useState('');
   const lookReq = useRef(0);
   useEffect(() => {
-    const digits = lookup.replace(/\D/g, '');
-    if (chosen || digits.length < 4) { setHits(null); return; }
+    // A phone after four digits; a name, plate, system number or job number after two characters.
+    const phoneLike = /^[\d\s+()-]+$/.test(lookup.trim());
+    if (chosen || (phoneLike ? lookup.replace(/\D/g, '').length < 4 : lookup.trim().length < 2)) { setHits(null); return; }
     const id = ++lookReq.current;
     setLooking(true);
     const t = setTimeout(() => {
@@ -85,8 +87,8 @@ export function WalkInForm({ canPrivate, runsAlone, staff, colour, ticks = [] }:
             </div>
           ) : (
             <>
-              <p className="mb-2 text-xs text-[var(--ejo-text-muted)]">Type their phone number. If they are already here, choose them and their vehicle instead of adding them again.</p>
-              <input type="tel" inputMode="tel" value={lookup} onChange={(e) => setLookup(e.target.value)} className={field} placeholder="Phone number, any way it is written" aria-label="Look up by phone" data-testid="walk-in-lookup-phone" autoComplete="off" />
+              <p className="mb-2 text-xs text-[var(--ejo-text-muted)]">Type their phone, name, plate or system number. If they are already here, choose them and their vehicle instead of adding them again.</p>
+              <input type="search" value={lookup} onChange={(e) => setLookup(e.target.value)} className={field} placeholder="Phone, name, plate or system number" aria-label="Look up by phone, name, plate or system number" data-testid="walk-in-lookup-phone" autoComplete="off" />
               {looking ? <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">Looking…</p> : null}
               {hits && hits.length > 0 ? (
                 <ul className="mt-2 space-y-2" data-testid="walk-in-lookup-results">
@@ -198,6 +200,7 @@ export function WalkInForm({ canPrivate, runsAlone, staff, colour, ticks = [] }:
 
       {ticks.length ? <CheckInTicks boxes={ticks} ticked={ticked} onChange={setTicked} name="ticks" /> : null}
 
+      {state.warning ? <OneTapWarning warning={state.warning} confirmed={state.confirmed} /> : null}
       {state.error ? (
         <p role="alert" data-testid="walk-in-error" className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-error)]/40 bg-[var(--ejo-error)]/[0.07] px-3 py-2 text-sm text-[var(--ejo-text)]"><span className="font-semibold text-[var(--ejo-error)]">Not finished: </span>{state.error}</p>
       ) : null}

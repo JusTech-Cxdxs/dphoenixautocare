@@ -164,6 +164,9 @@ model Organisation {
   // Phase 5: the roles (besides the MD) that may issue a direct invoice: a customer, a vehicle and lines, with no
   // workshop steps. The MD switches it per role on the Roles screen; never a role that works on the vehicle.
   directInvoiceRoles String[] @default(["front-desk-admin"])
+  // Stage 5: the roles that prepare and issue invoices (the MD always; switched on the Roles screen by the MD).
+  // The roles that issued invoices before the switch; scripts/predeploy/0034 adds any role given those rights.
+  invoiceRoles String[] @default(["finance-officer", "front-desk-admin", "workshop-manager"])
   // Phase 2: private (VIP) customers are numbered per organisation, gapless
   // (P-0001, P-0002 ...): privateClientSeq is the last number given out.
   privateClientSeq Int @default(0)
@@ -952,6 +955,8 @@ model CustomerVehicle {
   createdAt    DateTime @default(now())
 
   jobCards JobCard[]
+  /// Extra A: the owners it has had (VehicleOwnerChange).
+  ownerChanges VehicleOwnerChange[]
   vehicleServices VehicleService[]
   reminderLogs ServiceReminderLog[]
 
@@ -1521,6 +1526,10 @@ model EstimateRevisionLine {
 enum PaymentMethod {
   BANK_TRANSFER
   CASH
+  /// Row 18 (flexible steps): the customer's credit (money paid over a job's balance) used on another job of the same
+  /// customer: a refund on the job it came from and a payment on the job it goes to, both with this method. Not cash:
+  /// never in the day's cash, the cash postings or sales (the money was counted once, the day it was received).
+  CUSTOMER_CREDIT
 }
 
 model Payment {
@@ -1624,6 +1633,10 @@ model Invoice {
   lines             Json
   issuedAt          DateTime @default(now())
   issuedById        String
+  // Stage 5: no person issued it: the step issued it by itself ("JOB_COMPLETED", "REWORK_DECIDED"), for someone the
+  // invoice switch is not for (e.g. a supervisor completing the work). issuedById is then the person whose step it
+  // followed, and every copy says "Issued automatically when the job was completed". Null: issued by issuedById.
+  issuedAutomatically String?
   createdAt         DateTime @default(now())
 
   organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
@@ -6134,10 +6147,35 @@ model JobCardRelease {
   paidAtRelease      Decimal?  @db.Decimal(14, 2)
   owedAtRelease      Decimal?  @db.Decimal(14, 2)
   overrideReason     String?
+  /// Row 16 (flexible steps): released by the MD with the quality check not passed: the MD's reason, and exactly
+  /// what was not checked or Not OK at that moment ({ notChecked: string[], notOk: string[] }).
+  qcOverrideReason   String?
+  qcExceptions       Json?
+  /// Row 27: the owner collected the car himself ("Owner collected", one tap): the collector is the customer.
+  collectedByOwner   Boolean   @default(false)
+  /// Row 27: released by the staff member the MD gave the right to (ReleaseDelegation), not the MD.
+  byDelegate         Boolean   @default(false)
   createdAt          DateTime  @default(now())
 
   @@index([feedbackDueAt])
   @@map("job_card_releases")
+}
+
+/// Row 27 (flexible steps): the MD gives the right to release (an ordinary release only) to a named staff member for
+/// the days he is not around, and takes it back at any time. One row per giving; taken back = takenBackAt set. Never
+/// deleted, so who could release on a day stays known. It ends by itself when the person is deactivated.
+model ReleaseDelegation {
+  id             String    @id @default(cuid())
+  organisationId String
+  userId         String
+  givenById      String
+  givenAt        DateTime  @default(now())
+  takenBackById  String?
+  takenBackAt    DateTime?
+
+  @@index([organisationId, takenBackAt])
+  @@index([userId, takenBackAt])
+  @@map("release_delegations")
 }
 
 /// Stage 5: a payment reminder sent for an invoice with a balance: by the
@@ -6208,4 +6246,30 @@ model EstimateLineCost {
   setAt      DateTime         @default(now())
 
   @@map("estimate_line_costs")
+}
+
+/// Extra A (flexible steps): a sold car moved to its new owner. The old owner's jobs, invoices and money stay theirs
+/// (they keep their own customerId) and are never shown to the new owner. One row per change; never edited or deleted.
+model VehicleOwnerChange {
+  id             String   @id @default(cuid())
+  vehicleId      String
+  fromCustomerId String
+  toCustomerId   String
+  changedById    String
+  changedAt      DateTime @default(now())
+  note           String?
+  // The car as the seller knew it at the sale: their old jobs, invoices, prints and messages keep showing this, never
+  // a plate or details the new owner gives it later (one customer never sees another's).
+  plateNumber    String?
+  workshopNumber String?
+  chassisNumber  String?
+  make           String?
+  model          String?
+  year           Int?
+  colour         String?
+
+  vehicle CustomerVehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, changedAt])
+  @@map("vehicle_owner_changes")
 }

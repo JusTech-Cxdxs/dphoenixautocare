@@ -1,3 +1,4 @@
+import { paymentMethodLabel } from '@ejo/utils/billing';
 import { recordRefundFormAction } from '@/lib/actions/refunds-form-handlers';
 import { PrintMenu } from '@/components/print/PrintMenu';
 import { FormPendingOverlay } from '@/components/FormPendingOverlay';
@@ -70,7 +71,8 @@ export function RefundsPanel({
             remaining <= 0 ? 'bg-[var(--ejo-success)]/15 text-[var(--ejo-success)]' : 'bg-[var(--ejo-warning)]/15 text-[var(--ejo-warning)]'
           }`}
         >
-          {remaining <= 0 ? 'Fully refunded' : refunded > 0 ? 'Partly refunded' : 'Refund due'}
+          {/* Stage 5: "Fully refunded" only when everything paid went back (a cancelled job); part refunded with the rest owed for the work is not. */}
+          {remaining <= 0 ? (isCancelled ? 'Fully refunded' : refunded > 0 ? 'Refunded: nothing more is owed back' : 'Nothing owed back') : refunded > 0 ? 'Partly refunded' : 'Refund due'}
         </span>
       </div>
 
@@ -170,7 +172,7 @@ export function RefundsPanel({
             <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ejo-border)] pb-2 last:border-0">
               <div>
                 <p className="text-[var(--ejo-text)]">
-                  <span className="font-medium">{r.referenceNumber}</span> — {naira(Number(r.amount))} · {r.method === 'CASH' ? 'Cash' : 'Bank Transfer'} to {r.paidToName}
+                  <span className="font-medium">{r.referenceNumber}</span> — {naira(Number(r.amount))} · {paymentMethodLabel(r.method)} to {r.paidToName}
                 </p>
                 <p className="text-xs text-[var(--ejo-text-muted)]">
                   Recorded by {r.recordedBy.fullName} · {formatDateTime(r.recordedAt)}

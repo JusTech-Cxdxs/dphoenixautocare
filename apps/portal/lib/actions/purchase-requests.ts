@@ -32,9 +32,10 @@ import {
   approveRefusal, changeTopUpRefusal, cleanAmount, cleanMoney, defaultPurchaseType, excessPaymentMethod, excessRefusal, expectedProfit, givenMethodOf, firstStatus, isPurchaseType,
   lineSellingPrice, outstandingOf, purchaseCost, purchaseTypeLabel, raiseCheck, requestProfit, retireCheck, type RequestProfit,
 } from '@/lib/purchase-requests/rules';
-import { customerApproved, jobLines, lockedLineIds, purchaseById, purchasesAll, purchasesWhere, reconciliationOf, type JobLine, type PurchaseView, type Reconciliation } from '@/lib/purchase-requests/server';
+import { goneAhead, jobLines, lockedLineIds, purchaseById, purchasesAll, purchasesWhere, reconciliationOf, type JobLine, type PurchaseView, type Reconciliation } from '@/lib/purchase-requests/server';
 import { requireUser } from './workshop';
 import { listJobStaffFor } from './examination';
+import { recordSkip } from '@/lib/skips';
 
 /**
  * Stage 6: Purchase Requests: cash for a part bought outside or an outside
@@ -117,7 +118,8 @@ async function fillLineCost(db: Pick<typeof prisma, 'estimateLineCost'>, lineId:
 
 export type JobPurchases = {
   job: { id: string; jobNumber: string; label: string; status: string; open: boolean };
-  customerApproved: boolean;
+  /** The job went ahead on its estimate (the customer's approval or a recorded go-ahead): its lines can be bought for. */
+  goneAhead: boolean;
   financeReview: boolean;
   lines: (Omit<JobLine, 'cost' | 'costSource'> & { cost: number | null; costSource: string | null; locked: boolean; activeRequestId: string | null })[];
   /** Each request with its profit, which is the MD's alone (finance.profit.view): null for everyone else. */
@@ -148,7 +150,7 @@ export async function getJobPurchases(jobCardId: string): Promise<JobPurchases> 
   for (const q of requests) if (q.lineId && q.status !== 'REJECTED' && !active.has(q.lineId)) active.set(q.lineId, q.id);
   return {
     job: { id: job.id, jobNumber: job.jobNumber, label: jobLabel(job), status: job.status, open: job.directInvoice || !['CANCELLED', 'CLOSED', 'CHECKED_OUT'].includes(job.status) },
-    customerApproved: job.directInvoice || customerApproved(estimate),
+    goneAhead: job.directInvoice || goneAhead(estimate),
     financeReview: job.branch.businessUnit.organisation.purchaseFinanceReview,
     lines: lines.map((l) => ({ ...l, cost: seeCost ? l.cost : null, costSource: seeCost ? l.costSource : null, locked: active.has(l.id), activeRequestId: active.get(l.id) ?? null })),
     requests: requests.map((q) => ({ ...q, sellingPrice: seeCost ? q.sellingPrice : null, profit: reconcile ? requestProfit(q) : null })),
@@ -226,14 +228,15 @@ export async function getJobReconciliation(jobCardId: string): Promise<Reconcili
 /**
  * Raises a Purchase Request on one estimate line: a part bought outside or
  * an outside job, for the cash asked for. The line's selling price is
- * locked from now on. Before the customer approved the line, only the MD,
- * with a reason. The MD's own request is approved at once.
+ * locked from now on. Before the customer's go-ahead (row 19), the MD or the
+ * Front Desk: a warning, recorded with the reason if given. The MD's own
+ * request is approved at once; anyone else's waits for the MD.
  */
 export async function raisePurchaseRequest(input: { lineItemId: string; purchaseType?: string; amount: unknown; note?: string; overrideReason?: string }): Promise<{ id: string; referenceNumber: string; status: string }> {
   const user = await requireUser();
   const line = await prisma.estimateLineItem.findUnique({
     where: { id: String(input.lineItemId ?? '') },
-    select: { id: true, type: true, description: true, quantity: true, exactQuantity: true, unitOfMeasure: true, amount: true, discountAmount: true, billTo: true, estimate: { select: { jobCardId: true, status: true, customerApprovedAt: true } } },
+    select: { id: true, type: true, description: true, quantity: true, exactQuantity: true, unitOfMeasure: true, amount: true, discountAmount: true, billTo: true, estimate: { select: { jobCardId: true, status: true, customerApprovedAt: true, customerApprovedVia: true } } },
   });
   if (!line) throw new PurchaseError(NOT_AVAILABLE);
   const jobCardId = line.estimate.jobCardId;
@@ -243,10 +246,13 @@ export async function raisePurchaseRequest(input: { lineItemId: string; purchase
   await purchasesStillTaken(job);
   const record = rec(job);
   // A direct invoice is issued at its price (the customer is billed): its lines count as agreed.
-  const approved = job.directInvoice || customerApproved(line.estimate);
+  // Row 19: a job continued without the customer (by phone, the MD's instruction, a payment) went ahead too; nothing
+  // here stores or words it as the customer's approval.
+  const approved = job.directInvoice || goneAhead(line.estimate);
   const mayOverride = await allows('procurement.epr.override', record);
+  // Before the go-ahead: a warning gone past (pressing Raise is the one tap), with the reason if one is given.
   const overrideReason = String(input.overrideReason ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
-  const check = raiseCheck({ customerApproved: approved, mayOverride, overrideReason, priced: line.amount !== null });
+  const check = raiseCheck({ wentAhead: approved, mayOverride, priced: line.amount !== null });
   if (!check.ok) {
     if (!approved && !mayOverride && line.amount !== null) return refuse('procurement.epr.override', 'raisePurchaseRequest', check.reason);
     throw new PurchaseError(check.reason);
@@ -272,17 +278,21 @@ export async function raisePurchaseRequest(input: { lineItemId: string; purchase
         referenceNumber, jobCardId, branchId: job.branchId, requestedById: user.id, estimateLineItemId: line.id,
         description: note ? `${line.description}: ${note}` : line.description,
         estimatedAmount: amount, status, purchaseType: type, sellingPrice,
-        ...(check.override ? { overrideReason, overrideById: user.id, overrideAt: now } : {}),
+        ...(check.override ? { overrideReason: overrideReason || null, overrideById: user.id, overrideAt: now } : {}),
         ...(status === 'APPROVED' ? { approvedTotal: amount, managerApprovedById: user.id, managerApprovedAt: now, managerNotes: 'Raised by the MD' } : {}),
         lines: { create: [{ estimateLineItemId: line.id, description: line.description, quantity: line.exactQuantity ?? line.quantity, unitOfMeasure: line.unitOfMeasure, amount }] },
       },
       select: { id: true, referenceNumber: true, status: true },
+    }).then(async (made) => {
+      // Row 19: on the MD's page of skipped steps, in the same transaction.
+      if (check.override) await recordSkip(tx, { kind: 'purchase-before-go-ahead', userId: user.id, organisationId: job.branch.businessUnit.organisationId, jobCardId, reason: overrideReason || null, detail: { referenceNumber: made.referenceNumber, line: line.description, amount } });
+      return made;
     });
   }));
   const profit = expectedProfit({ sellingPrice, amount });
   await writeAuditLog({
     userId: user.id, action: 'purchase_request.raised', entityType: 'JobCard', entityId: jobCardId,
-    metadata: { referenceNumber: created.referenceNumber, type, amount, sellingPrice, expectedProfit: profit.profit, ...(check.override ? { beforeCustomerApproval: true, reason: overrideReason } : {}) },
+    metadata: { referenceNumber: created.referenceNumber, type, amount, sellingPrice, expectedProfit: profit.profit, ...(check.override ? { beforeCustomerApproval: true, ...(overrideReason ? { reason: overrideReason } : {}) } : {}) },
   });
   if (status === 'PENDING_MANAGER_APPROVAL') {
     emailColleaguesLater({

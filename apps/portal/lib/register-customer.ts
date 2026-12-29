@@ -5,14 +5,18 @@ import { cleanName, cleanOptional, cleanOptionalEmail, cleanPhone, cleanPrimaryA
 import { cleanTitle, customerNameForStaffText } from '@ejo/utils/customer-name';
 import { nextPrivateNumber, nextWorkshopNumber } from '@/lib/private-customers';
 import { writeAuditLog } from '@/lib/workshop-core';
+import { phoneKey } from '@ejo/utils/match-keys';
+import { NeedsConfirmation, type SkipKind } from '@/lib/skips-core';
+import { recordSkip } from '@/lib/skips';
 
 /**
  * Registering a customer and a vehicle (Phase 2): the one place the rules live, used by the
  * Customers form, the Workshop form and the quick check-in. Server-only and NOT a 'use server'
  * file: the callers check who may do it, then call these.
  *
- *   Individual or Fleet is chosen first. A fleet has the company name and a contact person
- *   (title, name, phone). The title is optional. The email is optional: with none there is no
+ *   Individual or Fleet is chosen first. Only the name is compulsory (for a private customer it may be a
+ *   short name or a code); the phone, a fleet's contact person and the title are optional, and what is
+ *   missing shows as a small "details missing" note (lib/crm.ts profileGaps). The email is optional: with none there is no
  *   Client Portal account and no welcome email, and none is ever made up. The address is optional.
  *   A private (VIP) customer is numbered per organisation (P-0007) in the same transaction and gets
  *   no portal account and no welcome email. A vehicle with no plate (and every private customer's
@@ -26,7 +30,7 @@ export type RegisterCustomerInput = {
   title?: string | null;
   /** The person's name, or the company's name for a fleet. */
   fullName: string;
-  phone: string;
+  phone?: string | null;
   altPhone?: string | null;
   email?: string | null;
   address?: string | null;
@@ -35,7 +39,13 @@ export type RegisterCustomerInput = {
   isPrivate?: boolean;
   /** A fleet's contact person. */
   contact?: { title?: string | null; name?: string | null; phone?: string | null } | null;
+  /** The warnings already continued past ("Continue"), e.g. 'same-name'. */
+  confirmed?: readonly SkipKind[];
+  /** May the person registering find private customers? If not, a private customer is never compared (or hinted at). */
+  canFindPrivate?: boolean;
 };
+
+export const SAME_NAME_WARNING = 'Someone with this name is already here. Search for them first, or continue to register a new customer.';
 
 /** What happened about the Client Portal: the welcome email is only ever sent for 'welcome'. */
 export type PortalOutcome = 'welcome' | 'no_email' | 'existing';
@@ -46,7 +56,6 @@ export type RegisteredCustomer = {
   portal: PortalOutcome;
 };
 
-const digits = (s: string | null | undefined) => (s ?? '').replace(/\D/g, '');
 
 /** Validates a registration and writes it. `actorId` is the colleague registering. */
 export async function registerCustomerCore(actorId: string, input: RegisterCustomerInput): Promise<RegisteredCustomer> {
@@ -55,25 +64,34 @@ export async function registerCustomerCore(actorId: string, input: RegisterCusto
   const fullName = cleanName(input.fullName, fleet ? 'Company name' : 'Customer name');
   const title = cleanTitle(input.title);
   const email = cleanOptionalEmail(input.email);
-  const phone = cleanPhone(input.phone, { required: true, label: 'Phone number' })!;
+  const phone = cleanPhone(input.phone, { required: false, label: 'Phone number' });
   const altPhone = cleanPhone(input.altPhone, { required: false, label: 'Second phone number' });
   const address = cleanPrimaryAddress(input.address);
   const tags = normaliseTags(input.tags ?? []);
+  // A fleet's contact person is optional: with no name, no contact row is made (only the company name is needed).
   let contact: { title: string | null; name: string; phone: string | null } | null = null;
   if (fleet) {
     const contactName = cleanOptional(input.contact?.name, 120, 'Contact person');
-    if (!contactName) throw new CrmInputError('A fleet needs a contact person: give their name and phone number.');
-    contact = { title: cleanTitle(input.contact?.title), name: contactName, phone: cleanPhone(input.contact?.phone ?? input.phone, { required: true, label: 'Contact phone' }) };
+    if (contactName) contact = { title: cleanTitle(input.contact?.title), name: contactName, phone: cleanPhone(input.contact?.phone ?? input.phone, { required: false, label: 'Contact phone' }) };
   }
 
-  // A returning customer never gets a second record: the same email, or (with no email) the same name and phone.
+  // A returning customer never gets a second record: the same email, or (with no email) the same name and the same
+  // phone, however it was typed (0803… is +234803…).
+  const namesakes = await prisma.customer.findMany({
+    where: { organisationId: input.organisationId, fullName: { equals: fullName, mode: 'insensitive' }, ...(input.canFindPrivate ? {} : { isPrivate: false }) },
+    orderBy: { createdAt: 'asc' },
+    take: 20,
+  });
   const existing = email
     ? await prisma.customer.findUnique({ where: { email } })
-    : await prisma.customer.findFirst({ where: { organisationId: input.organisationId, email: null, fullName: { equals: fullName, mode: 'insensitive' }, phone: { not: null } } }).then((c) => (c && digits(c.phone) === digits(phone) ? c : null));
+    : phone ? namesakes.find((c: (typeof namesakes)[number]) => c.phone && phoneKey(c.phone) === phoneKey(phone)) ?? null : null;
   if (existing) {
     if (existing.organisationId !== input.organisationId) throw new CrmInputError('That email address is already registered on the platform — use a different email for this customer.');
     return { customer: existing, wasExisting: true, portal: 'existing' };
   }
+  // Someone else with this name: a warning, one tap to continue (never a block, and it names no one).
+  const sameNameContinued = namesakes.length > 0;
+  if (sameNameContinued && !(input.confirmed ?? []).includes('same-name')) throw new NeedsConfirmation({ kind: 'same-name', message: SAME_NAME_WARNING });
 
   const isPrivate = input.isPrivate === true;
   const customer = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -96,6 +114,7 @@ export async function registerCustomerCore(actorId: string, input: RegisterCusto
         ...(contact ? { contacts: { create: { title: contact.title, name: contact.name, phone: contact.phone, role: 'Fleet contact' } } } : {}),
       },
     });
+    if (sameNameContinued) await recordSkip(tx, { kind: 'same-name', userId: actorId, organisationId: input.organisationId, customerId: created.id });
     return created;
   });
 
@@ -116,8 +135,8 @@ export async function registerCustomerCore(actorId: string, input: RegisterCusto
 
 export type RegisterVehicleInput = {
   customerId: string;
-  make: string;
-  model: string;
+  make?: string | null;
+  model?: string | null;
   vehicleType?: 'PASSENGER' | 'COMMERCIAL' | null;
   year?: number | null;
   plateNumber?: string | null;
@@ -138,12 +157,15 @@ export function normalizeChassis(value: string): string {
   return value.trim().toUpperCase().replace(/\s+/g, '');
 }
 
-/** What a vehicle needs to start: make and model. The plate, the VIN and the year are optional. */
-export function checkVehicleFields(input: { make?: string | null; model?: string | null; chassisNumber?: string | null; year?: number | null }): { make: string; model: string; chassisNumber: string | null; year: number | null } {
-  const make = (input.make ?? '').trim();
-  const model = (input.model ?? '').trim();
-  if (!make || !model) throw new CrmInputError('Give the vehicle’s make and model. The plate, the chassis number and the year can be added later.');
+/**
+ * What a vehicle needs: one thing to tell it apart, the plate, the make, the model or the VIN. Everything else can be
+ * added later; with no plate the vehicle gets the workshop's own number (searchable, printed on the job card).
+ */
+export function checkVehicleFields(input: { make?: string | null; model?: string | null; chassisNumber?: string | null; year?: number | null; plateNumber?: string | null }): { make: string | null; model: string | null; chassisNumber: string | null; year: number | null } {
+  const make = (input.make ?? '').trim() || null;
+  const model = (input.model ?? '').trim() || null;
   const rawVin = (input.chassisNumber ?? '').trim();
+  if (!make && !model && !rawVin && !(input.plateNumber ?? '').trim()) throw new CrmInputError('Give the plate, the make or the model, so the car can be told apart. The rest can be added later.');
   const chassisNumber = rawVin ? normalizeChassis(rawVin) : null;
   if (chassisNumber && chassisNumber.length !== 17) throw new CrmInputError('Chassis / VIN must be exactly 17 characters, or left empty.');
   const year = input.year ?? null;

@@ -1,17 +1,19 @@
 import { notFound } from 'next/navigation';
-import { layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { layoutGuard, layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { INVOICE_ISSUE } from '@/lib/authz/catalogue';
 import { getJobCard, getJobCardEstimate } from '@/lib/actions/workshop';
 import { getPrepareView } from '@/lib/actions/prepare-invoice';
-import { issuePreparedInvoiceFormAction, savePreparedLinesAction } from '@/lib/actions/prepare-invoice-form-handlers';
+import { issuePreparedLinesAction, savePreparedLinesAction } from '@/lib/actions/prepare-invoice-form-handlers';
+import { loadPrepareJob } from '@/lib/prepare-original';
+import { preparedStateOf, preparedVersion } from '@/lib/prepare-invoice-core';
+import { BILL_TO_LABEL, type BillTo } from '@/lib/estimate-billing';
+import { prisma } from '@ejo/database';
 import { EstimateEditor } from '@/components/estimate/EstimateEditor';
-import { SaveForm } from '@/components/SaveForm';
-import { SubmitButton } from '@/components/SubmitButton';
-import { FormPendingOverlay } from '@/components/FormPendingOverlay';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { BackLink, PageTitle } from '@/components/ui';
 import { COMMON_ESTIMATE_LINE_DESCRIPTIONS } from '@/lib/workshop-constants';
 import { ENTRY_TYPES, isEntryType, type EntryType } from '@/lib/estimate-entry';
-import { lineQuantity, shownKobo } from '@ejo/utils/billing';
+import { lineQuantity } from '@ejo/utils/billing';
 import { billingOf, jobCardTotals } from '@/lib/estimate-billing';
 
 export const metadata = { title: 'Prepare the invoice' };
@@ -27,6 +29,9 @@ const card = 'rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] b
 export default async function PrepareInvoicePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
   const refused = await layoutGuardRoute('/workshop/job-cards/[id]/invoice');
   if (refused) return refused;
+  // Stage 5: only while the MD has preparing and issuing invoices switched on for one of this person's roles.
+  const switchedOff = await layoutGuard(INVOICE_ISSUE, '/workshop/job-cards/[id]/invoice');
+  if (switchedOff) return switchedOff;
   const { id } = await params;
   const { error } = await searchParams;
   const view = await getPrepareView(id).catch(() => null);
@@ -37,6 +42,9 @@ export default async function PrepareInvoicePage({ params, searchParams }: { par
   const lines = estimate?.lineItems ?? [];
   const totals = estimate ? jobCardTotals(estimate, settings) : { total: 0, subtotal: 0, discountAmount: 0, vatAmount: 0, vatRate: 0, lineDiscounts: 0 };
   const over = view.paid - totals.total;
+  // The version of the invoice this page shows: a save or an issue from it is refused once someone else changes it.
+  const version = preparedVersion(preparedStateOf((await loadPrepareJob(prisma, id))?.estimate));
+  const notCharged = Object.fromEntries(lines.filter((li) => li.billTo && li.billTo !== 'CUSTOMER').map((li) => [li.id, `Paid by ${BILL_TO_LABEL[li.billTo as BillTo] ?? 'someone else'}`]));
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-6 sm:px-8" data-testid="prepare-invoice">
@@ -77,25 +85,19 @@ export default async function PrepareInvoicePage({ params, searchParams }: { par
               suggestions={COMMON_ESTIMATE_LINE_DESCRIPTIONS}
               save={savePreparedLinesAction}
               saveLabel="Save the lines"
+              version={version}
+              notCharged={notCharged}
+              issue={{ action: issuePreparedLinesAction, ready: view.mayIssueNow }}
+              // Stage 5: lines from the Store stay as they are here, shown and counted, so Issue issues the total on the screen.
+              fixedLines={lines.filter((li) => !isEntryType(li.type)).map((li) => ({ id: li.id, description: li.description, amount: Number(li.amount ?? 0), charged: !li.billTo || li.billTo === 'CUSTOMER' }))}
             />
           </section>
 
-          <section className={card} data-testid="prepare-issue">
-            <h2 className="text-base font-semibold text-[var(--ejo-text)]">Issue the invoice</h2>
+          <section className={card} data-testid="prepare-saved">
+            <h2 className="text-base font-semibold text-[var(--ejo-text)]">As saved</h2>
             <p className="mt-1 text-sm text-[var(--ejo-text)]">Total as saved: <span className="font-semibold" data-testid="prepare-total">{naira(totals.total)}</span>{view.paid > 0 ? ` · paid so far ${naira(view.paid)}` : ''}</p>
             {over > 0 ? <p className="mt-1 text-sm text-[var(--ejo-warning)]" data-testid="prepare-overpaid">The customer has paid {naira(over)} more than this invoice. Once it is issued, refund the difference under Refunds on the job.</p> : null}
-            {!view.mayIssueNow ? <p className="mt-2 text-sm text-[var(--ejo-text-muted)]">The invoice is issued once the work is finished (QC passed and the job completed). Save the lines now; issue it then.</p> : (
-              <SaveForm action={issuePreparedInvoiceFormAction} className="mt-3 space-y-3">
-                <FormPendingOverlay />
-                <input type="hidden" name="jobCardId" value={id} />
-                <input type="hidden" name="shownTotalKobo" value={shownKobo(totals.total)} />
-                {lines.length === 0 || totals.total === 0 ? (
-                  <label className="flex min-h-11 items-center gap-2 text-sm text-[var(--ejo-text)]"><input type="checkbox" name="confirmZero" className="h-5 w-5" /> Issue it at ₦0.00</label>
-                ) : null}
-                <p className="text-xs text-[var(--ejo-text-muted)]">Save your changes first: the invoice is issued exactly as saved, at the total above.</p>
-                <SubmitButton label="Issue the invoice" pendingLabel="Issuing…" className="min-h-11 w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-semibold text-white hover:opacity-90 sm:w-auto" />
-              </SaveForm>
-            )}
+            <p className="mt-1 text-xs text-[var(--ejo-text-muted)]">Until the invoice is issued, the customer sees only the estimate they were sent and what they have paid.</p>
           </section>
         </>
       )}

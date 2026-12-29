@@ -430,7 +430,7 @@ Thank you.
 ```text
 Hello {{1}}, while working on your {{2}} under {{3}} we found something else that needs attention: {{4}}
 
-The extra work comes to {{5}}. You only approve the new items; the work you approved before is not affected. Approve or decline it here: {{6}}
+The extra work comes to {{5}}. You only approve the new items; the rest of the work stays as it is. Approve or decline it here: {{6}}
 
 The link works once and stops working on {{7}}.
 

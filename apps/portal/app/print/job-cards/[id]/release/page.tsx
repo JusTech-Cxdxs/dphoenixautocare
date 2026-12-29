@@ -6,7 +6,7 @@ import { notFound } from 'next/navigation';
 import { portalBaseUrl } from '@/lib/portal-url';
 import { getJobCard } from '@/lib/actions/workshop';
 import { getOrganisation } from '@/lib/actions/organisation';
-import { getReleaseView } from '@/lib/actions/release';
+import { getReleaseView, mayReleaseAsGiven } from '@/lib/actions/release';
 import { DocumentHeader, DocumentFooter } from '@/components/print/DocumentHeader';
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { formatDateTime } from '@/lib/utils/format-date';
@@ -32,11 +32,25 @@ function Field({ label, value }: { label: string; value: string }) {
  * signature lines for the technician, QC, the workshop manager and the
  * customer (with the customer's on-screen signature, when there is one).
  */
+/**
+ * Row 16: exactly what was not checked and what was Not OK; never "Passed" unless it passed. After a release with the
+ * check not passed, the list kept on the release at that moment.
+ */
+function qcWords(v: NonNullable<Awaited<ReturnType<typeof getReleaseView>>>): string {
+  if (v.qc.passed) return 'Passed';
+  const kept = v.released?.qcExceptions;
+  const notChecked = kept ? kept.notChecked : v.qc.notChecked;
+  const notOk = kept ? kept.notOk : v.qc.notOkItems;
+  const parts = [notChecked.length ? `Not checked: ${notChecked.join(', ')}` : '', notOk.length ? `Not OK: ${notOk.join(', ')}` : ''].filter(Boolean);
+  return parts.length ? `Not passed. ${parts.join('. ')}` : 'Not passed';
+}
+
 export default async function PrintReleasePage({ params }: { params: Promise<{ id: string }> }) {
   const refused = await printGuard({ all: ['workshop.vehicle.release'] }, '/print/job-cards/release');
-  if (refused) return refused;
-  const reveal = await canRevealPrivate();
   const { id } = await params;
+  // Row 27: the staff member the MD gave the right to release prints it too (read now).
+  if (refused && !(await mayReleaseAsGiven(id))) return refused;
+  const reveal = await canRevealPrivate();
   const [jobCard, organisation] = await orNotFound(Promise.all([getJobCard(id), getOrganisation()]));
   if (!jobCard || !organisation) notFound();
   const v = await orNotFound(getReleaseView(id));
@@ -82,7 +96,8 @@ export default async function PrintReleasePage({ params }: { params: Promise<{ i
       <div style={heading}>QC RESULT</div>
       <table role="presentation" style={{ width: '100%', borderCollapse: 'collapse' }}>
         <tbody>
-          <tr><td style={{ ...cell, width: '30%', color: '#475569' }}>Quality check</td><td style={{ ...cell, fontWeight: 700 }}>{v.qc.passed ? 'Passed' : v.qc.notOk ? `${v.qc.notOk} Not OK` : 'Not passed'}{v.qc.by ? ` · by ${v.qc.by}` : ''}{v.qc.at ? ` · ${formatDateTime(new Date(v.qc.at))}` : ''}</td></tr>
+          <tr><td style={{ ...cell, width: '30%', color: '#475569' }}>Quality check</td><td style={{ ...cell, fontWeight: 700 }} data-testid="print-qc">{qcWords(v)}{v.qc.by ? ` · by ${v.qc.by}` : ''}{v.qc.at ? ` · ${formatDateTime(new Date(v.qc.at))}` : ''}</td></tr>
+          {v.released?.qcOverrideReason ? <tr><td style={{ ...cell, color: '#475569' }}>Released with QC not passed</td><td style={cell} data-testid="print-qc-reason">By the MD. Reason: {v.released.qcOverrideReason}</td></tr> : null}
           <tr><td style={{ ...cell, color: '#475569' }}>Road test</td><td style={cell}>{v.roadTestPerformed === true ? `Performed · ${v.roadTestKm ?? 'Distance not recorded'} km` : v.roadTestPerformed === false ? `Not performed · ${v.roadTestNotPerformedReason ?? 'No reason recorded'}` : 'Not recorded'}</td></tr>
           {yn('f-work-matches') !== '—' ? <tr><td style={{ ...cell, color: '#475569' }}>Work matches the job card</td><td style={cell}>{yn('f-work-matches')}</td></tr> : null}
           {yn('f-complaint-resolved') !== '—' ? <tr><td style={{ ...cell, color: '#475569' }}>Customer complaint resolved</td><td style={cell}>{yn('f-complaint-resolved')}</td></tr> : null}
@@ -91,7 +106,7 @@ export default async function PrintReleasePage({ params }: { params: Promise<{ i
           {v.newDamage.found !== null ? <tr><td style={{ ...cell, color: '#475569' }}>New damage</td><td style={cell}>{v.newDamage.found ? `Yes: ${v.newDamage.note ?? ''}` : 'None'}</td></tr> : null}
           <tr><td style={{ ...cell, color: '#475569' }}>Payment</td><td style={{ ...cell, fontWeight: 700 }}>{v.money.text}</td></tr>
           {next ? <tr><td style={{ ...cell, color: '#475569' }}>Next service</td><td style={cell}>{next}</td></tr> : null}
-          {v.released ? <tr><td style={{ ...cell, color: '#475569' }}>Released</td><td style={cell}>By {v.released.by}, {formatDateTime(new Date(v.released.at))}, collected by {v.released.collectedByName}</td></tr> : null}
+          {v.released ? <tr><td style={{ ...cell, color: '#475569' }}>Released</td><td style={cell}>By {v.released.by}, {formatDateTime(new Date(v.released.at))}, {v.released.byDelegate ? ' (given the right to release by the MD)' : ''}, {v.released.collectedByOwner ? `collected by the owner, ${v.released.collectedByName}` : `collected by ${v.released.collectedByName}`}</td></tr> : null}
         </tbody>
       </table>
 

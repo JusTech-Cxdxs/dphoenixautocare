@@ -1,6 +1,6 @@
 import 'server-only';
 import { after } from 'next/server';
-import { prisma, answerEstimateRevision, revisionPrices, revisionRemovals, RevisionAnswerRefused, type Prisma } from '@ejo/database';
+import { prisma, answerEstimateRevision, revisionPrices, revisionRemovals, RevisionAnswerRefused, type Prisma, vehicleAsKnownBy } from '@ejo/database';
 import { ESTIMATE_CHANGED, estimatePrice, shownKobo, shownMatches } from '@ejo/utils/billing';
 import type { ShownNow } from '@/lib/estimate-answer-words';
 import { hashApprovalToken, isApprovalToken } from '@ejo/utils/approval-link';
@@ -44,7 +44,7 @@ const REVISION_SELECT = {
         select: {
           id: true, jobNumber: true, customerId: true, createdById: true, supervisorId: true, assignedTechnicianId: true,
           customer: { select: { fullName: true } },
-          vehicle: { select: { make: true, model: true, year: true, plateNumber: true, workshopNumber: true } },
+          vehicle: { select: { id: true, make: true, model: true, year: true, plateNumber: true, workshopNumber: true } },
           branch: { select: { name: true, businessUnit: { select: { organisationId: true, organisation: { select: { name: true } } } } } },
         },
       },
@@ -74,6 +74,8 @@ function findRevision(where: { id: string }) {
 async function viewOf(r: RevisionRow): Promise<RevisionView> {
   const prices = await revisionPrices(prisma, r.id, estimatePrice);
   const jc = r.estimate.jobCard;
+  // Extra A: a car the customer has since sold, as they knew it.
+  jc.vehicle = await vehicleAsKnownBy(prisma, jc.customerId, jc.vehicle);
   const removals = revisionRemovals(r.removals);
   return {
     revisionId: r.id, number: r.number, reason: r.reason,
@@ -236,7 +238,7 @@ function tellStaff(r: RevisionRow, o: { via: 'LINK' | 'PORTAL'; answer: 'approve
         to: people, key: 'staff_update', related: { type: 'JobCard', id: jc.id },
         values: {
           what: `${jc.customer.fullName} ${o.answer === 'approve' ? 'approved' : 'declined'} the extra work (revision ${Math.max(1, r.number - 1)}) on job card ${jc.jobNumber}`,
-          details: o.answer === 'approve' ? 'The new items are now on the estimate; the work can go ahead.' : (o.note ? `Their note: ${o.note.slice(0, 300)}` : 'Only the work approved before goes ahead.'),
+          details: o.answer === 'approve' ? 'The new items are now on the estimate; the work can go ahead.' : (o.note ? `Their note: ${o.note.slice(0, 300)}` : 'Only the work already on the estimate goes ahead.'),
           link: `${portalBaseUrl()}/workshop/job-cards/${jc.id}/revisions`,
         },
       });

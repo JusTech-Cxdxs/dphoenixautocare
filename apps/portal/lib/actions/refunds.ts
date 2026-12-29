@@ -1,4 +1,5 @@
 'use server';
+import { paymentMethodLabel } from '@ejo/utils/billing';
 import { addressee } from '@/lib/addressee';
 import { privateSearchFence, privateNumberMatch } from '@/lib/private-customers';
 import { websiteBaseUrl } from '@/lib/portal-url';
@@ -348,7 +349,7 @@ export async function recordRefund(input: RecordRefundInput): Promise<{ id: stri
     const websiteUrl = websiteBaseUrl();
     await whatsAppToCustomer({
       customerId: t.customerId, key: 'refund', related: { type: t.entityType, id: t.id },
-      values: { amount: nairaText(amount), refundedOn: waDate(new Date()), method: input.method === 'CASH' ? 'cash' : 'bank transfer', record: `${t.label} ${t.number}`, referenceNumber, remaining: after.remaining > 0 ? `${nairaText(after.remaining)}. You will get a receipt for each payment.` : 'nothing, your refund is complete.' },
+      values: { amount: nairaText(amount), refundedOn: waDate(new Date()), method: paymentMethodLabel(input.method, true), record: `${t.label} ${t.number}`, referenceNumber, remaining: after.remaining > 0 ? `${nairaText(after.remaining)}. You will get a receipt for each payment.` : 'nothing, your refund is complete.' },
     });
     await sendEmail(
       t.customer.email,
@@ -360,7 +361,7 @@ export async function recordRefund(input: RecordRefundInput): Promise<{ id: stri
         recordNumber: t.number,
         vehicleDescription: [t.vehicle.make, t.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
         amount: `₦${amount.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-        method: input.method === 'CASH' ? 'Cash' : 'Bank Transfer',
+        method: paymentMethodLabel(input.method),
         paidToName,
         totalRefunded: `₦${after.refunded.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
         remaining: after.remaining > 0 ? `₦${after.remaining.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : null,
@@ -411,7 +412,8 @@ export async function listAllRefunds(search?: string, pageAsked?: Paging) {
   // One page from the database, with the real total (round 2).
   const [total, all, cash] = await Promise.all([
     prisma.refund.count({ where }),
-    prisma.refund.aggregate({ where, _sum: { amount: true } }),
+    // Row 18: the customer's credit moved to another job is listed, but is not money paid out.
+    prisma.refund.aggregate({ where: { AND: [where, { method: { not: 'CUSTOMER_CREDIT' } }] }, _sum: { amount: true } }),
     prisma.refund.aggregate({ where: { AND: [where, { method: 'CASH' }] }, _sum: { amount: true } }),
   ]);
   const paging = clampPaging(pageAsked ?? { page: 1, size: 200, skip: 0, take: 200 }, total);

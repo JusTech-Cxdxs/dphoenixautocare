@@ -125,7 +125,7 @@ async function checkInJob(jobCardId: string) {
   return { user, job };
 }
 
-/** Saves the Job Order (everything but the signatures). Every inventory item is answered. */
+/** Saves the Job Order (everything but the signatures). Only what was answered is kept; the rest is "not checked". */
 export async function saveCheckIn(jobCardId: string, input: CheckInInput): Promise<void> {
   await authorizeOnJobCard('workshop.job_card.create', jobCardId, 'checkIn.save');
   const { user, job } = await checkInJob(jobCardId);
@@ -226,17 +226,19 @@ export async function signCheckIn(jobCardId: string, input: { customerName: stri
   await authorizeOnJobCard('workshop.job_card.create', jobCardId, 'checkIn.sign');
   const { user, job } = await checkInJob(jobCardId);
   const existing = await prisma.jobCardCheckIn.findUnique({ where: { jobCardId }, select: { id: true, completedAt: true } });
-  const answered = await prisma.jobCardInventoryItem.count({ where: { jobCardId, phase: 'CHECK_IN' } });
-  if (!existing || answered === 0) throw new CheckInError('Save the Job Order first: the inventory and the fuel level.');
+  // The Job Order is saved first (what was answered of the inventory; nothing has to be).
+  if (!existing) throw new CheckInError('Save the Job Order first.');
   const customerName = clean(input.customerName, 120);
   if (!customerName || customerName.length < 2) throw new CheckInError('Write the name of the person signing for the vehicle.');
   const customerSig = await signatureBytes(input.customerSignature);
   if (!customerSig) throw new CheckInError('The customer signs in the box first.');
   const org = await organisationOfBranchId((await prisma.jobCard.findUniqueOrThrow({ where: { id: jobCardId }, select: { branchId: true } })).branchId);
-  const consultant = input.consultantId && org
-    ? await prisma.user.findFirst({ where: { id: input.consultantId, organisationId: org, accountType: 'EMPLOYEE', isActive: true }, select: { id: true, fullName: true } })
+  // The service consultant: the one chosen, or else the person signed in (a staff member of the same organisation).
+  const consultantId = input.consultantId || user.id;
+  const consultant = org
+    ? await prisma.user.findFirst({ where: { id: consultantId, organisationId: org, accountType: 'EMPLOYEE', isActive: true }, select: { id: true, fullName: true } })
     : null;
-  if (!consultant) throw new CheckInError('Choose the service consultant from the staff list.');
+  if (!consultant) throw new CheckInError(input.consultantId ? 'Choose the service consultant from the staff list.' : 'Choose the service consultant from the staff list: your own account is not a staff member of this workshop.');
   const consultantSig = await signatureBytes(input.consultantSignature);
   const now = new Date();
   await prisma.jobCardCheckIn.update({

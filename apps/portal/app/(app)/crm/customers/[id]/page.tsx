@@ -11,7 +11,7 @@ import { RecycleBinPanel } from '@/components/RecycleBinPanel';
 import {
   setCustomerPortalAccessFormAction, sendCustomerSetPasswordLinkFormAction, customerAddressFormAction, customerContactFormAction, customerNoteFormAction,
 } from '@/lib/actions/crm-form-handlers';
-import { CUSTOMER_ACTION_LABEL, JOB_STATUS_LABEL, WARRANTY_STATUS_LABEL, customerActionLabel, describeChanges, jobTone, naira } from '@/lib/crm';
+import { CUSTOMER_ACTION_LABEL, JOB_STATUS_LABEL, WARRANTY_STATUS_LABEL, customerActionLabel, describeChanges, gapsText, jobTone, naira } from '@/lib/crm';
 import { CLAIM_STATUS_LABEL } from '@/lib/warranty-claim-status';
 import { humanizeAction } from '@/lib/humanize-action';
 import { formatDateOnly, formatDateTime, formatDateTimeCompact } from '@/lib/utils/format-date';
@@ -36,6 +36,7 @@ import { bookServiceHref, separateVehicleServiceOn, OPEN_SERVICE_JOB_CARD } from
 import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
 import { customerCanWhatsApp } from '@/lib/whatsapp-messages';
 import { hasEmail } from '@/lib/customer-email';
+import { customerCredit } from '@/lib/customer-credit';
 
 /** Where records from before EJO came from, in this edition's words. */
 const OLD_SYSTEM = featureOn('sap') ? 'SAP' : 'the previous system';
@@ -89,7 +90,7 @@ const STATUS: Record<string, Notice> = {
   credit_removed: { kind: 'success', title: 'Credit switched off', text: 'Its Job Cards must be paid in full before the vehicle leaves again.' },
 };
 
-const METHOD: Record<string, string> = { BANK_TRANSFER: 'Bank transfer', CASH: 'Cash' };
+const METHOD: Record<string, string> = { BANK_TRANSFER: 'Bank transfer', CASH: 'Cash', CUSTOMER_CREDIT: 'Customer’s credit' };
 
 export default async function Customer360Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; edit?: string; status?: string; error?: string }> }) {
   const refused = await layoutGuard('crm.view', '/crm');
@@ -106,6 +107,8 @@ export default async function Customer360Page({ params, searchParams }: { params
     provenanceOf({ organisationId: c.organisationId, createdAt: c.createdAt, createdBy: c.createdBy, importJobId: c.importJobId, externalSource: c.externalSource, externalId: c.externalId, numberLabel: 'customer number', original: { label: 'Customer since (before EJO)', date: c.customerSince } }),
     allows('privacy.requests.manage'),
   ]);
+  // Row 18: money paid over a balance, kept as the customer's credit (shown to those who see money; never sales).
+  const creditNow = (await allows('workshop.job_card.money')) ? await customerCredit(c.id) : null;
   const base = `/crm/customers/${c.id}`;
   const notice: Notice | null = sp.error ? { kind: 'error', title: 'That didn’t work', text: sp.error } : sp.status ? STATUS[sp.status] ?? null : null;
   const editing = sp.edit === '1' && can.manage;
@@ -189,7 +192,7 @@ export default async function Customer360Page({ params, searchParams }: { params
         </section>
       ) : null}
       {c.gaps.length ? (
-        <NoticeBox n={{ kind: 'warning', title: `Profile gap: no ${c.gaps.join(' or ')}`, text: can.manage ? <><Link href={`${base}?edit=1`} className="font-medium text-[var(--ejo-primary)] hover:underline">Add {c.gaps.length > 1 ? 'them' : 'it'} now</Link> — nothing else is blocked meanwhile.</> : 'Registration now requires both — ask front desk to complete the profile.' }} />
+        <NoticeBox n={{ kind: 'warning', title: `Details missing: ${gapsText(c.gaps)}`, text: can.manage ? <><Link href={`${base}?edit=1`} className="font-medium text-[var(--ejo-primary)] hover:underline">Add {c.gaps.length > 1 ? 'them' : 'it'} when you have {c.gaps.length > 1 ? 'them' : 'it'}</Link>. Nothing waits for it: without an email nothing is emailed, without a phone there is no WhatsApp; printing works either way.</> : 'Nothing waits for it. The front desk can add it later.' }} />
       ) : null}
 
       {editing ? (
@@ -202,6 +205,8 @@ export default async function Customer360Page({ params, searchParams }: { params
       <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Kpi icon="wallet" label="Lifetime spend" value={money.netPaid} format="naira" hint={money.fromSap ? `Incl. ${naira(money.fromSap)} from ${OLD_SYSTEM}, before EJO` : `Paid ${naira(money.paidIn)} in total`} delay={0} />
         <Kpi icon="alert" label="Outstanding" value={money.outstanding} format="naira" tone={money.outstanding > 0 ? 'warning' : undefined} hint="Still owed on finished work" href={`${base}?tab=jobs`} delay={40} />
+        {creditNow && creditNow.total > 0 ? <span data-testid="customer-credit" data-amount={creditNow.total} className="contents"><Kpi icon="wallet" label="Customer’s credit" value={creditNow.total} format="naira" tone="warning" hint={`Paid over the balance on ${creditNow.jobs.map((j) => j.jobNumber).join(', ')}: use it on another job or refund it`} /></span> : null}
+        {creditNow && creditNow.advanceTotal > 0 ? <span data-testid="customer-advances" data-amount={creditNow.advanceTotal} className="contents"><Kpi icon="wallet" label="Advances held" value={creditNow.advanceTotal} format="naira" hint={`For ${creditNow.advances.map((j) => j.jobNumber).join(', ')}, until their estimates go ahead`} /></span> : null}
         <Kpi icon="refund" label="Refunds" value={money.refunded} format="naira" hint="Money returned to them" href={`${base}?tab=payments`} delay={80} />
         <Kpi icon="calendar" label="Visits" value={money.visits} hint={money.lastVisit ? `Last: ${formatDateOnly(money.lastVisit)}${money.sapInvoices ? ` · ${money.sapInvoices} before EJO` : ''}` : 'No visits yet'} href={`${base}?tab=jobs`} delay={120} />
         <Kpi icon="car" label="Vehicles" value={data.vehicles.length} hint={data.vehicles.length ? data.vehicles.slice(0, 2).map((v) => vehicleTag(v, true) || v.make).filter(Boolean).join(', ') : 'None registered'} href={`${base}?tab=vehicles`} delay={160} />

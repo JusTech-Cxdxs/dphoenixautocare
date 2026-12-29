@@ -188,7 +188,8 @@ that is set and the staff password otherwise.
   approved by the Manager).
 - **The customer's answer.** By the secure link (sent by email or
   WhatsApp), in the customer portal, by phone (taken down by the Front
-  Desk) or by paying the deposit at the counter — and one estimate the
+  Desk) or, where a deposit is required, by paying it in full at the
+  counter (kept as "Started on a payment", not as their approval) — and one estimate the
   customer declined, asking for a cheaper option.
 - **Invoices and receipts.** Every finished Job Card has its invoice (the
   number, VAT, any discount, what was paid when it was issued) and every

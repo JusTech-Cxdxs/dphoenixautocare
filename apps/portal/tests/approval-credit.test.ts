@@ -113,11 +113,14 @@ test('the move to In Progress: one compare-and-set, from Awaiting Customer Appro
   const lib = read('lib/customer-approval.ts');
   const start = body(lib, 'startWorkIfReady');
   assert.match(start, /depositDueOn\(total, billingOf\(jc\), String\(jc\.customer\.customerType\)\)/);
-  assert.match(start, /if \(!workMayStart\(\{ approved: Boolean\(jc\.estimate\?\.customerApprovedAt\), deposit, paid \}\)\) return false;/);
+  assert.match(start, /if \(!workMayStart\(\{ approved: wentAhead\(jc\.estimate\), deposit, paid \}\)\) return false;/);
   assert.match(start, /where: \{ id: jobCardId, status: JobCardStatus\.AWAITING_CUSTOMER_APPROVAL \}[\s\S]*status: JobCardStatus\.IN_PROGRESS/);
   const pay = body(read('lib/actions/workshop.ts'), 'recordPayment');
-  assert.match(pay, /paymentApproves\(\{ total: totalNow, deposit: depositNow, paidBefore: paidNow, paidAfter: afterNow \}\)/);
-  assert.match(pay, /customerApprovedVia: 'DEPOSIT'/, 'paying at the counter still counts as approval');
+  // Stage 5 (the owner's rule of 28 December): only the deposit in full starts it (lib/started-on-payment-core).
+  assert.match(pay, /const ahead = paymentGoesAhead\(\{\s*waiting,\s*depositKobo: toKobo\(depositDueOn\(estimateTotalNow, billingOf\(now\), String\(now\.customer\.customerType\)\)\.amount\),\s*paidAfterKobo: toKobo\(afterNow\),/);
+  // Stage 5: a payment still goes ahead (the owner's rule, one place), kept as "Started on a payment", never as the customer's approval.
+  assert.match(pay, /customerApprovedVia: STARTED_ON_PAYMENT_VIA/, 'the deposit in full goes ahead');
+  assert.match(read('lib/started-on-payment-core.ts'), /export const STARTED_ON_PAYMENT_VIA = 'DEPOSIT';/);
   assert.match(pay, /const autoApprove = await startWorkIfReady\(tx, jobCardId\);/, 'the same move as every other approval, inside the locked step');
   assert.ok(pay.indexOf('lockExisting(tx, \'jobCard\'') < pay.indexOf('startWorkIfReady(tx'), 'under the Job Card lock');
   // Paying the balance later on a Job Card that left on credit.
@@ -130,7 +133,8 @@ test('approval by phone: the front desk, the supervisor or a Manager; who they s
   assert.match(phone, /await refuseDuringAssist\('recordCustomerApprovalByPhone'\)/);
   assert.match(phone, /authorizeOnJobCard\('workshop\.job_card\.view', jobCardId/);
   assert.match(phone, /requireAnswerTaker\(jc, 'recordCustomerApprovalByPhone'\)/);
-  assert.match(phone, /if \(who\.length < 2\) throw/, 'who they spoke with is required');
+  assert.doesNotMatch(phone, /if \(who\.length < 2\) throw/, 'who they spoke with is optional');
+  assert.match(phone, /who \? `Spoke with \$\{who\}\.` : 'Name not written\.'/);
   assert.match(phone, /lockExisting\(tx, 'jobCard', \[jobCardId\]/);
   assert.match(phone, /customerApprovedVia: via, customerApprovedByStaffId: user\.id/);
   assert.match(phone, /const started = await startWorkIfReady\(tx, jobCardId\);/);

@@ -1,7 +1,7 @@
 import { addressee } from '@/lib/addressee';
 import { titledName } from '@ejo/utils/customer-name';
 import { renderToBuffer } from '@react-pdf/renderer';
-import { prisma, type Prisma } from '@ejo/database';
+import { prisma, type Prisma, vehicleAsKnownBy } from '@ejo/database';
 import { lockExisting } from '@/lib/integrity';
 import { isUniqueClashOn, retryOnNumberClash } from '@/lib/integrity-core';
 import { highestSequence } from '@/lib/recycle-bin/numbers';
@@ -20,9 +20,12 @@ import { logFailure } from '@/lib/log';
 import { whatsAppInvoice } from '@/lib/whatsapp/documents';
 import { invoiceMoney } from '@/lib/receipt-money';
 import { currentTermsVersion, termsForVersion } from '@/lib/document-terms';
+import { asksToAgree } from '@ejo/utils/document-terms';
 import { priceVerdict } from '@/lib/approved-price-core';
 import { toKobo } from '@ejo/utils/billing';
-import { INVOICE_FIRST, invoiceIssuesItself, invoiceMissing, type GateJob } from '@/lib/invoice-gate-core';
+import { AUTO_ISSUE_WORDS, INVOICE_FIRST, INVOICE_FIRST_SWITCHED_OFF, invoiceIssuesItself, invoiceMissing, selfIssuer, type AutoIssue, type GateJob, type SelfIssuer } from '@/lib/invoice-gate-core';
+import { allows } from '@/lib/authz/server';
+import { INVOICE_ISSUE } from '@/lib/authz/catalogue';
 import { isPlainMessage } from '@/lib/errors';
 
 /**
@@ -52,6 +55,9 @@ export async function invoiceBeforeLeaving(jobCardId: string, issuedById: string
   if (!j) return null;
   const missing = invoiceMissing(j);
   if (!missing || missing !== INVOICE_FIRST || !invoiceIssuesItself(j)) return missing;
+  // Stage 5: issued here by the person moving the vehicle on, so only if the MD has invoices switched on for them
+  // (the MD always: a release by the MD never waits for anyone else).
+  if (!(await allows(INVOICE_ISSUE))) return INVOICE_FIRST_SWITCHED_OFF;
   try {
     const issued = await ensureInvoice(jobCardId, issuedById);
     if (issued?.created) await sendInvoiceEmail(issued.invoice.id);
@@ -65,6 +71,23 @@ export async function invoiceBeforeLeaving(jobCardId: string, issuedById: string
   }
 }
 
+
+/**
+ * Stage 5 (N3): the invoice a step issues by itself (completing the work on an agreed price, the rework decision on
+ * finished work), by the MD's invoice switch (lib/invoice-gate-core selfIssuer). "wait": nothing is issued or emailed;
+ * the job shows "Invoice waiting" and so does the to-do list of the MD and of those who issue invoices.
+ */
+export async function issueAfterStep(jobCardId: string, userId: string, step: AutoIssue): Promise<SelfIssuer> {
+  const [issues, records, closes] = await Promise.all([allows(INVOICE_ISSUE), allows('workshop.payment.record'), allows('workshop.close.approve')]);
+  const who = selfIssuer({ issuesInvoices: issues, handlesMoney: records || closes });
+  if (who === 'wait') {
+    await writeAuditLog({ userId, action: 'invoice.waiting', entityType: 'JobCard', entityId: jobCardId, metadata: { reason: 'Preparing and issuing invoices is switched off for this role' } });
+    return who;
+  }
+  const issued = await ensureInvoice(jobCardId, userId, undefined, who === 'automatic' ? step : undefined);
+  if (issued?.created) await sendInvoiceEmail(issued.invoice.id);
+  return who;
+}
 
 /** INV-2026-000001 */
 async function nextInvoiceNumber(db: Pick<typeof prisma, 'invoice'>): Promise<string> {
@@ -87,13 +110,16 @@ const net = (rows: { amount: unknown }[]) => rows.reduce((s, r) => s + Number(r.
  */
 export type IssuedInvoice = { invoice: { id: string; invoiceNumber: string }; created: boolean };
 
-export async function ensureInvoice(jobCardId: string, issuedById: string, expect?: { totalKobo: number; changed: string }): Promise<IssuedInvoice | null> {
+export async function ensureInvoice(jobCardId: string, issuedById: string, expect?: { totalKobo: number; changed: string }, automatic?: AutoIssue): Promise<IssuedInvoice | null> {
   const existing = await prisma.invoice.findUnique({ where: { jobCardId }, select: { id: true, invoiceNumber: true } });
   if (existing) return { invoice: existing, created: false };
   try {
-    const made = await retryOnNumberClash('invoiceNumber', () => prisma.$transaction(async (tx) => issueInvoiceIn(tx, jobCardId, issuedById, expect)));
+    const made = await retryOnNumberClash('invoiceNumber', () => prisma.$transaction(async (tx) => issueInvoiceIn(tx, jobCardId, issuedById, expect, automatic)));
     if (made?.created) {
-      await writeAuditLog({ userId: issuedById, action: 'invoice.issued', entityType: 'JobCard', entityId: jobCardId, metadata: { invoiceNumber: made.invoice.invoiceNumber, invoiceId: made.invoice.id } });
+      // Stage 5: issued by the step itself is never recorded as the person's act (they are named as whose step it followed).
+      await writeAuditLog(automatic
+        ? { userId: null, action: 'invoice.issued', entityType: 'JobCard', entityId: jobCardId, metadata: { invoiceNumber: made.invoice.invoiceNumber, invoiceId: made.invoice.id, automatic: AUTO_ISSUE_WORDS[automatic], stepBy: issuedById } }
+        : { userId: issuedById, action: 'invoice.issued', entityType: 'JobCard', entityId: jobCardId, metadata: { invoiceNumber: made.invoice.invoiceNumber, invoiceId: made.invoice.id } });
     }
     return made;
   } catch (err) {
@@ -108,9 +134,10 @@ export async function ensureInvoice(jobCardId: string, issuedById: string, expec
 
 /**
  * The invoice issued inside the caller's transaction (the Job Card locked first). Phase 5: the direct invoice creates
- * its Job Card and issues its invoice in one transaction through this.
+ * its Job Card and issues its invoice in one transaction through this; Stage 5: "Prepare the invoice" saves the
+ * lines on the screen and issues the invoice in one transaction through it too.
  */
-export async function issueInvoiceIn(tx: Prisma.TransactionClient, jobCardId: string, issuedById: string, expect?: { totalKobo: number; changed: string }): Promise<IssuedInvoice | null> {
+export async function issueInvoiceIn(tx: Prisma.TransactionClient, jobCardId: string, issuedById: string, expect?: { totalKobo: number; changed: string }, automatic?: AutoIssue): Promise<IssuedInvoice | null> {
   // Under the Job Card's lock, like a payment: the figures are read and frozen in one step.
   await lockExisting(tx, 'jobCard', [jobCardId], 'This Job Card no longer exists — refresh the page.');
   const already = await tx.invoice.findUnique({ where: { jobCardId }, select: { id: true, invoiceNumber: true } });
@@ -179,6 +206,7 @@ export async function issueInvoiceIn(tx: Prisma.TransactionClient, jobCardId: st
       // Phase 3: the Terms in force now are the invoice's for good (a reprint shows this version).
       termsVersion: await currentTermsVersion(jc.branch.businessUnit.organisationId, tx),
       issuedById,
+      issuedAutomatically: automatic ?? null,
     },
     select: { id: true, invoiceNumber: true },
   });
@@ -215,13 +243,17 @@ export const INVOICE_DOCUMENT_SELECT = {
   vatRate: true, vatAmount: true, vatNumber: true, total: true, amountPaidAtIssue: true, lines: true, warrantyText: true,
   // Phase 3: the Terms of the version the invoice was issued with (lib/document-terms).
   organisationId: true, termsVersion: true,
+  // Issued by a step (completing the job), not by a person: every copy says so (issuedByWords).
+  issuedAutomatically: true,
   issuedBy: { select: { fullName: true } },
   jobCard: {
     select: {
       id: true, jobNumber: true, branchId: true, mileageAtCheckIn: true,
+      // Stage 5: done on the MD's instruction: its invoice never says "By approving you agree".
+      continuedWithoutCustomerHow: true,
       payments: { select: { amount: true } },
       refunds: { select: { amount: true } },
-      vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
+      vehicle: { select: { id: true, workshopNumber: true, isPrivate: true, make: true, model: true, year: true, plateNumber: true, chassisNumber: true } },
     },
   },
   customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, fullName: true, phone: true, email: true, address: true, customerType: true, customerCompany: { select: { companyName: true } } } },
@@ -232,6 +264,12 @@ export const INVOICE_DOCUMENT_SELECT = {
 } satisfies Prisma.InvoiceSelect;
 
 export type InvoiceDocument = Prisma.InvoiceGetPayload<{ select: typeof INVOICE_DOCUMENT_SELECT }>;
+
+/** Extra A: an invoice names a car the customer has since sold as they knew it (never its new owner's plate). Before any masking. */
+export async function invoiceAsKnown<T extends { customer: { id: string }; jobCard: { vehicle: { id: string } } } | null>(inv: T): Promise<T> {
+  if (!inv) return inv;
+  return { ...inv, jobCard: { ...inv.jobCard, vehicle: await vehicleAsKnownBy(prisma, inv.customer.id, inv.jobCard.vehicle) } };
+}
 
 /** What the customer has paid towards the invoice now (payments less refunds): lib/receipt-money invoiceMoney. */
 export const paidTowards = (inv: InvoiceDocument) => invoiceMoney(inv).paidToDate;
@@ -279,6 +317,7 @@ export async function invoicePdfBuffer(inv: InvoiceDocument): Promise<Buffer> {
     amountPaid: paidTowards(inv),
     credits: inv.creditNotes.map((c) => ({ number: c.creditNoteNumber ?? 'pending', amount: Number(c.amount) })),
     terms: await termsForVersion(inv.organisationId, inv.termsVersion),
+    continuedHow: inv.jobCard.continuedWithoutCustomerHow,
     warrantyText: inv.warrantyText,
   })));
 }
@@ -295,7 +334,7 @@ export async function sendInvoiceEmail(invoiceId: string): Promise<boolean> {
   await dueDateIfOnCredit(invoiceId).catch((err) => logFailure('Failed to set the invoice due date', invoiceId, err));
   await whatsAppInvoice(invoiceId, null);
   try {
-    const inv = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: INVOICE_DOCUMENT_SELECT });
+    const inv = await invoiceAsKnown(await prisma.invoice.findUnique({ where: { id: invoiceId }, select: INVOICE_DOCUMENT_SELECT }));
     if (!inv?.customer.email) return false;
     const websiteUrl = websiteBaseUrl();
     const paid = paidTowards(inv);
@@ -329,6 +368,7 @@ export async function sendInvoiceEmail(invoiceId: string): Promise<boolean> {
         companyName: inv.organisation.name,
         branchName: inv.branch.name,
         terms: await termsForVersion(inv.organisationId, inv.termsVersion),
+        agreeLine: asksToAgree(inv.jobCard.continuedWithoutCustomerHow),
       }),
       attachments,
     );
@@ -348,7 +388,7 @@ export async function sendCreditNoteEmail(creditNoteId: string): Promise<boolean
   try {
     const cn = await prisma.creditNote.findUnique({ where: { id: creditNoteId }, select: { status: true, creditNoteNumber: true, amount: true, invoiceId: true } });
     if (!cn || cn.status !== 'APPROVED' || !cn.creditNoteNumber) return false;
-    const inv = await prisma.invoice.findUnique({ where: { id: cn.invoiceId }, select: INVOICE_DOCUMENT_SELECT });
+    const inv = await invoiceAsKnown(await prisma.invoice.findUnique({ where: { id: cn.invoiceId }, select: INVOICE_DOCUMENT_SELECT }));
     if (!inv?.customer.email) return false;
     const websiteUrl = websiteBaseUrl();
     const balance = invoiceBalance(inv);

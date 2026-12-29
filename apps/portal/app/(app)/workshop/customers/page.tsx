@@ -7,15 +7,12 @@ import { ResponsiveTable } from '@/components/ui/ResponsiveTable';
 import { allows } from '@/lib/authz/server';
 import { OrgTrail } from '@/components/OrgTrail';
 import { listCustomers } from '@/lib/actions/workshop';
-import { createCustomerFormAction } from '@/lib/actions/workshop-form-handlers';
-import { SubmitButton } from '@/components/SubmitButton';
-import { FormPendingOverlay } from '@/components/FormPendingOverlay';
+import { RegisterCustomerForm } from '@/components/crm/RegisterCustomerForm';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { formatDateTimeCompact } from '@/lib/utils/format-date';
 import { LiveSearchInput } from '@/components/LiveSearchInput';
 import { PageHeader } from '@/components/ui';
 import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
-import { CustomerFields } from '@/components/crm/CustomerFields';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerCanWhatsApp } from '@/lib/whatsapp-messages';
 import { hasEmail } from '@/lib/customer-email';
@@ -142,15 +139,7 @@ export default async function WorkshopCustomersPage({
             If this customer is already registered, their existing record is reused — no duplicate is created.
             A new customer with an email receives a welcome email with a link to set their own password.
           </p>
-          <form action={createCustomerFormAction} className="mt-4 grid gap-3">
-            <FormPendingOverlay />
-            <CustomerFields idPrefix="workshop-customers" layout="stack" canPrivate={canPrivate} />
-            <SubmitButton
-              label="Add customer"
-              pendingLabel="Adding…"
-              className="w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-medium text-white hover:opacity-90"
-            />
-          </form>
+          <RegisterCustomerForm idPrefix="workshop-customers" layout="stack" canPrivate={canPrivate} label="Add customer" />
         </div>
         ) : null}
       </div>

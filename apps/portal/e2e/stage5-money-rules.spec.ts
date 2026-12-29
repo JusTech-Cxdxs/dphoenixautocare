@@ -494,7 +494,7 @@ test('Owed and overdue: the MD only; by company and by invoice; a reminder by em
   // The same post twice more at the same moment (a double tap, a resend): still one email.
   const pressed = await emailPress;
   const again = () => page.request.post(page.url(), {
-    headers: { 'next-action': pressed.headers()['next-action']!, 'content-type': pressed.headers()['content-type'] ?? 'text/plain;charset=UTF-8', accept: 'text/x-component' },
+    headers: { 'next-action': pressed.headers()['next-action']!, 'content-type': pressed.headers()['content-type'] ?? 'text/plain;charset=UTF-8', accept: 'text/x-component', connection: 'close' },
     data: pressed.postDataBuffer() ?? undefined, maxRedirects: 0, timeout: 60_000,
   });
   await Promise.all([again(), again()]);
@@ -588,7 +588,7 @@ test('rework: opened from the finished job, linked both ways, the unpaid origina
   const asCharged = Buffer.from(decided.postDataBuffer()!.toString('latin1').replace(/(name="(?:_?\d+_)?charge"\r?\n\r?\n)FREE/, '$1CHARGED'), 'latin1');
   expect(asCharged.toString('latin1'), `the decision body: ${decided.postDataBuffer()!.toString('latin1').slice(0, 1500)}`).toContain('CHARGED');
   const replayCharged = () => page.request.post(R.url, {
-    headers: { 'next-action': decided.headers()['next-action']!, 'content-type': decided.headers()['content-type']!, accept: 'text/x-component' },
+    headers: { 'next-action': decided.headers()['next-action']!, 'content-type': decided.headers()['content-type']!, accept: 'text/x-component', connection: 'close' },
     data: asCharged, maxRedirects: 0, timeout: 60_000,
   });
   await waitOutcome(page, /status=rework_decided/);
@@ -725,8 +725,10 @@ test('the MD’s credit-terms save, replayed by every other role, is refused on 
   const history = () => db().creditTermsChange.count({ where: { customerId: F.customerId } });
   const audits = () => db().auditLog.count({ where: { entityId: F.customerId, action: { startsWith: 'credit_terms_' } } });
   const before = { history: await history(), audits: await audits() };
+  // `connection: close`: the server closes an idle connection after 5 seconds, and signing in between two replays takes
+  // about that long, so a kept one could be gone as the replay was sent (ECONNRESET, never reaching the server).
   const replay = () => page.request.post(`/fleet/${F.customerId}`, {
-    headers: { 'next-action': SAVE.action, 'content-type': SAVE.contentType, accept: 'text/x-component' },
+    headers: { 'next-action': SAVE.action, 'content-type': SAVE.contentType, accept: 'text/x-component', connection: 'close' },
     data: SAVE.body, maxRedirects: 0, timeout: 60_000,
   });
   for (const role of ['front-desk-admin', 'workshop-manager', 'finance-officer', 'technician', 'receptionist', 'customer-care', 'workshop-supervisor']) {
@@ -758,7 +760,7 @@ test('the MD’s credit-terms save, replayed by every other role, is refused on 
     ['paymentTermsDays', '0x1F', 'whole number from 1 to 31'], ['creditLimit', '0', 'A credit limit of ₦0 gives no credit'], ['creditLimit', '5e5', 'in naira, in digits'],
   ] as const) {
     const res = await page.request.post(`/fleet/${F.customerId}`, {
-      headers: { 'next-action': SAVE.action, 'content-type': SAVE.contentType, accept: 'text/x-component' },
+      headers: { 'next-action': SAVE.action, 'content-type': SAVE.contentType, accept: 'text/x-component', connection: 'close' },
       data: field(name, to), maxRedirects: 0, timeout: 60_000,
     });
     const back = decodeURIComponent(res.headers()['x-action-redirect'] ?? res.headers()['location'] ?? '');
@@ -821,7 +823,7 @@ test('an edit never takes a company’s credit terms away: clearing its company 
   for (const role of EDITORS) {
     await as(page, role === 'front-desk-admin' ? SOLO_DESK : role);
     const res = await page.request.post(`/crm/customers/${F.customerId}`, {
-      headers: { 'next-action': EDIT.action, 'content-type': EDIT.contentType, accept: 'text/x-component' },
+      headers: { 'next-action': EDIT.action, 'content-type': EDIT.contentType, accept: 'text/x-component', connection: 'close' },
       data: EDIT.body, maxRedirects: 0, timeout: 60_000,
     });
     expect(res.status(), role).toBeLessThan(500);

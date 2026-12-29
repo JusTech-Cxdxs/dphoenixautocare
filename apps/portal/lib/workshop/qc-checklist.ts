@@ -128,6 +128,68 @@ export function readQcFinal(raw: unknown): Record<string, string> {
   return out;
 }
 
+/** The stored QC row, as far as where it stands is concerned (lib/actions/release.ts, the job page, the prints). */
+export type QcRowForStanding = {
+  passedAt: Date | null; answers: unknown; finalAnswers: unknown; mileageOut: number | null; roadTestKm: number | null;
+} | null | undefined;
+
+export type QcStanding = {
+  /** Passed, with nothing Not OK now. Only then is "Passed" ever printed. */
+  passed: boolean;
+  /** Exactly what was not checked (every item, the final questions, the mileage out, the road test), by label. */
+  notChecked: string[];
+  /** Exactly what was marked Not OK (with its note), and a final question answered No. */
+  notOk: string[];
+};
+
+/**
+ * Row 16 (flexible but documented): where the check stands, in plain words, for the papers. A check that was never
+ * started is every line not checked. Never "passed" unless it passed.
+ */
+export function qcStanding(q: QcRowForStanding): QcStanding {
+  const answers = readQcAnswers(q?.answers);
+  const raw = (q?.finalAnswers ?? null) as Record<string, unknown> | null;
+  const final = readQcFinal(raw);
+  const performed = typeof raw?.roadTestPerformed === 'boolean' ? Boolean(raw.roadTestPerformed) : q?.roadTestKm != null ? true : null;
+  const reason = typeof raw?.roadTestNotPerformedReason === 'string' ? String(raw.roadTestNotPerformedReason) : null;
+  const items: QcItemAnswer[] = Object.entries(answers).map(([code, a]) => ({ code, answer: a.answer, note: a.note }));
+  const r = qcResult(items, final, q?.mileageOut ?? null, q?.roadTestKm ?? null, performed, reason);
+  const notOkItems = QC_ITEMS.filter((i) => answers[i.code]?.answer === 'NOT_OK').map((i) => {
+    const note = (answers[i.code]?.note ?? '').trim();
+    return note ? `${i.label} (${note})` : i.label;
+  });
+  const finalNo = QC_FINAL.filter((f) => final[f.code] === 'NO' && f.label !== 'Old parts returned').map((f) => `${f.label}: No`);
+  const notOk = [...notOkItems, ...finalNo];
+  const passed = Boolean(q?.passedAt) && notOkItems.length === 0;
+  return { passed, notChecked: passed ? [] : r.missing, notOk: passed ? [] : notOk };
+}
+
+/** One line for a paper or a message: "Not finished: 3 not checked (…); Not OK: …". Never says it passed unless it did. */
+export function qcStandingLine(s: QcStanding): string {
+  if (s.passed) return 'Passed';
+  const parts: string[] = [];
+  if (s.notChecked.length) parts.push(`Not checked: ${s.notChecked.join(', ')}`);
+  if (s.notOk.length) parts.push(`Not OK: ${s.notOk.join(', ')}`);
+  return parts.length ? `Not passed. ${parts.join('. ')}` : 'Not passed';
+}
+
+const few = (xs: readonly string[]) => (xs.length > 3 ? `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more` : xs.join(', '));
+
+/** A short, stable mark for one set of exceptions: another item marked Not OK is a new warning, the same set is not. */
+export function qcFact(s: QcStanding): string {
+  const text = [...s.notOk].sort().join('|') + '#' + [...s.notChecked].sort().join('|');
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return `${s.notOk.length ? 'not-ok' : 'unfinished'}-${h.toString(36)}`;
+}
+
+/** The one-line warning at "finished" or "ready" with the check not passed. It names who releases the car. */
+export function qcWarning(s: QcStanding): string {
+  const release = 'Continue, and only the MD can release the car, with a short reason.';
+  if (s.notOk.length) return `QC: ${s.notOk.length} Not OK (${few(s.notOk)}). ${release}`;
+  return `QC is not finished: ${s.notChecked.length} not checked (${few(s.notChecked)}). ${release}`;
+}
+
 /** "Mark all OK" for one section: every item of it OK (notes kept; a Not OK becomes a recheck). */
 export function markSectionOk(answers: StoredQcAnswers, section: string): StoredQcAnswers {
   const s = QC_SECTIONS.find((x) => x.key === section);

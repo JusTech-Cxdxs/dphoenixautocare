@@ -71,6 +71,30 @@ function walk(v: unknown): unknown {
   return out;
 }
 
+/**
+ * Extra A: on a customer's own record (their job card, invoice, receipt, estimate and its papers), the car is
+ * private exactly when that customer is. A car keeps its privacy flag when it is sold (so a private seller's old
+ * records stay hidden everywhere), but a buyer who is not private gets their real plate on their own papers.
+ * Use it ONLY where the car was read as that customer knew it (vehicleAsKnownBy): never on a live car row shown
+ * beside a different customer's record. Pure; before maskPrivate.
+ */
+export function ownCustomerDecides<T>(value: T): T {
+  return decide(value, undefined) as T;
+}
+
+function decide(v: unknown, owner: boolean | undefined): unknown {
+  if (Array.isArray(v)) return v.map((x) => decide(x, owner));
+  if (!isPlain(v)) return v;
+  const c = v.customer;
+  const own = isPlain(c) && typeof c.isPrivate === 'boolean' ? c.isPrivate : owner;
+  const out: Rec = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (k === 'vehicle' && isPlain(x) && own !== undefined && 'isPrivate' in x) out[k] = { ...(decide(x, own) as Rec), isPrivate: own };
+    else out[k] = Array.isArray(x) || isPlain(x) ? decide(x, own) : x;
+  }
+  return out;
+}
+
 /** Whether anything flagged private is still readable in a result (the test and the dev guard use it). */
 export function leaksPrivate(value: unknown, needles: string[]): boolean {
   const text = JSON.stringify(value) ?? '';

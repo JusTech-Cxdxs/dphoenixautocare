@@ -112,6 +112,8 @@ export const DATA_INVENTORY: Record<string, DataEntry> = {
   NewsPost: { tenancy: 'ORGANISATION', owner: 'organisationId', classification: ['PUBLIC'], lifecycle: 'EDITABLE', retention: 'Kept while published or archived; the communications team deletes drafts', ai: 'AUTHORISED_USER' },
   SiteVisit: { tenancy: 'ORGANISATION', owner: 'organisationId', classification: ['INTERNAL'], lifecycle: 'EXPIRES', retention: '13 months, then removed by the clean-up job (anonymous, no cookie: a daily keyed hash of address + browser, masked paths, never the customer portal)', ai: 'AUTHORISED_USER' },
   ErrorEvent: { tenancy: 'ORGANISATION', owner: 'organisationId', classification: ['INTERNAL'], lifecycle: 'EXPIRES', retention: '90 days, then removed by the clean-up job', ai: 'NEVER' },
+  // Extra A (flexible steps): a sold car's change of owner, who made it and when; never edited or deleted.
+  VehicleOwnerChange: { tenancy: 'VIA_PARENT', owner: 'vehicleId', classification: ['PERSONAL'], lifecycle: 'IMMUTABLE', retention: OPS_RETENTION, ai: 'NEVER' },
   CustomerVehicle: { tenancy: 'VIA_PARENT', owner: 'customerId', classification: ['PERSONAL'], lifecycle: 'RECYCLE_BIN', retention: OPS_RETENTION, ai: 'AUTHORISED_USER', recycleBin: true },
   ServiceReminderLog: { tenancy: 'VIA_PARENT', owner: 'vehicleId', classification: ['INTERNAL'], lifecycle: 'IMMUTABLE', retention: OPS_RETENTION, ai: 'AUTHORISED_USER' },
 
@@ -133,6 +135,8 @@ export const DATA_INVENTORY: Record<string, DataEntry> = {
   JobCardQualityCheck: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['INTERNAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   // Stage 3: the MD's release: who and when, who collected, the customer's drawn signature, the next service and the customer's feedback (the feedback link's token is a secret). Never given to AI.
   JobCardRelease: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['PERSONAL', 'SECRET'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'NEVER' },
+  // Row 27 (flexible steps): the MD's giving and taking back of the right to release; never deleted.
+  ReleaseDelegation: { tenancy: 'ORGANISATION', owner: 'organisationId', classification: ['INTERNAL'], lifecycle: 'STATE_MACHINE', retention: OPS_RETENTION, ai: 'NEVER' },
   Estimate: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['FINANCIAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   // D'Phoenix phase 4: the customer's approval link — only the token's SHA-256, usable once within 7 days.
   EstimateApprovalLink: { tenancy: 'VIA_PARENT', owner: 'estimateId', classification: ['SECRET'], lifecycle: 'CASCADE', retention: 'Kept with the estimate (usable once, within 7 days)', ai: 'NEVER' },

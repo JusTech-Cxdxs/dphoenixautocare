@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { prisma } from '@ejo/database';
 import { requireUser } from '@/lib/actions/workshop';
 import { writeAuditLog } from '@/lib/workshop-core';
-import { decide as catalogueDecide, worksOwnJobs, grantScopes, roleInUse, hasBranchLens, scopeFor, withheldFor, continuesWithoutApproval, issuesDirectInvoices, DIRECT_INVOICE, CONTINUE_WITHOUT_APPROVAL, type Decision, type PermissionKey, type Principal, type RecordContext, PERMISSIONS } from './catalogue';
+import { decide as catalogueDecide, worksOwnJobs, grantScopes, roleInUse, hasBranchLens, scopeFor, withheldFor, continuesWithoutApproval, issuesDirectInvoices, DIRECT_INVOICE, CONTINUE_WITHOUT_APPROVAL, issuesInvoices, INVOICE_ISSUE, type Decision, type PermissionKey, type Principal, type RecordContext, PERMISSIONS } from './catalogue';
 import { isOffPermission } from '@/lib/edition';
 import { featureOn } from '@/lib/modules';
 import { signedInContext, type ActiveAssist } from '@/lib/assist/server';
@@ -52,7 +52,7 @@ const soleOrganisationId = unstable_cache(
 const principalFor = perRequest('principalFor', async (userId: string): Promise<Principal> => {
   const u = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, branchId: true, departmentId: true, organisationId: true, accessGrants: true, organisation: { select: { frontDeskSeesMoney: true, extraRoles: true, continueWithoutApprovalRoles: true, directInvoiceRoles: true } }, roles: { select: { role: { select: { slug: true, isSuperAdmin: true, permissions: { select: { permission: { select: { key: true } } } } } } } } },
+    select: { id: true, branchId: true, departmentId: true, organisationId: true, accessGrants: true, organisation: { select: { frontDeskSeesMoney: true, extraRoles: true, continueWithoutApprovalRoles: true, directInvoiceRoles: true, invoiceRoles: true } }, roles: { select: { role: { select: { slug: true, isSuperAdmin: true, permissions: { select: { permission: { select: { key: true } } } } } } } } },
   });
   const isSuperAdmin = (u?.roles ?? []).some((r: { role: { isSuperAdmin: boolean } }) => r.role.isSuperAdmin);
   // The tenant fence: every branch of this person's organisation.
@@ -75,8 +75,14 @@ const principalFor = perRequest('principalFor', async (userId: string): Promise<
     granted[CONTINUE_WITHOUT_APPROVAL] = 'ALL';
   }
   // Phase 5: the direct invoice, for the roles the organisation lists (the Front Desk by default; never a technician's).
+  // Its own switch, beside "Prepare and issue invoices" on the Roles page (a role need not handle a job's money for it).
   if (!isSuperAdmin && u?.organisation && issuesDirectInvoices(roles.map((r: { role: { slug: string } }) => r.role.slug), u.organisation.directInvoiceRoles)) {
     granted[DIRECT_INVOICE] = 'ALL';
+  }
+  // Stage 5: preparing and issuing invoices, for the roles the organisation lists (Accounts, the Manager and the Front
+  // Desk by default; the MD switches them). On top of the money permissions each route already asks for.
+  if (!isSuperAdmin && u?.organisation && issuesInvoices(roles.map((r: { role: { slug: string } }) => r.role.slug), u.organisation.invoiceRoles)) {
+    granted[INVOICE_ISSUE] = 'ALL';
   }
   return {
     userId,

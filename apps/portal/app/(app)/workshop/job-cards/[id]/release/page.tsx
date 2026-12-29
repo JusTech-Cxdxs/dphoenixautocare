@@ -5,7 +5,7 @@ import { customerName } from '@ejo/utils/customer-name';
 import { notFound } from 'next/navigation';
 import { allows } from '@/lib/authz/server';
 import { getJobCard } from '@/lib/actions/workshop';
-import { feedbackWhatsApp, getReleaseView } from '@/lib/actions/release';
+import { feedbackWhatsApp, getReleaseView, mayReleaseAsGiven } from '@/lib/actions/release';
 import { WhatsAppLink } from '@/components/WhatsAppLink';
 import { releaseVehicleFormAction, signReleaseFormAction } from '@/lib/actions/stage3-form-handlers';
 import { SignaturePad } from '@/components/SignaturePad';
@@ -16,6 +16,9 @@ import { nextServiceText, RELEASE_STATEMENT } from '@/lib/workshop/examination';
 import { SaveForm } from '@/components/SaveForm';
 import { issuePreparedInvoiceFormAction } from '@/lib/actions/prepare-invoice-form-handlers';
 import { shownKobo } from '@ejo/utils/billing';
+import { prisma } from '@ejo/database';
+import { loadPrepareJob } from '@/lib/prepare-original';
+import { preparedStateOf, preparedVersion } from '@/lib/prepare-invoice-core';
 const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const input = 'min-h-11 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2 text-sm text-[var(--ejo-text)]';
@@ -23,6 +26,12 @@ const card = 'rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] b
 const lbl = 'mb-1 block text-xs font-medium text-[var(--ejo-text-muted)]';
 const stamp = (d: Date) => d.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' });
 const ymd = (d: Date | null) => (d ? new Date(d.getTime() + 3600_000).toISOString().slice(0, 10) : '');
+
+/** Row 16: exactly what was not checked and what is Not OK; never "passed" unless it did. */
+function qcExceptionsText(notChecked: string[], notOk: string[]): string {
+  const parts = [notChecked.length ? `Not checked: ${notChecked.join(', ')}` : '', notOk.length ? `Not OK: ${notOk.join(', ')}` : ''].filter(Boolean);
+  return parts.length ? `Not passed. ${parts.join('. ')}.` : 'Not passed';
+}
 
 function Row({ k, v, bad = false }: { k: string; v: React.ReactNode; bad?: boolean }) {
   return (
@@ -40,16 +49,20 @@ function Row({ k, v, bad = false }: { k: string; v: React.ReactNode; bad?: boole
  */
 export default async function ReleasePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; status?: string }> }) {
   const refused = await layoutGuardRoute('/workshop/job-cards/[id]/release');
-  if (refused) return refused;
-  const reveal = await canRevealPrivate();
   const { id } = await params;
+  // Row 27: besides the MD, the staff member the MD gave the right to (read now: taken back, the page is refused at once).
+  const delegate = refused ? await mayReleaseAsGiven(id) : false;
+  if (refused && !delegate) return refused;
+  const reveal = await canRevealPrivate();
   const sp = await searchParams;
   const jobCard = await getJobCard(id);
   if (!jobCard) notFound();
-  // The MD's page alone: Front Desk never sees the release.
-  if (!(await allows('workshop.vehicle.release', { branchId: jobCard.branchId }))) notFound();
+  // The MD's page (and the person given the right): the Front Desk otherwise never sees the release.
+  if (!delegate && !(await allows('workshop.vehicle.release', { branchId: jobCard.branchId }))) notFound();
   const v = await getReleaseView(id);
   if (!v) notFound();
+  // Stage 5: "Use the estimate as it is" issues exactly the estimate this page shows (refused once someone changes it).
+  const preparedVersionShown = v.invoiceFirst && v.money.total > 0 ? preparedVersion(preparedStateOf((await loadPrepareJob(prisma, id))?.estimate)) : '';
   // The free one-tap WhatsApp: the feedback request from the MD's own phone, until the customer has answered.
   const feedback = v.released && !v.released.feedbackRating ? await feedbackWhatsApp(id) : null;
   const askFeedback = typeof feedback === 'string' ? feedback : null;
@@ -60,6 +73,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
       <BackLink href={`/workshop/job-cards/${id}`} label={<>Back to Job Card {jobCard.jobNumber}</>} className="mb-4" />
       <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
         <PageTitle icon="car">Release the vehicle</PageTitle>
+        {v.md ? <a href="/workshop/release-right" className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--ejo-primary)] underline" data-testid="release-right-link">Who may release cars</a> : null}
         <a href={`/print/job-cards/${id}/release`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center rounded-full border border-[var(--ejo-border)] px-4 text-sm font-medium text-[var(--ejo-text)]" data-testid="release-print">Print the Authority to Release</a>
       </div>
       <p className="mb-5 text-sm text-[var(--ejo-text-muted)]">Job Card {v.jobNumber} · {v.vehicle.description}{vehicleTag(v.vehicle, reveal) ? ` · ${vehicleTag(v.vehicle, reveal)}` : ''} · {customerName(v.customer, reveal)}</p>
@@ -69,7 +83,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
 
       <section className={`${card} mb-5`} data-testid="release-summary">
         <dl className="divide-y divide-[var(--ejo-border)]">
-          <Row k="QC" v={v.qc.passed ? `Passed${v.qc.by ? `, by ${v.qc.by}` : ''}${v.qc.at ? `, ${stamp(v.qc.at)}` : ''}${v.qc.rechecks ? ` (${v.qc.rechecks} rechecked)` : ''}` : v.qc.notOk ? `${v.qc.notOk} Not OK` : 'Not passed yet'} bad={!v.qc.passed} />
+          <Row k="QC" v={v.qc.passed ? `Passed${v.qc.by ? `, by ${v.qc.by}` : ''}${v.qc.at ? `, ${stamp(v.qc.at)}` : ''}${v.qc.rechecks ? ` (${v.qc.rechecks} rechecked)` : ''}` : <span data-testid="release-qc-exceptions">{qcExceptionsText(v.qc.notChecked, v.qc.notOkItems)}</span>} bad={!v.qc.passed} />
           <Row k="Work matches the job card" v={finalYes('f-work-matches')} />
           <Row k="Customer complaint resolved" v={finalYes('f-complaint-resolved')} />
           <Row k="Old parts returned" v={finalYes('f-old-parts-returned')} />
@@ -83,7 +97,12 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
       {v.released ? (
         <section className={`${card} mb-5`} data-testid="release-done">
           <h2 className="text-base font-semibold text-[var(--ejo-success)]">Released</h2>
-          <p className="mt-1 text-sm text-[var(--ejo-text)]">By {v.released.by}, {stamp(v.released.at)}, collected by {v.released.collectedByName}.</p>
+          <p className="mt-1 text-sm text-[var(--ejo-text)]">By {v.released.by}{v.released.byDelegate ? ' (given the right to release by the MD)' : ''}, {stamp(v.released.at)}, {v.released.collectedByOwner ? `collected by the owner, ${v.released.collectedByName}` : `collected by ${v.released.collectedByName}`}.</p>
+          {v.released.qcOverrideReason ? (
+            <p className="mt-1 text-sm text-[var(--ejo-text)]" data-testid="release-record-qc">
+              Released by the MD with the quality check not passed. {qcExceptionsText(v.released.qcExceptions?.notChecked ?? [], v.released.qcExceptions?.notOk ?? [])} Reason: {v.released.qcOverrideReason}
+            </p>
+          ) : null}
           {v.released.paymentRule === 'MD_OVERRIDE' || v.released.paymentRule === 'CREDIT_OVER_LIMIT' ? (
             <p className="mt-1 text-sm text-[var(--ejo-text)]" data-testid="release-record-money">
               {v.released.paymentRule === 'MD_OVERRIDE' ? 'Released with less paid than the rule asks' : 'Released over the company’s credit limit'}, by {v.released.by}, {stamp(v.released.at)}:
@@ -123,18 +142,30 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
               <input type="hidden" name="jobCardId" value={id} />
               <input type="hidden" name="back" value="job" />
               <input type="hidden" name="shownTotalKobo" value={shownKobo(v.money.total)} />
+              <input type="hidden" name="version" value={preparedVersionShown} />
               <SubmitButton label={`Use the estimate as it is (${naira(v.money.total)})`} pendingLabel="Issuing…" className="min-h-11 rounded-full border border-[var(--ejo-border)] px-4 text-sm font-medium" />
             </SaveForm>
           ) : null}
         </section>
       ) : null}
 
-      {!v.released && (v.mayRelease || v.mayOverridePayment) ? (
+      {!v.released && !v.md && !v.qc.passed ? (
+        <p className="mb-5 text-sm font-medium text-[var(--ejo-text)]" data-testid="release-md-only">Only the MD can release this car: the quality check is not passed.</p>
+      ) : null}
+      {!v.released && (v.mayRelease || v.mayOverridePayment || v.mayOverrideQc) ? (
         <SaveForm action={releaseVehicleFormAction} className={`${card} space-y-4`} data-testid="release-form">
           <input type="hidden" name="jobCardId" value={id} />
+          {v.mayOverrideQc ? (
+            <div className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/50 bg-[var(--ejo-warning)]/10 p-3" data-testid="release-qc-override">
+              <p className="text-sm font-semibold text-[var(--ejo-text)]">Release with the quality check not passed</p>
+              <p className="mt-1 text-sm text-[var(--ejo-text)]">{qcExceptionsText(v.qc.notChecked, v.qc.notOkItems)} This is printed on the Authority to Release, with your reason.</p>
+              <label htmlFor="release-qc-reason" className={`${lbl} mt-2`}>Why is it released now?</label>
+              <textarea id="release-qc-reason" name="qcOverrideReason" required minLength={5} maxLength={300} rows={2} className={input} placeholder="e.g. The customer needs the car today; brake pads booked for Monday" />
+            </div>
+          ) : null}
           <div>
-            <label htmlFor="release-collected-by" className={lbl}>Name of the person collecting the vehicle</label>
-            <input id="release-collected-by" name="collectedByName" required minLength={2} maxLength={120} defaultValue={customerName(v.customer, reveal)} className={input} />
+            <label htmlFor="release-collected-by" className={lbl}>Name of the person collecting the vehicle (not needed if the owner collects)</label>
+            <input id="release-collected-by" name="collectedByName" minLength={2} maxLength={120} defaultValue={customerName(v.customer, reveal)} className={input} />
           </div>
           <fieldset className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] p-3">
             <legend className="px-1 text-sm font-semibold text-[var(--ejo-text)]">Next service reminder</legend>
@@ -170,7 +201,11 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
           ) : v.money.kind === 'MIN_PAID' ? (
             <p className="text-sm text-[var(--ejo-text-muted)]" data-testid="release-min-paid">{v.money.text}. The invoice shows the balance, due now.</p>
           ) : null}
-          <SubmitButton label="Release the vehicle" pendingLabel="Releasing…" className="min-h-12 w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-5 text-sm font-semibold text-white sm:w-auto" />
+          <div className="flex flex-wrap gap-3">
+            <SubmitButton label="Release the vehicle" pendingLabel="Releasing…" className="min-h-12 w-full rounded-[var(--ejo-radius-md)] bg-[var(--ejo-success)] px-5 text-sm font-semibold text-white sm:w-auto" />
+            {/* Row 27: the owner collects the car himself: one tap, no name to type. */}
+            <SubmitButton name="ownerCollected" value="1" testId="release-owner-collected" label="Owner collected" pendingLabel="Releasing…" className="min-h-12 w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-success)] px-5 text-sm font-semibold text-[var(--ejo-success)] sm:w-auto" />
+          </div>
         </SaveForm>
       ) : null}
     </div>

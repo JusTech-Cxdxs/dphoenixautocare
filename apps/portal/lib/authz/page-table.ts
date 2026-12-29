@@ -3,7 +3,7 @@
  * staff portal and every role, whether the page opens. Pure; the file system is read by the caller
  * (tests/page-access-table.test.ts, which also rewrites the docs with WRITE_ROLE_TABLE=1).
  */
-import { decide, mayContinueWithoutApprovalBeSwitched, ROLE_GRANTS, ROLE_LABELS, withheldFor, type PermissionKey, type Principal } from './catalogue';
+import { decide, issuesDirectInvoices, mayContinueWithoutApprovalBeSwitched, ROLE_GRANTS, ROLE_LABELS, withheldFor, type PermissionKey, type Principal } from './catalogue';
 import { isOffPermission } from '../edition';
 import { EVERYONE, FRONT_DESK_BY_SETTING, SWITCHED_BY_MD, pageOffInEdition, pageOpens, ruleFor } from './page-areas';
 
@@ -30,7 +30,8 @@ export function opensForRoles(slugs: string[], url: string): boolean {
   const p = principalOfRoles(slugs);
   // Phase 5: with the organisation's default list (lib/authz/server: any role of the person that is on it).
   const switched = SWITCHED_BY_MD[url];
-  const byDefault = switched && slugs.some((r) => switched.onByDefault.includes(r) && mayContinueWithoutApprovalBeSwitched(r));
+  // A technician never, whatever else they hold (the same rule as the server's, lib/authz/catalogue).
+  const byDefault = switched && issuesDirectInvoices(slugs, switched.onByDefault);
   return EVERYONE.includes(url) || pageOpens(url, (k: PermissionKey) => (byDefault && k === switched.key) || (!isOffPermission(k) && decide(p, k).allowed), p);
 }
 

@@ -198,7 +198,9 @@ the table for any other page.
 | `/workshop/purchase-requests/[id]` | Opens | Opens | – | – | – | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/qc` | Opens | If set | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/refunds` | Opens | Opens | – | – | – | – | – | – | Opens | – | – | – | – | – | – | – | – | – | – |
+| `/workshop/release-right` | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/service-tracker` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
+| `/workshop/skipped` | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/staff` | Opens | Opens | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `/workshop/vehicle-service` | Opens | Opens | Opens | Opens | – | Opens | Opens | Opens | Opens | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
 | `/workshop/vehicle-service-custody` | Opens | Opens | Opens | Opens | – | Opens | – | – | – | Opens | Opens | Opens | Opens | – | – | – | – | – | – |
@@ -373,8 +375,12 @@ client company with its vehicles in one view.
   job, raised on the job from an approved estimate line (*Purchases and
   costs*, `/workshop/job-cards/[id]/purchases`) by the front desk
   (`procurement.epr.request`). Raising one locks that line's selling price.
-  Before the customer approves, only the MD can raise one, giving a reason
-  (`procurement.epr.override`). While it is open, a job in progress reads
+  A job continued without the customer (by phone or in person, the MD's
+  instruction, a payment) counts as gone ahead; it is never called the
+  customer's approval. Before the go-ahead, the MD or the Front Desk can still
+  raise one (`procurement.epr.override`, row 19): a one-line warning, with the
+  reason if they give one, kept on the MD's page of skipped steps. The MD still
+  approves the cash. While it is open, a job in progress reads
   *Awaiting parts*.
 - **The MD approves** (`procurement.epr.approve`, the MD's alone). Where
   *Finance reviews Purchase Requests* is switched on, Accounts reviews first
@@ -441,6 +447,53 @@ store) never holds it, on screen or by a forged request. Running a job alone
 the status form sends people to this control. Others who take the customer's
 answer keep the "Customer approved by phone or WhatsApp" form.
 
+### A payment while the estimate waits for the customer
+
+A payment is never the customer's approval. Where a deposit is required and
+the payments received (after refunds, all of them, counted under the job's
+lock) now cover it in full, on the estimate and deposit as they were sent, the
+job starts by itself. It reads "Started on a payment: ₦X received, recorded by"
+the colleague, everywhere, and the price the customer was sent stays the limit.
+A smaller payment, a payment where no deposit is required, or one after the
+estimate or its deposit changed is recorded only: the job keeps waiting, no
+price is kept and no one is told it was approved. The MD and the Administrator
+are then offered **Continue the job** (above); Accounts and others see
+"Payment recorded. The job is still waiting for the customer." A refund later
+does not stop a job that started. Jobs recorded this way before keep their
+record and read with the new words.
+
+### Preparing and issuing invoices
+
+`workshop.invoice.prepare_issue`: the MD always holds it; Accounts, the Manager
+and the Administrator by default (who issued invoices before), and any role the
+organisation had given "Record payments" or "Approve close" on the Roles page
+(scripts/predeploy/0034, once, on the deploy that adds the switch). The MD
+switches it on or off for each role on the Roles page ("Prepare and issue
+invoices", beside "Continue a job without the customer"), with the same rules:
+the MD's alone (`admin.approval_switches.set`), a compare-and-set on the list,
+each change in the history, never a role that works on the vehicle, and never
+given through the role editor. It sits on top of handling the job's money
+(`workshop.payment.record` or `workshop.close.approve`), which is unchanged; the
+switch lists only the roles that handle money. A person switched off does not
+see Prepare the invoice or Issue invoice, and the server refuses them on every
+route that issues one: Issue invoice, Prepare the invoice (save and issue),
+Use the estimate as it is (job and release pages), check-out, a close and its
+decision, and leaving on credit. The MD always may, so a release by the MD
+never waits for anyone else.
+
+The invoice a step issues by itself (completing the work on an agreed price, or
+the MD's rework decision on finished work) follows the same switch:
+
+- switched on (the MD always): issued in that person's name, and emailed;
+- a role the switch is not for (it does not handle the job's money, such as a
+  supervisor completing the work): issued and emailed, and every copy says
+  "Issued automatically when the job was completed" (or "when the rework was
+  decided"), never as that person's act;
+- a money role the MD switched off: the step is saved, nothing is issued or
+  emailed, and the job shows **Invoice waiting**, on the job and on the
+  to-do list of the MD and of everyone switched on, until one of them issues
+  it. The vehicle still never leaves without its invoice.
+
 ### Direct invoice
 
 The MD and the Administrator can invoice a customer without the job card
@@ -494,9 +547,83 @@ The permission is `workshop.invoice.direct`: the MD always holds it, the
 Administrator by default, and the MD switches it on or off for each role on
 the Roles page ("Direct invoice"), each change recorded. A role that works on
 the vehicle (Technician, QC, PDI, store) never holds it, on screen or by a
-forged request. Both switches on the Roles page (this one and "Continue a job
-without the customer") are the MD's alone (`admin.approval_switches.set`):
-the Administrator, who manages roles, cannot change them.
+forged request. It is its own switch: "Prepare and issue invoices" (above) is
+for the job's invoice and does not change it, and a role need not handle a
+job's money to be given it. All three switches on the Roles page (this one, "Prepare and
+issue invoices" and "Continue a job without the customer") are the MD's alone
+(`admin.approval_switches.set`): the Administrator, who manages roles, cannot
+change them.
+
+### Flexible but documented: warnings, skipped steps and the MD's page (Phase 5)
+
+Staff are warned, not blocked, and what they do is recorded. Only these are
+refused: money that would be recorded wrongly, one customer seeing another's
+details, someone doing what their role does not allow, and changing history or
+issued invoices.
+
+- **One tap to continue.** A warning is one line on the page with one button to
+  go on; the page keeps what was typed. A warning gone past is never shown again
+  on the same job. Each is recorded (`step.skipped`) with who, when, what it
+  said and the reason if one was given. The warnings: a customer with the same
+  name, a second open job card on a vehicle, an estimate before the supervisor
+  approved, a required check-in tick not ticked, the quality check not finished
+  or an item Not OK, a payment over the balance, and a company over its credit
+  limit.
+- **Quality check (row 16).** With the check unfinished or an item Not OK, only
+  the MD releases the car, with a short reason. The job card print and the
+  release list exactly what was not checked and what was Not OK; nothing says it
+  passed.
+- **Release (row 27).** Release is the MD's. On *Who may release cars*
+  (`/workshop/release-right`) he gives the right to one named person for the
+  days he is away and takes it back at any time; it covers an ordinary release
+  only (a car with the check not passed, less paid than the rule asks or over a
+  credit limit waits for him). "Owner collected" is one tap, with no name to
+  type.
+- **Closing or cancelling (row 28).** The MD does it alone, and the history says
+  "Done by the MD alone" (`job_card.md_alone`). Everyone else still needs a
+  second person.
+- **Advances and credit (rows 17 and 18).** A payment can be taken from check-in.
+  Until the estimate goes ahead (the customer's approval, continued on the MD's
+  instruction, a direct invoice or an issued invoice), money on a job is an
+  **advance held for this job**: it counts towards that job and can be refunded,
+  but is never used elsewhere (the server refuses). Money over the total of a
+  job whose price is settled is the **customer's credit**. A payment over the
+  balance is a one-tap warning naming the extra. The credit shows on the job,
+  the customer's page, the Client Portal and *Owed and overdue* ("Held for
+  customers"), and can be used on another job of the same customer
+  ("Customer's credit", recorded on both jobs) or refunded. Credit and
+  advances are never sales or profit, and credit moved between jobs is never
+  counted as money in or out: takings, collections, cash, postings, branch
+  totals, Enyo's figures and the money alerts leave it out
+  (`tests/money-by-date-readers.test.ts` lists every place that adds up
+  payments or refunds by date).
+- **Direct invoice and no-plate vehicles (rows 20 and 21).** The direct invoice
+  adds a vehicle in place (the make, the model or the plate is enough). A
+  vehicle with no plate, typed or imported, gets the system number; the number
+  is searched, printed on the job card and its check-in record, and used in
+  messages and payment references wherever there is no plate. Search finds a
+  customer or a car by name, phone, plate, company, system number or job number.
+- **Purchase before the go-ahead (row 19, Stage 6).** The MD or the Front Desk
+  can raise a Purchase Request before the customer's go-ahead: one line of
+  warning, an optional reason, recorded on the MD's page. The MD still approves
+  the cash; a job continued without the customer counts as gone ahead.
+- **A car changes owner (extra A).** "Sold? Move it to the new owner" on the
+  vehicle page (`workshop.customer.manage`) moves the car only: the previous
+  owner's jobs, invoices, payments and warranties stay theirs, and the new owner
+  never sees them. Each customer sees the car on their own records as they knew
+  it: the seller keeps the plate and details it had when sold, whatever it is
+  given later (kept on the change, `vehicle_owner_changes`). A car sold by or
+  to a private customer stays private, so a private seller's old records never
+  show its plate; staff who may not see private customers see the system number
+  in lists ("This car keeps its system number because an earlier owner was
+  private" on its page). The new owner's own papers, messages and Client Portal
+  still show their real plate and name. The new owner's copy of their data
+  holds the car's reminders and gate exits only from the day it became theirs.
+- **Skipped steps** (`/workshop/skipped`, the MD only, a card on the Workshop
+  hub) lists every warning gone past, every job that went ahead without the
+  customer's approval, every job started on a payment and what the MD did
+  alone: who, when and which job, newest first, 25 or 50 to a page. It is read
+  only, and nothing on it stops the work.
 
 ### Bringing records in and taking them out
 

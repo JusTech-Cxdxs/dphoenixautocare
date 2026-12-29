@@ -120,8 +120,10 @@ export async function getExamination(jobCardId: string): Promise<ExaminationView
 /** "Examined by" (a staff record of this organisation, login or not) and the general notes. Marks the examination done. */
 export async function saveExaminedBy(jobCardId: string, input: { byStaffId?: string; notes?: string }): Promise<void> {
   const { job, user } = await examiningThe(jobCardId, 'examination.saveExaminedBy');
-  const by = input.byStaffId ? await prisma.user.findFirst({
-    where: { id: input.byStaffId, organisationId: job.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null },
+  // Who examined it: the one chosen, or else the person signed in.
+  const byId = input.byStaffId || user.id;
+  const by = byId ? await prisma.user.findFirst({
+    where: { id: byId, organisationId: job.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null },
     select: { id: true, fullName: true },
   }) : null;
   if (!by) throw new ExaminationError('Choose who examined the vehicle from the staff list.');

@@ -12,10 +12,10 @@ import { input, lbl, primary } from './ui';
  * Raise a Purchase Request on one estimate line: a part bought outside or an
  * outside job, and the cash needed. The line's (locked) selling price shows;
  * for the MD alone the expected profit (the selling price less the cash)
- * shows as the amount is typed. Before the customer's approval the MD gives
- * the reason.
+ * shows as the amount is typed. Before the customer's go-ahead (row 19) a
+ * one-line warning shows, with an optional reason: pressing Raise is the one tap.
  */
-export function RaiseForm({ jobCardId, lineItemId, defaultType, sellingPrice, showProfit, needsReason }: { jobCardId: string; lineItemId: string; defaultType: PurchaseType; sellingPrice: number | null; showProfit: boolean; needsReason: boolean }) {
+export function RaiseForm({ jobCardId, lineItemId, defaultType, sellingPrice, showProfit, beforeGoAhead }: { jobCardId: string; lineItemId: string; defaultType: PurchaseType; sellingPrice: number | null; showProfit: boolean; beforeGoAhead: boolean }) {
   const id = useId();
   const [amount, setAmount] = useState('');
   const value = cleanAmount(amount);
@@ -51,10 +51,11 @@ export function RaiseForm({ jobCardId, lineItemId, defaultType, sellingPrice, sh
           {p ? <> · expected profit <span className={`font-semibold tabular-nums ${p.profit < 0 ? 'text-[var(--ejo-error)]' : 'text-[var(--ejo-success)]'}`}>{nairaText(p.profit)}</span> ({marginText(p.margin)})</> : null}
         </p>
       ) : null}
-      {needsReason ? (
-        <div>
-          <label className={lbl} htmlFor={`${id}-reason`}>The customer has not approved yet. Why raise it now? (the MD)</label>
-          <input id={`${id}-reason`} name="overrideReason" required minLength={5} maxLength={300} placeholder="e.g. Part is scarce; customer agreed on the phone" className={input} />
+      {beforeGoAhead ? (
+        <div data-testid="purchase-before-go-ahead">
+          <p className="text-sm text-[var(--ejo-text)]">The customer has not given the go-ahead yet. Raising it now is recorded; the MD still approves the cash.</p>
+          <label className={`${lbl} mt-2`} htmlFor={`${id}-reason`}>Why now? (optional)</label>
+          <input id={`${id}-reason`} name="overrideReason" maxLength={300} placeholder="e.g. Part is scarce; customer agreed on the phone" className={input} />
         </div>
       ) : null}
       <div><SubmitButton label="Raise the Purchase Request" pendingLabel="Raising…" className={primary} /></div>

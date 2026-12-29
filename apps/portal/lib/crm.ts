@@ -170,11 +170,19 @@ export function customerActionLabel(action: string): string {
 }
 
 /** What is missing from an older customer's profile (registration now requires both). */
-export function profileGaps(c: { address?: string | null; phone: string | null }): string[] {
-  // The phone number is the only contact a customer needs; the address is optional ("More details") and is no gap.
+export function profileGaps(c: { address?: string | null; phone: string | null; email?: string | null }): string[] {
+  // Only the name is compulsory. What is missing is a small "details missing" note, filled in later; nothing waits for it
+  // (no email: nothing is emailed; no phone: no WhatsApp; printing works either way).
   const gaps: string[] = [];
   if (!c.phone?.trim()) gaps.push('phone');
+  if (c.email !== undefined && !c.email?.trim()) gaps.push('email');
+  if (c.address !== undefined && !c.address?.trim()) gaps.push('address');
   return gaps;
+}
+
+/** "phone, email or address": the details missing, in words. */
+export function gapsText(gaps: readonly string[]): string {
+  return gaps.length > 1 ? `${gaps.slice(0, -1).join(', ')} or ${gaps[gaps.length - 1]}` : gaps[0] ?? '';
 }
 
 // ── Money ──────────────────────────────────────────────────────────────

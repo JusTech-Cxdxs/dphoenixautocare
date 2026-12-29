@@ -114,7 +114,7 @@ test('the reports, the purchase screens and the messages name a direct invoice b
     assert.match(b, /await purchasesStillTaken\(job\);/, `${fn} checks the job the direct-invoice way`);
     assert.doesNotMatch(b, /assertJobStillOpen/, `${fn} never refuses a direct invoice for being closed`);
   }
-  assert.match(body(actions, 'raisePurchaseRequest'), /const approved = job\.directInvoice \|\| customerApproved\(line\.estimate\);/);
+  assert.match(body(actions, 'raisePurchaseRequest'), /const approved = job\.directInvoice \|\| goneAhead\(line\.estimate\);/);
   assert.doesNotMatch(actions, /Job Card \$\{job\.jobNumber\}/, 'every message names the job with jobLabel');
 
   assert.match(read('app/print/purchase-requests/[id]/page.tsx'), /value=\{r\.job\.ref\} testId="slip-job"/);
