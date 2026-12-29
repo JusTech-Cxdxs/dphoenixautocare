@@ -13,7 +13,7 @@ import { join, relative } from 'node:path';
 import { customerApproved, goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
 import { estimateApprovalBox } from '../lib/pdf/document-props';
 import { prepareRefusal, noCustomerApproval } from '../lib/continue-without-approval-core';
-import { ABOVE_APPROVED_ORDINARY, INVOICE_ABOVE_APPROVED_ORDINARY } from '../lib/approved-price-core';
+import { ABOVE_APPROVED_ORDINARY, INVOICE_ABOVE_APPROVED_ORDINARY, priceVerdict } from '../lib/approved-price-core';
 import { agreedPrice } from '../lib/invoice-gate-core';
 
 const ROOT = join(__dirname, '..', '..');
@@ -112,4 +112,37 @@ test('N1: Audit Logs (and its export and Enyo’s audit trail), notifications an
   assert.match(readRepo('apps/portal/lib/enyo/tools/integrity.ts'), /getAuditLogPage/);
   assert.match(readRepo('apps/portal/lib/security-labels.ts'), /'estimate\.started_on_payment': 'Started on a payment \(not the customer’s approval\)'/);
   assert.doesNotMatch(readRepo('apps/portal/app/(app)/workshop/job-cards/[id]/revisions/page.tsx'), /<p[^>]*>These lines were approved by the customer/);
+});
+
+test('no text anywhere says the customer approved the earlier work, or that a payment counts as their approval', () => {
+  // Extra work is often found on a job a payment started: "the work you approved before" would be untrue there, so the
+  // same neutral words are used on every job ("The rest of the work stays as it is").
+  // ("The extra work you approved" is true: extra work is only ever approved by the customer.)
+  const BANNED = /(?<!extra )work you (have already )?approved|you approved before|only the work (already )?approved|counts as the customer.s approval|estimate the customer approved is above|approved lines stay/i;
+  const dirs = ['apps/portal/lib', 'apps/portal/app', 'apps/portal/components', 'apps/website/lib', 'apps/website/app', 'apps/website/components', 'packages/utils/src'];
+  const found = dirs.flatMap((d) => files(join(REPO, d))).flatMap((f) => readFileSync(f, 'utf8').split('\n')
+    .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line) && BANNED.test(line)).map((line) => `${relative(REPO, f)}: ${line.trim().slice(0, 160)}`));
+  assert.deepEqual(found, []);
+  const page = readRepo('apps/portal/app/(app)/workshop/job-cards/[id]/page.tsx');
+  assert.match(page, /is paid in full, the work starts by itself, kept as “Started on a payment” \(not as the customer’s approval\)\. A smaller payment is recorded only\./);
+  assert.match(page, /No deposit applies\. A payment here is recorded only: the job keeps waiting for the customer/);
+});
+
+test('a rework a payment started: the price refusals never say the customer approved', () => {
+  const s = { status: 'IN_PROGRESS', workStartedAt: new Date(), rework: true, approvedAt: new Date(), approvedVia: 'DEPOSIT', approvedTotal: 50_000 };
+  for (const change of ['charge', 'line', 'invoice'] as const) {
+    const paid = priceVerdict(s, { beforeKobo: 5_000_000, afterKobo: 6_000_000, change });
+    assert.equal(paid.ok, false);
+    assert.match(paid.ok ? '' : paid.reason, /on the customer’s payment against the estimate they were sent, ₦50,000\.00/);
+    assert.doesNotMatch(paid.ok ? '' : paid.reason, /customer (has )?approved|they approved|agreed/);
+    const own = priceVerdict({ ...s, approvedVia: 'LINK' }, { beforeKobo: 5_000_000, afterKobo: 6_000_000, change });
+    assert.match(own.ok ? '' : own.reason, /the customer approved ₦50,000\.00/);
+  }
+});
+
+test('the estimate print: once the work has started it no longer asks for the deposit or the approval', () => {
+  assert.match(readRepo('apps/portal/app/print/job-cards/[id]/estimate/page.tsx'), /started=\{jobCard\.workStartedAt \? \(goAheadHow\(estimate\) === 'payment' \? 'payment' : 'yes'\) : null\}/);
+  const print = readRepo('apps/portal/components/print/EstimatePrintDocument.tsx');
+  const box = print.slice(print.indexOf("started === 'payment' ? ("), print.indexOf('DEPOSIT BEFORE WORK STARTS'));
+  assert.match(box, /WENT_AHEAD_ON_PAYMENT\.note[\s\S]*\) : started \? null : minimumDeposit > 0 \?/);
 });

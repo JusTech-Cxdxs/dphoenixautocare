@@ -1,5 +1,5 @@
 import 'server-only';
-import { customerApproved, wentAhead } from '@ejo/utils/go-ahead';
+import { customerApproved, goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
 import { after } from 'next/server';
 import { prisma, Prisma, keepApprovedPrice } from '@ejo/database';
 import { ESTIMATE_CHANGED, estimatePrice, shownToCustomer, shownKobo, shownMatches, shownTermsMatch, shownTermsVersion } from '@ejo/utils/billing';
@@ -45,7 +45,7 @@ export type { EstimateAnswer, PayDetails } from '@/lib/estimate-answer-words';
 export type AnswerVia = 'LINK' | 'PORTAL';
 
 export type AnswerOutcome =
-  | { ok: true; answer: EstimateAnswer; workStarted: boolean; pay: PayDetails | null; /** The branch has bank details to pay into (else the customer is told to call). */ bankOnFile: boolean; /** The deposit still to pay before work starts (0 when none). */ depositDue: number; /** What is left to pay on the estimate (total less paid). */ amountLeft: number; /** The branch's phone (else the organisation's), for "call the branch"; null when none. */ branchPhone: string | null; /** The same answer was already recorded (a second press, or two at once): nothing was changed or sent again. */ repeat?: boolean }
+  | { ok: true; answer: EstimateAnswer; workStarted: boolean; pay: PayDetails | null; /** The branch has bank details to pay into (else the customer is told to call). */ bankOnFile: boolean; /** The deposit still to pay before work starts (0 when none). */ depositDue: number; /** What is left to pay on the estimate (total less paid). */ amountLeft: number; /** The branch's phone (else the organisation's), for "call the branch"; null when none. */ branchPhone: string | null; /** The work went ahead without their approval (see answerThanks). */ alreadyUnderWay?: 'payment' | 'free'; /** The same answer was already recorded (a second press, or two at once): nothing was changed or sent again. */ repeat?: boolean }
   | { ok: false; reason: 'not-found' | 'used' | 'revoked' | 'expired' | 'not-waiting' | 'answered' | 'changed'; /** 'changed': the figures that apply now. */ now?: ShownNow };
 
 /** Why a link cannot be used, in the customer's words. */
@@ -289,7 +289,7 @@ export async function recordEstimateAnswer(o: {
       const send = () => tellCustomerWorkStarted(id).catch((err) => logCustomerError('estimate.answer.work_started', err));
       try { after(send); } catch { void send(); }
     }
-    return { ok: true, answer: o.answer, workStarted: done.workStarted, pay: o.answer === 'approve' && mayPayFirst(done.jc) ? payDetailsFor(done.jc, done.figures) : null, bankOnFile: bankOnFile(done.jc), depositDue: done.figures.depositDue, ...callDetailsFor(done.jc, done.figures), ...(done.repeat ? { repeat: true } : {}) };
+    return { ok: true, answer: o.answer, workStarted: done.workStarted, pay: o.answer === 'approve' && mayPayFirst(done.jc) ? payDetailsFor(done.jc, done.figures) : null, bankOnFile: bankOnFile(done.jc), depositDue: done.figures.depositDue, ...callDetailsFor(done.jc, done.figures), ...(done.repeat ? { repeat: true, ...underWayWithoutApproval(done.jc, o.answer) } : {}) };
   } catch (err) {
     if (err instanceof Refused) return { ok: false, reason: err.reason, ...(err.now ? { now: err.now } : {}) };
     throw err;
@@ -321,7 +321,7 @@ export async function answerOnRecord(o: { answer: EstimateAnswer; token?: string
   if (!jc || (!o.token && jc.customerId !== o.customerId)) return null;
   if (!sameAnswer(jc, o.answer, true)) return null;
   const f = estimateFigures(jc);
-  return { ok: true, answer: o.answer, workStarted: o.answer === 'approve' && workUnderWay(jc), pay: o.answer === 'approve' && mayPayFirst(jc) ? payDetailsFor(jc, f) : null, bankOnFile: bankOnFile(jc), depositDue: f.depositDue, ...callDetailsFor(jc, f), repeat: true };
+  return { ok: true, answer: o.answer, workStarted: o.answer === 'approve' && workUnderWay(jc), pay: o.answer === 'approve' && mayPayFirst(jc) ? payDetailsFor(jc, f) : null, bankOnFile: bankOnFile(jc), depositDue: f.depositDue, ...callDetailsFor(jc, f), repeat: true, ...underWayWithoutApproval(jc, o.answer) };
 }
 
 /**
@@ -336,6 +336,12 @@ export function sameAnswer(jc: Pick<JobRow, 'estimate'>, answer: EstimateAnswer,
   if (!e) return false;
   if (answer === 'approve') return wentAhead(e);
   return declineCounts && Boolean(e.customerDeclinedAt) && !wentAhead(e);
+}
+
+/** Approve pressed after the work went ahead without the customer's approval (a payment, a free rework): the thanks says so, never "approved". */
+function underWayWithoutApproval(jc: Pick<JobRow, 'estimate'>, answer: EstimateAnswer): { alreadyUnderWay?: 'payment' | 'free' } {
+  const how = goAheadHow(jc.estimate);
+  return answer === 'approve' && (how === 'payment' || how === 'free') ? { alreadyUnderWay: how } : {};
 }
 
 /** The work has started (the approval, or a payment, moved the Job Card on). */

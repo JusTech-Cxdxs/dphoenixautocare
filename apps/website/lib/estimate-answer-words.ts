@@ -36,9 +36,15 @@ export function answerThanks(o: {
   amountLeft?: number;
   /** The branch's phone, for "call the branch" (null when none is on file). */
   branchPhone?: string | null;
+  /**
+   * Stage 5: they pressed Approve on a page opened before the work went ahead without their approval: on a payment
+   * that covered the deposit, or as a free rework. Nothing is stored, so it never says "your estimate is approved".
+   */
+  alreadyUnderWay?: 'payment' | 'free' | null;
 }): AnswerState {
   const { answer, workStarted, pay } = o;
   if (answer === 'decline') return { ok: true, answered: answer, message: 'Thank you for letting us know. We have told the team, and the branch will contact you about your vehicle.' };
+  if (o.alreadyUnderWay) return { ok: true, answered: answer, message: o.alreadyUnderWay === 'payment' ? 'Thank you. The work on your vehicle has already started on your payment, so there is nothing more to approve. You will not be charged more than this estimate without a new approval.' : 'Thank you. The work on your vehicle is already going ahead, so there is nothing to approve.' };
   // "Approve and pay" with the amount and the bank details to pay into.
   if (o.wantsToPay && pay) {
     return {
@@ -67,7 +73,7 @@ export function revisionThanks(answer: EstimateAnswer): AnswerState {
   return {
     ok: true, answered: answer,
     message: answer === 'approve'
-      ? 'Thank you. The extra work is approved and our team will go ahead with it. The work you approved before is not affected.'
-      : 'Thank you for letting us know. We will do only the work you approved before, and the team will contact you if anything else is needed.',
+      ? 'Thank you. The extra work is approved and our team will go ahead with it. The rest of the work stays as it is.'
+      : 'Thank you for letting us know. We will leave the extra work out and do the rest as before, and the team will contact you if anything else is needed.',
   };
 }

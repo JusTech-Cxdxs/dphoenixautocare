@@ -1,5 +1,5 @@
 import { prisma } from '@ejo/database';
-import { wentAhead } from '@ejo/utils/go-ahead';
+import { goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
 import { allows } from '@/lib/authz/server';
 import { printGuard } from '@/lib/authz/print-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
@@ -90,6 +90,7 @@ export default async function PrintJobCardEstimatePage({
       original={Boolean(original)}
       terms={terms}
       continuedHow={jobCard.continuedWithoutCustomerHow ?? null}
+      started={jobCard.workStartedAt ? (goAheadHow(estimate) === 'payment' ? 'payment' : 'yes') : null}
       organisation={organisation}
       branch={jobCard.branch}
       logoUrl={`${portalUrl}/images/logo/logo.png`}

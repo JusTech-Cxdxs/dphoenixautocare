@@ -225,7 +225,7 @@ test('the revision message: what was found, what it adds, only the new items, on
   const m = revisionMessage({ customerName: 'Ada Example', vehicle: { make: 'Toyota', model: 'Hilux' }, jobNumber: 'JC-2026-000123', reason: 'Front brake discs worn below the limit.', added: 45000, removed: 0, approvalUrl: 'https://www.example.com/estimate/approve/x', workshop: { name: 'Lagos Fleet Services', phone: null } });
   assert.match(m, /we found something else that needs attention: Front brake discs worn below the limit\.\n/);
   assert.doesNotMatch(m, /\.\./);
-  assert.match(m, /You are only approving the new items; the work you approved before is not affected\./);
+  assert.match(m, /You are only approving the new items; the rest of the work stays as it is\./);
   const e = renderCustomerEstimateRevisionEmail({ customerName: 'Ada Example', companyName: 'Lagos Fleet Services', jobNumber: 'JC-2026-000123', vehicleDescription: 'Toyota Hilux', reason: 'Front brake discs worn.', added: '₦45,000.00', approvalUrl: 'https://www.example.com/a', expiresOn: 'Friday, 16 October 2026', portalUrl: 'https://www.example.com/p', logoUrl: 'https://www.example.com/l.png' });
   assert.equal(e.subject, 'Extra work found on your vehicle: job card JC-2026-000123');
   assert.doesNotMatch(htmlToText(e.html), /worn\.\./);
@@ -431,7 +431,7 @@ test('the fleet proforma is marked "Proforma: not a tax invoice", for organisati
   assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /estimate\.status === 'MANAGER_APPROVED' && wentAhead\(estimate\) && jobCard\.customer\.customerType === 'ORGANIZATION' && !invoice \? \(/);
   const doc = read('components/print/EstimatePrintDocument.tsx');
   assert.match(doc, /data-testid="proforma-notice"[\s\S]*?Proforma: not a tax invoice\./);
-  assert.match(doc, /\{proforma( \|\| original)? \? null : (wentAhead \? \([\s\S]{0,900}\) : )?minimumDeposit > 0 \?/, 'no deposit box on the proforma');
+  assert.match(doc, /\{proforma( \|\| original)? \? null : (wentAhead \? \([\s\S]{0,900}\) : )?(started === 'payment' \? \([\s\S]{0,900}\) : started \? null : )?minimumDeposit > 0 \?/, 'no deposit box on the proforma');
 });
 
 test('the warranty line on the invoice is a setting, off by default', () => {
