@@ -126,7 +126,7 @@ async function captureDecision(page: Page, job: Job) {
   expect(body.toString('latin1')).toContain('CHARGED');
   return async () => {
     const res = await page.request.post(job.url, {
-      headers: { 'next-action': decided.headers()['next-action']!, 'content-type': decided.headers()['content-type']!, accept: 'text/x-component' },
+      headers: { 'next-action': decided.headers()['next-action']!, 'content-type': decided.headers()['content-type']!, accept: 'text/x-component', connection: 'close' },
       data: body, maxRedirects: 0, timeout: 60_000,
     });
     expect(res.status()).toBeLessThan(500);
@@ -187,7 +187,7 @@ async function replayToCustomer(page: Page, job: Job, description: string): Prom
   body = field('note', '', body);
   expect(body).toContain(line.id);
   const res = await page.request.post(job.url, {
-    headers: { 'next-action': WHO_PAYS.action, 'content-type': WHO_PAYS.contentType, accept: 'text/x-component' },
+    headers: { 'next-action': WHO_PAYS.action, 'content-type': WHO_PAYS.contentType, accept: 'text/x-component', connection: 'close' },
     data: Buffer.from(body, 'latin1'), maxRedirects: 0, timeout: 60_000,
   });
   expect(res.status()).toBeLessThan(500);

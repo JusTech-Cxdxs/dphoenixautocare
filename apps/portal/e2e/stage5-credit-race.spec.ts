@@ -79,7 +79,7 @@ async function captureRelease(page: Page, jobId: string): Promise<Captured> {
 
 async function send(page: Page, c: Captured): Promise<string> {
   const res = await page.request.post(c.url, {
-    headers: { 'next-action': c.action, 'content-type': c.contentType, accept: 'text/x-component' },
+    headers: { 'next-action': c.action, 'content-type': c.contentType, accept: 'text/x-component', connection: 'close' },
     data: c.body, maxRedirects: 0, timeout: 120_000,
   });
   expect(res.status(), 'no server error').toBeLessThan(500);
