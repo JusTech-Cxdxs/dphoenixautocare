@@ -91,8 +91,8 @@ export async function getLeadershipPulse(): Promise<LeadershipPulse> {
     prisma.jobCard.groupBy({ by: ['branchId'], where: { ...inB, status: 'READY_FOR_COLLECTION' }, _count: { _all: true } }),
     prisma.jobCard.groupBy({ by: ['branchId'], where: { ...inB, createdAt: { gte: monthStart }, directInvoice: false }, _count: { _all: true } }),
     prisma.vehicleService.groupBy({ by: ['branchId'], where: { ...inB, createdAt: { gte: monthStart } }, _count: { _all: true } }),
-    prisma.payment.findMany({ where: { recordedAt: { gte: monthStart }, jobCard: inB }, select: { amount: true, jobCard: { select: { branchId: true } } }, take: 20000 }),
-    prisma.payment.findMany({ where: { recordedAt: { gte: monthStart }, vehicleService: inB }, select: { amount: true, vehicleService: { select: { branchId: true } } }, take: 20000 }),
+    prisma.payment.findMany({ where: { recordedAt: { gte: monthStart }, method: { not: 'CUSTOMER_CREDIT' }, jobCard: inB }, select: { amount: true, jobCard: { select: { branchId: true } } }, take: 20000 }),
+    prisma.payment.findMany({ where: { recordedAt: { gte: monthStart }, method: { not: 'CUSTOMER_CREDIT' }, vehicleService: inB }, select: { amount: true, vehicleService: { select: { branchId: true } } }, take: 20000 }),
   ]);
 
   const turn = out30.filter((j) => j.checkedOutAt).map((j) => (j.checkedOutAt!.getTime() - j.createdAt.getTime()) / 3_600_000).sort((a, b) => a - b);

@@ -18,7 +18,7 @@ import { moduleOn } from '@/lib/edition';
 
 const SIGNED_OUT = { ok: false as const, refused: true, message: 'The customer is not signed in. Ask them to sign in to the customer portal.' };
 
-const METHOD: Record<string, string> = { BANK_TRANSFER: 'Bank transfer', CASH: 'Cash' };
+const METHOD: Record<string, string> = { BANK_TRANSFER: 'Bank transfer', CASH: 'Cash', CUSTOMER_CREDIT: 'Your credit from another job' };
 
 function money(n: number | null): { amount: number; text: string } | null {
   return n === null ? null : { amount: n, text: naira(n) };

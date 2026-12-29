@@ -1,3 +1,4 @@
+import { paymentMethodLabel } from '@ejo/utils/billing';
 import { VehicleRecordLink } from '@/components/VehicleRecordLink';
 import { PaymentMethodChoice } from '@/components/PaymentMethodChoice';
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
@@ -285,7 +286,7 @@ function formatAuditDetail(entry: { action: string; metadata: unknown }): string
     case 'payment.recorded': {
       const parts: string[] = [];
       if (typeof meta.amount === 'number') parts.push(formatNaira(meta.amount));
-      if (typeof meta.method === 'string') parts.push(meta.method === 'CASH' ? 'Cash' : 'Bank Transfer');
+      if (typeof meta.method === 'string') parts.push(paymentMethodLabel(meta.method));
       if (typeof meta.notes === 'string' && meta.notes) parts.push(meta.notes);
       return parts.join(' — ') || null;
     }
@@ -1263,7 +1264,7 @@ export default async function VehicleServiceDetailPage({
                     <div key={p.id} className="flex items-center justify-between border-b border-[var(--ejo-border)] pb-2 last:border-0">
                       <div>
                         <p className="text-[var(--ejo-text)]">
-                          {formatNaira(Number(p.amount))} — {p.method === 'CASH' ? 'Cash' : 'Bank Transfer'}
+                          {formatNaira(Number(p.amount))} — {paymentMethodLabel(p.method)}
                         </p>
                         <p className="text-xs text-[var(--ejo-text-muted)]">
                           {p.recordedBy.fullName} · {formatDateTime(p.recordedAt)}

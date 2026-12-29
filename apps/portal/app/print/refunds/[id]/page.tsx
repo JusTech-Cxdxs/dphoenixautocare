@@ -1,3 +1,4 @@
+import { paymentMethodLabel } from '@ejo/utils/billing';
 import { printGuard } from '@/lib/authz/print-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
@@ -65,7 +66,7 @@ export default async function PrintRefundPage({ params, searchParams }: { params
         <Field label="VEHICLE" value={vehicle} />
         <Field label="PLATE NO." value={vehicleTag(record.vehicle, reveal) ?? '—'} />
         <Field label="AMOUNT REFUNDED" value={naira(Number(refund.amount))} />
-        <Field label="PAID BY" value={refund.method === 'CASH' ? 'Cash' : 'Bank Transfer'} />
+        <Field label="PAID BY" value={paymentMethodLabel(refund.method)} />
         <Field label="RECEIVED BY" value={refund.paidToName} />
         <Field label="DATE" value={formatDateTime(new Date(refund.recordedAt))} />
         {refund.notes ? <Field label="REFERENCE / NOTE" value={refund.notes} /> : null}

@@ -1,3 +1,4 @@
+import { paymentMethodLabel } from '@ejo/utils/billing';
 import { recordRefundFormAction } from '@/lib/actions/refunds-form-handlers';
 import { PrintMenu } from '@/components/print/PrintMenu';
 import { FormPendingOverlay } from '@/components/FormPendingOverlay';
@@ -171,7 +172,7 @@ export function RefundsPanel({
             <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ejo-border)] pb-2 last:border-0">
               <div>
                 <p className="text-[var(--ejo-text)]">
-                  <span className="font-medium">{r.referenceNumber}</span> — {naira(Number(r.amount))} · {r.method === 'CASH' ? 'Cash' : 'Bank Transfer'} to {r.paidToName}
+                  <span className="font-medium">{r.referenceNumber}</span> — {naira(Number(r.amount))} · {paymentMethodLabel(r.method)} to {r.paidToName}
                 </p>
                 <p className="text-xs text-[var(--ejo-text-muted)]">
                   Recorded by {r.recordedBy.fullName} · {formatDateTime(r.recordedAt)}

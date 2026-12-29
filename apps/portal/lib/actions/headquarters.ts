@@ -94,10 +94,10 @@ export async function getHeadquarters(periodKey?: string, opts: { history?: bool
   const money = new Map<string, number>();
   await Promise.all(ids.map(async (b) => {
     const [pj, pv, rj, rv] = await Promise.all([
-      prisma.payment.aggregate({ where: { recordedAt: range, jobCard: { branchId: b } }, _sum: { amount: true } }),
-      prisma.payment.aggregate({ where: { recordedAt: range, vehicleService: { branchId: b } }, _sum: { amount: true } }),
-      prisma.refund.aggregate({ where: { recordedAt: range, jobCard: { branchId: b } }, _sum: { amount: true } }),
-      prisma.refund.aggregate({ where: { recordedAt: range, vehicleService: { branchId: b } }, _sum: { amount: true } }),
+      prisma.payment.aggregate({ where: { recordedAt: range, method: { not: 'CUSTOMER_CREDIT' }, jobCard: { branchId: b } }, _sum: { amount: true } }),
+      prisma.payment.aggregate({ where: { recordedAt: range, method: { not: 'CUSTOMER_CREDIT' }, vehicleService: { branchId: b } }, _sum: { amount: true } }),
+      prisma.refund.aggregate({ where: { recordedAt: range, method: { not: 'CUSTOMER_CREDIT' }, jobCard: { branchId: b } }, _sum: { amount: true } }),
+      prisma.refund.aggregate({ where: { recordedAt: range, method: { not: 'CUSTOMER_CREDIT' }, vehicleService: { branchId: b } }, _sum: { amount: true } }),
     ]);
     money.set(b, num(pj._sum.amount) + num(pv._sum.amount) - num(rj._sum.amount) - num(rv._sum.amount));
   }));

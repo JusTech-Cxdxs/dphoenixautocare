@@ -9,7 +9,7 @@ import { Icon } from '@/components/customer/Icon';
 
 export const metadata = { title: 'Payments' };
 
-const METHOD: Record<string, string> = { BANK_TRANSFER: 'Bank transfer', CASH: 'Cash' };
+const METHOD: Record<string, string> = { BANK_TRANSFER: 'Bank transfer', CASH: 'Cash', CUSTOMER_CREDIT: 'Your credit from another job' };
 
 /** Every payment and refund across the customer's jobs, what is still owed, and how to pay. */
 export default async function PaymentsPage() {

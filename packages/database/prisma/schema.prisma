@@ -1518,6 +1518,10 @@ model EstimateRevisionLine {
 enum PaymentMethod {
   BANK_TRANSFER
   CASH
+  /// Row 18 (flexible steps): the customer's credit (money paid over a job's balance) used on another job of the same
+  /// customer: a refund on the job it came from and a payment on the job it goes to, both with this method. Not cash:
+  /// never in the day's cash, the cash postings or sales (the money was counted once, the day it was received).
+  CUSTOMER_CREDIT
 }
 
 model Payment {

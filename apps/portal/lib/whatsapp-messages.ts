@@ -1,3 +1,4 @@
+import { paymentMethodLabel } from '@ejo/utils/billing';
 import { salutation } from '@ejo/utils/customer-name';
 /**
  * The messages behind "Send on WhatsApp" (pure): a colleague clicks, WhatsApp
@@ -166,7 +167,7 @@ export function refundMessage(o: {
 }): string {
   return [
     greeting(o.customerName, Boolean(o.customerOrganisation ?? o.organisation), o.customerTitle),
-    `We have refunded ${nairaText(o.amount)} on ${dayText(o.refundedAt)} (${o.method === 'CASH' ? 'cash' : 'bank transfer'}) for ${o.recordLabel} ${o.recordNumber}. Your refund receipt number is ${o.referenceNumber}.`,
+    `We have refunded ${nairaText(o.amount)} on ${dayText(o.refundedAt)} (${paymentMethodLabel(o.method, true)}) for ${o.recordLabel} ${o.recordNumber}. Your refund receipt number is ${o.referenceNumber}.`,
     o.remaining > 0 ? `Still to be refunded: ${nairaText(o.remaining)}. You will get a receipt for each payment.` : 'Your refund is complete.',
     signOff(o.workshop),
   ].join('\n');

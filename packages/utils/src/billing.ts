@@ -415,3 +415,12 @@ export function shownToCustomer<E extends { lineItems: readonly unknown[]; disco
   }).filter((l) => !o.customerOnly || l.billTo === 'CUSTOMER');
   return { ...estimate, lineItems: lines as unknown as E['lineItems'], discountAmount: kept.discountAmount ?? null, vatRate: kept.vatRate ?? estimate.vatRate, kept: true };
 }
+
+/** Row 18: the payment method of the customer's credit moved from one job to another (not cash, not a transfer). */
+export const CUSTOMER_CREDIT_METHOD = 'CUSTOMER_CREDIT' as const;
+
+/** How a payment or refund method is written on screens, papers and messages. */
+export function paymentMethodLabel(method: string | null | undefined, lower = false): string {
+  const words = method === 'CASH' ? 'Cash' : method === CUSTOMER_CREDIT_METHOD ? 'Customer’s credit' : 'Bank Transfer';
+  return lower ? words.toLowerCase().replace('customer’s', 'customer’s') : words;
+}

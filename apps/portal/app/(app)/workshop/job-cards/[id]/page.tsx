@@ -1,3 +1,4 @@
+import { paymentMethodLabel } from '@ejo/utils/billing';
 import { addressee } from '@/lib/addressee';
 import { INVOICE_WAITING, INVOICE_WAITING_NOTE } from '@/lib/invoice-gate-core';
 import { goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
@@ -72,9 +73,10 @@ import { SKIP_KINDS, isSkipKind, readDraft } from '@/lib/skips-core';
 import { holdsReleaseRight } from '@/lib/release-delegation';
 import { qcNotPassedLine } from '@/lib/qc-papers';
 import { markReadyFormAction } from '@/lib/actions/job-flow-form-handlers';
-import { approveEstimateAloneFormAction, approveJobCardFormAction, rejectJobCardFormAction, reassignSupervisorFormAction, updateEstimateLineItemFormAction, deleteEstimateLineItemFormAction, notifySupervisorAboutEstimateFormAction, notifyTechnicianAboutEstimateFormAction, submitEstimateForValidationFormAction, approveEstimateFormAction, approveEstimateAsManagerFormAction, setEstimateDiscountFormAction, setEstimateLineDiscountFormAction, returnEstimateForChangesFormAction, recordPaymentFormAction, requestJobCardCancellationFormAction, approveCancellationRequestFormAction, declineCancellationRequestFormAction, requestJobCardCloseFormAction, approveCloseRequestFormAction, declineCloseRequestFormAction, updateJobCardStatusFormAction } from '@/lib/actions/workshop-form-handlers';
+import { approveEstimateAloneFormAction, approveJobCardFormAction, rejectJobCardFormAction, reassignSupervisorFormAction, updateEstimateLineItemFormAction, deleteEstimateLineItemFormAction, notifySupervisorAboutEstimateFormAction, notifyTechnicianAboutEstimateFormAction, submitEstimateForValidationFormAction, approveEstimateFormAction, approveEstimateAsManagerFormAction, setEstimateDiscountFormAction, setEstimateLineDiscountFormAction, returnEstimateForChangesFormAction, recordPaymentFormAction, applyCustomerCreditFormAction, requestJobCardCancellationFormAction, approveCancellationRequestFormAction, declineCancellationRequestFormAction, requestJobCardCloseFormAction, approveCloseRequestFormAction, declineCloseRequestFormAction, updateJobCardStatusFormAction } from '@/lib/actions/workshop-form-handlers';
 import { formatDateOnly, formatDateTime } from '@/lib/utils/format-date';
 import { SubmitButton } from '@/components/SubmitButton';
+import { customerCredit } from '@/lib/customer-credit';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { getImportOrigin } from '@/lib/actions/data-exchange';
 import { RecycleBinPanel } from '@/components/RecycleBinPanel';
@@ -410,7 +412,7 @@ function formatAuditDetail(entry: { action: string; metadata: unknown }): string
     case 'payment.recorded': {
       const parts: string[] = [];
       if (typeof meta.amount === 'number') parts.push(formatNaira(meta.amount));
-      if (typeof meta.method === 'string') parts.push(meta.method === 'CASH' ? 'Cash' : 'Bank Transfer');
+      if (typeof meta.method === 'string') parts.push(paymentMethodLabel(meta.method));
       if (typeof meta.notes === 'string' && meta.notes) parts.push(meta.notes);
       return parts.join(' — ') || null;
     }
@@ -559,7 +561,7 @@ export default async function JobCardDetailPage({
   const { id } = await params;
   const { status, error, paymentError: paymentErrorFlag, editLineId, editStatus, technician: technicianParam, oneTap: oneTapFor, draft } = await searchParams;
   // Flexible but documented: a step that answered with a one-line warning shows it here, with one "Continue".
-  const oneTap = oneTapFor === 'ready' || oneTapFor === 'status' ? readDraft(draft) : null;
+  const oneTap = oneTapFor === 'ready' || oneTapFor === 'status' || oneTapFor === 'payment' ? readDraft(draft) : null;
   // Why a payment was refused: the address only says "yes"; the words come from this browser's own short-lived cookie.
   const paymentError = await readPaymentError(id, paymentErrorFlag);
   // Round 1: everything that needs only the id, in parallel (each database
@@ -760,6 +762,10 @@ export default async function JobCardDetailPage({
   // An organisation on credit leaves with a balance once invoiced, within its
   // credit limit; a Job Card a Manager has closed has had that decision.
   const credit = mayMoney && !isPaidInFull && !isCancelled && jobCard.customer.customerType === 'ORGANIZATION' ? await creditStanding(id, outstanding) : null;
+  // Row 18: the customer's credit (paid over a balance): on this job, and on their other jobs, to use here in one tap.
+  const customerCreditNow = mayMoney && !isCancelled ? await customerCredit(jobCard.customerId) : null;
+  const creditHere = customerCreditNow?.jobs.find((j) => j.jobCardId === jobCard.id)?.amount ?? 0;
+  const creditToUse = customerCreditNow && outstanding > 0 && estimateTotal > 0 ? customerCreditNow.jobs.filter((j) => j.jobCardId !== jobCard.id).slice(0, 3) : [];
   const mayLeaveOnCredit = Boolean(credit?.onCredit && (jobCard.status === 'CLOSED' || credit.withinLimit));
   // "Send on WhatsApp" next to the emails: the message is written here, the colleague sends it from their own phone.
   const asOrganisation = jobCard.customer.customerType === 'ORGANIZATION';
@@ -842,8 +848,9 @@ export default async function JobCardDetailPage({
   const showNoApprovalTag = mayReleaseHere && noCustomerApproval({ status: jobCard.status, workStartedAt: jobCard.workStartedAt, directInvoice: jobCard.directInvoice, reworkCharge: jobCard.reworkCharge ? String(jobCard.reworkCharge) : null, estimate: estimate ? { customerApprovedAt: estimate.customerApprovedAt, customerApprovedVia: estimate.customerApprovedVia } : null });
 
   // Where a refused payment's message goes: beside the payment form when it is on the page, else at the top (never lost).
-  const paymentsSectionShown = mayMoney && (payments.length > 0 || (direct && Boolean(invoice)) || jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' || (credit?.onCredit && Boolean(invoice)) || (estimateTotal > 0 && estimate?.status === 'MANAGER_APPROVED' && ['IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status)));
-  const paymentFormMayShow = (['AWAITING_CUSTOMER_APPROVAL', 'IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status) || (['CLOSED', 'CHECKED_OUT'].includes(jobCard.status) && Boolean(invoice))) && isEligibleFinance;
+  // Row 17: an advance can be taken from check-in on, so the payments show on every open job.
+  const paymentsSectionShown = mayMoney && (payments.length > 0 || (direct && Boolean(invoice)) || (!direct && ['CHECKED_IN', 'IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status)) || jobCard.status === 'AWAITING_CUSTOMER_APPROVAL' || (credit?.onCredit && Boolean(invoice)) || (estimateTotal > 0 && estimate?.status === 'MANAGER_APPROVED' && ['IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status)));
+  const paymentFormMayShow = (['CHECKED_IN', 'AWAITING_CUSTOMER_APPROVAL', 'IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION'].includes(jobCard.status) || (['CLOSED', 'CHECKED_OUT'].includes(jobCard.status) && Boolean(invoice))) && isEligibleFinance;
   const paymentErrorBesideForm = paymentsSectionShown && !(estimateTotal > 0 && isPaidInFull) && paymentFormMayShow;
   return (
     <div className="p-8">
@@ -1017,7 +1024,7 @@ export default async function JobCardDetailPage({
 
       {oneTap ? (
         <div id="one-tap" className="mb-4 scroll-mt-24">
-          <OneTapResend action={oneTapFor === 'ready' ? markReadyFormAction : updateJobCardStatusFormAction} draft={oneTap} />
+          <OneTapResend action={oneTapFor === 'ready' ? markReadyFormAction : oneTapFor === 'payment' ? recordPaymentFormAction : updateJobCardStatusFormAction} draft={oneTap} />
         </div>
       ) : null}
       {qcNotPassed ? (
@@ -1873,7 +1880,7 @@ export default async function JobCardDetailPage({
                     <div key={p.id} className="flex items-center justify-between border-b border-[var(--ejo-border)] pb-2 last:border-0">
                       <div>
                         <p className="text-[var(--ejo-text)]">
-                          {formatNaira(p.amount)} — {p.method === 'CASH' ? 'Cash' : 'Bank Transfer'}
+                          {formatNaira(p.amount)} — {paymentMethodLabel(p.method)}
                         </p>
                         <p className="text-xs text-[var(--ejo-text-muted)]">
                           Receipt {p.receiptNumber ?? '—'} · {p.recordedBy.fullName} · {formatDateTime(p.recordedAt)}
@@ -1909,6 +1916,20 @@ export default async function JobCardDetailPage({
                 </div>
               )}
 
+              {creditHere > 0 ? (
+                <p data-testid="job-customer-credit" className="mt-3 rounded-[var(--ejo-radius-md)] bg-[var(--ejo-surface-muted)] px-3 py-2 text-xs">
+                  <span className="font-semibold">Customer’s credit: {formatNaira(creditHere)}</span> — paid over the balance, kept for the customer (never sales or profit). Use it on another job of this customer, or refund it.
+                </p>
+              ) : null}
+              {creditToUse.map((c) => (
+                <SaveForm key={c.jobCardId} action={applyCustomerCreditFormAction} className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                  <input type="hidden" name="jobCardId" value={jobCard.id} />
+                  <input type="hidden" name="fromJobCardId" value={c.jobCardId} />
+                  <span>The customer has {formatNaira(c.amount)} credit on {c.jobNumber}.</span>
+                  <SubmitButton testId="use-customer-credit" label={`Use ${formatNaira(Math.min(c.amount, outstanding))} of it here`} pendingLabel="Using…" className="rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 py-1.5 text-xs font-medium" />
+                </SaveForm>
+              ))}
+
               {estimateTotal > 0 && isPaidInFull ? (
                 <p className="mt-4 border-t border-[var(--ejo-border)] pt-4 text-xs font-medium text-[var(--ejo-success)]">
                   Paid in full — nothing further to record.
@@ -1916,11 +1937,13 @@ export default async function JobCardDetailPage({
               ) : paymentFormMayShow ? (
                 <>
                   <p className="mt-4 border-t border-[var(--ejo-border)] pt-4 text-xs text-[var(--ejo-text-muted)]">
-                    {jobCard.status !== 'AWAITING_CUSTOMER_APPROVAL'
+                    {!estimate?.customerNotifiedAt || estimateTotal <= 0
+                      ? 'Before the estimate is sent, a payment is an advance: it counts towards the deposit and the total, and nothing starts by itself.'
+                      : jobCard.status !== 'AWAITING_CUSTOMER_APPROVAL'
                       ? 'Record payments towards the balance as they come in.'
                       : minimumDeposit > 0
-                        ? `Paying the ${depositPct}% deposit (${formatNaira(minimumDeposit)}) counts as the customer’s approval, and the Job Card moves to In Progress.`
-                        : 'No deposit applies. A payment here counts as the customer’s approval, and the Job Card moves to In Progress.'}
+                        ? `When the ${depositPct}% deposit (${formatNaira(minimumDeposit)}) is paid in full, the work starts by itself, kept as “Started on a payment” (not as the customer’s approval). A smaller payment is recorded only.`
+                        : 'No deposit applies. A payment here is recorded only: the job keeps waiting for the customer, and the MD or the Front Desk can start it in one tap.'}
                     {' '}Pick a suggested amount or choose &quot;Other&quot; to enter a different one.
                   </p>
                   {paymentError && paymentErrorBesideForm ? <div id="payment-error" className="mt-3 scroll-mt-24"><FormFeedbackBanner kind="error" message={paymentError} /></div> : null}

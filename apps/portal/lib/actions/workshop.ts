@@ -3896,12 +3896,14 @@ export async function recordPayment(
   idempotencyKey?: string,
   /** Stage 5: the estimate total the page showed (whole kobo as digits). Needed only when this payment is the customer's go-ahead. */
   shownTotalKobo?: string,
+  /** Flexible steps: the warnings already continued past ("overpayment": more than the balance, kept as credit). */
+  confirmed: readonly SkipKind[] = [],
 ): Promise<{ ok: true; stillWaiting: boolean } | { ok: false; message: string }> {
   // A refusal (an overpayment, a replayed form, the wrong moment) is a plain message for whoever called, never an
   // error page: the form shows it beside the payment form, and a direct caller reads it.
   // Stage 5: `stillWaiting`: recorded, and the job still waits for the customer (no deposit in full).
   try {
-    return { ok: true, stillWaiting: await recordPaymentNow(jobCardId, amount, method, notes, idempotencyKey, shownTotalKobo) };
+    return { ok: true, stillWaiting: await recordPaymentNow(jobCardId, amount, method, notes, idempotencyKey, shownTotalKobo, confirmed) };
   } catch (err) {
     if (err instanceof WorkshopActionError) return { ok: false, message: err.message };
     throw err;
@@ -3915,6 +3917,7 @@ async function recordPaymentNow(
   notes?: string,
   idempotencyKey?: string,
   shownTotalKobo?: string,
+  confirmed: readonly SkipKind[] = [],
 ): Promise<boolean> {
   // Catalogue check first (who may attempt this); branch eligibility and
   // workflow state are checked below.
@@ -3934,7 +3937,7 @@ async function recordPaymentNow(
       workStartedAt: true,
       customer: { select: { id: true, title: true, isPrivate: true, privateNumber: true, customerType: true, fullName: true, email: true } },
       department: { select: { name: true } },
-      estimate: { select: ESTIMATE_TOTALS_SELECT },
+      estimate: { select: { ...ESTIMATE_TOTALS_SELECT, customerNotifiedAt: true } },
       ...JOB_CARD_BILLING_SELECT,
       payments: { select: { amount: true } },
       refunds: { select: { amount: true } },
@@ -3951,7 +3954,10 @@ async function recordPaymentNow(
   // IN_PROGRESS only happens from AWAITING_CUSTOMER_APPROVAL. A Job Card that
   // was closed or checked out on credit (its invoice issued, a balance left)
   // still takes payments until it is paid.
+  // Row 17 (flexible steps): from check-in on. Money received before the estimate is sent (or while nothing is
+  // priced) is an advance: recorded, counted towards the total and the deposit, and it never starts the job by itself.
   const PAYABLE_STATUSES: JobCardStatus[] = [
+    JobCardStatus.CHECKED_IN,
     JobCardStatus.AWAITING_CUSTOMER_APPROVAL,
     JobCardStatus.IN_PROGRESS,
     JobCardStatus.AWAITING_PARTS,
@@ -3962,7 +3968,7 @@ async function recordPaymentNow(
   const ON_ACCOUNT_STATUSES: JobCardStatus[] = [JobCardStatus.CLOSED, JobCardStatus.CHECKED_OUT];
   const payable = (status: JobCardStatus, invoiced: boolean) => PAYABLE_STATUSES.includes(status) || (invoiced && ON_ACCOUNT_STATUSES.includes(status));
   if (!payable(jobCard.status, Boolean(jobCard.invoice))) {
-    throw new WorkshopActionError('Payments can be recorded from the moment the customer is notified until the vehicle is ready for collection (or, on credit, until its invoice is paid).');
+    throw new WorkshopActionError('Payments can be recorded from check-in until the vehicle is ready for collection (or, on credit, until its invoice is paid).');
   }
   const user = await requireEligibleFinanceOfficer(jobCard.branchId, 'workshop.payment.record');
   // Same form submitted again (e.g. after a dropped connection): if it is the
@@ -3989,18 +3995,17 @@ async function recordPaymentNow(
   const alreadyPaid = paidNet(jobCard.payments, jobCard.refunds);
   const formatNaira = (value: number) => `₦${value.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-  if (total > 0 && paidInFull(alreadyPaid, total)) {
-    throw new WorkshopActionError('This estimate has already been paid in full — nothing left to record.');
-  }
-
   const roundedAmount = Math.round(amount * 100) / 100;
   const roundedTotal = Math.round(total * 100) / 100;
-  if (exceedsBalance(alreadyPaid, roundedAmount, roundedTotal)) {
-    const remaining = balanceDue(roundedTotal, alreadyPaid);
-    throw new WorkshopActionError(
-      `This amount exceeds the remaining balance on this estimate. Please review — up to ${formatNaira(remaining)} can be recorded.`,
-    );
-  }
+  // Row 17: an advance (the estimate not sent yet, or nothing priced): no balance to go over yet.
+  const advance = !jobCard.estimate?.customerNotifiedAt || roundedTotal <= 0;
+  // Row 18: more than the balance is a one-tap warning naming the exact extra; the extra is the customer's credit.
+  const overBy = (paid: number, of: number) => Math.round((paid + roundedAmount - of) * 100) / 100;
+  const overpaymentWarning = (paid: number, of: number) => new NeedsConfirmation({
+    kind: 'overpayment', fact: `${toKobo(overBy(paid, of))}`,
+    message: `${formatNaira(overBy(paid, of))} more than the balance (${formatNaira(balanceDue(of, paid))}). Continue, and ${formatNaira(overBy(paid, of))} is kept as the customer’s credit, never as sales.`,
+  });
+  if (!advance && exceedsBalance(alreadyPaid, roundedAmount, roundedTotal) && !confirmed.includes('overpayment')) throw overpaymentWarning(alreadyPaid, roundedTotal);
 
   // Two cashiers at once: the checks above are only a fast answer. The
   // decision is made again here with the Job Card row locked, against the
@@ -4015,19 +4020,18 @@ async function recordPaymentNow(
     if (idempotencyKey && (await tx.payment.findUnique({ where: { idempotencyKey }, select: { id: true } }))) return null;
     const now = await tx.jobCard.findUnique({
       where: { id: jobCardId },
-      select: { status: true, workStartedAt: true, customer: { select: { customerType: true } }, estimate: { select: { ...ESTIMATE_TOTALS_SELECT, id: true, customerApprovedAt: true } }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true } }, refunds: { select: { amount: true } }, invoice: { select: { id: true } } },
+      select: { status: true, workStartedAt: true, customer: { select: { customerType: true } }, estimate: { select: { ...ESTIMATE_TOTALS_SELECT, id: true, customerApprovedAt: true, customerNotifiedAt: true } }, ...JOB_CARD_BILLING_SELECT, payments: { select: { amount: true } }, refunds: { select: { amount: true } }, invoice: { select: { id: true } } },
     });
     if (!now || !payable(now.status, Boolean(now.invoice))) {
       throw new WorkshopActionError('This Job Card changed while you were recording the payment — refresh the page.');
     }
     const totalNow = Math.max(0, Math.round((jobCardTotals(now.estimate, billingOf(now)).total - credited) * 100) / 100);
     const paidNow = paidNet(now.payments, now.refunds);
-    if (exceedsBalance(paidNow, roundedAmount, totalNow)) {
-      const remaining = balanceDue(totalNow, paidNow);
-      throw new WorkshopActionError(
-        `Another payment was recorded on this Job Card just now. Up to ${formatNaira(remaining)} can still be recorded — refresh to see it.`,
-      );
-    }
+    // Decided again under the lock, against the payments as they are now: a payment recorded a moment ago that makes
+    // this one go over is a new warning (with the new extra), never a silent overpayment.
+    const advanceNow = !now.estimate?.customerNotifiedAt || totalNow <= 0;
+    const overNow = !advanceNow && exceedsBalance(paidNow, roundedAmount, totalNow);
+    if (overNow && (!confirmed.includes('overpayment') || overBy(paidNow, totalNow) !== overBy(alreadyPaid, roundedTotal))) throw overpaymentWarning(paidNow, totalNow);
     // The deposit for this customer (the one rule; 0 when none applies).
     const depositNow = depositDueOn(totalNow, billingOf(now), String(now.customer.customerType)).amount;
     const afterNow = Math.round((paidNow + roundedAmount) * 100) / 100;
@@ -4065,6 +4069,13 @@ async function recordPaymentNow(
       },
       select: { id: true, receiptNumber: true },
     });
+    // Row 18: the extra, kept as the customer's credit, recorded with the payment (the MD's page of steps gone past).
+    if (overNow) {
+      await recordSkip(tx, {
+        kind: 'overpayment', userId: user.id, organisationId: await organisationOfBranchId(jobCard.branchId), jobCardId, customerId: jobCard.customer.id,
+        fact: `${toKobo(overBy(paidNow, totalNow))}`, detail: { extra: overBy(paidNow, totalNow), balance: balanceDue(totalNow, paidNow), amount: roundedAmount, paymentId: payment.id },
+      });
+    }
     if (approvesNow) {
       // The approval notes the Terms version the customer agreed to (the estimate's, else the one in force).
       const agreed = (await tx.estimate.findUnique({ where: { id: now.estimate!.id }, select: { termsVersion: true } }))?.termsVersion ?? termsVersion;
@@ -4091,6 +4102,8 @@ async function recordPaymentNow(
       justCompletedFull: metTotal,
       paymentId: payment.id,
       receiptNumber: payment.receiptNumber!,
+      advance: advanceNow,
+      extra: overNow ? overBy(paidNow, totalNow) : 0,
     };
   }));
   if (!settled) return false;
@@ -4103,7 +4116,7 @@ async function recordPaymentNow(
     action: 'payment.recorded',
     entityType: 'JobCard',
     entityId: jobCardId,
-    metadata: { amount: roundedAmount, method, notes: notes?.trim() || undefined, receiptNumber: settled.receiptNumber },
+    metadata: { amount: roundedAmount, method, notes: notes?.trim() || undefined, receiptNumber: settled.receiptNumber, ...(settled.advance ? { advance: true } : {}), ...(settled.extra > 0 ? { keptAsCredit: settled.extra } : {}) },
   });
   await writeAuditLog({
     userId: user.id,

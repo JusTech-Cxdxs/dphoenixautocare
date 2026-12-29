@@ -24,7 +24,7 @@ const JUST_APPROVED_MS = 30 * 60 * 1000;
 /** The work is under way (not yet ready for collection): the only time the "we have started" thanks shows. */
 const WORK_UNDER_WAY: readonly string[] = ['IN_PROGRESS', 'AWAITING_PARTS', 'QUALITY_CHECK'];
 
-const METHOD: Record<string, string> = { BANK_TRANSFER: 'Bank transfer', CASH: 'Cash' };
+const METHOD: Record<string, string> = { BANK_TRANSFER: 'Bank transfer', CASH: 'Cash', CUSTOMER_CREDIT: 'Your credit from another job' };
 
 function timelineFor(i: ServiceItem): TimelineEntry[] {
   const e: TimelineEntry[] = [];
@@ -266,6 +266,7 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
                   {item.phase === 'active' && (m.depositDue ?? 0) > 0 ? <div className="flex justify-between gap-3"><dt className="text-[var(--ejo-text-muted)]">Deposit before work starts ({m.depositPercent}%)</dt><dd className="shrink-0 text-right tabular-nums text-[var(--ejo-text)]">{naira(m.minDeposit ?? 0)}</dd></div> : null}
                   {m.refunded > 0 ? <div className="flex justify-between gap-3"><dt className="text-[var(--ejo-text-muted)]">Refunded</dt><dd className="shrink-0 text-right tabular-nums text-[var(--ejo-text)]">{naira(m.refunded)}</dd></div> : null}
                   <div className="flex justify-between gap-3 border-t border-[var(--ejo-border)] pt-1.5 font-semibold"><dt className="text-[var(--ejo-text)]">Balance</dt><dd className={owe > 0 ? 'text-[var(--ejo-warning-text)]' : 'text-[var(--ejo-success)]'}>{owe > 0 ? naira(owe) : 'Nothing to pay'}</dd></div>
+                  {item.phase !== 'cancelled' && m.overpaid > 0 ? <div className="flex justify-between gap-3" data-testid="portal-credit-detail"><dt className="text-[var(--ejo-text-muted)]">Your credit (paid over the balance)</dt><dd className="text-[var(--ejo-text)]">{naira(m.overpaid)}: used on your next job, or refunded on request</dd></div> : null}
                 </dl>
               </>
             ) : (

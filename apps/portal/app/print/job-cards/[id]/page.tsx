@@ -1,3 +1,4 @@
+import { paymentMethodLabel } from '@ejo/utils/billing';
 import { qcNotPassedLine } from '@/lib/qc-papers';
 import { printGuard } from '@/lib/authz/print-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
@@ -339,7 +340,7 @@ export default async function PrintJobCardPage({
                 <tr key={r.id}>
                   <td style={{ padding: '2px 0', color: '#475569' }}>{formatDateTime(new Date(r.recordedAt))}</td>
                   <td style={{ padding: '2px 0' }}>
-                    Refund {r.referenceNumber} — {r.method === 'CASH' ? 'Cash' : 'Bank Transfer'} — {formatNaira(Number(r.amount))} — received by {r.paidToName}
+                    Refund {r.referenceNumber} — {paymentMethodLabel(r.method)} — {formatNaira(Number(r.amount))} — received by {r.paidToName}
                   </td>
                 </tr>
               ))}
@@ -376,7 +377,7 @@ export default async function PrintJobCardPage({
                 <tr key={r.id}>
                   <td style={{ padding: '2px 0', color: '#475569', width: '25%' }}>{formatDateTime(new Date(r.recordedAt))}</td>
                   <td style={{ padding: '2px 0' }}>
-                    {r.referenceNumber} — {r.method === 'CASH' ? 'Cash' : 'Bank Transfer'} — {formatNaira(Number(r.amount))} to {r.paidToName} — recorded by {r.recordedBy.fullName}
+                    {r.referenceNumber} — {paymentMethodLabel(r.method)} — {formatNaira(Number(r.amount))} to {r.paidToName} — recorded by {r.recordedBy.fullName}
                     {r.notes ? ` — Ref: ${r.notes}` : ''} — Reason: {r.reason}
                   </td>
                 </tr>

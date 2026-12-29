@@ -11,7 +11,7 @@ import { termsForVersion } from '@/lib/document-terms';
 
 export const metadata = { title: 'Receipt' };
 
-const METHOD: Record<string, string> = { CASH: 'Cash', BANK_TRANSFER: 'Bank transfer' };
+const METHOD: Record<string, string> = { CASH: 'Cash', BANK_TRANSFER: 'Bank transfer', CUSTOMER_CREDIT: 'Your credit from another job' };
 const PRINT_ONLY_RECEIPT = '@media print { body * { visibility: hidden; } #customer-receipt, #customer-receipt * { visibility: visible; } #customer-receipt { position: absolute; inset: 0 auto auto 0; width: 100%; box-shadow: none; border: 0; } }';
 
 /**

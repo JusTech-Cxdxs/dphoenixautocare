@@ -72,7 +72,7 @@ test('row 16: the step is a one-tap warning for the MD and the Front Desk, saved
   assert.doesNotMatch(status, /passedAt: new Date\(\)|passedAt: now/);
   const flow = read('lib/actions/job-flow-form-handlers.ts');
   assert.match(flow, /markReady\(id, str\(f, 'reason'\), confirmedKinds\(f\)\)/);
-  assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /<OneTapResend action=\{oneTapFor === 'ready' \? markReadyFormAction : updateJobCardStatusFormAction\} draft=\{oneTap\} \/>/);
+  assert.match(read('app/(app)/workshop/job-cards/[id]/page.tsx'), /<OneTapResend action=\{oneTapFor === 'ready' \? markReadyFormAction : oneTapFor === 'payment' \? recordPaymentFormAction : updateJobCardStatusFormAction\} draft=\{oneTap\} \/>/);
 });
 
 test('row 16: the release with the check not passed is the MD’s alone, with a reason, and the exceptions are kept on it', () => {

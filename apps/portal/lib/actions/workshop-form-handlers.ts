@@ -1,6 +1,7 @@
 'use server';
 
 import { flashPaymentError } from '@/lib/payment-flash';
+import { applyCustomerCredit } from '@/lib/actions/customer-credit';
 import { throwIfRefused } from '@/lib/private-customers';
 import { jobsAssignedOnly } from '@/lib/authz/server';
 import { friendlyError } from '@/lib/errors';
@@ -386,10 +387,13 @@ export async function recordPaymentFormAction(formData: FormData) {
       str(formData, 'idempotencyKey') || undefined,
       // Stage 5: the estimate total the page showed (checked only when this payment is the customer's go-ahead).
       str(formData, 'shownTotalKobo') || undefined,
+      confirmedKinds(formData),
     );
     if (!r.ok) refused = r.message;
     else stillWaiting = r.stillWaiting;
   } catch (err) {
+    // Row 18: more than the balance: the one-line warning with the exact extra, and one "Continue" (the same fields).
+    if (err instanceof NeedsConfirmation) redirect(`/workshop/job-cards/${encodeURIComponent(jobCardId)}?oneTap=payment&draft=${draftParam(formData, err.warning, confirmedKinds(formData))}#one-tap`);
     refused = friendlyError(err, 'Could not record payment.', 'workshop-form-handlers');
   }
   if (refused) {
@@ -628,4 +632,21 @@ export async function setEstimateLineDiscountFormAction(formData: FormData) {
   }
   revalidatePath(`/workshop/job-cards/${jobCardId}`);
   redirect(`/workshop/job-cards/${jobCardId}?status=discount-saved`);
+}
+
+/** Row 18: use the customer's credit from another of their jobs on this one (one tap). */
+export async function applyCustomerCreditFormAction(formData: FormData) {
+  const jobCardId = str(formData, 'jobCardId');
+  let refused: string | null = null;
+  try {
+    const r = await applyCustomerCredit(jobCardId, str(formData, 'fromJobCardId'));
+    if (!r.ok) refused = r.message;
+  } catch (err) {
+    refused = friendlyError(err, 'Could not use the customer’s credit.', 'workshop-form-handlers');
+  }
+  if (refused) {
+    await flashPaymentError(jobCardId, refused);
+    redirect(`/workshop/job-cards/${encodeURIComponent(jobCardId)}?paymentError=1#payment-error`);
+  }
+  revalidatePath(`/workshop/job-cards/${jobCardId}`);
 }

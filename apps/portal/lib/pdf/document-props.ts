@@ -9,6 +9,7 @@
  * never the internal line types. On a Job Card, lines covered by warranty,
  * goodwill or the business are never charged, and show what covers them.
  */
+import { paymentMethodLabel } from '@ejo/utils/billing';
 import { titledName } from '@ejo/utils/customer-name';
 import { customerGroupLabel, customerSubtotalRows } from '../estimate-line-types';
 import { invoiceFigures, lineQuantity } from '@ejo/utils/billing';
@@ -396,7 +397,7 @@ export function receiptPdfProps(p: {
     vehicleDescription: [p.vehicle.make, p.vehicle.model].filter(Boolean).join(' ') || 'Vehicle',
     plateNumber: p.vehicle.plateNumber ?? p.vehicle.workshopNumber ?? null,
     amountReceived: nairaForPdf(money(p.amount)),
-    methodLabel: p.method === 'CASH' ? 'Cash' : 'Bank Transfer',
+    methodLabel: paymentMethodLabel(p.method),
     reference: p.reference?.trim() || null,
     receivedByName: p.receivedByName,
     totalLabel: p.totalLabel ?? 'Total for this Job Card',
