@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { as, uniq } from './helpers';
 import { db } from './db';
-import { fillCustomer } from './customer-form';
+import { fillCustomer, settled } from './customer-form';
 
 /**
  * WhatsApp consent at registration (Customers → Register): the tick box
@@ -17,6 +17,7 @@ test('registration records the WhatsApp agreement, with who and when, and it can
   await as(page, 'receptionist');
   await page.goto('/crm?register=1');
   const form = page.locator('#register');
+  await settled(form);
   const consent = form.getByTestId('whatsapp-consent');
   await expect(consent).not.toBeChecked();
   await fillCustomer(form, { name: `Ngozi Consent ${tag}`, email, phone: '0800 000 0207', address: '4 Adeola Odeku Street, Victoria Island' });
