@@ -50,12 +50,13 @@ const WORK_DONE = new Set(['QUALITY_CHECK', 'COMPLETED', 'READY_FOR_COLLECTION',
  */
 export function revisionRefusal(o: {
   estimateStatus: string | null | undefined;
+  /** The work went ahead on the estimate (@ejo/utils/go-ahead wentAhead): the customer's approval or a payment. */
   customerApproved: boolean;
   jobStatus: string;
   invoiced: boolean;
   openRevision: boolean;
 }): string | null {
-  if (o.estimateStatus !== 'MANAGER_APPROVED' || !o.customerApproved) return 'Extra work is added once the customer has approved the estimate. Until then, change the estimate itself.';
+  if (o.estimateStatus !== 'MANAGER_APPROVED' || !o.customerApproved) return 'Extra work is added once the work has gone ahead on the estimate. Until then, change the estimate itself.';
   if (o.invoiced) return 'The invoice has been issued, so the estimate can no longer change.';
   if (WORK_DONE.has(o.jobStatus)) return 'The work is complete, so the estimate can no longer change.';
   if (o.openRevision) return 'A revision is already open on this job. Finish or withdraw it first.';

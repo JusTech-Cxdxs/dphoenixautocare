@@ -113,7 +113,7 @@ test('the move to In Progress: one compare-and-set, from Awaiting Customer Appro
   const lib = read('lib/customer-approval.ts');
   const start = body(lib, 'startWorkIfReady');
   assert.match(start, /depositDueOn\(total, billingOf\(jc\), String\(jc\.customer\.customerType\)\)/);
-  assert.match(start, /if \(!workMayStart\(\{ approved: Boolean\(jc\.estimate\?\.customerApprovedAt\), deposit, paid \}\)\) return false;/);
+  assert.match(start, /if \(!workMayStart\(\{ approved: wentAhead\(jc\.estimate\), deposit, paid \}\)\) return false;/);
   assert.match(start, /where: \{ id: jobCardId, status: JobCardStatus\.AWAITING_CUSTOMER_APPROVAL \}[\s\S]*status: JobCardStatus\.IN_PROGRESS/);
   const pay = body(read('lib/actions/workshop.ts'), 'recordPayment');
   // Stage 5 (the owner's rule of 28 December): only the deposit in full starts it (lib/started-on-payment-core).

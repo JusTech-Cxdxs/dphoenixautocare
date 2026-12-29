@@ -25,7 +25,7 @@ test('eight steps by default, in the workshop words; the examination is next aft
 });
 
 test('the estimate is done once sent; Approved once the customer says yes; QC once the work is checked', () => {
-  const draft = { status: 'DRAFT', managerApprovedAt: null, customerNotifiedAt: null, customerApprovedAt: null };
+  const draft = { status: 'DRAFT', managerApprovedAt: null, customerNotifiedAt: null, customerApprovedAt: null, customerApprovedVia: null as string | null };
   const inspected = { ...base, inspectedAt: t, inspectedByName: 'Musa Bello' };
   assert.equal(jobFlowSteps(inspected)[1]!.detail, 'By Musa Bello');
   assert.equal(jobFlowSteps({ ...inspected, estimate: draft }).find((s) => s.key === 'estimate')?.detail, 'Being written');
@@ -33,7 +33,7 @@ test('the estimate is done once sent; Approved once the customer says yes; QC on
   assert.equal(jobFlowSteps({ ...inspected, estimate: ready }).find((s) => s.key === 'estimate')?.detail, 'Ready to send to the customer');
   const sent = { ...ready, customerNotifiedAt: t };
   assert.equal(currentFlowStep({ ...inspected, status: 'AWAITING_CUSTOMER_APPROVAL', estimate: sent }), 'approved');
-  const yes = { ...sent, customerApprovedAt: t };
+  const yes = { ...sent, customerApprovedAt: t, customerApprovedVia: null };
   assert.equal(currentFlowStep({ ...inspected, status: 'IN_PROGRESS', workStartedAt: t, estimate: yes }), 'qc');
   assert.equal(currentFlowStep({ ...inspected, status: 'IN_PROGRESS', workStartedAt: t, qcPassedAt: t, estimate: yes }), 'ready');
   assert.equal(currentFlowStep({ ...inspected, status: 'COMPLETED', workStartedAt: t, completedAt: t, estimate: yes }), 'ready');
@@ -62,7 +62,7 @@ test('moving on without recording a step shows it as skipped, never current agai
 });
 
 test('the whole flow done: nothing is next; a cancelled job has nothing next', () => {
-  const e = { status: 'MANAGER_APPROVED', managerApprovedAt: t, customerNotifiedAt: t, customerApprovedAt: t };
+  const e = { status: 'MANAGER_APPROVED', managerApprovedAt: t, customerNotifiedAt: t, customerApprovedAt: t, customerApprovedVia: null };
   const j = { ...base, status: 'CHECKED_OUT', inspectedAt: t, workStartedAt: t, readyForCollectionAt: t, checkedOutAt: t, collectedByName: 'Driver', estimate: e };
   assert.ok(jobFlowSteps(j).every((s) => s.state === 'done'));
   assert.equal(currentFlowStep(j), null);

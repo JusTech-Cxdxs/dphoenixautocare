@@ -148,7 +148,10 @@ test('two part payments that reach the deposit, recorded at the same moment, sta
   expect(await historyCount(j.id, 'estimate.customer_approved'), 'never the customer’s approval').toBe(0);
   await as(page, SOLO_OWNER);
   await open(page, j.url);
-  await expect(page.getByTestId('started-on-payment')).toContainText('Started on a payment: ₦6,125.00 received, recorded by');
+  // Round 5: all that was received towards the deposit (both parts), not only the last one.
+  await expect(page.getByTestId('started-on-payment')).toContainText('Started on a payment: ₦12,250.00 received, recorded by');
+  // The MD sees "No customer approval" on it (information only): a payment is not the customer's approval.
+  await expect(page.getByTestId('no-customer-approval')).toBeVisible();
   await expect(page.getByText('Approved by the customer')).toHaveCount(0);
   // A refund later does not stop a job that started.
   await db().refund.create({ data: { referenceNumber: `RF-E2E-PI-${Date.now()}`, jobCardId: j.id, amount: 6125, method: 'BANK_TRANSFER', paidToName: CUSTOMER.name, reason: 'Paid twice by mistake', recordedById: S.ownerId } });
@@ -237,4 +240,43 @@ test('invoices: the MD switches Accounts off; Accounts is refused on screen and 
   await expect(desk.getByTestId('prepare-invoice-panel')).toHaveCount(0);
   await acc.context().close();
   await desk.context().close();
+});
+
+test('round 5: switched off, the Front Desk marks a customer-approved job ready: the job is saved, its invoice waits (nothing issued or emailed), on the MD’s list; the MD issues it', async ({ page, browser }) => {
+  await db().organisation.update({ where: { slug: ORGANISATION_SLUG }, data: { invoiceRoles: [] } });
+  try {
+    const prisma = db();
+    const j = await job('WAIT');
+    // Approved by the customer by the link, the work done and QC passed.
+    await prisma.estimate.update({ where: { id: j.estimateId }, data: { customerApprovedAt: new Date(), customerApprovedVia: 'LINK', customerApprovedTotal: 17500 } });
+    await prisma.jobCard.update({ where: { id: j.id }, data: { status: 'QUALITY_CHECK', workStartedAt: new Date() } });
+    await prisma.jobCardQualityCheck.create({ data: { jobCardId: j.id, checkedByName: SOLO_OWNER.name, submittedAt: new Date(), passedAt: new Date(), mileageOut: 64010 } });
+
+    const desk = await signedIn(browser, SOLO_DESK);
+    await open(desk, j.url);
+    await desk.getByTestId('flow-ready').getByRole('button', { name: 'QC passed: ready for collection' }).click();
+    await waitOutcome(desk, /status=flow-ready/);
+    expect((await stateOf(j.id)).status).toBe('READY_FOR_COLLECTION');
+    expect(await prisma.invoice.count({ where: { jobCardId: j.id } }), 'not issued in her name').toBe(0);
+    expect(await historyCount(j.id, 'invoice.waiting')).toBe(1);
+    // Nothing emailed: the waiting step returns before any send (unit: tests/stage5-tester-r5).
+    await expect(desk.getByTestId('invoice-waiting')).toContainText('Invoice waiting.');
+    await expect(desk.getByRole('button', { name: 'Issue invoice' })).toHaveCount(0);
+
+    // The MD: on the list, then one press issues it in the MD's name.
+    await as(page, SOLO_OWNER);
+    await open(page, '/dashboard');
+    const number = (await prisma.jobCard.findUniqueOrThrow({ where: { id: j.id }, select: { jobNumber: true } })).jobNumber;
+    await expect(page.getByText(`Invoice waiting — ${number}`).first()).toBeVisible();
+    await open(page, j.url);
+    await expect(page.getByTestId('invoice-waiting')).toBeVisible();
+    await page.getByRole('button', { name: 'Issue invoice' }).click();
+    await expect.poll(() => prisma.invoice.count({ where: { jobCardId: j.id } }), { timeout: 30_000 }).toBe(1);
+    const inv = await prisma.invoice.findUniqueOrThrow({ where: { jobCardId: j.id }, select: { issuedById: true, issuedAutomatically: true } });
+    expect(inv.issuedById).toBe(S.ownerId);
+    expect(inv.issuedAutomatically).toBeNull();
+    await desk.context().close();
+  } finally {
+    await db().organisation.update({ where: { slug: ORGANISATION_SLUG }, data: { invoiceRoles: DEFAULT_INVOICE_ROLES } });
+  }
 });

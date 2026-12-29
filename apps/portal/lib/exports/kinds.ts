@@ -10,6 +10,7 @@
  * carries the EJO number, the old system's number where there is one,
  * and a link back to the record.
  */
+import { goAheadHow, type GoAheadHow } from '@ejo/utils/go-ahead';
 import { hiddenCustomerIds, withoutPrivateCustomers, withoutPrivateVehicles } from '@/lib/private-customers';
 import { lineTypeWord } from '@/lib/estimate-line-types';
 import { estimateLineOrder } from '@/lib/estimate-sections';
@@ -39,6 +40,9 @@ import { billingOf, JOB_CARD_BILLING_SELECT, jobCardTotals } from '@/lib/estimat
 import { DIRECT_LABEL, NOT_DIRECT } from '@/lib/direct-invoice-core';
 import type { ExportColumn } from './format';
 import { daysOverdue } from '@/lib/credit-core';
+
+/** The estimate's answer in the export, in the words of @ejo/utils/go-ahead: only the customer's own is "Approved". */
+const GO_AHEAD_WORDS: Record<GoAheadHow, string> = { own: 'Approved', recorded: 'Approved (recorded by staff)', imported: 'Approved before EJO', payment: 'Started on a payment', free: 'Free rework (no approval needed)', none: '' };
 
 export type Params = Record<string, string | undefined>;
 type Ctx = { userId: string; organisationId: string | null };
@@ -400,7 +404,7 @@ const estimates: ExportKind = {
           const t = jobCardTotals(e, billingOf(jc));
           return e.lineItems.map((li, i) => ({
             jobCardId: jc.id, jobNumber: jc.jobNumber, openedAt: jc.createdAt, status: ESTIMATE_STATUS[e.status] ?? words(e.status),
-            answer: e.customerDeclinedAt ? 'Declined' : e.customerApprovedAt ? (e.customerApprovedVia === 'DEPOSIT' ? 'Started on a payment' : 'Approved') : '',
+            answer: e.customerDeclinedAt ? 'Declined' : GO_AHEAD_WORDS[goAheadHow(e)],
             customer: jc.customer?.customerCompany?.companyName ?? jc.customer?.fullName, plate: jc.vehicle?.plateNumber, vehicle: [jc.vehicle?.make, jc.vehicle?.model].filter(Boolean).join(' '), mileage: jc.mileageAtCheckIn,
             line: i + 1, type: lineTypeWord(li.type), description: li.description, quantity: lineQuantity(li), unitPrice: n(li.unitPrice), amount: n(li.amount),
             ...(i === 0 ? { subtotal: t.subtotal, discount: t.discountAmount, vatRate: t.vatRate, vat: t.vatAmount, total: t.total } : { subtotal: null, discount: null, vatRate: null, vat: null, total: null }),
@@ -543,7 +547,7 @@ const invoices: ExportKind = {
     { header: 'Paid', type: 'money', width: 13, get: (r) => r.paid },
     { header: 'Balance', type: 'money', width: 13, get: (r) => r.balance },
     { header: 'Currency', type: 'text', width: 8, get: () => 'NGN' },
-    { header: 'Issued by', type: 'text', width: 18, get: (r) => r.issuedBy?.fullName },
+    { header: 'Issued by', type: 'text', width: 18, get: (r) => (r.issuedAutomatically ? 'Automatically (the job’s step)' : r.issuedBy?.fullName) },
     { header: 'Link', type: 'link', width: 40, get: (r) => link(`/workshop/job-cards/${r.jobCardId}`) },
   ],
   async *rows(ctx, p, from) {

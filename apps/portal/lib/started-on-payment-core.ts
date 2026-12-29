@@ -8,6 +8,7 @@
  *  - A smaller payment, or no deposit required: the payment is recorded and nothing else. The job keeps waiting,
  *    no price is kept, no one is told it was approved; the MD or the Front Desk can continue it in one tap.
  *  - The estimate or its deposit changed since it was sent: recorded only (the deposit paid is not the one asked).
+ *    Only a deposit lowered since (the price unchanged) still starts the job once the deposit asked is paid.
  */
 
 /** How the estimate keeps it (customerApprovedVia): the stored value is unchanged from before. */
@@ -23,9 +24,13 @@ export type PaymentWhileWaiting = 'started' | 'no-deposit' | 'short' | 'changed'
 export function paymentGoesAhead(o: { waiting: boolean; depositKobo: number; paidAfterKobo: number; totalKobo: number; sent: { totalKobo: number; depositKobo: number } | null }): { goesAhead: boolean; holdsPrice: boolean; why: PaymentWhileWaiting } {
   const no = (why: PaymentWhileWaiting) => ({ goesAhead: false, holdsPrice: false, why });
   if (!o.waiting) return no('not-waiting');
-  if (o.depositKobo <= 0) return no('no-deposit');
-  if (o.paidAfterKobo < o.depositKobo) return no('short');
-  if (!o.sent || o.sent.totalKobo !== o.totalKobo || o.sent.depositKobo !== o.depositKobo) return no('changed');
+  // The deposit lowered (or switched off) since the estimate was sent, the price unchanged: the deposit the customer
+  // was asked for still counts, so paying it starts the job (it covers the lower one too).
+  const lowered = Boolean(o.sent && o.sent.totalKobo === o.totalKobo && o.sent.depositKobo > 0 && o.depositKobo < o.sent.depositKobo);
+  const required = lowered ? o.sent!.depositKobo : o.depositKobo;
+  if (required <= 0) return no('no-deposit');
+  if (o.paidAfterKobo < required) return no('short');
+  if (!o.sent || o.sent.totalKobo !== o.totalKobo || (!lowered && o.sent.depositKobo !== o.depositKobo)) return no('changed');
   return { goesAhead: true, holdsPrice: true, why: 'started' };
 }
 

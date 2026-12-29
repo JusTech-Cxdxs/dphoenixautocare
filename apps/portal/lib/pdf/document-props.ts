@@ -16,7 +16,8 @@ import { groupBySection, hasSections } from '@ejo/utils/estimate-sections';
 import { CUSTOMER_COVER_LABEL, billingTotals, coveredLabel, depositOf, depositPercentOf, isCustomerLine, type BillTo, type VatSetting } from '../estimate-billing';
 import { pluralizeWord } from '../utils/pluralize';
 import type { EstimatePdfProps, InspectionPdfProps, InvoicePdfProps, ReceiptPdfProps } from './document-types';
-import { WENT_AHEAD, asksToAgree, MD_INSTRUCTION, type DocumentTerms } from '@ejo/utils/document-terms';
+import { WENT_AHEAD, WENT_AHEAD_ON_PAYMENT, asksToAgree, MD_INSTRUCTION, type DocumentTerms } from '@ejo/utils/document-terms';
+import type { GoAheadHow } from '@ejo/utils/go-ahead';
 
 export type Letterhead = Pick<EstimatePdfProps, 'organisation' | 'branch' | 'logoUrl'>;
 export type Bank = { bankName: string; accountName: string; accountNumber: string };
@@ -77,8 +78,10 @@ export const vatLabel = (rate: number) => `VAT (${Number(rate.toFixed(2))}%)`;
 
 /** Stage 4: where the customer's answer stands, for the estimate PDF's title and approval box. */
 export type EstimateAnswerState = {
-  /** The customer approved the estimate (by link, portal, phone or a payment). */
+  /** The work went ahead on the estimate (lib go-ahead: the customer's approval, a payment, a free rework). */
   approved: boolean;
+  /** How it went ahead (@ejo/utils/go-ahead): only the customer's own approval is ever "You approved". */
+  how?: GoAheadHow;
   /** Extra work the customer approved has joined the estimate (a revision). */
   revised: boolean;
   /** Extra work sent to the customer is waiting for their answer. */
@@ -111,6 +114,9 @@ export function estimateApprovalBox(a: EstimateAnswerState | null | undefined): 
   // Stage 5: done on the MD's instruction: never "Work begins once you approve", never "You approved".
   if (!a?.approved && a?.continuedHow === MD_INSTRUCTION) return { title, box: { eyebrow: WENT_AHEAD.eyebrow, note: WENT_AHEAD.note } };
   if (!a?.approved) return { title, box: null };
+  // A free rework, or a job a payment started: the work went ahead, the customer did not approve it.
+  if (a.how === 'free') return { title, box: { eyebrow: WENT_AHEAD.eyebrow, note: WENT_AHEAD.note } };
+  if (a.how === 'payment' && !a.revised && !a.extraWorkWaiting) return { title, box: { eyebrow: WENT_AHEAD_ON_PAYMENT.eyebrow, note: WENT_AHEAD_ON_PAYMENT.note } };
   const waitingOff = listOf(a.takenOffIfApproved ?? []);
   if (a.extraWorkWaiting) return { title, box: { eyebrow: 'EXTRA WORK TO APPROVE', note: `We found extra work on your vehicle. This estimate shows the work you have already approved. Please approve the extra work with the link in our email or in your client portal, or call us. ${waitingOff ? `If you approve it, these lines from the work you approved before are taken off: ${waitingOff}.` : 'The work you approved before is not affected.'}` } };
   if (a.revised) {

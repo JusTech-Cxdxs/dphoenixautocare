@@ -1,4 +1,5 @@
 import { prisma, type Prisma } from '@ejo/database';
+import { goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
 import { lineQuantity } from '@ejo/utils/billing';
 import { BILLING_SETTINGS_SELECT, billingOf, jobCardTotals } from '@/lib/estimate-billing';
 import { prepareRefusal } from '@/lib/continue-without-approval-core';
@@ -15,7 +16,7 @@ export const PREPARE_JOB_SELECT = {
   ...{ branch: { select: { businessUnit: { select: { organisation: { select: BILLING_SETTINGS_SELECT } } } } } },
   estimate: {
     select: {
-      id: true, status: true, discountAmount: true, discountReason: true, discountApprovedAt: true, vatExempt: true, vatRate: true, customerApprovedAt: true,
+      id: true, status: true, discountAmount: true, discountReason: true, discountApprovedAt: true, vatExempt: true, vatRate: true, customerApprovedAt: true, customerApprovedVia: true,
       approvedAt: true, submittedAt: true,
       snapshots: { where: { kind: 'ORIGINAL' }, select: { id: true } },
       lineItems: {
@@ -35,7 +36,7 @@ export async function loadPrepareJob(tx: Prisma.TransactionClient | typeof prism
 
 /** Why this job's invoice cannot be prepared (null: it can). */
 export function prepareRefusalOf(j: PrepareJob): string | null {
-  return prepareRefusal({ status: String(j.status), workStartedAt: j.workStartedAt, reworkOfId: j.reworkOfId, reworkCharge: j.reworkCharge ? String(j.reworkCharge) : null, invoiced: Boolean(j.invoice), approved: Boolean(j.estimate?.customerApprovedAt) });
+  return prepareRefusal({ status: String(j.status), workStartedAt: j.workStartedAt, reworkOfId: j.reworkOfId, reworkCharge: j.reworkCharge ? String(j.reworkCharge) : null, invoiced: Boolean(j.invoice), approved: wentAhead(j.estimate), how: goAheadHow(j.estimate) });
 }
 
 /** The estimate as it stands now, kept once as "Original estimate" before the first change to it. True when kept now. */

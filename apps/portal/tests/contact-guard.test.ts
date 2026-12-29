@@ -23,8 +23,8 @@ const SENDS = new RegExp(
     String.raw`sendEmail\(\s*[\w.?!]*\b(customer|contact)\b[\w.?]*`,
     // WhatsApp, wa.me, share and approval links
     String.raw`\b(whatsAppToCustomer|whatsAppInvoice|whatsAppPaymentReceipt|whatsAppEstimate|customerWhatsAppUrl|whatsAppShareUrlFor|estimateShareUrl|issueDocumentLink|issueApprovalLink|newApprovalToken)\(`,
-    // email helpers that go to the customer
-    String.raw`\b(sendInvoiceEmail|sendCreditNoteEmail|sendCustomerAccessEmail|prepareCustomerAccessWhatsApp|sendServiceReminder|sendCheckInSummary|issueCustomerSetPasswordLink)\(`,
+    // email helpers that go to the customer (issueAfterStep: the invoice a step issues by itself, emailed when issued)
+    String.raw`\b(issueAfterStep|sendInvoiceEmail|sendCreditNoteEmail|sendCustomerAccessEmail|prepareCustomerAccessWhatsApp|sendServiceReminder|sendCheckInSummary|issueCustomerSetPasswordLink)\(`,
   ].join('|'),
 );
 const GUARD = /\b(assertMayContact(Customer|JobCard|VehicleService|VehicleOwner)|privateContactRefusal(JobCard|VehicleService|VehicleOwner)?)\(/;

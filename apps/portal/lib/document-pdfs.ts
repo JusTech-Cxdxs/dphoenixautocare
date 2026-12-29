@@ -1,4 +1,5 @@
 import { titledName } from '@ejo/utils/customer-name';
+import { goAheadHow, wentAhead } from '@ejo/utils/go-ahead';
 import { renderToBuffer } from '@react-pdf/renderer';
 import { prisma } from '@ejo/database';
 import { EstimatePdf } from '@/lib/pdf/estimate-pdf';
@@ -54,7 +55,7 @@ const ESTIMATE_PDF_SELECT = {
   },
   estimate: {
     select: {
-      status: true, discountAmount: true, vatRate: true, customerApprovedAt: true, termsVersion: true,
+      status: true, discountAmount: true, vatRate: true, customerApprovedAt: true, customerApprovedVia: true, termsVersion: true,
       revisions: { select: { status: true, customerNotifiedAt: true, removals: true, _count: { select: { lines: true } } } },
       // Stage 5: until the invoice is issued, the customer is sent only what they were last sent (the kept original).
       snapshots: { where: { kind: 'ORIGINAL' }, select: { kind: true, lines: true, discountAmount: true, vatRate: true } },
@@ -101,7 +102,8 @@ export async function estimatePdfFor(jobCardId: string, organisationId?: string,
       billing,
       // Once approved it never asks again: "Revised estimate", or approve only the extra work waiting.
       answer: {
-        approved: Boolean(jc.estimate.customerApprovedAt),
+        approved: wentAhead(jc.estimate),
+        how: goAheadHow(jc.estimate),
         revised: approvedRevisions.length > 0,
         extraWorkWaiting: Boolean(waiting),
         // What the revisions did, so the wording never says "unchanged" when an approved line came off.
