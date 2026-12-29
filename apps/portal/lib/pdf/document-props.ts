@@ -119,12 +119,12 @@ export function estimateApprovalBox(a: EstimateAnswerState | null | undefined): 
   if (a.how === 'free') return { title, box: { eyebrow: WENT_AHEAD.eyebrow, note: WENT_AHEAD.note } };
   if (a.how === 'payment' && !a.revised && !a.extraWorkWaiting) return { title, box: { eyebrow: WENT_AHEAD_ON_PAYMENT.eyebrow, note: WENT_AHEAD_ON_PAYMENT.note } };
   const waitingOff = listOf(a.takenOffIfApproved ?? []);
-  if (a.extraWorkWaiting) return { title, box: { eyebrow: 'EXTRA WORK TO APPROVE', note: `We found extra work on your vehicle. This estimate shows the work you have already approved. Please approve the extra work with the link in our email or in your client portal, or call us. ${waitingOff ? `If you approve it, these lines from the work you approved before are taken off: ${waitingOff}.` : 'The work you approved before is not affected.'}` } };
+  if (a.extraWorkWaiting) return { title, box: { eyebrow: 'EXTRA WORK TO APPROVE', note: `We found extra work on your vehicle. This estimate does not include it yet. Please approve the extra work with the link in our email or in your client portal, or call us. ${waitingOff ? `If you approve it, these lines are taken off: ${waitingOff}.` : 'The rest of the work stays as it is.'}` } };
   if (a.revised) {
     // The wording follows what the revision did: never "unchanged" when an approved line was taken off.
     const off = listOf(a.takenOff ?? []);
     const added = a.extraWorkAdded !== false ? 'This revised estimate includes the extra work you approved.' : 'This revised estimate includes the changes you approved.';
-    return { title, box: { eyebrow: 'REVISED ESTIMATE', note: `${added} ${off ? `These lines from the work you approved before are taken off: ${off}.` : 'The work you approved before is unchanged.'}` } };
+    return { title, box: { eyebrow: 'REVISED ESTIMATE', note: `${added} ${off ? `These lines are taken off: ${off}.` : 'The rest of the work is unchanged.'}` } };
   }
   return { title, box: { eyebrow: 'APPROVED', note: 'You approved this estimate. Thank you.' } };
 }

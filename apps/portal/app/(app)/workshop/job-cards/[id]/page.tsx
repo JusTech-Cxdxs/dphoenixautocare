@@ -1301,7 +1301,7 @@ export default async function JobCardDetailPage({
               return (
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 py-2" data-testid="estimate-revisions-bar">
                   <p className="text-sm text-[var(--ejo-text)]">
-                    {openRev ? <>{revisionName(openRev.number)}: {revisionStatusLabel(openRev.status).toLowerCase()} ({openRev.reason})</> : estimate.revisions.length ? <>{estimate.revisions.length} revision{estimate.revisions.length === 1 ? '' : 's'} so far.</> : <>Extra work found? Add it as a revision: the approved lines stay as they are.</>}
+                    {openRev ? <>{revisionName(openRev.number)}: {revisionStatusLabel(openRev.status).toLowerCase()} ({openRev.reason})</> : estimate.revisions.length ? <>{estimate.revisions.length} revision{estimate.revisions.length === 1 ? '' : 's'} so far.</> : <>Extra work found? Add it as a revision: the lines above stay as they are.</>}
                   </p>
                   <LoadingLink href={`/workshop/job-cards/${jobCard.id}/revisions`} className="inline-flex min-h-10 items-center rounded-full border border-[var(--ejo-border)] px-3 text-sm font-semibold text-[var(--ejo-text)]" data-testid="estimate-revisions-open">
                     {openRev ? 'Open the revision' : estimate.revisions.length ? 'Versions and extra work' : 'Extra work found'}

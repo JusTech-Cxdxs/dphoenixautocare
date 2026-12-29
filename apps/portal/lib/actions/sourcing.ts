@@ -674,7 +674,7 @@ export async function requestPartRequestSlip(jobCardId: string): Promise<{ id: s
     throw new SourcingActionError('Job Card not found.');
   }
   if (!SOURCEABLE_STATUSES.includes(jobCard.status as (typeof SOURCEABLE_STATUSES)[number])) {
-    throw new SourcingActionError("This Job Card isn't far enough along to request parts yet — it needs to be at least In Progress (the customer has approved the estimate).");
+    throw new SourcingActionError("This Job Card isn't far enough along to request parts yet — it needs to be at least In Progress (the work has started).");
   }
   // Built and created with the Job Card locked: a double click (or two
   // people) can't raise two requests for the same lines, which would reserve
@@ -1506,7 +1506,7 @@ export async function requestExternalProcurementBatch(jobCardId: string): Promis
     throw new SourcingActionError('Job Card not found.');
   }
   if (!SOURCEABLE_STATUSES.includes(jobCard.status as (typeof SOURCEABLE_STATUSES)[number])) {
-    throw new SourcingActionError("This Job Card isn't far enough along to request procurement yet — it needs to be at least In Progress (the customer has approved the estimate).");
+    throw new SourcingActionError("This Job Card isn't far enough along to request procurement yet — it needs to be at least In Progress (the work has started).");
   }
   // Built and created with the Job Card locked: a double click can never
   // raise two requests for the same lines (which Finance would pay twice).

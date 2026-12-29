@@ -40,7 +40,7 @@ const MESSAGES: Record<string, string> = {
   'sent-back': 'Sent back to be changed.',
   withdrawn: 'Revision withdrawn. Nothing on the estimate changed.',
   'customer-approved': 'Saved: the customer approved the extra work. The new lines are on the estimate.',
-  'customer-declined': 'Saved: the customer declined the extra work. Do only the work already approved.',
+  'customer-declined': 'Saved: the customer declined the extra work. Do only the work on the estimate.',
 };
 
 // The staff words of the estimate editor (lib/estimate-entry), so a kind reads the same on every staff screen.
@@ -130,7 +130,7 @@ export default async function RevisionsPage({ params, searchParams }: { params: 
           {open ? <OpenRevision rev={open} jobCardId={id} data={data} /> : null}
 
           <h2 className="mb-2 mt-6 text-base font-semibold text-[var(--ejo-text)]">All versions</h2>
-          {data.revisions.length === 0 ? <p className="text-sm text-[var(--ejo-text-muted)]">No revisions yet. The estimate the customer approved is above; extra work found later is added as Revision 1, Revision 2 and so on.</p> : (
+          {data.revisions.length === 0 ? <p className="text-sm text-[var(--ejo-text-muted)]">No revisions yet. The estimate is above; extra work found later is added as Revision 1, Revision 2 and so on.</p> : (
             <ul className="space-y-3">
               {data.revisions.map((r) => (
                 <li key={r.id} className={card} data-testid="revision">

@@ -2,7 +2,7 @@ import { invoiceFigures, paidNet } from '@ejo/utils/billing';
 import type { ReactNode } from 'react';
 import { DocumentHeader, SignatureBlock, DocumentFooter } from '@/components/print/DocumentHeader';
 import { DocumentTermsBlock } from '@/components/print/DocumentTerms';
-import { MD_INSTRUCTION, WENT_AHEAD, asksToAgree, type DocumentTerms } from '@ejo/utils/document-terms';
+import { MD_INSTRUCTION, WENT_AHEAD, WENT_AHEAD_ON_PAYMENT, asksToAgree, type DocumentTerms } from '@ejo/utils/document-terms';
 import { humanizeAction } from '@/lib/humanize-action';
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { pluralize, pluralizeWord } from '@/lib/utils/pluralize';
@@ -216,6 +216,7 @@ export function EstimatePrintDocument({
   original = false,
   terms = null,
   continuedHow = null,
+  started = null,
 }: {
   isOrgCopy: boolean;
   organisation: OrganisationInfo;
@@ -258,6 +259,8 @@ export function EstimatePrintDocument({
   terms?: DocumentTerms | null;
   /** Stage 5: how the job continued without the customer (MD_INSTRUCTION: never "approved", never "approve"). */
   continuedHow?: string | null;
+  /** The work on this job has started: the deposit and the approval are behind it. 'payment': a payment started it, not the customer's approval. */
+  started?: 'payment' | 'yes' | null;
 }) {
   const wentAhead = continuedHow === MD_INSTRUCTION;
   const charged = (l: EstimatePrintLine) => !l.billTo || l.billTo === 'CUSTOMER';
@@ -468,7 +471,12 @@ export function EstimatePrintDocument({
           <div style={{ fontSize: '10px', fontWeight: 700, color: '#475569', letterSpacing: '0.04em' }}>{WENT_AHEAD.eyebrow}</div>
           <div style={{ fontSize: '11px', color: '#334155', marginTop: '4px' }}>{WENT_AHEAD.note}</div>
         </div>
-      ) : minimumDeposit > 0 ? (
+      ) : started === 'payment' ? (
+        <div style={{ marginTop: '16px', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '12px 16px' }} data-testid="started-on-payment">
+          <div style={{ fontSize: '10px', fontWeight: 700, color: '#475569', letterSpacing: '0.04em' }}>{WENT_AHEAD_ON_PAYMENT.eyebrow}</div>
+          <div style={{ fontSize: '11px', color: '#334155', marginTop: '4px' }}>{WENT_AHEAD_ON_PAYMENT.note}</div>
+        </div>
+      ) : started ? null : minimumDeposit > 0 ? (
         <div style={{ marginTop: '16px', backgroundColor: '#FEF3C7', border: '1px solid #FDE68A', borderRadius: '8px', padding: '12px 16px' }}>
           <div style={{ fontSize: '10px', fontWeight: 700, color: '#B45309', letterSpacing: '0.04em' }}>
             DEPOSIT BEFORE WORK STARTS ({Math.round(minimumDepositFraction * 100)}%)

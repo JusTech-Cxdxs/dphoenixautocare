@@ -485,7 +485,7 @@ export async function recordEstimateRevisionAnswer(
       heading: answer === 'approve' ? 'The customer approved the extra work' : 'The customer declined the extra work',
       intro: `${customerNameForStaffText(job.customer)} ${answer === 'approve' ? 'approved' : 'declined'} ${revisionName(rev.number)} on Job Card ${job.jobNumber} (${via === 'WHATSAPP' ? 'on WhatsApp' : 'by phone'}).`,
       facts: [['Job Card', job.jobNumber], ['Spoke with', who]],
-      next: answer === 'approve' ? 'The new lines are on the estimate: the work can go ahead.' : 'Do only the work already approved.',
+      next: answer === 'approve' ? 'The new lines are on the estimate: the work can go ahead.' : 'Do only the work on the estimate, without the extra work.',
       status: answer === 'approve' ? { label: 'Approved', tone: 'success' } : { label: 'Declined', tone: 'warning' },
       ctaLabel: 'Open the Job Card',
     },

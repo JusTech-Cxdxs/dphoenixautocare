@@ -234,7 +234,7 @@ export function revisionMessage(o: {
   return [
     greeting(o.customerName, Boolean(o.customerOrganisation ?? o.organisation), o.customerTitle),
     `While working on your ${vehicleText(o.vehicle)} for job card ${o.jobNumber}, we found something else that needs attention: ${o.reason.trim().replace(/[.!\s]+$/, '')}.`,
-    `The extra work comes to ${nairaText(o.added)}.${takenOff} ${o.removed > 0 ? 'You are approving the new items and what comes off; the rest of the work you approved before is not affected.' : 'You are only approving the new items; the work you approved before is not affected.'}`,
+    `The extra work comes to ${nairaText(o.added)}.${takenOff} ${o.removed > 0 ? 'You are approving the new items and what comes off; the rest of the work stays as it is.' : 'You are only approving the new items; the rest of the work stays as it is.'}`,
     `Please approve or decline it here: ${o.approvalUrl}`,
     signOff(o.workshop),
   ].join('\n');

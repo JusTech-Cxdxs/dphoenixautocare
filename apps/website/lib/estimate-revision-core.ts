@@ -236,7 +236,7 @@ function tellStaff(r: RevisionRow, o: { via: 'LINK' | 'PORTAL'; answer: 'approve
         to: people, key: 'staff_update', related: { type: 'JobCard', id: jc.id },
         values: {
           what: `${jc.customer.fullName} ${o.answer === 'approve' ? 'approved' : 'declined'} the extra work (revision ${Math.max(1, r.number - 1)}) on job card ${jc.jobNumber}`,
-          details: o.answer === 'approve' ? 'The new items are now on the estimate; the work can go ahead.' : (o.note ? `Their note: ${o.note.slice(0, 300)}` : 'Only the work approved before goes ahead.'),
+          details: o.answer === 'approve' ? 'The new items are now on the estimate; the work can go ahead.' : (o.note ? `Their note: ${o.note.slice(0, 300)}` : 'Only the work already on the estimate goes ahead.'),
           link: `${portalBaseUrl()}/workshop/job-cards/${jc.id}/revisions`,
         },
       });
