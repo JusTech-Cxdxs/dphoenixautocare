@@ -500,6 +500,73 @@ issue invoices" and "Continue a job without the customer") are the MD's alone
 (`admin.approval_switches.set`): the Administrator, who manages roles, cannot
 change them.
 
+### Flexible but documented: warnings, skipped steps and the MD's page (Phase 5)
+
+Staff are warned, not blocked, and what they do is recorded. Only these are
+refused: money that would be recorded wrongly, one customer seeing another's
+details, someone doing what their role does not allow, and changing history or
+issued invoices.
+
+- **One tap to continue.** A warning is one line on the page with one button to
+  go on; the page keeps what was typed. A warning gone past is never shown again
+  on the same job. Each is recorded (`step.skipped`) with who, when, what it
+  said and the reason if one was given. The warnings: a customer with the same
+  name, a second open job card on a vehicle, an estimate before the supervisor
+  approved, a required check-in tick not ticked, the quality check not finished
+  or an item Not OK, a payment over the balance, and a company over its credit
+  limit.
+- **Quality check (row 16).** With the check unfinished or an item Not OK, only
+  the MD releases the car, with a short reason. The job card print and the
+  release list exactly what was not checked and what was Not OK; nothing says it
+  passed.
+- **Release (row 27).** Release is the MD's. On *Who may release cars*
+  (`/workshop/release-right`) he gives the right to one named person for the
+  days he is away and takes it back at any time; it covers an ordinary release
+  only (a car with the check not passed, less paid than the rule asks or over a
+  credit limit waits for him). "Owner collected" is one tap, with no name to
+  type.
+- **Closing or cancelling (row 28).** The MD does it alone, and the history says
+  "Done by the MD alone" (`job_card.md_alone`). Everyone else still needs a
+  second person.
+- **Advances and credit (rows 17 and 18).** A payment can be taken from check-in.
+  Until the estimate goes ahead (the customer's approval, continued on the MD's
+  instruction, a direct invoice or an issued invoice), money on a job is an
+  **advance held for this job**: it counts towards that job and can be refunded,
+  but is never used elsewhere (the server refuses). Money over the total of a
+  job whose price is settled is the **customer's credit**. A payment over the
+  balance is a one-tap warning naming the extra. The credit shows on the job,
+  the customer's page, the Client Portal and *Owed and overdue* ("Held for
+  customers"), and can be used on another job of the same customer
+  ("Customer's credit", recorded on both jobs) or refunded. Credit and
+  advances are never sales or profit, and credit moved between jobs is never
+  counted as money in or out: takings, collections, cash, postings, branch
+  totals, Enyo's figures and the money alerts leave it out
+  (`tests/money-by-date-readers.test.ts` lists every place that adds up
+  payments or refunds by date).
+- **Direct invoice and no-plate vehicles (rows 20 and 21).** The direct invoice
+  adds a vehicle in place (the make, the model or the plate is enough). A
+  vehicle with no plate, typed or imported, gets the system number; the number
+  is searched, printed on the job card and its check-in record, and used in
+  messages and payment references wherever there is no plate. Search finds a
+  customer or a car by name, phone, plate, company, system number or job number.
+- **A car changes owner (extra A).** "Sold? Move it to the new owner" on the
+  vehicle page (`workshop.customer.manage`) moves the car only: the previous
+  owner's jobs, invoices, payments and warranties stay theirs, and the new owner
+  never sees them. Each customer sees the car on their own records as they knew
+  it: the seller keeps the plate and details it had when sold, whatever it is
+  given later (kept on the change, `vehicle_owner_changes`). A car sold by or
+  to a private customer stays private, so a private seller's old records never
+  show its plate; staff who may not see private customers see the system number
+  in lists ("This car keeps its system number because an earlier owner was
+  private" on its page). The new owner's own papers, messages and Client Portal
+  still show their real plate and name. The new owner's copy of their data
+  holds the car's reminders and gate exits only from the day it became theirs.
+- **Skipped steps** (`/workshop/skipped`, the MD only, a card on the Workshop
+  hub) lists every warning gone past, every job that went ahead without the
+  customer's approval, every job started on a payment and what the MD did
+  alone: who, when and which job, newest first, 25 or 50 to a page. It is read
+  only, and nothing on it stops the work.
+
 ### Bringing records in and taking them out
 
 *Data Exchange* (the MD's) opens with "Moving from Zoho": customers, vehicles, past
