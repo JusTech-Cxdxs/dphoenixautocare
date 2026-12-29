@@ -466,12 +466,25 @@ test('the MD’s reports: profit per job, vehicle, customer and month; daily cas
   await page.getByRole('button', { name: 'Excel', exact: true }).click();
   const download = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: /^Excel \(\.xlsx\)(?!,)/ }).click();
-  const xlsx = unzipSync(new Uint8Array(readFileSync((await (await download).path())!)));
-  const sheets = Object.keys(xlsx).filter((k) => k.startsWith('xl/worksheets/')).map((k) => strFromU8(xlsx[k]!)).join('\n');
-  const shared = xlsx['xl/sharedStrings.xml'] ? strFromU8(xlsx['xl/sharedStrings.xml']) : '';
-  expect(`${sheets}${shared}`).toContain(J.number);
+  const textOf = (file: Uint8Array) => {
+    const x = unzipSync(file);
+    const sheets = Object.keys(x).filter((k) => k.startsWith('xl/worksheets/')).map((k) => strFromU8(x[k]!)).join('\n');
+    return `${sheets}${x['xl/sharedStrings.xml'] ? strFromU8(x['xl/sharedStrings.xml']) : ''}`;
+  };
+  let excel = textOf(new Uint8Array(readFileSync((await (await download).path())!)));
+  // The test servers cut an export into parts of a few rows (EXPORT_PART_MAX_ROWS): the other jobs invoiced this
+  // month by earlier specs push the total row into a later part. Take every part, as the "Download part N" button does.
+  const exportLink = page.getByRole('status').getByRole('link', { name: /^EXP-\d{4}-\d{6}$/ });
+  await expect(exportLink).toBeVisible();
+  const exportId = (await exportLink.getAttribute('href'))!.split('/').pop()!;
+  for (let part = 2; part < 50; part++) {
+    const next = await page.request.get(`/data-exchange/exports/${exportId}/download`);
+    if (next.status() !== 200) break;
+    excel += textOf(new Uint8Array(await next.body()));
+  }
+  expect(excel).toContain(J.number);
   // …and a total row, as on the PDF.
-  expect(`${sheets}${shared}`).toMatch(/>Total</);
+  expect(excel).toMatch(/>Total</);
   // PDF: on the letterhead.
   for (const tab of ['profit', 'cash', 'outstanding']) {
     const pdf = await page.request.get(`/api/reports/profit?tab=${tab}&download=1`);
