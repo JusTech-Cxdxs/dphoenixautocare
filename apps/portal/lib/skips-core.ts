@@ -15,6 +15,7 @@ export const SKIP_KINDS = {
   'required-tick': 'Checked the vehicle in with a required tick box not ticked',
   'qc-unfinished': 'Went on with the quality check not finished',
   'qc-not-ok': 'Went on with an item of the quality check marked Not OK',
+  'qc-release': 'Released the car with the quality check not passed (the MD, with a reason)',
   'overpayment': 'Recorded more than the balance (kept as the customer’s credit)',
   'over-credit-limit': 'Went over a company’s credit limit',
 } as const;

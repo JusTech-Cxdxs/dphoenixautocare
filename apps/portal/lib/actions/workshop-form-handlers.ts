@@ -154,8 +154,9 @@ export async function updateJobCardStatusFormAction(formData: FormData) {
   const id = str(formData, 'jobCardId');
   try {
     const status = str(formData, 'status') as JobCardStatus;
-    await updateJobCardStatus(id, status, str(formData, 'collectedByName'), str(formData, 'reworkReason'), str(formData, 'skipReason'));
+    await updateJobCardStatus(id, status, str(formData, 'collectedByName'), str(formData, 'reworkReason'), str(formData, 'skipReason'), false, confirmedKinds(formData));
   } catch (err) {
+    if (err instanceof NeedsConfirmation) redirect(`/workshop/job-cards/${id}?oneTap=status&draft=${draftParam(formData, err.warning, confirmedKinds(formData))}#one-tap`);
     const message = friendlyError(err, 'Could not update status.', 'workshop-form-handlers');
     redirect(`/workshop/job-cards/${id}?error=${encodeURIComponent(message)}`);
   }

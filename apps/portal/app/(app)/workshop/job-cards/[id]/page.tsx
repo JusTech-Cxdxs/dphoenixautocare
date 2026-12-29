@@ -67,6 +67,11 @@ import { COMMON_ESTIMATE_LINE_DESCRIPTIONS } from '@/lib/workshop-constants';
 import { EstimateEditor } from '@/components/estimate/EstimateEditor';
 import { ENTRY_TYPES, isEntryType, type EntryType } from '@/lib/estimate-entry';
 import { groupBySection, hasSections } from '@/lib/estimate-sections';
+import { OneTapResend } from '@/components/OneTapWarning';
+import { readDraft } from '@/lib/skips-core';
+import { holdsReleaseRight } from '@/lib/release-delegation';
+import { qcNotPassedLine } from '@/lib/qc-papers';
+import { markReadyFormAction } from '@/lib/actions/job-flow-form-handlers';
 import { approveEstimateAloneFormAction, approveJobCardFormAction, rejectJobCardFormAction, reassignSupervisorFormAction, updateEstimateLineItemFormAction, deleteEstimateLineItemFormAction, notifySupervisorAboutEstimateFormAction, notifyTechnicianAboutEstimateFormAction, submitEstimateForValidationFormAction, approveEstimateFormAction, approveEstimateAsManagerFormAction, setEstimateDiscountFormAction, setEstimateLineDiscountFormAction, returnEstimateForChangesFormAction, recordPaymentFormAction, requestJobCardCancellationFormAction, approveCancellationRequestFormAction, declineCancellationRequestFormAction, requestJobCardCloseFormAction, approveCloseRequestFormAction, declineCloseRequestFormAction, updateJobCardStatusFormAction } from '@/lib/actions/workshop-form-handlers';
 import { formatDateOnly, formatDateTime } from '@/lib/utils/format-date';
 import { SubmitButton } from '@/components/SubmitButton';
@@ -535,13 +540,15 @@ export default async function JobCardDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ status?: string; error?: string; paymentError?: string; editLineId?: string; editStatus?: string; technician?: string }>;
+  searchParams: Promise<{ status?: string; error?: string; paymentError?: string; editLineId?: string; editStatus?: string; technician?: string; oneTap?: string; draft?: string }>;
 }) {
   const refused = await layoutGuardRoute('/workshop/job-cards/[id]');
   if (refused) return refused;
   const reveal = await canRevealPrivate();
   const { id } = await params;
-  const { status, error, paymentError: paymentErrorFlag, editLineId, editStatus, technician: technicianParam } = await searchParams;
+  const { status, error, paymentError: paymentErrorFlag, editLineId, editStatus, technician: technicianParam, oneTap: oneTapFor, draft } = await searchParams;
+  // Flexible but documented: a step that answered with a one-line warning shows it here, with one "Continue".
+  const oneTap = oneTapFor === 'ready' || oneTapFor === 'status' ? readDraft(draft) : null;
   // Why a payment was refused: the address only says "yes"; the words come from this browser's own short-lived cookie.
   const paymentError = await readPaymentError(id, paymentErrorFlag);
   // Round 1: everything that needs only the id, in parallel (each database
@@ -647,10 +654,14 @@ export default async function JobCardDetailPage({
     // Stage 5: continuing without the customer (the MD, the Front Desk, a role the MD switched on; never a technician).
     allows(CONTINUE_WITHOUT_APPROVAL, { branchId: jobCard.branchId }),
   ]);
+  // Row 27: the staff member the MD gave the right to release (an ordinary release) sees the release step too.
+  const releaseRightHere = mayReleaseHere || (viewerId ? await holdsReleaseRight(viewerId, jobCard.branchId) : false);
   const mayOpenCheckIn = mayCreateHere || mayRemoveAnyPhoto;
   const checkIn = mayOpenCheckIn ? await checkInStatus(id).catch(() => null) : null;
   const isAssignedTechnician = isMasterAdmin || jobCard.assignedTechnician?.id === viewerId;
   const qcPassedNow = Boolean(qcView?.passedAt) && (qcView?.result.notOk.length ?? 0) === 0;
+  // Row 16: gone past with the check not passed (one tap, recorded): say exactly what, here and on every paper.
+  const qcNotPassed = qcPassedNow ? null : await qcNotPassedLine(jobCard.id);
   const qcNotOkNow = qcView?.result.notOk.length ?? 0;
   const workPhotoCounts: Record<string, number> = {};
   for (const p of photoData.photos as { stage?: string | null; slot?: string | null }[]) if (p.slot) workPhotoCounts[p.slot] = (workPhotoCounts[p.slot] ?? 0) + 1;
@@ -993,11 +1004,21 @@ export default async function JobCardDetailPage({
         })()}
       </div>
 
+      {oneTap ? (
+        <div id="one-tap" className="mb-4 scroll-mt-24">
+          <OneTapResend action={oneTapFor === 'ready' ? markReadyFormAction : updateJobCardStatusFormAction} draft={oneTap} />
+        </div>
+      ) : null}
+      {qcNotPassed ? (
+        <p className="mb-4 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-warning)]/50 bg-[var(--ejo-warning)]/[0.08] px-3 py-2 text-sm text-[var(--ejo-text)]" data-testid="qc-not-passed">
+          QC {qcNotPassed.charAt(0).toLowerCase()}{qcNotPassed.slice(1)}. Only the MD can release the car, with a short reason.
+        </p>
+      ) : null}
       <div className="mb-6">
         <JobFlowPanel
           jobCardId={jobCard.id}
           status={jobCard.status}
-          steps={jobFlowSteps({ ...jobCard, qcPassedAt: qcPassedNow ? qcView?.passedAt ?? null : null, estimate: estimate ? { status: estimate.status, managerApprovedAt: estimate.managerApprovedAt, customerNotifiedAt: estimate.customerNotifiedAt, customerApprovedVia: estimate.customerApprovedVia, customerApprovedAt: estimate.customerApprovedAt } : null })}
+          steps={jobFlowSteps({ ...jobCard, qcNotPassed, qcPassedAt: qcPassedNow ? qcView?.passedAt ?? null : null, estimate: estimate ? { status: estimate.status, managerApprovedAt: estimate.managerApprovedAt, customerNotifiedAt: estimate.customerNotifiedAt, customerApprovedVia: estimate.customerApprovedVia, customerApprovedAt: estimate.customerApprovedAt } : null })}
           runsAlone={runsAlone}
           staff={flowStaff}
           needsSignOff={jobCard.needsSignOff}
@@ -1008,7 +1029,7 @@ export default async function JobCardDetailPage({
           mayDoQc={Boolean(qcView?.mayDo)}
           qcNotOk={qcNotOkNow}
           qcPassed={qcPassedNow}
-          mayRelease={mayReleaseHere}
+          mayRelease={releaseRightHere}
         />
       </div>
 
@@ -1021,7 +1042,7 @@ export default async function JobCardDetailPage({
           photosOn={photoData.canAdd && photoData.storageReady}
           photoCounts={workPhotoCounts}
           qc={qcView ? { open: qcView.open, passed: qcPassedNow, notOk: qcNotOkNow, started: Boolean(qcView.submittedAt), mayDo: qcView.mayDo, qcBy: qcView.qcBy } : null}
-          mayRelease={mayReleaseHere}
+          mayRelease={releaseRightHere}
           released={isCheckedOut}
         />
       ) : null}

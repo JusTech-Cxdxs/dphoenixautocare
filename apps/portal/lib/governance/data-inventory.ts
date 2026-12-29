@@ -133,6 +133,8 @@ export const DATA_INVENTORY: Record<string, DataEntry> = {
   JobCardQualityCheck: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['INTERNAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   // Stage 3: the MD's release: who and when, who collected, the customer's drawn signature, the next service and the customer's feedback (the feedback link's token is a secret). Never given to AI.
   JobCardRelease: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['PERSONAL', 'SECRET'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'NEVER' },
+  // Row 27 (flexible steps): the MD's giving and taking back of the right to release; never deleted.
+  ReleaseDelegation: { tenancy: 'ORGANISATION', owner: 'organisationId', classification: ['INTERNAL'], lifecycle: 'STATE_MACHINE', retention: OPS_RETENTION, ai: 'NEVER' },
   Estimate: { tenancy: 'VIA_PARENT', owner: 'jobCardId', classification: ['FINANCIAL'], lifecycle: 'CASCADE', retention: FIN_RETENTION, ai: 'AUTHORISED_USER' },
   // D'Phoenix phase 4: the customer's approval link — only the token's SHA-256, usable once within 7 days.
   EstimateApprovalLink: { tenancy: 'VIA_PARENT', owner: 'estimateId', classification: ['SECRET'], lifecycle: 'CASCADE', retention: 'Kept with the estimate (usable once, within 7 days)', ai: 'NEVER' },

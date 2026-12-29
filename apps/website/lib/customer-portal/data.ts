@@ -70,6 +70,8 @@ export type ServiceItem = {
   waitingDays: number | null;
   inCustody: boolean;
   linked: { kind: 'jc' | 'vs'; id: string; number: string; relation: 'continued-as' | 'started-as' } | null;
+  /** Row 16 (flexible steps): the work went on with the quality check not passed: exactly what was not checked or Not OK. */
+  qcNote?: string | null;
   nextServiceDueDate: Date | null;
   nextServiceDueOdometer: number | null;
   /** When the visit that set the next-service point was done (the latest one wins). */
@@ -257,6 +259,37 @@ export function serviceItem(vs: ServiceRow, now = new Date()): ServiceItem {
   };
 }
 
+/**
+ * Row 16: the customer's own jobs that went on with the quality check not passed, in the words the workshop's papers
+ * use: what was kept at the release, or (before it) what was recorded when the job went on. Never "passed".
+ */
+async function qcNotesFor(jobCardIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!jobCardIds.length) return out;
+  const [releases, skips, checks] = await Promise.all([
+    prisma.jobCardRelease.findMany({ where: { jobCardId: { in: jobCardIds }, qcOverrideReason: { not: null } }, select: { jobCardId: true, qcExceptions: true } }),
+    prisma.auditLog.findMany({
+      where: { action: 'step.skipped', entityType: 'JobCard', entityId: { in: jobCardIds }, OR: [{ metadata: { path: ['kind'], equals: 'qc-unfinished' } }, { metadata: { path: ['kind'], equals: 'qc-not-ok' } }] },
+      orderBy: { createdAt: 'desc' }, select: { entityId: true, metadata: true }, take: 500,
+    }),
+    prisma.jobCardQualityCheck.findMany({ where: { jobCardId: { in: jobCardIds }, passedAt: { not: null } }, select: { jobCardId: true, answers: true } }),
+  ]);
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 40) : []);
+  const words = (e: unknown) => {
+    const r = (e ?? {}) as { notChecked?: unknown; notOk?: unknown };
+    const parts = [list(r.notChecked).length ? `Not checked: ${list(r.notChecked).join(', ')}` : '', list(r.notOk).length ? `Not OK: ${list(r.notOk).join(', ')}` : ''].filter(Boolean);
+    return `Quality check not passed.${parts.length ? ` ${parts.join('. ')}.` : ''}`;
+  };
+  // Passed later (after rework), with nothing Not OK now: no note.
+  const passed = new Set(checks.filter((c) => !Object.values((c.answers ?? {}) as Record<string, { answer?: string }>).some((a) => a?.answer === 'NOT_OK')).map((c) => c.jobCardId));
+  for (const s of skips) {
+    const id = s.entityId;
+    if (id && !out.has(id) && !passed.has(id)) out.set(id, words(s.metadata));
+  }
+  for (const r of releases) out.set(r.jobCardId, words(r.qcExceptions));
+  return out;
+}
+
 /** All of a customer's Job Cards and Vehicle Services, newest first, in one shape. */
 export const loadServices = cache(async (customerId: string, take = 100): Promise<ServiceItem[]> => {
   const now = new Date();
@@ -265,7 +298,8 @@ export const loadServices = cache(async (customerId: string, take = 100): Promis
     prisma.vehicleService.findMany({ where: { customerId }, orderBy: { createdAt: 'desc' }, take, select: serviceItemSelect }),
   ]);
   const sent = await estimateSentFigures(jobCards.filter((jc) => jc.estimate?.customerNotifiedAt).map((jc) => jc.id));
-  const items = [...jobCards.map((jc) => jobCardItem(jc, now, sent.get(jc.id) ?? null)), ...services.map((vs) => serviceItem(vs, now))];
+  const qc = await qcNotesFor(jobCards.map((jc) => jc.id));
+  const items = [...jobCards.map((jc) => ({ ...jobCardItem(jc, now, sent.get(jc.id) ?? null), qcNote: qc.get(jc.id) ?? null })), ...services.map((vs) => serviceItem(vs, now))];
   items.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   return items;
 });

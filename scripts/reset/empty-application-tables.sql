@@ -171,6 +171,7 @@ DECLARE
     'push_subscriptions',
     'recycle_bin_items',
     'refunds',
+    'release_delegations',
     'reminder_delegates',
     'reminders',
     'road_test_people',

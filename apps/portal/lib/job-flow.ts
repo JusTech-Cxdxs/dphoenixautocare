@@ -41,6 +41,8 @@ export type FlowJob = {
   /** When the quality check passed (Stage 3's checklist); without it, a job past QC counts it done. */
   qcPassedAt?: Date | null;
   estimate: { status: string; managerApprovedAt: Date | null; customerNotifiedAt: Date | null; customerApprovedAt: Date | null; customerApprovedVia: string | null } | null;
+  /** Row 16: the job went on with the check not passed (one tap, recorded): exactly what was not checked or Not OK. */
+  qcNotPassed?: string | null;
   /** Stage 5: continued without waiting for the customer (CUSTOMER_AGREED or MD_INSTRUCTION). */
   continuedWithoutCustomerHow?: string | null;
 };
@@ -96,7 +98,9 @@ export function jobFlowSteps(j: FlowJob): FlowStep[] {
     mdInstruction);
   push('work', working, j.workStartedAt, j.technicianName ? `Technician: ${j.technicianName}` : null);
   if (j.needsSignOff) push('technician', Boolean(j.technicianSignedAt), j.technicianSignedAt, j.technicianName ? `Technician: ${j.technicianName}` : 'Choose the technician');
-  push('qc', qc, j.qcPassedAt ?? j.completedAt ?? null, null);
+  // Row 16: never "passed" when it was gone past: the step shows as skipped, with exactly what is missing or Not OK.
+  if (j.qcNotPassed && !j.qcPassedAt) push('qc', true, j.completedAt ?? null, j.qcNotPassed, true);
+  else push('qc', qc, j.qcPassedAt ?? j.completedAt ?? null, null);
   push('ready', ready, j.readyForCollectionAt, null);
   push('collected', collected, j.checkedOutAt, j.collectedByName ? `Collected by ${j.collectedByName}` : null);
 

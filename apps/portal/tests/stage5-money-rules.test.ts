@@ -305,30 +305,31 @@ test('the 80% rule holds on every path to Checked Out: the release page, the rel
   // The release page reads the server's view; the form shows only to the MD, and the override only when the payment is all that is missing.
   const view = body(rel, 'getReleaseView');
   assert.match(view, /minPaidPercent: j\.branch\.businessUnit\.organisation\.releaseMinPaidPercent/);
-  assert.match(view, /mayOverridePayment: !ruleMet && blockers\.length === 1 && blockers\[0\]!\.startsWith\('Payment'\) && \(await allows\('workshop\.vehicle\.release', rec\)\)/);
+  // Row 16: the MD alone, and with the quality check not passed both reasons may be needed at once.
+  assert.match(view, /mayOverridePayment: md && !ruleMet && blockers\.some\(\(b\) => b\.startsWith\('Payment'\)\) && blockers\.every\(\(b\) => b\.startsWith\('Payment'\) \|\| b\.startsWith\('QC'\)\)/);
   const page = read('app/(app)/workshop/job-cards/[id]/release/page.tsx');
-  assert.match(page, /\{!v\.released && \(v\.mayRelease \|\| v\.mayOverridePayment\) \?/);
+  assert.match(page, /\{!v\.released && \(v\.mayRelease \|\| v\.mayOverridePayment \|\| v\.mayOverrideQc\) \?/);
   // The action re-reads the view (never trusts the page), drops the payment blocker only for the credit tick or a real reason.
   const act = body(rel, 'releaseVehicle');
-  assert.match(act, /const \{ job, user \} = await releasing\(jobCardId, 'release\.releaseVehicle'\)/);
+  assert.match(act, /const \{ job, user, md \} = await releasing\(jobCardId, 'release\.releaseVehicle'\)/);
   assert.match(act, /const view = await getReleaseView\(job\.id\)/);
   assert.match(act, /const overLimitTick = Boolean\(input\.overCreditLimit && view\.money\.onCredit && !view\.money\.withinLimit && !view\.money\.ruleMet\)/);
-  assert.match(act, /const blockers = view\.blockers\.filter\(\(b\) => !\(\(overLimitTick \|\| overriding\) && b\.startsWith\('Payment'\)\)\)/);
+  assert.match(act, /const blockers = view\.blockers\.filter\(\(b\) => !\(\(overLimitTick \|\| overriding\) && b\.startsWith\('Payment'\)\) && !\(qcOverride && b\.startsWith\('QC'\)\)\)/);
   assert.match(act, /if \(blockers\.length\) throw new ReleaseError/);
   // The release record (with how the rule was met) is written BEFORE the close and the checkout, which check the money again.
-  const recordAt = act.indexOf('prisma.jobCardRelease.create(');
+  const recordAt = act.indexOf('tx.jobCardRelease.create(');
   assert.ok(recordAt > 0 && recordAt < act.indexOf('closeJobAlone(') && recordAt < act.indexOf('updateJobCardStatus('));
   assert.match(act, /prisma\.jobCardRelease\.delete\(\{ where: \{ id: created\.id \} \}\)/, 'a failed close or checkout undoes the release');
   const w = read('lib/actions/workshop.ts');
   // Close at release, the close request and the close approval all go through leaveOnCredit.
-  assert.match(body(w, 'closeJobAlone'), /authorize\(opts\?\.byRelease \? 'workshop\.vehicle\.release' : 'workshop\.job\.run_alone'/);
+  assert.match(body(w, 'closeJobAlone'), /if \(!\(opts\?\.byRelease && inTheRelease\(jobCardId\)\)\) await authorize\(opts\?\.byRelease \? 'workshop\.vehicle\.release' : 'workshop\.job\.run_alone'/);
   assert.match(body(w, 'requestJobCardClose'), /if \(!paidInFull\(totalPaid, totalEstimate\)\) \{\s*await leaveOnCredit\(/);
   assert.match(body(w, 'approveCloseRequest'), /: await leaveOnCredit\(request\.jobCardId/);
   // A plain status change to Checked Out: the money first, then the MD, then the release record itself (the flag alone is not enough).
   const status = body(w, 'updateJobCardStatus');
   assert.match(status, /status === JobCardStatus\.CHECKED_OUT\s*&& jobCard\.status !== JobCardStatus\.CANCELLED\s*\) \{[\s\S]{0,600}await leaveOnCredit\(id, balanceDue\(totalEstimate, totalPaid\)/);
   assert.match(status, /return refuse\('workshop\.vehicle\.release', 'workshop\.updateJobCardStatus'/);
-  assert.match(status, /const released = releasing \? await prisma\.jobCardRelease\.findUnique\(\{ where: \{ jobCardId: id \}, select: \{ id: true \} \}\) : null;[\s\S]{0,300}if \(!released\) throw/);
+  assert.match(status, /const released = releasing \? await prisma\.jobCardRelease\.findUnique\(\{ where: \{ jobCardId: id \}, select: \{ id: true, qcOverrideReason: true \} \}\) : null;[\s\S]{0,300}if \(!released\) throw/);
   // leaveOnCredit: an individual (never on credit) leaves owing only after the MD's release with the share paid or the MD's reason.
   const leave = body(w, 'leaveOnCredit');
   assert.match(leave, /if \(!standing\.onCredit && !releasedOwing\) throw new WorkshopActionError\(o\.refusal\)/);
@@ -935,7 +936,7 @@ test('one shared rule hides money-only history from anyone without workshop.job_
   assert.match(crm, /\.\.\.\(seesMoney \? \{\} : \{ NOT: moneyOnlyActionsWhere\(\) \}\)/);
   assert.match(read('lib/actions/workshop.ts'), /return \(await allows\('workshop\.job_card\.money'\)\) \? trail : historyWithoutMoney\(trail\);/);
   assert.match(read('lib/actions/vehicle-service.ts'), /return \(await allows\('workshop\.job_card\.money'\)\) \? trail : historyWithoutMoney\(trail\);/);
-  assert.match(read('lib/actions/release.ts'), /if \(!\(await allows\('workshop\.vehicle\.release', rec\)\)\) return null;/);
+  assert.match(read('lib/actions/release.ts'), /if \(!md && !\(await holdsReleaseRight\(me\.id, j\.branchId\)\)\) return null;/);
   // Search reads no history; the bell, the ticker and the brief all read the activity feed.
   assert.doesNotMatch(read('lib/actions/search.ts'), /auditLog\.findMany/);
   assert.match(read('lib/brief/collect.ts'), /getActivityFeed\(/);
@@ -1110,7 +1111,7 @@ test('release, close and check-out hold the company credit lock (company first, 
   assert.match(lock, /if \(mine\?\.has\(customerId\)\) return fn\(\);/, 'taken once per step: a nested close or check-out finds it held');
   assert.match(lock, /if \(locked \|\| !lockNotAvailable\(err\)\) throw err;/, 'only a lock that was not available is tried again, never the step itself');
   const rel = read('lib/actions/release.ts');
-  assert.match(body(rel, 'releaseVehicle'), /await withJobCreditLock\(job\.id, \(\) => releaseVehicleNow\(job, user, input\)\);/);
+  assert.match(body(rel, 'releaseVehicle'), /await withJobCreditLock\(job\.id, \(\) => releaseVehicleNow\(job, user, md, input\)\);/);
   const ws = read('lib/actions/workshop.ts');
   assert.match(body(ws, 'updateJobCardStatus'), /return status === JobCardStatus\.CHECKED_OUT \? withJobCreditLock\(id, go\) : go\(\);/);
   assert.match(body(ws, 'closeJobAlone'), /return withJobCreditLock\(jobCardId, \(\) => closeJobAloneNow\(/);

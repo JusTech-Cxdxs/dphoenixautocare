@@ -5,6 +5,7 @@
  * fences by branch and organisation exactly as the pages do. A record the
  * person may not see is reported as "not found", never as "exists".
  */
+import { qcNotPassedLine } from '@/lib/qc-papers';
 import { customerApproved } from '@ejo/utils/go-ahead';
 import { canRevealPrivate, withoutPrivateCustomers } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
@@ -122,6 +123,8 @@ export const recordTools: StaffTool[] = [
         customer: { name: customerName(jc.customer, await canRevealPrivate()), ...(crm ? { href: `/crm/customers/${jc.customerId}` } : {}) },
         vehicle: { plate: jc.vehicle.plateNumber, description: vehicleLabel(jc.vehicle), mileageAtCheckIn: jc.mileageAtCheckIn, href: await vehicleHref(jc.vehicle) ?? undefined },
         complaints,
+        // Row 16: gone past with the quality check not passed: exactly what was not checked or Not OK.
+        ...(await qcNotPassedLine(jc.id).then((line) => (line ? { qualityCheck: line } : {}))),
         diagnosis: jc.diagnosis ?? null,
         supervisor: person(jc.supervisor),
         technician: person(jc.assignedTechnician),

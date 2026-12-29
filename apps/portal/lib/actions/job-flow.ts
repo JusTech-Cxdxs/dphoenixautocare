@@ -1,5 +1,6 @@
 'use server';
 
+import type { SkipKind } from '@/lib/skips-core';
 import { organisationOfBranchId } from '@/lib/branch-org';
 import { revalidatePath } from 'next/cache';
 import { prisma, JobCardStatus } from '@ejo/database';
@@ -116,14 +117,15 @@ export async function startWork(jobCardId: string, reasonRaw?: string): Promise<
  * Ready for collection, once QC has passed: the work is finished (the invoice
  * is issued, as at "completed") and the customer is told the vehicle is ready.
  */
-export async function markReady(jobCardId: string, reasonRaw?: string): Promise<void> {
+export async function markReady(jobCardId: string, reasonRaw?: string, confirmed: readonly SkipKind[] = []): Promise<void> {
   const { job } = await runningThe(jobCardId, 'jobFlow.markReady');
   const status = job.status;
   if (status === 'READY_FOR_COLLECTION') return;
   if (status === 'IN_PROGRESS' || status === 'AWAITING_PARTS') throw new JobFlowError('Send the job to QC first: it is ready once QC has passed.');
   const reason = reasonRaw?.trim() || undefined;
-  if (status !== 'COMPLETED') await updateJobCardStatus(job.id, JobCardStatus.COMPLETED, undefined, undefined, reason);
-  await updateJobCardStatus(job.id, JobCardStatus.READY_FOR_COLLECTION, undefined, undefined, reason);
+  // Row 16: with QC not passed, the MD or the Front Desk is warned once ("Continue"), and the release is then the MD's.
+  if (status !== 'COMPLETED') await updateJobCardStatus(job.id, JobCardStatus.COMPLETED, undefined, undefined, reason, false, confirmed);
+  await updateJobCardStatus(job.id, JobCardStatus.READY_FOR_COLLECTION, undefined, undefined, reason, false, confirmed);
   done(job.id);
 }
 

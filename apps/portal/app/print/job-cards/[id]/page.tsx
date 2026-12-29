@@ -1,3 +1,4 @@
+import { qcNotPassedLine } from '@/lib/qc-papers';
 import { printGuard } from '@/lib/authz/print-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
@@ -90,6 +91,8 @@ export default async function PrintJobCardPage({
   const cancellation = jobCard.cancellationRequests[0] ?? null;
   const wasCancelled = Boolean(cancellation);
 
+  // Row 16: gone past with the quality check not passed: exactly what was not checked or Not OK, never "passed".
+  const qcNotPassed = await qcNotPassedLine(id);
   const lineItems = jobCard.estimate?.lineItems ?? [];
   // What the customer pays — covered lines (warranty / goodwill / internal) are shown but not charged.
   const totals = jobCardTotals(jobCard.estimate, billingOf(jobCard));
@@ -215,6 +218,13 @@ export default async function PrintJobCardPage({
               <li key={c.id}>{c.description}</li>
             ))}
           </ol>
+        </div>
+      ) : null}
+
+      {qcNotPassed ? (
+        <div style={{ marginTop: '16px', fontSize: '12px' }} data-testid="print-jobcard-qc">
+          <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>QUALITY CHECK</div>
+          {qcNotPassed}
         </div>
       ) : null}
 

@@ -35,6 +35,8 @@ const GUARDS = [
   // Stage 5, Prepare the invoice (lib/actions/prepare-invoice.ts): requirePreparer = authorize('workshop.job_card.money') and
   // allows('workshop.payment.record') or authorize('workshop.close.approve') at the job's branch, after seeJobCard.
   'requirePreparer',
+  // Row 27, the right to release (lib/actions/release-delegation.ts): releaseMdOf = allows('workshop.vehicle.release') or refuse(), and the MD's own organisation.
+  'releaseMdOf(',
   // The short job flow (lib/actions/job-flow.ts): authorize('workshop.job.run_alone', { branchId }) with the job's branch.
   'runningThe(',
   // Stage 3 (lib/actions/examination.ts, repairs.ts, quality-check.ts, release.ts): allows() on the job card's record

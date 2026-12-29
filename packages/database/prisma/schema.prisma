@@ -6103,10 +6103,35 @@ model JobCardRelease {
   paidAtRelease      Decimal?  @db.Decimal(14, 2)
   owedAtRelease      Decimal?  @db.Decimal(14, 2)
   overrideReason     String?
+  /// Row 16 (flexible steps): released by the MD with the quality check not passed: the MD's reason, and exactly
+  /// what was not checked or Not OK at that moment ({ notChecked: string[], notOk: string[] }).
+  qcOverrideReason   String?
+  qcExceptions       Json?
+  /// Row 27: the owner collected the car himself ("Owner collected", one tap): the collector is the customer.
+  collectedByOwner   Boolean   @default(false)
+  /// Row 27: released by the staff member the MD gave the right to (ReleaseDelegation), not the MD.
+  byDelegate         Boolean   @default(false)
   createdAt          DateTime  @default(now())
 
   @@index([feedbackDueAt])
   @@map("job_card_releases")
+}
+
+/// Row 27 (flexible steps): the MD gives the right to release (an ordinary release only) to a named staff member for
+/// the days he is not around, and takes it back at any time. One row per giving; taken back = takenBackAt set. Never
+/// deleted, so who could release on a day stays known. It ends by itself when the person is deactivated.
+model ReleaseDelegation {
+  id             String    @id @default(cuid())
+  organisationId String
+  userId         String
+  givenById      String
+  givenAt        DateTime  @default(now())
+  takenBackById  String?
+  takenBackAt    DateTime?
+
+  @@index([organisationId, takenBackAt])
+  @@index([userId, takenBackAt])
+  @@map("release_delegations")
 }
 
 /// Stage 5: a payment reminder sent for an invoice with a balance: by the

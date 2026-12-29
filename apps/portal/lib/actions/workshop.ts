@@ -28,6 +28,7 @@ import { registerCustomerCore, registerVehicleCore, checkVehicleFields, normaliz
 import { canFindPrivate, canRevealPrivate, isContactRefused, nextWorkshopNumber, presentPrivate, withoutPrivateCustomers, privateContactRefusal, privateContactRefusalJobCard, privateNumberMatch, privateSearchFence, type ContactRefused, type PrivateSearchFence } from '@/lib/private-customers';
 import { NeedsConfirmation, type SkipKind } from '@/lib/skips-core';
 import { continuedBefore, recordSkip } from '@/lib/skips';
+import { inTheRelease, releaseInProgress } from '@/lib/release-context';
 import { sendCustomerAccessEmail } from '@/lib/customer-access';
 import { withdrawOpenSourcing } from '@/lib/sourcing-lifecycle';
 import { ESCALATION_CLAIM_MS } from '@/lib/vehicle-service-cycle';
@@ -50,7 +51,7 @@ import { unstable_cache } from 'next/cache';
  */
 
 import { notifyGateOfRelease } from '@/lib/security-notify';
-import { readQcAnswers } from '@/lib/workshop/qc-checklist';
+import { qcFact, qcStanding, qcWarning, readQcAnswers } from '@/lib/workshop/qc-checklist';
 import { isCustomerLine, coveredLabel, vatSettingFor, BILLING_SETTINGS_SELECT, jobCardTotals, billingOf, paidInFull, balanceDue, depositDueOn, depositFractionFor, discountNeedsManager, discountPercent, ESTIMATE_TOTALS_SELECT, JOB_CARD_BILLING_SELECT, type BillingTotals } from '@/lib/estimate-billing';
 import { creditedOnJobCard, ensureInvoice, gateJobOf, invoiceBeforeLeaving, issueAfterStep, sendInvoiceEmail, setInvoiceDueDate, setInvoiceDueNow } from '@/lib/invoices';
 import { INVOICE_FIRST_SWITCHED_OFF, invoiceIssuesItself } from '@/lib/invoice-gate-core';
@@ -1359,12 +1360,12 @@ async function qcPassedNow(jobCardId: string): Promise<boolean> {
  * Stage 5: a check-out may leave the vehicle on credit, so it holds the company's credit lock (lib/credit-lock:
  * the company first, then the Job Card) from before what is owed is read until the check-out is saved.
  */
-export async function updateJobCardStatus(id: string, status: JobCardStatus, collectedByName?: string, reworkReason?: string, skipReason?: string, releasing = false) {
-  const go = () => updateJobCardStatusNow(id, status, collectedByName, reworkReason, skipReason, releasing);
+export async function updateJobCardStatus(id: string, status: JobCardStatus, collectedByName?: string, reworkReason?: string, skipReason?: string, releasing = false, confirmed: readonly SkipKind[] = []) {
+  const go = () => updateJobCardStatusNow(id, status, collectedByName, reworkReason, skipReason, releasing, confirmed);
   return status === JobCardStatus.CHECKED_OUT ? withJobCreditLock(id, go) : go();
 }
 
-async function updateJobCardStatusNow(id: string, status: JobCardStatus, collectedByName?: string, reworkReason?: string, skipReason?: string, releasing = false) {
+async function updateJobCardStatusNow(id: string, status: JobCardStatus, collectedByName?: string, reworkReason?: string, skipReason?: string, releasing = false, confirmed: readonly SkipKind[] = []) {
   const user = await requireUser();
   const jobCard = await prisma.jobCard.findUnique({
     where: { id },
@@ -1447,7 +1448,8 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
   // Releasing the vehicle is the MD's alone: anyone else is refused before any money rule is read, so a forged status
   // change tells a technician nothing about what is paid or owed.
   if (status === JobCardStatus.CHECKED_OUT && jobCard.status !== JobCardStatus.CANCELLED) {
-    if (!(await allows('workshop.vehicle.release', { branchId: jobCard.branchId, assigneeIds: [jobCard.supervisorId, jobCard.assignedTechnicianId], ownerIds: [jobCard.createdById] }))) {
+    // Row 27: the check-out made inside the release being saved (lib/release-context) is the release's own.
+    if (!(releasing && inTheRelease(id)) && !(await allows('workshop.vehicle.release', { branchId: jobCard.branchId, assigneeIds: [jobCard.supervisorId, jobCard.assignedTechnicianId], ownerIds: [jobCard.createdById] }))) {
       return refuse('workshop.vehicle.release', 'workshop.updateJobCardStatus', 'Releasing the vehicle is the MD’s.');
     }
   }
@@ -1477,20 +1479,34 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
   // Stage 3: the work is checked before it is finished. Completing the job or
   // making it ready for collection needs QC passed, with every Not OK fixed and
   // rechecked OK (a job already completed before QC existed keeps going).
+  // Row 16 (flexible but documented): the MD and the Front Desk may go on with the check not finished or an item Not
+  // OK, in one tap, recorded; the car is then released by the MD alone, with a reason (lib/actions/release.ts).
+  // Once continued, the same exceptions are not asked about again on this job; another item Not OK is a new warning.
   const reworking = isReworkMove(priorStatus, status);
+  let qcSkip: { kind: SkipKind; fact: string; standing: ReturnType<typeof qcStanding> } | null = null;
   if (!reworking && priorStatus !== JobCardStatus.CANCELLED && (status === JobCardStatus.COMPLETED || (status === JobCardStatus.READY_FOR_COLLECTION && !jobCard.completedAt))) {
     if (!(await qcPassedNow(id))) {
-      throw new WorkshopActionError('QC has not passed yet: the vehicle goes through the QC checklist first, and any Not OK is fixed and rechecked.');
+      const standing = qcStanding(await prisma.jobCardQualityCheck.findUnique({ where: { jobCardId: id }, select: { passedAt: true, answers: true, finalAnswers: true, mileageOut: true, roadTestKm: true } }));
+      if (!(await actsForAnyRole(jobCard.branchId))) {
+        throw new WorkshopActionError('QC has not passed yet: the vehicle goes through the QC checklist first, and any Not OK is fixed and rechecked. The MD or the Front Desk can go on without it.');
+      }
+      const kind: SkipKind = standing.notOk.length ? 'qc-not-ok' : 'qc-unfinished';
+      const fact = qcFact(standing);
+      if (!(await continuedBefore(prisma, id, kind, fact))) {
+        if (!confirmed.includes(kind)) throw new NeedsConfirmation({ kind, fact, message: qcWarning(standing) });
+        qcSkip = { kind, fact, standing };
+      }
     }
   }
   // Releasing the vehicle is the MD's alone, from the release page (it keeps
   // who and when). Handing back a cancelled job is not a release.
   if (status === JobCardStatus.CHECKED_OUT && priorStatus !== JobCardStatus.CANCELLED) {
-    const released = releasing ? await prisma.jobCardRelease.findUnique({ where: { jobCardId: id }, select: { id: true } }) : null;
+    const released = releasing ? await prisma.jobCardRelease.findUnique({ where: { jobCardId: id }, select: { id: true, qcOverrideReason: true } }) : null;
     // Stage 5: the release record must exist (releaseVehicle writes it after its payment rule), so a direct
     // status change, even one claiming to be the release, never skips the 80% rule.
     if (!released) throw new WorkshopActionError('Release the vehicle from its Release page: it checks QC and payment and keeps the Authority to Release.');
-    if (!(await qcPassedNow(id))) throw new WorkshopActionError('QC has not passed yet: fix and recheck every Not OK first.');
+    // Row 16: with the check not passed, only the MD's release with a reason (kept on the release) lets it go.
+    if (!released.qcOverrideReason && !(await qcPassedNow(id))) throw new WorkshopActionError('QC has not passed yet: fix and recheck every Not OK first.');
   }
   // The collector's name is required on checkout, as on a parts release.
   if (status === JobCardStatus.CHECKED_OUT && priorStatus !== JobCardStatus.CHECKED_OUT && !collectedByName?.trim()) {
@@ -1510,7 +1526,8 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
       const problem = skipReasonProblem(priorStatus, status, skipReason);
       if (problem) throw new WorkshopActionError(problem);
     }
-    if (!isMasterAdmin) {
+    // Row 27: the check-out made by the release being saved (its record already written) is the release's own.
+    if (!isMasterAdmin && !(releasing && status === JobCardStatus.CHECKED_OUT && inTheRelease(id))) {
       const managers = await listEligibleManagersForBranch(jobCard.branchId);
       const roleContext = {
         isMasterAdmin: false,
@@ -1539,7 +1556,8 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
   // Compare-and-set: the move only happens if the Job Card is still in the
   // status this person saw. Two concurrent moves can't both win, and a
   // cancellation approved meanwhile can't be overwritten.
-  claimed(await prisma.jobCard.updateMany({
+  await prisma.$transaction(async (tx) => {
+  claimed(await tx.jobCard.updateMany({
     where: { id, status: priorStatus },
     data: {
       status,
@@ -1555,6 +1573,14 @@ async function updateJobCardStatusNow(id: string, status: JobCardStatus, collect
       collectedByName: status === JobCardStatus.CHECKED_OUT ? collectedByName?.trim() : undefined,
     },
   }));
+  // Row 16: who went on with the check not passed, and exactly what was not checked or Not OK, with the move.
+  if (qcSkip) {
+    await recordSkip(tx, {
+      kind: qcSkip.kind, userId: user.id, organisationId: await organisationOfBranchId(jobCard.branchId), jobCardId: id, fact: qcSkip.fact,
+      detail: { notChecked: qcSkip.standing.notChecked, notOk: qcSkip.standing.notOk, to: status },
+    });
+  }
+  });
   const result = (await prisma.jobCard.findUnique({ where: { id } }))!;
   // Rework: the vehicle goes through QC again.
   if (isReworkTransition) await prisma.jobCardQualityCheck.updateMany({ where: { jobCardId: id }, data: { passedAt: null } });
@@ -3080,7 +3106,8 @@ async function closeJobAloneNow(jobCardId: string, overCreditLimit = false, opts
   const jobCard = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true } });
   if (!jobCard) throw new WorkshopActionError('Job Card not found.');
   // At the release, the person releasing (the MD, or a Manager where that role is used) closes the job as part of it.
-  await authorize(opts?.byRelease ? 'workshop.vehicle.release' : 'workshop.job.run_alone', { branchId: jobCard.branchId }, 'closeJobAlone');
+  // Row 27: inside the release being saved, the close is the release's (the MD, or the person given the right).
+  if (!(opts?.byRelease && inTheRelease(jobCardId))) await authorize(opts?.byRelease ? 'workshop.vehicle.release' : 'workshop.job.run_alone', { branchId: jobCard.branchId }, 'closeJobAlone');
   const pending = await prisma.closeRequest.findFirst({ where: { jobCardId, status: 'PENDING' }, select: { id: true } });
   if (!pending) await requestJobCardClose(jobCardId, { alone: true, byRelease: opts?.byRelease });
   const request = pending ?? (await prisma.closeRequest.findFirst({ where: { jobCardId, status: 'PENDING' }, orderBy: { requestedAt: 'desc' }, select: { id: true } }));
@@ -4675,7 +4702,7 @@ async function requestJobCardCloseNow(jobCardId: string, opts?: { alone?: boolea
     throw new WorkshopActionError('A close can only be requested once this Job Card is Ready for Collection. To stop a Job Card before then, request a cancellation instead.');
   }
   // The person releasing the vehicle closes it as part of the release, whoever opened or supervised the job.
-  const user = opts?.byRelease && (await allows('workshop.vehicle.release', { branchId: jobCard.branchId })) ? await requireUser() : await requireJobCardCreatorOrSupervisor(jobCard);
+  const user = opts?.byRelease && (inTheRelease(jobCardId) || (await allows('workshop.vehicle.release', { branchId: jobCard.branchId }))) ? await requireUser() : await requireJobCardCreatorOrSupervisor(jobCard);
   // Stage 5: never closed without its invoice (lib/invoice-gate-core).
   const noInvoice = await invoiceBeforeLeaving(jobCardId, user.id);
   if (noInvoice) throw new WorkshopActionError(noInvoice);
@@ -4762,7 +4789,8 @@ async function approveCloseRequestNow(requestId: string, decisionNotes?: string,
   await refuseDuringAssist('approveCloseRequest');
   // Catalogue check first (who may attempt this); branch eligibility and
   // workflow state are checked below.
-  await authorize('workshop.close.approve', undefined, 'approveCloseRequest');
+  const inRelease = Boolean(opts?.byRelease) && Boolean(releaseInProgress());
+  if (!inRelease) await authorize('workshop.close.approve', undefined, 'approveCloseRequest');
   const request = await prisma.closeRequest.findUnique({
     where: { id: requestId },
     select: {
@@ -4796,10 +4824,13 @@ async function approveCloseRequestNow(requestId: string, decisionNotes?: string,
   if (request.jobCard.status !== JobCardStatus.READY_FOR_COLLECTION) {
     throw new WorkshopActionError('This Job Card is no longer Ready for Collection, so it cannot be closed — decline this request.');
   }
-  const user = await requireEligibleManager(request.jobCard.branchId, 'workshop.close.approve');
+  // Row 27: inside the release being saved (of this very job), the person releasing closes it in the one act.
+  if (inRelease && !inTheRelease(request.jobCardId)) await authorize('workshop.close.approve', undefined, 'approveCloseRequest');
+  const releaseOwn = inRelease && inTheRelease(request.jobCardId);
+  const user = releaseOwn ? await requireUser() : await requireEligibleManager(request.jobCard.branchId, 'workshop.close.approve');
   // Segregation of duties: whoever asked for this cannot also approve it, except
   // at the release, where the person releasing closes the job in the one act.
-  const releasing = Boolean(opts?.byRelease) && (await allows('workshop.vehicle.release', { branchId: request.jobCard.branchId }));
+  const releasing = Boolean(opts?.byRelease) && (releaseOwn || (await allows('workshop.vehicle.release', { branchId: request.jobCard.branchId })));
   if (request.requestedById === user.id && !releasing && !(await actsForAnyRole(request.jobCard.branchId))) {
     throw new WorkshopActionError('You asked for this — another Manager decides it.');
   }

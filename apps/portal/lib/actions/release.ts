@@ -6,7 +6,7 @@ import { addressee } from '@/lib/addressee';
 import { randomBytes } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import type { CustomerNameFields } from '@ejo/utils/customer-name';
-import { typedText } from '@ejo/utils/customer-name';
+import { customerNameForStaffText, typedText } from '@ejo/utils/customer-name';
 import { prisma, JobCardStatus } from '@ejo/database';
 import { allows, refuse, refuseDuringAssist, seeJobCard, NOT_AVAILABLE } from '@/lib/authz/server';
 import { workshopContactFor, writeAuditLog } from '@/lib/workshop-core';
@@ -18,7 +18,11 @@ import { INVOICE_FIRST, invoiceIssuesItself, invoiceMissing } from '@/lib/invoic
 import { releasePayment, releasePaymentText, type ReleasePaymentKind } from '@/lib/money-rules';
 import { BILLING_SETTINGS_SELECT, ESTIMATE_TOTALS_SELECT, billingOf, jobCardTotals } from '@/lib/estimate-billing';
 import { computeServiceCycle } from '@/lib/vehicle-service-cycle';
-import { readQcAnswers, readQcFinal, releaseBlockers } from '@/lib/workshop/qc-checklist';
+import { qcStanding, readQcAnswers, readQcFinal, releaseBlockers } from '@/lib/workshop/qc-checklist';
+import { holdsReleaseRight } from '@/lib/release-delegation';
+import { asTheRelease } from '@/lib/release-context';
+import { recordSkip } from '@/lib/skips';
+import { organisationOfBranchId } from '@/lib/branch-org';
 import { dispositionLabel, feedbackDueAt, inventoryDifferences } from '@/lib/workshop/examination';
 import { inventoryItem } from '@/lib/check-in/job-order';
 import { websiteBaseUrl } from '@/lib/portal-url';
@@ -46,8 +50,13 @@ async function releasing(jobCardId: string, where: string) {
   // Phase 5: a direct invoice has no vehicle in the workshop, so nothing to release.
   if (j.directInvoice) throw new ReleaseError(DIRECT_NO_STEPS);
   const rec = { branchId: j.branchId, assigneeIds: [j.supervisorId, j.assignedTechnicianId], ownerIds: [j.createdById] };
-  if (!(await allows('workshop.vehicle.release', rec))) await refuse('workshop.vehicle.release', where, 'Releasing the vehicle is the MD’s.');
-  return { job: j, user };
+  // Row 27: the MD, or the staff member the MD gave the right to (read now, so taking it back works at once).
+  const md = await allows('workshop.vehicle.release', rec);
+  if (!md) {
+    if (!(await holdsReleaseRight(user.id, j.branchId))) await refuse('workshop.vehicle.release', where, 'Releasing the vehicle is the MD’s.');
+    await seeJobCard(jobCardId, where);
+  }
+  return { job: j, user, md };
 }
 
 const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -60,7 +69,14 @@ export type ReleaseView = {
   mileageIn: number | null; mileageOut: number | null; roadTestKm: number | null; roadTestPerformed: boolean | null; roadTestNotPerformedReason: string | null;
   complaints: string[];
   work: { description: string; oldPart: string | null; disposition: string }[];
-  qc: { passed: boolean; by: string | null; at: Date | null; notOk: number; rechecks: number; final: Record<string, string> };
+  /** Row 16: exactly what was not checked and what is Not OK (empty when it passed). Never "passed" unless it did. */
+  qc: { passed: boolean; by: string | null; at: Date | null; notOk: number; rechecks: number; final: Record<string, string>; notChecked: string[]; notOkItems: string[] };
+  /** Row 27: the MD (true) or the staff member given the right to release (false). */
+  md: boolean;
+  /** Row 16: the check is not passed and only that (and the payment rule) stands in the way: the MD releases with a reason. */
+  mayOverrideQc: boolean;
+  /** Row 27: "Owner collected": the customer as the collector, as staff text shows them. */
+  ownerName: string;
   inventory: { checked: boolean; differences: string[] };
   newDamage: { found: boolean | null; note: string | null };
   money: { total: number; credited: number; paid: number; balance: number; onCredit: boolean; withinLimit: boolean; companyName: string | null; ruleMet: boolean; text: string; kind: ReleasePaymentKind; percentPaid: number; minPercent: number; needed: number };
@@ -70,14 +86,14 @@ export type ReleaseView = {
   invoiceFirst: boolean;
   mayRelease: boolean;
   suggestedNextService: { date: Date | null; km: number | null };
-  released: null | { by: string; at: Date; collectedByName: string; paymentRule: string | null; paidAtRelease: number | null; owedAtRelease: number | null; overrideReason: string | null; customerSignature: string | null; customerSignedName: string | null; customerSignedAt: Date | null; nextServiceDate: Date | null; nextServiceKm: number | null; feedbackRating: number | null; feedbackComment: string | null };
+  released: null | { by: string; at: Date; collectedByName: string; collectedByOwner: boolean; byDelegate: boolean; qcOverrideReason: string | null; qcExceptions: { notChecked: string[]; notOk: string[] } | null; paymentRule: string | null; paidAtRelease: number | null; owedAtRelease: number | null; overrideReason: string | null; customerSignature: string | null; customerSignedName: string | null; customerSignedAt: Date | null; nextServiceDate: Date | null; nextServiceKm: number | null; feedbackRating: number | null; feedbackComment: string | null };
 };
 
 const pngUrl = (b: Uint8Array | null | undefined): string | null => (b && b.length ? `data:image/png;base64,${Buffer.from(b).toString('base64')}` : null);
 
 /** Everything the release page and the Authority to Release printout show. Anyone who may open the Job Card reads it; only the MD releases. */
 export async function getReleaseView(jobCardId: string): Promise<ReleaseView | null> {
-  await requireUser();
+  const me = await requireUser();
   await seeJobCard(jobCardId, 'getReleaseView');
   const j = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
@@ -103,8 +119,10 @@ export async function getReleaseView(jobCardId: string): Promise<ReleaseView | n
   const rec = { branchId: j.branchId, assigneeIds: [j.supervisorId, j.assignedTechnicianId], ownerIds: [j.createdById] };
   // The release and its record (how it was paid, the MD's override and its reason) are the MD's alone: the pages that
   // show it check the same right, and a replayed call by anyone else is given nothing.
-  if (!(await allows('workshop.vehicle.release', rec))) return null;
+  const md = await allows('workshop.vehicle.release', rec);
+  if (!md && !(await holdsReleaseRight(me.id, j.branchId))) return null;
   const q = j.qualityCheck;
+  const standing = qcStanding(q);
   const answers = readQcAnswers(q?.answers);
   const notOk = Object.values(answers).filter((a) => a.answer === 'NOT_OK').length;
   const qcPassed = Boolean(q?.passedAt) && notOk === 0;
@@ -148,7 +166,10 @@ export async function getReleaseView(jobCardId: string): Promise<ReleaseView | n
     roadTestNotPerformedReason: typeof (q?.finalAnswers as Record<string, unknown> | null)?.roadTestNotPerformedReason === 'string' ? String((q?.finalAnswers as Record<string, unknown>).roadTestNotPerformedReason) : null,
     complaints: j.complaints.length ? j.complaints.map((c) => c.description) : j.complaint ? [j.complaint] : [],
     work: j.repairs.map((r) => ({ description: r.description, oldPart: r.oldPart, disposition: r.oldPart ? dispositionLabel(r.oldPartDisposition) : '' })),
-    qc: { passed: qcPassed, by: q?.checkedByName ?? null, at: q?.passedAt ?? q?.submittedAt ?? null, notOk, rechecks: q?.rechecks ?? 0, final: readQcFinal(q?.finalAnswers) },
+    qc: { passed: qcPassed, by: q?.checkedByName ?? null, at: q?.passedAt ?? q?.submittedAt ?? null, notOk, rechecks: q?.rechecks ?? 0, final: readQcFinal(q?.finalAnswers), notChecked: qcPassed ? [] : standing.notChecked, notOkItems: qcPassed ? [] : standing.notOk },
+    md,
+    mayOverrideQc: md && !qcPassed && !j.release && blockers.every((b) => b.startsWith('QC') || b.startsWith('Payment')),
+    ownerName: customerNameForStaffText(j.customer),
     inventory: {
       checked: checkIn.length > 0 && back.length >= checkIn.length,
       differences: inventoryDifferences(Object.fromEntries(checkIn.map((i) => [i.code, i.state])), Object.fromEntries(back.map((i) => [i.code, i.state]))).map((c) => inventoryItem(c)?.label ?? c),
@@ -158,15 +179,24 @@ export async function getReleaseView(jobCardId: string): Promise<ReleaseView | n
     blockers,
     /** "Prepare the invoice" is what stands between this vehicle and its release. */
     invoiceFirst: invoiceFirst === INVOICE_FIRST,
-    mayRelease: blockers.length === 0 && (await allows('workshop.vehicle.release', rec)),
-    mayOverridePayment: !ruleMet && blockers.length === 1 && blockers[0]!.startsWith('Payment') && (await allows('workshop.vehicle.release', rec)),
+    mayRelease: blockers.length === 0,
+    // The MD alone, and with the check not passed both reasons may be needed at once.
+    mayOverridePayment: md && !ruleMet && blockers.some((b) => b.startsWith('Payment')) && blockers.every((b) => b.startsWith('Payment') || b.startsWith('QC')),
     suggestedNextService: { date: cycle.nextServiceDueDate ?? null, km: cycle.nextServiceDueOdometer ?? null },
     released: rel ? {
-      by: rel.releasedByName, at: rel.releasedAt, collectedByName: rel.collectedByName,
+      by: rel.releasedByName, at: rel.releasedAt, collectedByName: rel.collectedByName, collectedByOwner: rel.collectedByOwner, byDelegate: rel.byDelegate,
+      qcOverrideReason: rel.qcOverrideReason, qcExceptions: readExceptions(rel.qcExceptions),
       paymentRule: rel.paymentRule, paidAtRelease: rel.paidAtRelease == null ? null : Number(rel.paidAtRelease), owedAtRelease: rel.owedAtRelease == null ? null : Number(rel.owedAtRelease), overrideReason: rel.overrideReason, customerSignature: pngUrl(rel.customerSignature), customerSignedName: rel.customerSignedName,
       customerSignedAt: rel.customerSignedAt, nextServiceDate: rel.nextServiceDate, nextServiceKm: rel.nextServiceKm, feedbackRating: rel.feedbackRating, feedbackComment: rel.feedbackComment,
     } : null,
   };
+}
+
+function readExceptions(raw: unknown): { notChecked: string[]; notOk: string[] } | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 60) : []);
+  return { notChecked: list(r.notChecked), notOk: list(r.notOk) };
 }
 
 /** A drawn signature (data:image/png;base64,…), checked to be a small real PNG. */
@@ -188,6 +218,10 @@ export type ReleaseInput = {
   overCreditLimit?: boolean;
   /** The MD releases with less paid than the rule asks: why (kept in the history). */
   paymentOverrideReason?: string | null;
+  /** Row 16: the MD releases with the quality check not passed: why (kept on the release and the papers). */
+  qcOverrideReason?: string | null;
+  /** Row 27: "Owner collected": the customer collects the car himself; no name to type. */
+  ownerCollected?: boolean;
 };
 
 /**
@@ -198,21 +232,29 @@ export type ReleaseInput = {
  */
 export async function releaseVehicle(jobCardId: string, input: ReleaseInput): Promise<void> {
   await refuseDuringAssist('release.releaseVehicle');
-  const { job, user } = await releasing(jobCardId, 'release.releaseVehicle');
+  const { job, user, md } = await releasing(jobCardId, 'release.releaseVehicle');
   // Stage 5: what the company owes is read, the invoice issued and the release saved under one hold of the
   // company's credit lock (lib/credit-lock: the company first, then the Job Card), so two vehicles of one company
   // released at the same moment are decided one after the other and the second reads the first one's invoice.
-  await withJobCreditLock(job.id, () => releaseVehicleNow(job, user, input));
+  await withJobCreditLock(job.id, () => releaseVehicleNow(job, user, md, input));
 }
 
-async function releaseVehicleNow(job: Awaited<ReturnType<typeof releasing>>['job'], user: Awaited<ReturnType<typeof releasing>>['user'], input: ReleaseInput): Promise<void> {
-  const who = (input.collectedByName ?? '').trim().replace(/\s+/g, ' ').slice(0, 120);
-  if (who.length < 2) throw new ReleaseError('Write the name of the person collecting the vehicle.');
+async function releaseVehicleNow(job: Awaited<ReturnType<typeof releasing>>['job'], user: Awaited<ReturnType<typeof releasing>>['user'], md: boolean, input: ReleaseInput): Promise<void> {
+  const ownerCollected = Boolean(input.ownerCollected);
+  const typed = (input.collectedByName ?? '').trim().replace(/\s+/g, ' ').slice(0, 120);
+  if (!ownerCollected && typed.length < 2) throw new ReleaseError('Write the name of the person collecting the vehicle, or tap “Owner collected”.');
   // Stage 5: the invoice first (issued now where it issues itself), so a charged job never leaves without one.
   const noInvoice = await invoiceBeforeLeaving(job.id, user.id);
   if (noInvoice) throw new ReleaseError(noInvoice);
   const view = await getReleaseView(job.id);
   if (!view) throw new ReleaseError(NOT_AVAILABLE);
+  const who = ownerCollected ? view.ownerName.slice(0, 120) : typed;
+  // Row 16: with the check not finished or an item Not OK, only the MD releases, with a short reason. The right the MD
+  // gives (row 27) covers an ordinary release only.
+  const qcOverride = !view.qc.passed;
+  const qcReason = typedText(input.qcOverrideReason, 300);
+  if (qcOverride && !md) throw new ReleaseError('Only the MD can release a car with the quality check not passed.');
+  if (qcOverride && qcReason.length < 5) throw new ReleaseError('Say why the car is released with the quality check not passed (a few words).');
   // The payment rule: "over the credit limit" is the MD's tick for an organisation on credit; anything
   // else short of the rule needs the MD's reason. The close and the checkout check the money again.
   // A reason that only looks written (zero-width, filler or blank-pattern characters) is no reason: at least one letter or digit.
@@ -222,7 +264,8 @@ async function releaseVehicleNow(job: Awaited<ReturnType<typeof releasing>>['job
   if (overLimitTick && !(await allows('finance.credit_terms.set'))) throw new ReleaseError('Only the MD can let a release go over the credit limit.');
   const overriding = !view.money.ruleMet && !overLimitTick && overrideReason.length > 0;
   if (overriding && overrideReason.length < 5) throw new ReleaseError('Say why the vehicle is released with less paid (a few words).');
-  const blockers = view.blockers.filter((b) => !((overLimitTick || overriding) && b.startsWith('Payment')));
+  if ((overriding || overLimitTick) && !md) throw new ReleaseError('Only the MD can release a car with less paid than the rule asks.');
+  const blockers = view.blockers.filter((b) => !((overLimitTick || overriding) && b.startsWith('Payment')) && !(qcOverride && b.startsWith('QC')));
   if (blockers.length) throw new ReleaseError(blockers.join(' '));
   const paymentRule: string = view.money.ruleMet ? view.money.kind : overLimitTick ? 'CREDIT_OVER_LIMIT' : 'MD_OVERRIDE';
   const signature = input.customerSignature ? signatureBytes(input.customerSignature) : null;
@@ -233,27 +276,39 @@ async function releaseVehicleNow(job: Awaited<ReturnType<typeof releasing>>['job
   if (km != null && (km <= 0 || (view.mileageOut != null && km <= view.mileageOut))) throw new ReleaseError(`The next service mileage must be more than the mileage out${view.mileageOut != null ? ` (${view.mileageOut.toLocaleString('en-NG')} km)` : ''}.`);
   const me = await prisma.user.findUnique({ where: { id: user.id }, select: { fullName: true } });
   const now = new Date();
-  const created = await prisma.jobCardRelease.create({
+  const exceptions = qcOverride ? { notChecked: view.qc.notChecked, notOk: view.qc.notOkItems } : null;
+  const organisationId = await organisationOfBranchId(job.branchId);
+  const created = await prisma.$transaction(async (tx) => {
+   const made = await tx.jobCardRelease.create({
     data: {
       jobCardId: job.id, releasedById: user.id, releasedByName: me?.fullName ?? 'The MD', releasedAt: now, collectedByName: who,
+      collectedByOwner: ownerCollected, byDelegate: !md,
+      qcOverrideReason: qcOverride ? qcReason : null, ...(exceptions ? { qcExceptions: exceptions } : {}),
       customerSignature: signature ? Buffer.from(signature) : null, customerSignedName: signature ? ((input.customerSignedName ?? '').trim().slice(0, 120) || who) : null, customerSignedAt: signature ? now : null,
       nextServiceDate: date, nextServiceKm: km,
       feedbackToken: randomBytes(24).toString('base64url'), feedbackDueAt: feedbackDueAt(now),
       paymentRule, paidAtRelease: view.money.paid, owedAtRelease: view.money.balance, overrideReason: paymentRule === 'MD_OVERRIDE' ? overrideReason : null,
     },
     select: { id: true },
+   });
+   // Row 16: the MD's page of everything gone past lists it, with exactly what was not checked or Not OK.
+   if (exceptions) await recordSkip(tx, { kind: 'qc-release', userId: user.id, organisationId, jobCardId: job.id, reason: qcReason, detail: exceptions });
+   return made;
   }).catch((err: { code?: string }) => {
     if (err?.code === 'P2002') throw new ReleaseError('This vehicle has already been released.');
     throw err;
   });
   try {
-    if (view.status === 'READY_FOR_COLLECTION') await closeJobAlone(job.id, overLimitTick, { byRelease: true });
-    await updateJobCardStatus(job.id, JobCardStatus.CHECKED_OUT, who, undefined, undefined, true);
+    // Row 27: the close and the check-out are the release's own (lib/release-context), whoever releases.
+    await asTheRelease(job.id, async () => {
+      if (view.status === 'READY_FOR_COLLECTION') await closeJobAlone(job.id, overLimitTick, { byRelease: true });
+      await updateJobCardStatus(job.id, JobCardStatus.CHECKED_OUT, who, undefined, undefined, true);
+    });
   } catch (err) {
     await prisma.jobCardRelease.delete({ where: { id: created.id } }).catch(() => undefined);
     throw err;
   }
-  await writeAuditLog({ userId: user.id, action: 'job_card.released', entityType: 'JobCard', entityId: job.id, metadata: { collectedBy: who, signed: Boolean(signature), nextServiceDate: date?.toISOString().slice(0, 10) ?? null, nextServiceKm: km, paymentRule, paid: view.money.paid, owed: view.money.balance } });
+  await writeAuditLog({ userId: user.id, action: 'job_card.released', entityType: 'JobCard', entityId: job.id, metadata: { collectedBy: who, ownerCollected, byDelegate: !md, qcOverride: qcOverride ? { reason: qcReason, ...exceptions } : null, signed: Boolean(signature), nextServiceDate: date?.toISOString().slice(0, 10) ?? null, nextServiceKm: km, paymentRule, paid: view.money.paid, owed: view.money.balance } });
   if (paymentRule === 'CREDIT_OVER_LIMIT') {
     const credit = await creditStanding(job.id, view.money.balance);
     await writeAuditLog({ userId: user.id, action: 'job_card.release_over_credit_limit', entityType: 'JobCard', entityId: job.id, metadata: { company: credit.companyName, owedIncludingThis: credit.owedIncludingThis, limit: credit.limit, owed: view.money.balance } });
@@ -263,6 +318,14 @@ async function releaseVehicleNow(job: Awaited<ReturnType<typeof releasing>>['job
   }
   revalidatePath(`/workshop/job-cards/${job.id}`);
   revalidatePath(`/workshop/job-cards/${job.id}/release`);
+}
+
+/** Row 27: may the person signed in open this job's release page as the one given the right to release? */
+export async function mayReleaseAsGiven(jobCardId: string): Promise<boolean> {
+  const user = await requireUser();
+  if (!(await seeJobCard(jobCardId, 'release.mayReleaseAsGiven').then(() => true, () => false))) return false;
+  const j = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true } });
+  return Boolean(j) && (await holdsReleaseRight(user.id, j!.branchId));
 }
 
 /** The customer signs the Authority to Release on the screen after the release (e.g. the paper copy was signed first). */

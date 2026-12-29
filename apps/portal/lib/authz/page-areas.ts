@@ -27,6 +27,8 @@ export const AREAS: { url: string; needs: PermissionKey[] }[] = [
   { url: '/workshop/vehicle-service', needs: ['workshop.job_card.view'] },
   { url: '/workshop/customers', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage'] },
   { url: '/workshop/walk-in', needs: ['workshop.customer.manage'] },
+  // Row 27: the MD gives and takes back the right to release.
+  { url: '/workshop/release-right', needs: ['workshop.vehicle.release'] },
   { url: '/workshop/custody', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage'] },
   { url: '/workshop/qc', needs: ['workshop.qc.perform', 'workshop.job.run_alone'] },
   { url: '/workshop/vehicle-service/book', needs: ['workshop.job_card.create'] },

@@ -113,6 +113,7 @@ export function ServiceDetail({ item, complaints, lines, branch, mileage, warran
           <Badge tone={item.info.tone}>{item.info.label}</Badge>
         </div>
         <p className="relative mt-4 max-w-2xl text-sm leading-relaxed text-[var(--ejo-text)]">{item.info.explain}</p>
+        {item.qcNote ? <p className="relative mt-2 max-w-2xl text-sm leading-relaxed text-[var(--ejo-text)]" data-testid="portal-qc-note">{item.qcNote}</p> : null}
         {item.phase === 'active' ? <div className="relative mt-6"><Stepper steps={item.steps} current={item.step} /></div> : null}
       </section>
 

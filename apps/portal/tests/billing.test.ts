@@ -197,7 +197,8 @@ test('the estimate page, prints, PDF, emails and payment checks all go through i
 
 test('completing a Job Card issues its invoice in the same step, once', () => {
   const status = body(read('lib/actions/workshop.ts'), 'updateJobCardStatus');
-  const claim = status.indexOf('claimed(await prisma.jobCard.updateMany');
+  // Row 16: the move and a QC skip record are saved in one transaction.
+  const claim = status.indexOf('claimed(await tx.jobCard.updateMany');
   // Stage 5 (N3): by the MD's invoice switch (lib/invoices issueAfterStep): in the person's name, automatically, or waiting.
   const issue = status.indexOf("await issueAfterStep(id, user.id, 'JOB_COMPLETED')");
   assert.ok(claim > 0 && issue > claim, 'issued after the move to COMPLETED is claimed');
