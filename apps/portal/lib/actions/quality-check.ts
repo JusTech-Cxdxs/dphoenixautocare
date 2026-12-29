@@ -1,5 +1,6 @@
 'use server';
 
+import { DIRECT_NO_STEPS } from '@/lib/direct-invoice-core';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
 import { revalidatePath } from 'next/cache';
@@ -55,9 +56,11 @@ async function qcOn(jobCardId: string, where: string) {
   const user = await requireUser();
   const j = await prisma.jobCard.findUnique({
     where: { id: jobCardId },
-    select: { id: true, jobNumber: true, status: true, branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true, mileageAtCheckIn: true, branch: { select: { businessUnit: { select: { organisationId: true } } } } },
+    select: { id: true, jobNumber: true, status: true, directInvoice: true, branchId: true, supervisorId: true, assignedTechnicianId: true, createdById: true, mileageAtCheckIn: true, branch: { select: { businessUnit: { select: { organisationId: true } } } } },
   });
   if (!j) throw new QcError(NOT_AVAILABLE);
+  // Phase 5: a direct invoice has no work to check.
+  if (j.directInvoice) throw new QcError(DIRECT_NO_STEPS);
   const rec = { branchId: j.branchId, assigneeIds: [j.supervisorId, j.assignedTechnicianId], ownerIds: [j.createdById] };
   const qcBy = await qcByFor(j.branchId);
   if (!(await mayDoQc(rec, qcBy))) await refuse('workshop.qc.perform', where, qcBy === 'MD' ? 'The quality check is done by the MD.' : 'The quality check is done by Front Desk or the MD.');

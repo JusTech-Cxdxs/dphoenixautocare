@@ -129,6 +129,7 @@ export async function releaseVehicleFormAction(f: FormData) {
       nextServiceDate: str(f, 'nextServiceDate') || null,
       nextServiceKm: km ? Number(km) : null,
       overCreditLimit: f.get('overCreditLimit') === 'on',
+      paymentOverrideReason: str(f, 'paymentOverrideReason') || null,
     });
   } catch (err) {
     error = friendlyError(err, 'Could not release the vehicle.', 'stage3');

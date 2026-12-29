@@ -30,7 +30,9 @@ export type CustomerEstimateRevisionEmailOptions = {
 
 /**
  * "Extra work found": a revised estimate for the customer to approve. They
- * approve only the new lines; what they approved before stays as it was.
+ * approve only the new lines; the rest of the work stays as it is. Never
+ * "the work you approved before": a payment may have started this job, not
+ * their approval (Stage 5).
  */
 export function renderCustomerEstimateRevisionEmail(o: CustomerEstimateRevisionEmailOptions): { subject: string; html: string } {
   const vehicle = vehicleLabel(o.vehicleDescription, o.plateNumber);
@@ -39,7 +41,7 @@ export function renderCustomerEstimateRevisionEmail(o: CustomerEstimateRevisionE
   const bodyHtml = html`
     ${greeting(o.customerName, o.customerTitle, o.customerOrganisation)}
     ${para(`While working on your ${vehicle}, we found something else that needs attention: ${reason}.`)}
-    ${para(o.removed ? 'Please look at the extra work and approve it or decline it. You are approving the new items and the lines taken off below. The rest of the work you approved before is not affected.' : 'Please look at the extra work and approve it or decline it. You are only approving the new items. The work you approved before is not affected.')}
+    ${para(o.removed ? 'Please look at the extra work and approve it or decline it. You are approving the new items and the lines taken off below. The rest of the work stays as it is.' : 'Please look at the extra work and approve it or decline it. You are only approving the new items. The rest of the work stays as it is.')}
     ${o.items?.length ? html`${sectionTitle('The extra work')}${moneyTable(o.items.map((i) => ({ label: i.description, meta: i.group, amount: i.amount })), [{ label: 'Extra work', amount: o.added, emphasis: true }])}` : ''}
     ${primaryButton('See and approve the extra work', o.approvalUrl)}
     ${highlight('Extra work', o.added, `The link works once and stops working on ${o.expiresOn}.`, 'warning')}

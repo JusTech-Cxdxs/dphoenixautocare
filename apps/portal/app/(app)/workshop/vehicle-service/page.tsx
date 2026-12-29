@@ -1,3 +1,5 @@
+import { ListPager } from '@/components/ListPager';
+import { readPaging } from '@/lib/list-paging';
 import { VehicleRecordLink } from '@/components/VehicleRecordLink';
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
@@ -10,11 +12,11 @@ import { allows } from '@/lib/authz/server';
 import { headers } from 'next/headers';
 import { getVehicleServiceOutcomes } from '@/lib/actions/visit-outcomes';
 import { OutcomeFilterTabs } from '@/components/OutcomeFilterTabs';
-import { matchesOutcomeFilter, outcomeBadge, parseOutcomeFilter, OUTCOME_FILTERS } from '@/lib/visit-outcome';
+import { outcomeBadge, parseOutcomeFilter, OUTCOME_FILTERS } from '@/lib/visit-outcome';
 import { pluralize } from '@/lib/utils/pluralize';
 import { auth } from '@/lib/auth';
 import { prisma } from '@ejo/database';
-import { listVehicleServices, listVehiclesDueForService } from '@/lib/actions/vehicle-service';
+import { listVehicleServicePage, listVehiclesDueForService } from '@/lib/actions/vehicle-service';
 import { currentUserIsMasterAdmin } from '@/lib/actions/workshop';
 import { getWorkshopBranchId } from '@/lib/workshop-core';
 import { createVehicleServiceFormAction, updatePrimaryServiceIntervalFormAction } from '@/lib/actions/vehicle-service-form-handlers';
@@ -53,14 +55,15 @@ const STATUS_LABEL: Record<string, string> = {
 export default async function VehicleServicePage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; type?: string; error?: string; status?: string; editInterval?: string; outcome?: string; binned?: string }>;
+  searchParams: Promise<{ page?: string; size?: string; q?: string; type?: string; error?: string; status?: string; editInterval?: string; outcome?: string; binned?: string }>;
 }) {
   const refused = await layoutGuardRoute('/workshop/vehicle-service');
   if (refused) return refused;
   const canCreateVisit = await allows('workshop.job_card.create');
   const canSeeCustomerRecords = (await allows('crm.view')) || (await allows('crm.manage')) || (await allows('workshop.customer.manage'));
   const reveal = await canRevealPrivate();
-  const { q, type, error, status, editInterval, outcome: rawOutcome, binned } = await searchParams;
+  const sp = await searchParams;
+  const { q, type, error, status, editInterval, outcome: rawOutcome, binned } = sp;
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
   const outcomeFilter = parseOutcomeFilter(rawOutcome);
@@ -79,17 +82,19 @@ export default async function VehicleServicePage({
         )
       : Promise.resolve(null),
   ]);
-  const [services, dueVehicles] = await Promise.all([
-    branchId ? listVehicleServices(branchId, q, vehicleType) : Promise.resolve([]),
+  // One page at a time (25 or 50 rows), read from the database with the real total and the real count behind
+  // each outcome tab; the page, the search and the filters stay in the address.
+  const [listed, dueVehicles] = await Promise.all([
+    branchId ? listVehicleServicePage({ branchId, search: q, vehicleType, outcome: outcomeFilter, paging: readPaging(sp) }) : Promise.resolve(null),
     branchId && canSeeCustomerRecords ? listVehiclesDueForService(branchId) : Promise.resolve([]),
   ]);
-  // How each service ended — completed normally, cancelled (refunded or
-  // not), or escalated. Works alongside the Passenger / Commercial filter.
-  const outcomes = await getVehicleServiceOutcomes(services.map((s: (typeof services)[number]) => s.id));
-  const outcomeCounts = Object.fromEntries(
-    OUTCOME_FILTERS.map((f) => [f.key, services.filter((s: (typeof services)[number]) => outcomes[s.id] && matchesOutcomeFilter(f.key, outcomes[s.id]!.outcome, outcomes[s.id]!.refund)).length]),
-  );
-  const shown = outcomeFilter ? services.filter((s: (typeof services)[number]) => outcomes[s.id] && matchesOutcomeFilter(outcomeFilter, outcomes[s.id]!.outcome, outcomes[s.id]!.refund)) : services;
+  const shown = listed?.rows ?? [];
+  const services = shown;
+  const total = listed?.total ?? 0;
+  const paging = listed?.paging ?? readPaging(sp);
+  const outcomeCounts = listed?.outcomeCounts ?? Object.fromEntries(OUTCOME_FILTERS.map((f) => [f.key, 0]));
+  // How each service on this page ended — completed normally, cancelled (refunded or not), or escalated.
+  const outcomes = await getVehicleServiceOutcomes(shown.map((s: (typeof shown)[number]) => s.id));
 
   return (
     <div className="p-8">
@@ -220,6 +225,7 @@ export default async function VehicleServicePage({
         </p>
       ) : null)}
       <div className={separateVehicleServiceOn() && canCreateVisit ? 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]' : 'grid gap-6'}>
+        <div className="min-w-0">
         <ResponsiveTable className="rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]">
           {shown.length === 0 ? (
             <div className="p-8 text-center text-sm text-[var(--ejo-text-muted)]">
@@ -278,6 +284,8 @@ export default async function VehicleServicePage({
             </table>
           )}
         </ResponsiveTable>
+        <ListPager basePath="/workshop/vehicle-service" params={sp as Record<string, string | undefined>} paging={paging} total={total} noun="services" testId="vehicle-service-pager" />
+        </div>
 
         {separateVehicleServiceOn() && canCreateVisit ? (
         <div id="open-vehicle-service" data-panel=""{...(error ? { "data-open": "" } : {})} className="h-fit rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5 ejo-side-panel scroll-mt-20">

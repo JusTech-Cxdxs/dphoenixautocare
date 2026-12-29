@@ -1,4 +1,5 @@
 import { cache } from 'react';
+import { perRequest } from '@/lib/request-memo';
 import { after } from 'next/server';
 import { cookies, headers } from 'next/headers';
 import { prisma, setAuditActor } from '@ejo/database';
@@ -20,7 +21,7 @@ import { sendLoggedEmail } from '@/lib/logged-email';
  */
 
 /** Better Auth's session for this request (the person who typed their own password). */
-export const signedInSession = cache(async () => {
+export const signedInSession = perRequest('signedInSession', async () => {
   // Outside a request (a scheduled job, or work still running once the response has gone)
   // there is no session — quietly, never Next's "used headers inside after()" error.
   let h: Headers;
@@ -102,7 +103,7 @@ function endLater(id: string, reason: string): void {
  * session is theirs, not ended, not expired, in their organisation, and the
  * colleague can still be assisted (checked again on every request).
  */
-export const activeAssistFor = cache(async (userId: string, authSessionId: string): Promise<ActiveAssist | null> => {
+export const activeAssistFor = perRequest('activeAssistFor', async (userId: string, authSessionId: string): Promise<ActiveAssist | null> => {
   let raw: string | undefined;
   try { raw = (await cookies()).get(ASSIST_COOKIE)?.value; } catch { return null; } // outside a request: no assisted session
   if (!raw) return null;
@@ -171,7 +172,7 @@ function sweepLater(organisationId: string | null): void {
 }
 
 /** The signed-in person (never the colleague) and, when running one, their assisted session. */
-export const signedInContext = cache(async (): Promise<{ userId: string; authSessionId: string; organisationId: string | null; assist: ActiveAssist | null } | null> => {
+export const signedInContext = perRequest('signedInContext', async (): Promise<{ userId: string; authSessionId: string; organisationId: string | null; assist: ActiveAssist | null } | null> => {
   const session = await signedInSession();
   if (!session?.user?.id) return null;
   const u = await prisma.user.findUnique({ where: { id: session.user.id }, select: { isActive: true, organisationId: true } });

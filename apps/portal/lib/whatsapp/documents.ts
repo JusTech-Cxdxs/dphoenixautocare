@@ -1,3 +1,4 @@
+import { shownToCustomer } from '@ejo/utils/billing';
 import { prisma } from '@ejo/database';
 import { BILLING_SETTINGS_SELECT, ESTIMATE_TOTALS_SELECT, billingOf, depositDueOn, jobCardTotals } from '@/lib/estimate-billing';
 import { customerLinks } from '@/lib/customer-links-core';
@@ -88,11 +89,13 @@ export async function whatsAppEstimate(jobCardId: string, actorId: string | null
         customer: { select: { customerType: true } },
         vehicle: { select: { workshopNumber: true, isPrivate: true, make: true, model: true, plateNumber: true } },
         branch: { select: { businessUnit: { select: { organisation: { select: BILLING_SETTINGS_SELECT } } } } },
-        estimate: { select: { status: true, ...ESTIMATE_TOTALS_SELECT } },
+        estimate: { select: { status: true, ...ESTIMATE_TOTALS_SELECT, snapshots: { where: { kind: 'ORIGINAL' }, select: { kind: true, lines: true, discountAmount: true, vatRate: true } } } },
+        invoice: { select: { id: true } },
       },
     });
     if (!jc?.estimate || jc.estimate.status !== 'MANAGER_APPROVED') return FAILED;
-    const total = jobCardTotals(jc.estimate, billingOf(jc)).total;
+    // Stage 5: the estimate the customer was sent, never the half-prepared invoice (the same as its PDF).
+    const total = jobCardTotals(shownToCustomer(jc.estimate, { snapshots: jc.estimate.snapshots, invoiced: Boolean(jc.invoice) }), billingOf(jc)).total;
     const deposit = depositDueOn(total, billingOf(jc), String(jc.customer.customerType));
     return await whatsAppToCustomer({
       customerId: jc.customerId, key: 'estimate_ready', related: { type: 'JobCard', id: jc.id },

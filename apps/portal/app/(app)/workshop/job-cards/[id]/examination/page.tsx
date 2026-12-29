@@ -1,4 +1,5 @@
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { staffOptionLabel } from '@/lib/staff-label';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
@@ -130,7 +131,7 @@ export default async function ExaminationPage({ params, searchParams }: { params
               <label htmlFor="exam-by" className={lbl}>Staff member</label>
               <select data-search="person" id="exam-by" name="byStaffId" required defaultValue={me} className={input}>
                 <option value="">Choose from the staff list…</option>
-                {staff.map((s) => <option key={s.id} value={s.id}>{s.fullName}{s.jobTitle || s.department ? ` (${[s.jobTitle, s.department].filter(Boolean).join(', ')})` : ''}</option>)}
+                {staff.map((s) => <option key={s.id} value={s.id}>{staffOptionLabel(s)}</option>)}
               </select>
             </div>
             <div>

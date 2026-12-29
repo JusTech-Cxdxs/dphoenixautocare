@@ -5,7 +5,7 @@
  * (lib/demo/tour.ts, tests/demo-tour.test.ts) and its e2e proof — so a
  * tour can never promise a page the catalogue refuses, or the reverse.
  */
-import { STORE_COST_PERMISSIONS, scopeFor, type PermissionKey, type Principal } from './catalogue';
+import { STORE_COST_PERMISSIONS, scopeFor, worksOwnJobs, type PermissionKey, type Principal } from './catalogue';
 import { featureOn, moduleIsOn } from '../modules';
 
 /** Protected areas and the permission(s) any of which opens them (from each page's guard). */
@@ -35,6 +35,10 @@ export const AREAS: { url: string; needs: PermissionKey[] }[] = [
   { url: '/workshop/external-procurement', needs: ['procurement.epr.review', 'procurement.epr.approve', 'procurement.epr.disburse'] },
   { url: '/workshop/vehicle-service-custody', needs: ['crm.view', 'crm.manage', 'workshop.customer.manage'] },
   { url: '/workshop/staff', needs: ['staff.records.manage'] },
+  // Stage 5: what customers owe and what is overdue, with the reminders (the MD's).
+  { url: '/workshop/owed', needs: ['finance.receivables.view'] },
+  // Phase 5: the direct invoice (an invoice without the job card steps): the MD, the Front Desk, or a role the MD switches on.
+  { url: '/workshop/invoices/new', needs: ['workshop.invoice.direct'] },
   { url: '/inventory', needs: ['store.view'] },
   { url: '/inventory/parts', needs: ['store.view'] },
   // Delivery costs and margins: the Store, Finance, management and Warranty — not the workshop floor.
@@ -112,6 +116,8 @@ export const RECORD_PAGES: RecordPage[] = [
   { url: '/workshop/job-cards/[id]/qc', needs: ['workshop.qc.perform', 'workshop.job.run_alone'] },
   // Releasing the vehicle is the MD's alone.
   { url: '/workshop/job-cards/[id]/release', needs: ['workshop.vehicle.release'] },
+  // Stage 5: preparing the invoice of a job that went ahead without a price agreed: whoever issues invoices, with money.
+  { url: '/workshop/job-cards/[id]/invoice', needs: ['workshop.payment.record', 'workshop.close.approve'], both: ['workshop.job_card.money'] },
   { url: '/workshop/job-cards/[id]/request-parts', needs: ['sourcing.request'] },
   { url: '/workshop/job-cards/[id]/request-procurement', needs: ['sourcing.request'] },
   // Estimate versions are all prices: only the people who see money.
@@ -195,7 +201,7 @@ export function pageOpens(href: string, allowed: (k: PermissionKey) => boolean, 
   // A record page that is more specific than the section it sits in decides on its own.
   if (record && (!area || segments(record.url) >= segments(area.url))) {
     if (record.platformOnly && !principal?.isSuperAdmin) return false;
-    if (!record.needs.some(allowed) && !(record.ownJobs && principal && scopeFor(principal, 'workshop.job_card.view') === 'ASSIGNED' && allowed('workshop.job_card.view'))) return false;
+    if (!record.needs.some(allowed) && !(record.ownJobs && principal && worksOwnJobs(principal) && allowed('workshop.job_card.view'))) return false;
     return (record.both ?? []).every(allowed);
   }
   if (area && !area.needs.some(allowed)) return false;
@@ -209,6 +215,13 @@ export function pageOpens(href: string, allowed: (k: PermissionKey) => boolean, 
  * The page itself answers "Page not found" otherwise, and the hub card follows (workshop/page.tsx). The table names it.
  */
 export const FRONT_DESK_BY_SETTING: readonly string[] = ['/workshop/qc'];
+/**
+ * Phase 5: pages behind a permission the MD switches on or off for each role (Roles), not part of a role's grants:
+ * the permission, and the roles that hold it by default (the organisation's list starts with them).
+ */
+export const SWITCHED_BY_MD: Record<string, { key: PermissionKey; onByDefault: readonly string[] }> = {
+  '/workshop/invoices/new': { key: 'workshop.invoice.direct', onByDefault: ['front-desk-admin'] },
+};
 
 /** Everyone signed in may open these (the roadmap only in editions that have one, lib/modules.ts). */
 export const EVERYONE = ['/dashboard', '/approvals', '/profile', '/notifications', ...(moduleIsOn('security') ? ['/security/exit-passes'] : []), '/reminders', '/support/help', ...(featureOn('roadmap') ? ['/roadmap'] : [])];

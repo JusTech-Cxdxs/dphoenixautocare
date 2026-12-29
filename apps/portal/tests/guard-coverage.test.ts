@@ -32,6 +32,9 @@ const GUARDS = [
   'documentsDesk(',
   // Scheduled exports (lib/actions/export-schedules.ts): authorize('dataexchange.export.run'); a schedule is its owner's alone.
   'exportScheduler(',
+  // Stage 5, Prepare the invoice (lib/actions/prepare-invoice.ts): requirePreparer = authorize('workshop.job_card.money') and
+  // allows('workshop.payment.record') or authorize('workshop.close.approve') at the job's branch, after seeJobCard.
+  'requirePreparer',
   // The short job flow (lib/actions/job-flow.ts): authorize('workshop.job.run_alone', { branchId }) with the job's branch.
   'runningThe(',
   // Stage 3 (lib/actions/examination.ts, repairs.ts, quality-check.ts, release.ts): allows() on the job card's record

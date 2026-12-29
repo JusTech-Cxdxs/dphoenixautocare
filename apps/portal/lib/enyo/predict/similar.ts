@@ -75,6 +75,8 @@ async function jobCandidates(scope: SimilarScope, since: Date, tier: Tier, notIn
       ...vehicleFilter(tier),
       createdAt: { gte: since },
       status: { not: 'CANCELLED' },
+      // Phase 5: never a direct invoice (no complaint and no work in the workshop to compare).
+      directInvoice: false,
       estimate: { is: { status: 'MANAGER_APPROVED' } },
       ...(notIn.length ? { id: { notIn } } : {}),
     },

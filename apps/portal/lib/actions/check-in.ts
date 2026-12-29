@@ -1,5 +1,6 @@
 'use server';
 
+import { organisationOfBranchId } from '@/lib/branch-org';
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@ejo/database';
 import { allows, authorizeOnJobCard, seeJobCard } from '@/lib/authz/server';
@@ -231,9 +232,9 @@ export async function signCheckIn(jobCardId: string, input: { customerName: stri
   if (!customerName || customerName.length < 2) throw new CheckInError('Write the name of the person signing for the vehicle.');
   const customerSig = await signatureBytes(input.customerSignature);
   if (!customerSig) throw new CheckInError('The customer signs in the box first.');
-  const org = await prisma.jobCard.findUniqueOrThrow({ where: { id: jobCardId }, select: { branch: { select: { businessUnit: { select: { organisationId: true } } } } } });
-  const consultant = input.consultantId
-    ? await prisma.user.findFirst({ where: { id: input.consultantId, organisationId: org.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true }, select: { id: true, fullName: true } })
+  const org = await organisationOfBranchId((await prisma.jobCard.findUniqueOrThrow({ where: { id: jobCardId }, select: { branchId: true } })).branchId);
+  const consultant = input.consultantId && org
+    ? await prisma.user.findFirst({ where: { id: input.consultantId, organisationId: org, accountType: 'EMPLOYEE', isActive: true }, select: { id: true, fullName: true } })
     : null;
   if (!consultant) throw new CheckInError('Choose the service consultant from the staff list.');
   const consultantSig = await signatureBytes(input.consultantSignature);
@@ -256,10 +257,10 @@ export async function signCheckIn(jobCardId: string, input: { customerName: stri
 export async function listCheckInConsultants(jobCardId: string): Promise<{ id: string; fullName: string }[]> {
   const user = await requireUser();
   await seeJobCard(jobCardId, 'listCheckInConsultants');
-  const org = await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branch: { select: { businessUnit: { select: { organisationId: true } } } } } });
+  const org = await organisationOfBranchId((await prisma.jobCard.findUnique({ where: { id: jobCardId }, select: { branchId: true } }))?.branchId);
   if (!org) return [];
   const rows = await prisma.user.findMany({
-    where: { organisationId: org.branch.businessUnit.organisationId, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null },
+    where: { organisationId: org, accountType: 'EMPLOYEE', isActive: true, erasedAt: null, binnedAt: null },
     orderBy: { fullName: 'asc' },
     select: { id: true, fullName: true },
     take: 500,

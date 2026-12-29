@@ -70,7 +70,8 @@ export function RefundsPanel({
             remaining <= 0 ? 'bg-[var(--ejo-success)]/15 text-[var(--ejo-success)]' : 'bg-[var(--ejo-warning)]/15 text-[var(--ejo-warning)]'
           }`}
         >
-          {remaining <= 0 ? 'Fully refunded' : refunded > 0 ? 'Partly refunded' : 'Refund due'}
+          {/* Stage 5: "Fully refunded" only when everything paid went back (a cancelled job); part refunded with the rest owed for the work is not. */}
+          {remaining <= 0 ? (isCancelled ? 'Fully refunded' : refunded > 0 ? 'Refunded: nothing more is owed back' : 'Nothing owed back') : refunded > 0 ? 'Partly refunded' : 'Refund due'}
         </span>
       </div>
 

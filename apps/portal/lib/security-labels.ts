@@ -2,6 +2,9 @@ import { humanizeAction } from '@/lib/humanize-action';
 
 /** Readable audit wording for every Security action. */
 export const SECURITY_ACTION_LABEL: Record<string, string> = {
+  // Stage 5: a job a payment started never reads as the customer's approval (read entries through historyActionOf).
+  'estimate.customer_approved': 'The customer approved the estimate',
+  'estimate.started_on_payment': 'Started on a payment (not the customer’s approval)',
   'visit.pre_registered': 'Visit booked',
   'visit.booking_changed': 'Booking changed',
   'visit.booking_expired': 'Booking removed — the visitor did not come',

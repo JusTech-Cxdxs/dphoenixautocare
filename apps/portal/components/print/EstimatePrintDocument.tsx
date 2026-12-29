@@ -1,7 +1,9 @@
+import { invoiceFigures, paidNet } from '@ejo/utils/billing';
 import type { ReactNode } from 'react';
 import { DocumentHeader, SignatureBlock, DocumentFooter } from '@/components/print/DocumentHeader';
 import { DocumentTermsBlock } from '@/components/print/DocumentTerms';
-import type { DocumentTerms } from '@ejo/utils/document-terms';
+import type { GoAheadHow } from '@ejo/utils/go-ahead';
+import { MD_INSTRUCTION, WENT_AHEAD, WENT_AHEAD_ON_PAYMENT, asksToAgree, estimateStatusWords, type DocumentTerms } from '@ejo/utils/document-terms';
 import { humanizeAction } from '@/lib/humanize-action';
 import { PrintOnLoad } from '@/components/print/PrintOnLoad';
 import { pluralize, pluralizeWord } from '@/lib/utils/pluralize';
@@ -95,7 +97,8 @@ const ESTIMATE_AUDIT_LABEL: Record<string, string> = {
   'service_estimate.customer_notified': 'Customer notified of approved estimate',
   'service_estimate.cancelled': 'Estimate cancelled',
   'payment.recorded': 'Payment recorded',
-  'payment.approved': 'Approved by the customer, any deposit paid — work can proceed',
+  'payment.approved': 'Work can proceed: the go-ahead and any deposit are in',
+  'estimate.started_on_payment': 'Started on a payment (not the customer’s approval)',
   'estimate.customer_approved': 'The customer approved the estimate',
   'estimate.customer_declined': 'The customer declined the estimate',
 };
@@ -208,8 +211,14 @@ export function EstimatePrintDocument({
   minimumDepositFraction,
   paymentReference,
   billing,
+  refunded = 0,
+  credited = 0,
   proforma = false,
+  original = false,
   terms = null,
+  continuedHow = null,
+  started = null,
+  goAhead,
 }: {
   isOrgCopy: boolean;
   organisation: OrganisationInfo;
@@ -240,17 +249,32 @@ export function EstimatePrintDocument({
   minimumDepositFraction: number;
   paymentReference: string;
   billing?: EstimatePrintBilling;
+  /** What has been refunded on the job: the paid figure is payments less refunds (a refund is owed again). */
+  refunded?: number;
+  /** The job's approved credit notes: they lower what is owed, as on the invoice (never below nothing). */
+  credited?: number;
   /** Stage 4: the fleet customer's proforma invoice, from the approved estimate (customer copy only). */
   proforma?: boolean;
+  /** Stage 5: the estimate as it stood before "Prepare the invoice" changed it: "Original estimate", not what is charged. */
+  original?: boolean;
   /** Phase 3: the Terms of the version the estimate was issued with (none: nothing prints). */
   terms?: DocumentTerms | null;
+  /** Stage 5: how the job continued without the customer (MD_INSTRUCTION: never "approved", never "approve"). */
+  continuedHow?: string | null;
+  /** The work on this job has started: the deposit and the approval are behind it. 'payment': a payment started it, not the customer's approval. */
+  started?: 'payment' | 'yes' | null;
+  /** How the work went ahead (@ejo/utils/go-ahead), for the heading: "Approved" only when the customer approved. */
+  goAhead?: GoAheadHow;
 }) {
+  const wentAhead = continuedHow === MD_INSTRUCTION;
   const charged = (l: EstimatePrintLine) => !l.billTo || l.billTo === 'CUSTOMER';
   const total = billing ? billing.total : lines.reduce((sum, l) => sum + (l.amount ?? 0), 0);
   const discounts = billing ? Math.round((billing.lineDiscounts + billing.discountAmount) * 100) / 100 : 0;
   const minimumDeposit = Math.round(total * minimumDepositFraction * 100) / 100;
-  const totalPaid = payments.reduce((sum, p) => sum + p.amount, 0);
-  const balance = Math.max(0, Math.round((total - totalPaid) * 100) / 100);
+  // Paid: payments less refunds (the one rule, @ejo/utils/billing paidNet), so the balance asks for a refunded amount again.
+  const totalPaid = paidNet(payments, refunded > 0 ? [{ amount: refunded }] : []);
+  // The one balance rule (as Owed and the invoice): the total, less approved credit notes, less paid net of refunds.
+  const balance = invoiceFigures({ total, creditNotes: credited > 0 ? [{ amount: credited }] : [], payments: [{ amount: totalPaid }] }).balance;
 
   // Customer subtotals as in the email and PDF: Labour, Sundry, and
   // "Parts & Services" for everything else.
@@ -295,12 +319,17 @@ export function EstimatePrintDocument({
         organisation={organisation}
         branch={branch}
         logoUrl={logoUrl}
-        documentTitle={proforma ? 'Proforma Invoice' : isOrgCopy ? `${kindLabel} Estimate — Organisation Copy` : 'Customer Estimate'}
+        documentTitle={original ? 'Original estimate' : proforma ? 'Proforma Invoice' : isOrgCopy ? `${kindLabel} Estimate — Organisation Copy` : 'Customer Estimate'}
         referenceNumber={referenceNumber}
-        statusLabel={proforma ? 'Not a tax invoice' : 'Approved'}
+        statusLabel={original ? 'Kept as it was' : proforma ? 'Not a tax invoice' : wentAhead ? WENT_AHEAD.status : estimateStatusWords(goAhead, Boolean(started))}
         accentColor="#D6890B"
       />
 
+      {original ? (
+        <div data-testid="original-notice" style={{ marginTop: '14px', border: '1.5px solid #475569', borderRadius: '8px', padding: '8px 12px', fontSize: '12px', fontWeight: 700, color: '#334155' }}>
+          Original estimate: as it stood before the invoice was prepared from the work done. It is not what is charged: see the invoice.
+        </div>
+      ) : null}
       {proforma ? (
         <div data-testid="proforma-notice" style={{ marginTop: '14px', border: '1.5px solid #B45309', borderRadius: '8px', padding: '8px 12px', fontSize: '12px', fontWeight: 700, color: '#B45309' }}>
           Proforma: not a tax invoice. It is drawn from the approved estimate; the tax invoice is issued when the work is complete.
@@ -416,8 +445,20 @@ export function EstimatePrintDocument({
           </tr>
           {isOrgCopy ? (
             <>
+              {credited > 0 ? (
+                <tr>
+                  <td style={{ padding: '3px 0', color: '#475569' }}>Credit notes</td>
+                  <td style={{ padding: '3px 0', textAlign: 'right' }} data-testid="estimate-print-credited">{formatNaira(Math.min(credited, total))}</td>
+                </tr>
+              ) : null}
+              {refunded > 0 ? (
+                <tr>
+                  <td style={{ padding: '3px 0', color: '#475569' }}>Refunded</td>
+                  <td style={{ padding: '3px 0', textAlign: 'right' }}>{formatNaira(refunded)}</td>
+                </tr>
+              ) : null}
               <tr>
-                <td style={{ padding: '3px 0', color: '#475569' }}>Total Paid</td>
+                <td style={{ padding: '3px 0', color: '#475569' }}>{refunded > 0 ? 'Total Paid (less refunds)' : 'Total Paid'}</td>
                 <td style={{ padding: '3px 0', textAlign: 'right', fontWeight: 700 }}>{formatNaira(totalPaid)}</td>
               </tr>
               <tr>
@@ -429,7 +470,17 @@ export function EstimatePrintDocument({
         </tbody>
       </table>
 
-      {proforma ? null : minimumDeposit > 0 ? (
+      {proforma || original ? null : wentAhead ? (
+        <div style={{ marginTop: '16px', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '12px 16px' }} data-testid="went-ahead">
+          <div style={{ fontSize: '10px', fontWeight: 700, color: '#475569', letterSpacing: '0.04em' }}>{WENT_AHEAD.eyebrow}</div>
+          <div style={{ fontSize: '11px', color: '#334155', marginTop: '4px' }}>{WENT_AHEAD.note}</div>
+        </div>
+      ) : started === 'payment' ? (
+        <div style={{ marginTop: '16px', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '12px 16px' }} data-testid="started-on-payment">
+          <div style={{ fontSize: '10px', fontWeight: 700, color: '#475569', letterSpacing: '0.04em' }}>{WENT_AHEAD_ON_PAYMENT.eyebrow}</div>
+          <div style={{ fontSize: '11px', color: '#334155', marginTop: '4px' }}>{WENT_AHEAD_ON_PAYMENT.note}</div>
+        </div>
+      ) : started ? null : minimumDeposit > 0 ? (
         <div style={{ marginTop: '16px', backgroundColor: '#FEF3C7', border: '1px solid #FDE68A', borderRadius: '8px', padding: '12px 16px' }}>
           <div style={{ fontSize: '10px', fontWeight: 700, color: '#B45309', letterSpacing: '0.04em' }}>
             DEPOSIT BEFORE WORK STARTS ({Math.round(minimumDepositFraction * 100)}%)
@@ -545,7 +596,7 @@ export function EstimatePrintDocument({
         collectorName={null}
       />
 
-      <DocumentTermsBlock terms={terms} agreeLine />
+      <DocumentTermsBlock terms={terms} agreeLine={asksToAgree(continuedHow)} />
       <DocumentFooter organisation={organisation} />
     </div>
   );

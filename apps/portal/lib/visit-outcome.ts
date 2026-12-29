@@ -73,3 +73,28 @@ export function outcomeBadge(outcome: VisitOutcome, refund: RefundState): { labe
         : 'bg-[var(--ejo-text-muted)]/10 text-[var(--ejo-text-muted)]';
   return { label: `${where} · ${money}`, className: tone };
 }
+
+/**
+ * The same outcome filter as a database condition on Vehicle Services (Phase 4, round 2: the list is paged by
+ * the database, so the filter and its counts run there too). Matches exactly what matchesOutcomeFilter keeps
+ * (tests/visit-outcome-where.test.ts checks every combination). Amounts are never negative, so "paid" is "some
+ * payment above zero" and "refunded" is "some refund above zero".
+ */
+export function vehicleServiceOutcomeWhere(filter: OutcomeFilter): Record<string, unknown> {
+  const notEscalated = { escalatedToJobCardId: null, status: { not: 'ESCALATED' } };
+  const paid = { payments: { some: { amount: { gt: 0 } } } };
+  const refunded = { refunds: { some: { amount: { gt: 0 } } } };
+  const cancelled = { AND: [notEscalated, { status: 'CANCELLED' }] };
+  switch (filter) {
+    case 'completed':
+      return { AND: [notEscalated, { status: 'COLLECTED' }] };
+    case 'cancelled':
+      return { AND: [cancelled, { collectedAt: { not: null } }] };
+    case 'cancelled_awaiting':
+      return { AND: [cancelled, { collectedAt: null }] };
+    case 'cancelled_refunded':
+      return { AND: [cancelled, paid, refunded] };
+    case 'cancelled_not_refunded':
+      return { AND: [cancelled, { NOT: { AND: [paid, refunded] } }] };
+  }
+}

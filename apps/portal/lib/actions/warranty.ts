@@ -1,6 +1,6 @@
 'use server';
 import { addressee } from '@/lib/addressee';
-import { assertMayContactCustomer, presentPrivate } from '@/lib/private-customers';
+import { presentPrivate, privateContactRefusal, type ContactRefused, privateSearchFence } from '@/lib/private-customers';
 import { highestSequence } from '@/lib/recycle-bin/numbers';
 import { masterAdminsFor } from '@/lib/master-fallback';
 import { actorLabel } from '@/lib/assist/rules';
@@ -613,9 +613,9 @@ export async function listWarranties(search?: string) {
           OR: [
             { warrantyNumber: { contains: q, mode: 'insensitive' } },
             { subjectDescription: { contains: q, mode: 'insensitive' } },
-            { customer: { fullName: { contains: q, mode: 'insensitive' } } },
-            { vehicle: { plateNumber: { contains: q, mode: 'insensitive' } } },
-            { vehicle: { chassisNumber: { contains: q, mode: 'insensitive' } } },
+            { customer: { fullName: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).customer } },
+            { vehicle: { plateNumber: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).vehicle } },
+            { vehicle: { chassisNumber: { contains: q, mode: 'insensitive' }, ...(await privateSearchFence()).vehicle } },
           ],
         }
       : { customer: await orgWhere() },
@@ -1265,10 +1265,11 @@ export async function getWarrantyEmailState(warrantyId: string) {
 
 /** Email the warranty certificate to the customer (can be re-sent — each
  * send is recorded). Only for an active warranty. */
-export async function sendWarrantyCertificateEmail(warrantyId: string): Promise<void> {
+export async function sendWarrantyCertificateEmail(warrantyId: string): Promise<void | ContactRefused> {
   const user = await requireWarrantyStaff();
   const w = await loadForCustomerEmail(warrantyId);
-  await assertMayContactCustomer(w.customer);
+  const refused = await privateContactRefusal(w.customer);
+  if (refused) return refused;
   if (w.status !== 'ACTIVE') throw new WarrantyActionError('Only an active (verified) warranty can be sent to the customer.');
   if (!w.customer.email) throw new WarrantyActionError('The customer has no email address on file.');
   const previous = await prisma.auditLog.count({ where: { entityType: 'Warranty', entityId: warrantyId, action: 'warranty.certificate_emailed' } });
@@ -1299,10 +1300,11 @@ export async function sendWarrantyCertificateEmail(warrantyId: string): Promise<
 
 /** Send the expiry reminder that is due now (90 / 30 / 7 days before the
  * end) — refused when none is due, with the date the next one opens. */
-export async function sendWarrantyExpiryReminder(warrantyId: string): Promise<void> {
+export async function sendWarrantyExpiryReminder(warrantyId: string): Promise<void | ContactRefused> {
   const user = await requireWarrantyStaff();
   const w = await loadForCustomerEmail(warrantyId);
-  await assertMayContactCustomer(w.customer);
+  const refused = await privateContactRefusal(w.customer);
+  if (refused) return refused;
   if (!w.customer.email) throw new WarrantyActionError('The customer has no email address on file.');
   const sent = await prisma.auditLog.findMany({ where: { entityType: 'Warranty', entityId: warrantyId, action: 'warranty.expiry_reminder_sent' }, select: { metadata: true } });
   const sentStages = sent.map((e: { metadata: unknown }) => Number((e.metadata as { stage?: number } | null)?.stage ?? 0));

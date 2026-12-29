@@ -1,4 +1,5 @@
 import { layoutGuardRoute } from '@/lib/authz/layout-guard';
+import { customerApproved, type GoAheadHow } from '@ejo/utils/go-ahead';
 import { vehicleTag } from '@ejo/utils/vehicle-ref';
 import { canRevealPrivate } from '@/lib/private-customers';
 import { customerName } from '@ejo/utils/customer-name';
@@ -15,6 +16,7 @@ import { SubmitButton } from '@/components/SubmitButton';
 import { FormFeedbackBanner } from '@/components/FormFeedbackBanner';
 import { BackLink, PageTitle } from '@/components/ui';
 import { nairaText } from '@/lib/whatsapp-messages';
+import { shownKobo } from '@ejo/utils/billing';
 import { SaveForm } from '@/components/SaveForm';
 import { ENTRY_TYPES, ENTRY_TYPE_LABEL } from '@/lib/estimate-entry';
 import { revisionName } from '@/lib/workshop/revisions';
@@ -38,7 +40,7 @@ const MESSAGES: Record<string, string> = {
   'sent-back': 'Sent back to be changed.',
   withdrawn: 'Revision withdrawn. Nothing on the estimate changed.',
   'customer-approved': 'Saved: the customer approved the extra work. The new lines are on the estimate.',
-  'customer-declined': 'Saved: the customer declined the extra work. Do only the work already approved.',
+  'customer-declined': 'Saved: the customer declined the extra work. Do only the work on the estimate.',
 };
 
 // The staff words of the estimate editor (lib/estimate-entry), so a kind reads the same on every staff screen.
@@ -55,6 +57,16 @@ const STATUS_TONE: Record<string, string> = {
 };
 
 const VIA: Record<string, string> = { LINK: 'by the link', PORTAL: 'in the client portal', PHONE: 'by phone', WHATSAPP: 'on WhatsApp' };
+/** Stage 5: the current lines' heading and note say how the work went ahead (@ejo/utils/go-ahead), never "approved by the customer" unless they did. */
+const CURRENT_TITLE: Record<GoAheadHow, string> = { own: 'The approved estimate', recorded: 'The approved estimate', imported: 'The approved estimate', payment: 'The estimate the work started on', free: 'The rework estimate', none: 'The estimate' };
+const CURRENT_NOTE: Record<GoAheadHow, string> = {
+  own: 'These lines were approved by the customer and never change.',
+  recorded: 'These lines were approved by the customer (recorded by the workshop) and never change.',
+  imported: 'These lines were approved before EJO and never change.',
+  payment: 'The work started on the customer’s payment against these lines (not their approval). They never change, and nothing is charged above them without the customer’s approval.',
+  free: 'A free rework: no customer approval was needed. These lines never change.',
+  none: 'These lines are the estimate.',
+};
 
 /**
  * Estimate versions: extra work found after the customer approved the
@@ -88,8 +100,8 @@ export default async function RevisionsPage({ params, searchParams }: { params: 
       ) : (
         <>
           <section className={`${card} mb-5`} data-testid="revision-current">
-            <h2 className="text-base font-semibold text-[var(--ejo-text)]">The approved estimate{data.revisions.some((r) => r.status === 'APPROVED') ? ', with the extra work approved' : ''}</h2>
-            <p className="mt-1 text-sm text-[var(--ejo-text-muted)]">These lines were approved by the customer and never change. Extra work is added as a revision.</p>
+            <h2 className="text-base font-semibold text-[var(--ejo-text)]">{CURRENT_TITLE[data.goAhead]}{data.revisions.some((r) => r.status === 'APPROVED') ? ', with the extra work approved' : ''}</h2>
+            <p className="mt-1 text-sm text-[var(--ejo-text-muted)]" data-testid="revision-current-note">{CURRENT_NOTE[data.goAhead]} Extra work is added as a revision.</p>
             <ul className="mt-3 divide-y divide-[var(--ejo-border)]">
               {data.approvedLines.map((l) => (
                 <li key={l.id} className="flex items-start justify-between gap-3 py-2 text-sm">
@@ -118,7 +130,7 @@ export default async function RevisionsPage({ params, searchParams }: { params: 
           {open ? <OpenRevision rev={open} jobCardId={id} data={data} /> : null}
 
           <h2 className="mb-2 mt-6 text-base font-semibold text-[var(--ejo-text)]">All versions</h2>
-          {data.revisions.length === 0 ? <p className="text-sm text-[var(--ejo-text-muted)]">No revisions yet. The estimate the customer approved is above; extra work found later is added as Revision 1, Revision 2 and so on.</p> : (
+          {data.revisions.length === 0 ? <p className="text-sm text-[var(--ejo-text-muted)]">No revisions yet. The estimate is above; extra work found later is added as Revision 1, Revision 2 and so on.</p> : (
             <ul className="space-y-3">
               {data.revisions.map((r) => (
                 <li key={r.id} className={card} data-testid="revision">
@@ -133,7 +145,7 @@ export default async function RevisionsPage({ params, searchParams }: { params: 
                   <ul className="mt-2 space-y-0.5 text-xs text-[var(--ejo-text-muted)]">
                     {r.mdApprovedAt ? <li>Approved by the MD{r.mdApprovedByName ? ` (${r.mdApprovedByName})` : ''}, {stamp(r.mdApprovedAt)}</li> : null}
                     {r.customerNotifiedAt ? <li>Sent to the customer, {stamp(r.customerNotifiedAt)}</li> : null}
-                    {r.customerApprovedAt ? <li data-testid="revision-answer">Customer approved {VIA[r.customerApprovedVia ?? ''] ?? ''}{r.customerAnsweredByName ? `, taken down by ${r.customerAnsweredByName}` : ''}, {stamp(r.customerApprovedAt)}{r.customerApprovalNote ? `. ${r.customerApprovalNote}` : ''}</li> : null}
+                    {customerApproved(r) ? <li data-testid="revision-answer">Customer approved {VIA[r.customerApprovedVia ?? ''] ?? ''}{r.customerAnsweredByName ? `, taken down by ${r.customerAnsweredByName}` : ''}, {stamp(r.customerApprovedAt!)}{r.customerApprovalNote ? `. ${r.customerApprovalNote}` : ''}</li> : null}
                     {r.customerDeclinedAt ? <li data-testid="revision-answer">Customer declined {VIA[r.customerApprovedVia ?? ''] ?? ''}, {stamp(r.customerDeclinedAt)}{r.customerDeclineNote ? `: ${r.customerDeclineNote}` : ''}</li> : null}
                     {r.withdrawnAt ? <li>Withdrawn, {stamp(r.withdrawnAt)}</li> : null}
                   </ul>
@@ -292,6 +304,14 @@ function OpenRevision({ rev, jobCardId, data }: { rev: RevisionView; jobCardId: 
             <RevisionSendPanel revisionId={rev.id} sentBefore={Boolean(rev.customerNotifiedAt)} />
             <SaveForm action={recordEstimateRevisionAnswerFormAction} className="grid gap-2 sm:grid-cols-2" data-testid="revision-record-answer">{hidden}
               <p className="text-sm font-medium text-[var(--ejo-text)] sm:col-span-2">The customer answered by phone or WhatsApp</p>
+              {/* Stage 5: what the customer is agreeing to, as they are told it; Yes counts only for these figures. */}
+              {rev.prices ? (
+                <p className="text-sm text-[var(--ejo-text)] sm:col-span-2" data-testid="revision-staff-prices">
+                  Change to the customer&apos;s total: <strong>{rev.prices.change < 0 ? '−' : '+'}{nairaText(Math.abs(rev.prices.change))}</strong>. Their new total: <strong data-testid="revision-staff-new-total">{nairaText(rev.prices.newTotal)}</strong> (discount and VAT included).
+                </p>
+              ) : null}
+              <input type="hidden" name="shownChangeKobo" value={rev.prices ? shownKobo(rev.prices.change) : ''} />
+              <input type="hidden" name="shownNewTotalKobo" value={rev.prices ? shownKobo(rev.prices.newTotal) : ''} />
               <div>
                 <label className={lbl} htmlFor="rv-via">How</label>
                 <select id="rv-via" name="via" className={input} defaultValue="PHONE"><option value="PHONE">By phone</option><option value="WHATSAPP">On WhatsApp</option></select>

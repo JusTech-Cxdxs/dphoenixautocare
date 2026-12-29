@@ -47,7 +47,7 @@ async function job(tag: string, status: 'IN_PROGRESS' | 'CLOSED' | 'QUALITY_CHEC
       estimate: {
         create: {
           createdById: S.deskId, status: 'MANAGER_APPROVED', managerApprovedAt: new Date(), managerApprovedById: S.deskId, customerNotifiedAt: new Date(), customerApprovedAt: new Date(), customerApprovedVia: 'PORTAL',
-          lineItems: { create: kinds.map((type, i) => ({ type, description: `${type} line ${i + 1}`, quantity: 1, unitPrice: 25000, amount: 25000, enteredById: S.deskId })) },
+          lineItems: { create: kinds.map((type, i) => ({ type, description: `${type} line ${i + 1}`, quantity: 1, unitPrice: 25000, amount: 25000, enteredById: S.deskId, position: i + 1 })) }, // (lines made in one go share a creation time: the position keeps the order typed)
         },
       },
     },

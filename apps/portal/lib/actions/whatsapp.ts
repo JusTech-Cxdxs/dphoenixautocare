@@ -17,7 +17,7 @@ import { prepareEstimateWhatsApp, sendEstimateOnWhatsAppNow } from './customer-a
 import { customerWhatsAppRefusal } from '@/lib/whatsapp/send';
 import { whatsAppInvoice, whatsAppPaymentReceipt } from '@/lib/whatsapp/documents';
 import { sendCustomerAccessOnWhatsApp } from './crm';
-import { assertMayContactCustomer, assertMayContactJobCard } from '@/lib/private-customers';
+import { assertMayContactCustomer, assertMayContactJobCard, isContactRefused } from '@/lib/private-customers';
 
 /**
  * "Send on WhatsApp" for a customer document — the estimate, the invoice, a
@@ -112,6 +112,7 @@ export async function makeWhatsAppMessage(input: { kind: DocumentKind; id: strin
     await authorize('workshop.customer.contact', undefined, 'makeWhatsAppMessage', 'You are not allowed to use the customer’s contact details.');
     if (input.kind === 'ESTIMATE') {
       const made = await prepareEstimateWhatsApp(id);
+      if (isContactRefused(made) || ('ok' in made && made.ok === false)) return made as { ok: false; message: string };
       return { ok: true, url: made.whatsAppUrl, note: `${DOCUMENT_NOTE} The approval link in it replaces the one we emailed: only the newest link works.` };
     }
     const url = input.kind === 'INVOICE' ? await invoiceWhatsApp(id) : await receiptWhatsApp(id);
@@ -132,6 +133,7 @@ export async function makeWelcomeWhatsAppMessage(input: { customerId: string; ki
     if (!id) throw new WhatsAppError('Nothing to send.');
     await assertMayContactCustomer(id);
     const made = await sendCustomerAccessOnWhatsApp(id, input.kind === 'welcome' ? 'welcome' : 'access');
+    if (isContactRefused(made) || ('ok' in made && made.ok === false)) return made as { ok: false; message: string };
     if (made.url === null) return { ok: false, message: made.reason };
     return { ok: true, url: made.url, note: `${STAFF_NOTE} This replaces the link we emailed: only the newest set-password link works.` };
   } catch (err) {
@@ -155,6 +157,7 @@ export async function sendWhatsAppNow(input: { kind: DocumentKind; id: string })
     if (!isDocumentKind(input?.kind) || input.kind === 'SERVICE_ESTIMATE' || !id) throw new WhatsAppError('Nothing to send.');
     if (input.kind === 'ESTIMATE') {
       const r = await sendEstimateOnWhatsAppNow(id);
+      if (isContactRefused(r)) return r;
       return r.sent ? { ok: true, note: 'Sent on WhatsApp, with the estimate PDF. The approval link in it replaces the one we emailed: only the newest link works.' } : { ok: false, message: r.message };
     }
     if (input.kind === 'INVOICE') {

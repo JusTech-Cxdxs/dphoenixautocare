@@ -1,6 +1,8 @@
+import type { ReactNode } from 'react';
 import { layoutGuard } from '@/lib/authz/layout-guard';
-import { listRolesForEditor } from '@/lib/actions/roles';
-import { setRoleInUseFormAction } from '@/lib/actions/roles-form-handlers';
+import { listContinueWithoutApprovalRoles, listDirectInvoiceRoles, listInvoiceRoles, listRolesForEditor, type ContinueRole } from '@/lib/actions/roles';
+import { allows } from '@/lib/authz/server';
+import { setContinueWithoutApprovalFormAction, setDirectInvoiceFormAction, setInvoiceRoleFormAction, setRoleInUseFormAction } from '@/lib/actions/roles-form-handlers';
 import { SubmitButton } from '@/components/SubmitButton';
 import { APPROVAL_PERMISSIONS, ROLE_DESCRIPTIONS } from '@/lib/authz/catalogue';
 import { LoadingLink } from '@/components/LoadingLink';
@@ -32,7 +34,9 @@ export default async function RolesPage({ searchParams }: { searchParams: Promis
   const refused = await layoutGuard('admin.roles.manage', '/roles');
   if (refused) return refused;
   const { error, status } = await searchParams;
-  const all = await listRolesForEditor();
+  // The per-role switches are the MD's alone (the Front Desk, who manages the rest of this screen, does not see them).
+  const mdSwitches = await allows('admin.approval_switches.set');
+  const [all, continueRoles, invoiceRoles, directRoles] = await Promise.all([listRolesForEditor(), mdSwitches ? listContinueWithoutApprovalRoles() : [], mdSwitches ? listInvoiceRoles() : [], mdSwitches ? listDirectInvoiceRoles() : []]);
   // The roles this organisation uses; the rest are switched off and listed at the foot of the page.
   const roles = all.filter((r) => r.inUse);
   const switchedOff = all.filter((r) => !r.inUse);
@@ -54,6 +58,12 @@ export default async function RolesPage({ searchParams }: { searchParams: Promis
       {error ? <FormFeedbackBanner kind="error" message={error} /> : null}
       {status === 'role-on' ? <FormFeedbackBanner kind="success" message="Role switched on. You can now give it to people on the Users page." /> : null}
       {status === 'role-off' ? <FormFeedbackBanner kind="success" message="Role switched off. It is hidden until you switch it on again; nothing was deleted." /> : null}
+      {status === 'continue-on' ? <FormFeedbackBanner kind="success" message="Switched on: people with this role can now continue a job without waiting for the customer." /> : null}
+      {status === 'continue-off' ? <FormFeedbackBanner kind="success" message="Switched off: people with this role now wait for the customer's answer. Nothing already recorded has changed." /> : null}
+      {status === 'invoice-on' ? <FormFeedbackBanner kind="success" message="Switched on: people with this role can now prepare and issue invoices." /> : null}
+      {status === 'invoice-off' ? <FormFeedbackBanner kind="success" message="Switched off: people with this role no longer prepare or issue invoices. Invoices already issued have not changed, and the MD can always issue one." /> : null}
+      {status === 'direct-on' ? <FormFeedbackBanner kind="success" message="Switched on: people with this role can now issue a direct invoice." /> : null}
+      {status === 'direct-off' ? <FormFeedbackBanner kind="success" message="Switched off: people with this role no longer issue direct invoices. Invoices already issued have not changed." /> : null}
 
       <dl className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
@@ -104,6 +114,31 @@ export default async function RolesPage({ searchParams }: { searchParams: Promis
         ))}
       </div>
 
+      {continueRoles.length ? (
+        <RoleSwitches
+          id="continue-without-approval" testId="continue-without-approval-roles" rowTestId="continue-role" title="Continue a job without the customer"
+          what="continuing without the customer" roles={continueRoles} action={setContinueWithoutApprovalFormAction}
+          intro={<>One tap past the customer&apos;s answer: &ldquo;Customer agreed by phone or in person&rdquo; or &ldquo;MD&apos;s instruction&rdquo;. The MD can always do it.
+            Switch it on or off for each role here; every change is recorded, and nothing already recorded on a job changes. A role that works on the vehicle never has it.</>}
+        />
+      ) : null}
+      {invoiceRoles.length ? (
+        <RoleSwitches
+          id="invoice-roles" testId="invoice-roles" rowTestId="invoice-role" title="Prepare and issue invoices"
+          what="preparing and issuing invoices" roles={invoiceRoles} action={setInvoiceRoleFormAction}
+          intro={<>Who prepares a job&apos;s invoice and issues it, among the roles that handle a job&apos;s money. The MD can always do it, so a release never waits for anyone else.
+            Switch it on or off for each role here; every change is recorded, and invoices already issued do not change. A role that works on the vehicle never has it.</>}
+        />
+      ) : null}
+      {directRoles.length ? (
+        <RoleSwitches
+          id="direct-invoice" testId="direct-invoice-roles" rowTestId="direct-role" title="Direct invoice"
+          what="direct invoices" roles={directRoles} action={setDirectInvoiceFormAction}
+          intro={<>An invoice for a customer and vehicle, with its items, and none of the job card steps. Same invoice numbers, payments and history. The MD can always do it.
+            Switch it on or off for each role here; every change is recorded. It is its own switch: &ldquo;Prepare and issue invoices&rdquo; above does not change it. A role that works on the vehicle never has it.</>}
+        />
+      ) : null}
+
       {switchedOff.length || extraOn.length ? (
         <section id="other-roles" className="mt-10 scroll-mt-24" aria-labelledby="other-roles-title">
           <h2 id="other-roles-title" className="text-base font-semibold text-[var(--ejo-text)]">Other roles</h2>
@@ -135,5 +170,33 @@ export default async function RolesPage({ searchParams }: { searchParams: Promis
         </section>
       ) : null}
     </div>
+  );
+}
+
+/** One of the MD's per-role switches (continuing without the customer; preparing and issuing invoices; the direct invoice): each role, on or off, one tap. */
+function RoleSwitches({ id, testId, rowTestId, title, what, intro, roles, action }: { id: string; testId: string; rowTestId: string; title: string; what: string; intro: ReactNode; roles: ContinueRole[]; action: (fd: FormData) => Promise<void> }) {
+  return (
+    <section id={id} className="mt-10 scroll-mt-24" aria-labelledby={`${id}-title`} data-testid={testId}>
+      <h2 id={`${id}-title`} className="text-base font-semibold text-[var(--ejo-text)]">{title}</h2>
+      <p className="mb-3 mt-1 max-w-3xl text-sm text-[var(--ejo-text-muted)]">{intro}</p>
+      <ul className="divide-y divide-[var(--ejo-border)] rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]">
+        {roles.map((r) => (
+          <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3" data-testid={rowTestId} data-role={r.slug}>
+            <p className="min-w-0 flex-1 basis-56 text-sm font-semibold text-[var(--ejo-text)]">{r.name}</p>
+            <StatusChip tone={r.on ? 'success' : 'neutral'} label={r.on ? 'On' : 'Off'} />
+            <form action={action}>
+              <input type="hidden" name="roleId" value={r.id} />
+              <input type="hidden" name="on" value={r.on ? 'false' : 'true'} />
+              <SubmitButton
+                label={r.on ? 'Switch off' : 'Switch on'}
+                ariaLabel={`${r.on ? 'Switch off' : 'Switch on'} ${what} for ${r.name}`}
+                pendingLabel="Saving…"
+                className="min-h-11 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-3 text-sm font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]"
+              />
+            </form>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

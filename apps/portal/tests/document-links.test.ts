@@ -364,7 +364,7 @@ test('the welcome on WhatsApp: the same set-password mechanism as the email, the
   assert.match(crm, /await refuseDuringAssist\('sendCustomerAccessOnWhatsApp'\);/);
   assert.match(crm, /if \(!\(await allows\('workshop\.customer\.manage'\)\)\) await authorize\('crm\.manage'/, 'the welcome: whoever may register customers');
   assert.match(crm, /\} else \{\s*await authorize\('crm\.manage'/, 'the link again: crm.manage, as the email');
-  assert.match(crm, /const c = await fencedCustomer\(customerId\);/);
+  assert.match(crm, /const c = await fencedCustomer\(customerId\)\.catch\(/);
   const made = body(read('lib/actions/whatsapp.ts'), 'makeWelcomeWhatsAppMessage');
   assert.match(made, /This replaces the link we emailed/);
 });

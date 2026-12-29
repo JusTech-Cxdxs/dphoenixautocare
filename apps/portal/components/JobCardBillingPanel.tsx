@@ -37,6 +37,20 @@ export function JobCardBillingPanel({ jobCardId, billing }: { jobCardId: string;
   const owes = billing.totals.total;
   const paidInFull = owes > 0 ? billing.netPaid >= owes - 0.009 : covered.length > 0;
   const settled = billing.isClosed || paidInFull || !billing.canEdit;
+  // Stage 5: frozen while extra work found is open: no controls that look usable, only what stands and why.
+  if (!settled && billing.frozen) {
+    return (
+      <div id="who-pays" className="scroll-mt-24 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] p-5" data-testid="who-pays-frozen">
+        <h2 className="text-sm font-semibold text-[var(--ejo-text)]">Who pays</h2>
+        <p className="mt-2 text-xs text-[var(--ejo-text-muted)]">{billing.frozen}</p>
+        {covered.length ? (
+          <ul className="mt-2 space-y-1 text-xs text-[var(--ejo-text-muted)]">
+            {covered.map((l) => <li key={l.id}><span className="text-[var(--ejo-text)]">{l.description}</span> — {naira(l.amount)} · {BILL_TO_LABEL[bt(l)]}</li>)}
+          </ul>
+        ) : null}
+      </div>
+    );
+  }
   const hasWarranty = WARRANTY_ON && warranties.length > 0;
   const claimable = [...new Map(lines.filter((l) => WARRANTY_ON && bt(l) === 'WARRANTY' && l.coveringWarranty).map((l) => [l.coveringWarranty!.id, l.coveringWarranty!])).values()];
   const box = 'scroll-mt-24 rounded-[var(--ejo-radius-lg)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)]';

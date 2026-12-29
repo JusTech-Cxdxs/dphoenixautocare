@@ -366,13 +366,15 @@ test('a fleet customer gets a proforma and approves on WhatsApp without paying; 
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
 
   await open(page, F.url);
-  await page.getByText('Customer approved by phone or WhatsApp').click();
-  await page.locator('input[name="via"][value="WHATSAPP"]').check();
-  await page.locator('input[name="spokeWith"]').fill('Transport manager');
-  await page.getByRole('button', { name: 'Record the approval' }).click();
+  // The Front Desk records the customer's word through the one control (the owner's decision of 27 December).
+  const panel = page.getByTestId('continue-without-customer');
+  await panel.getByLabel(/Customer agreed by phone or in person/).check();
+  await panel.getByLabel('Note (optional)').fill('Transport manager, on WhatsApp');
+  await panel.getByRole('button', { name: 'Continue the job' }).click();
+  await waitOutcome(page, /status=continued_agreed/);
   await expectStatus(page, 'In Progress');
-  await expect(page.getByTestId('customer-approval')).toContainText('on WhatsApp');
-  await expect(page.getByTestId('customer-approval')).toContainText('Transport manager');
+  await expect(page.getByTestId('customer-approval')).toContainText('Customer agreed by phone or in person');
+  await expect(page.getByTestId('customer-approval')).toContainText('Transport manager, on WhatsApp');
 
   const link = page.getByTestId('proforma-print');
   await expect(link).toBeVisible();

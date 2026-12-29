@@ -1,6 +1,10 @@
 import { layoutGuard } from '@/lib/authz/layout-guard';
 import Link from 'next/link';
 import { getFleets } from '@/lib/actions/fleet';
+import { canFindPrivate } from '@/lib/private-customers';
+import { searchRowMatches } from '@/lib/private-mask';
+import { ListPager } from '@/components/ListPager';
+import { pageOf, readPaging } from '@/lib/list-paging';
 import { naira } from '@/lib/crm';
 import { jobListHref, vehicleListHref } from '@/lib/fleet';
 import { CrmIcon } from '@/components/crm/CrmIcon';
@@ -12,10 +16,18 @@ export const metadata = { title: 'Fleet' };
  * Fleet: each client company with its vehicles in one view. The companies
  * with vehicles overdue or due for service come first.
  */
-export default async function FleetPage() {
+export default async function FleetPage({ searchParams }: { searchParams: Promise<{ q?: string; page?: string; size?: string }> }) {
   const refused = await layoutGuard('crm.view', '/fleet');
   if (refused) return refused;
   const { fleets, money } = await getFleets();
+  const sp = await searchParams;
+  const q = (sp.q ?? '').trim().slice(0, 80);
+  // The figures are over every fleet; the list below is searched (company, contact, a plate) and shown 25 or 50 at a time.
+  const needle = q.toLowerCase();
+  // Private fleets are listed only for someone who may find them; the search follows the same rule (lib/private-mask.ts).
+  const findPrivate = await canFindPrivate();
+  const matching = fleets.filter((f) => searchRowMatches(needle, { isPrivate: f.isPrivate, privateNumber: f.privateNumber, open: [f.name, f.contact.name, ...f.rows.map((r) => r.plate)] }, findPrivate));
+  const { items: shownFleets, paging, total } = pageOf(matching, readPaging(sp));
   const sum = (pick: (f: (typeof fleets)[number]) => number) => fleets.reduce((s, f) => s + pick(f), 0);
 
   return (
@@ -44,6 +56,14 @@ export default async function FleetPage() {
       </div>
 
       <div className="mt-6">
+        {fleets.length > 0 ? (
+          <form action="/fleet" className="mb-4 flex flex-wrap gap-2" role="search">
+            <label className="sr-only" htmlFor="fleet-q">Search fleets</label>
+            <input id="fleet-q" type="search" name="q" defaultValue={q} placeholder="Search by company, contact or plate…" className="min-h-11 w-full max-w-md rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-bg)] px-3 text-sm text-[var(--ejo-text)]" />
+            <button type="submit" className="min-h-11 rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] px-4 text-sm font-medium text-[var(--ejo-text)] hover:bg-[var(--ejo-bg)]">Search</button>
+          </form>
+        ) : null}
+        {fleets.length > 0 && matching.length === 0 ? <p className="text-sm text-[var(--ejo-text-muted)]">No fleet matches this search.</p> : null}
         {fleets.length === 0 ? (
           <Empty
             icon="building"
@@ -52,7 +72,7 @@ export default async function FleetPage() {
           />
         ) : (
           <ul id="fleet-list" className="grid scroll-mt-6 grid-cols-1 gap-4 lg:grid-cols-2" data-testid="fleet-list">
-            {fleets.map((f) => (
+            {shownFleets.map((f) => (
               <li key={f.id}>
                 <Link
                   href={`/fleet/${f.id}`}
@@ -87,6 +107,7 @@ export default async function FleetPage() {
             ))}
           </ul>
         )}
+        <ListPager basePath="/fleet" params={{ q: q || undefined }} paging={paging} total={total} noun="fleets" testId="fleet-pager" />
       </div>
     </div>
   );

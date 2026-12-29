@@ -76,7 +76,8 @@ export async function buildTrainingSet(scope: DatasetScope, opts: { limit?: numb
   const people = { select: { fullName: true } } as const;
   const [jobRows, serviceRows] = await Promise.all([
     prisma.jobCard.findMany({
-      where: { ...where, status: { not: 'CANCELLED' }, estimate: { is: { status: 'MANAGER_APPROVED' } } },
+      // Phase 5: never a direct invoice (no complaint, no work in the workshop, no turnaround to learn from).
+      where: { ...where, status: { not: 'CANCELLED' }, directInvoice: false, estimate: { is: { status: 'MANAGER_APPROVED' } } },
       select: {
         id: true, createdAt: true, complaint: true, mileageAtCheckIn: true, readyForCollectionAt: true, completedAt: true, department: { select: { name: true } },
         complaints: { select: { description: true }, orderBy: { sequenceNumber: 'asc' } },

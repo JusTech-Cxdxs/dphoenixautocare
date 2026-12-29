@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { prisma } from '@ejo/database';
 import { writeAuditLog } from '@/lib/workshop-core';
 import { authorize, getPrincipal, inMyOrganisation } from '@/lib/authz/server';
-import { CORE_ROLES, PERMISSIONS, ROLE_GRANTS, isPlatformOnlyKey, roleInUse, scopeFor, type PermissionKey } from '@/lib/authz/catalogue';
+import { CONTINUE_WITHOUT_APPROVAL, DIRECT_INVOICE, INVOICE_ISSUE, CORE_ROLES, PERMISSIONS, ROLE_GRANTS, isPlatformOnlyKey, isOwnerOnlyKey, mayContinueWithoutApprovalBeSwitched, roleInUse, scopeFor, type PermissionKey } from '@/lib/authz/catalogue';
 import { permissionShown, roleShown } from '@/lib/edition';
 
 export type RoleForEditor = { id: string; name: string; slug: string; isPlatform: boolean; users: number; defaults: PermissionKey[]; added: PermissionKey[];
@@ -53,6 +53,12 @@ export async function grantRolePermission(roleId: string, key: string): Promise<
   if (!(key in PERMISSIONS)) throw new Error('That permission does not exist.');
   // The platform account's own steps are never given to an organisation's roles.
   if (isPlatformOnlyKey(key)) throw new Error('That step belongs to the platform account and cannot be given to a role.');
+  // The MD's own decisions (OWNER_ONLY_KEYS) are never handed to another role.
+  if (isOwnerOnlyKey(key)) throw new Error('That decision is the MD’s alone and cannot be given to another role.');
+  // Stage 5: switched for each role in its own place on the Roles page (setContinueWithoutApproval), never added here.
+  if (key === CONTINUE_WITHOUT_APPROVAL) throw new Error('Switch this on or off under “Continue a job without the customer” on the Roles page.');
+  if (key === DIRECT_INVOICE) throw new Error('Switch this on or off under “Direct invoice” on the Roles page.');
+  if (key === INVOICE_ISSUE) throw new Error('Switch this on or off under “Prepare and issue invoices” on the Roles page.');
   const { p, role } = await editableRole(roleId);
   if (key in (ROLE_GRANTS[role.slug] ?? {})) throw new Error('This role already includes that permission by default.');
   // No one hands out more than they hold: outside the Organisation Administrator (and the platform team),
@@ -129,3 +135,71 @@ export async function setRoleInUse(roleId: string, on: boolean): Promise<void> {
   revalidatePath('/roles');
   revalidatePath('/users');
 }
+
+export type ContinueRole = { id: string; slug: string; name: string; on: boolean };
+
+/** The per-role switches the MD holds: continuing a job without the customer, preparing and issuing invoices, and the direct invoice. */
+type RoleSwitch = 'continue' | 'invoice' | 'direct';
+const SWITCH = {
+  continue: { column: 'continueWithoutApprovalRoles', key: CONTINUE_WITHOUT_APPROVAL, mdAlways: 'The MD can always continue a job without the customer.', never: 'A role that works on the vehicle never continues a job without the customer’s approval.' },
+  invoice: { column: 'invoiceRoles', key: INVOICE_ISSUE, mdAlways: 'The MD can always prepare and issue invoices.', never: 'A role that works on the vehicle never prepares or issues invoices.' },
+  direct: { column: 'directInvoiceRoles', key: DIRECT_INVOICE, mdAlways: 'The MD can always issue a direct invoice.', never: 'A role that works on the vehicle never issues a direct invoice.' },
+} as const;
+
+/** A role that handles a job's money (by role, or given on the Roles screen): the roles the invoice switch is for. */
+function handlesMoney(slug: string, dbKeys: string[]): boolean {
+  const g = ROLE_GRANTS[slug];
+  return Boolean(g?.['workshop.payment.record'] || g?.['workshop.close.approve']) || dbKeys.includes('workshop.payment.record') || dbKeys.includes('workshop.close.approve');
+}
+
+async function listSwitch(which: RoleSwitch): Promise<ContinueRole[]> {
+  await authorize('admin.approval_switches.set', undefined, `roles.${which}_list`);
+  const me = await prisma.user.findUnique({ where: { id: (await getPrincipal()).userId }, select: { organisationId: true, organisation: { select: { extraRoles: true, continueWithoutApprovalRoles: true, invoiceRoles: true, directInvoiceRoles: true } } } });
+  if (!me?.organisationId || !me.organisation) return [];
+  const roles = await prisma.role.findMany({ where: { organisationId: me.organisationId, isSuperAdmin: false }, orderBy: { name: 'asc' }, select: { id: true, slug: true, name: true, permissions: { select: { permission: { select: { key: true } } } } } });
+  const on: string[] = me.organisation[SWITCH[which].column];
+  return roles
+    .filter((r: { slug: string }) => roleShown(r.slug) && roleInUse(r.slug, me.organisation!.extraRoles) && mayContinueWithoutApprovalBeSwitched(r.slug))
+    // Invoices: for the roles that handle a job's money (the switch sits on top of that, it does not replace it).
+    .filter((r: { slug: string; permissions: { permission: { key: string } }[] }) => which !== 'invoice' || handlesMoney(r.slug, r.permissions.map((x) => x.permission.key)))
+    .map((r: { id: string; slug: string; name: string }) => ({ id: r.id, slug: r.slug, name: r.name, on: on.includes(r.slug) }));
+}
+
+/**
+ * The MD switches one of them on or off for a role. Recorded; nothing already recorded changes. The MD's own role
+ * always holds them; a role that works on the vehicle never can. The MD's alone (admin.approval_switches.set): the
+ * Front Desk and the Organisation Administrator, who may hold the rest of the Roles screen, cannot switch these, not
+ * even with the key added to their role.
+ */
+async function setSwitch(which: RoleSwitch, roleId: string, on: boolean): Promise<void> {
+  await authorize('admin.approval_switches.set', undefined, `roles.${which}_switch`, 'Only the MD switches this for a role.');
+  const p = await getPrincipal();
+  const role = await prisma.role.findUnique({ where: { id: String(roleId ?? '') }, select: { id: true, name: true, slug: true, isSuperAdmin: true, organisationId: true } });
+  if (!role || role.isSuperAdmin || !role.organisationId || !(await inMyOrganisation(role.organisationId))) throw new Error('That role no longer exists — refresh the page.');
+  if (role.slug === 'owner') throw new Error(SWITCH[which].mdAlways);
+  if (!mayContinueWithoutApprovalBeSwitched(role.slug)) throw new Error(SWITCH[which].never);
+  const column = SWITCH[which].column;
+  const org = await prisma.organisation.findUnique({ where: { id: role.organisationId }, select: { continueWithoutApprovalRoles: true, invoiceRoles: true, directInvoiceRoles: true } });
+  if (!org) throw new Error('That role no longer exists — refresh the page.');
+  const list: string[] = org[column];
+  if (list.includes(role.slug) === on) return;
+  const next = on ? [...list, role.slug] : list.filter((s: string) => s !== role.slug);
+  // Compare-and-set on the list read, so two changes at once never lose one.
+  const moved = await prisma.organisation.updateMany({ where: { id: role.organisationId, [column]: { equals: list } }, data: { [column]: next } });
+  if (moved.count !== 1) throw new Error('This was changed by someone else just now — refresh the page.');
+  await writeAuditLog({ userId: p.userId, action: on ? 'role.permission_granted' : 'role.permission_revoked', entityType: 'Role', entityId: role.id, organisationId: role.organisationId, metadata: { role: role.name, permission: PERMISSIONS[SWITCH[which].key].label, key: SWITCH[which].key } });
+  revalidatePath('/roles');
+}
+
+/** Stage 5: the roles the MD may switch for continuing a job without the customer's approval, and whether each is on. */
+export async function listContinueWithoutApprovalRoles(): Promise<ContinueRole[]> { return listSwitch('continue'); }
+/** Stage 5: "continue a job without the customer" on or off for a role (the MD's). */
+export async function setContinueWithoutApproval(roleId: string, on: boolean): Promise<void> { return setSwitch('continue', roleId, on); }
+/** Stage 5: the roles the MD may switch for preparing and issuing invoices (those that handle a job's money). */
+export async function listInvoiceRoles(): Promise<ContinueRole[]> { return listSwitch('invoice'); }
+/** Stage 5: preparing and issuing invoices on or off for a role (the MD's). */
+export async function setInvoiceRole(roleId: string, on: boolean): Promise<void> { return setSwitch('invoice', roleId, on); }
+/** Phase 5: the roles the MD may switch for the direct invoice. */
+export async function listDirectInvoiceRoles(): Promise<ContinueRole[]> { return listSwitch('direct'); }
+/** Phase 5: the direct invoice on or off for a role (the MD's). */
+export async function setDirectInvoice(roleId: string, on: boolean): Promise<void> { return setSwitch('direct', roleId, on); }

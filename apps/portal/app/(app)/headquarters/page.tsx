@@ -48,7 +48,7 @@ function WeeklySales({ weeks }: { weeks: { label: string; sales: number }[] }) {
         })}
       </svg>
       <figcaption className="mt-1 flex flex-wrap justify-between gap-2 text-xs text-[var(--ejo-text-muted)]"><span>Highest week {naira(max)}</span><span>The paler bar is this week, so far</span></figcaption>
-      <table className="sr-only"><caption>Revenue per week</caption><tbody>{weeks.map((w) => <tr key={w.label}><th>{w.label}</th><td>{naira(w.sales)}</td></tr>)}</tbody></table>
+      <div className="sr-only"><table><caption>Revenue per week</caption><tbody>{weeks.map((w) => <tr key={w.label}><th>{w.label}</th><td>{naira(w.sales)}</td></tr>)}</tbody></table></div>
     </figure>
   );
 }
