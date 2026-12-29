@@ -371,8 +371,13 @@ test('the invoice edited down below what was paid (the overpayment shown), and l
   await expect(page.getByTestId('release-blocked')).toContainText('Issue the invoice first');
   await page.getByTestId('release-prepare-invoice').click();
   await page.waitForURL(/\/invoice$/);
+  await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
   const editor = page.getByTestId('estimate-editor');
-  await editor.getByRole('button', { name: 'Remove line 2' }).click();
+  // A click that lands while the page is still hydrating is lost (the save then sent both lines): press until it is gone.
+  await expect(async () => {
+    if (await editor.getByLabel('Line 2 description').count()) await editor.getByRole('button', { name: 'Remove line 2' }).click();
+    await expect(editor.getByLabel('Line 2 description')).toHaveCount(0, { timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await editor.getByRole('button', { name: 'Save the lines' }).click();
   await expect(editor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('prepare-total')).toHaveText('₦12,000.00');
