@@ -22,7 +22,8 @@ import { getRecycleBinOffer } from '@/lib/actions/recycle-bin';
 import { RecycleBinPanel } from '@/components/RecycleBinPanel';
 import { getVehicleServiceHealth, getVehicleAnalytics } from '@/lib/actions/vehicle-service';
 import { getVehicleReminderHistory } from '@/lib/actions/vehicle-service-reminders';
-import { updateVehicleFormAction } from '@/lib/actions/workshop-form-handlers';
+import { changeVehicleOwnerFormAction, updateVehicleFormAction } from '@/lib/actions/workshop-form-handlers';
+import { CustomerSearchField } from '@/components/CustomerSearchField';
 import { sendManualServiceReminderFormAction } from '@/lib/actions/vehicle-service-form-handlers';
 import { WhatsAppLink } from '@/components/WhatsAppLink';
 import { customerWhatsAppUrl, serviceReminderMessage } from '@/lib/whatsapp-messages';
@@ -123,6 +124,8 @@ export default async function VehiclePage({
   const origin = await provenanceOf({ organisationId: vehicle.customer.organisationId, createdAt: vehicle.createdAt, createdBy: vehicle.createdBy?.fullName ?? null, importJobId: vehicle.importJobId, externalSource: vehicle.externalSource, externalId: vehicle.externalId, numberLabel: 'equipment number' });
   // Customer names link to their Customers (CRM) page for those who may open it.
   const canSeeCustomers = await allows('crm.view');
+  // Extra A: those who register vehicles may move a sold one to its new owner.
+  const mayChangeOwner = await allows('workshop.customer.manage');
   // One vehicle's descriptive / diagnostic / predictive / prescriptive picture.
   const intelligence = computeVehicleIntelligence({
     mileage: analytics.mileageTimeline.map((m: (typeof analytics.mileageTimeline)[number]) => ({ date: new Date(m.date), km: m.mileage })),
@@ -189,6 +192,11 @@ export default async function VehiclePage({
       {status === 'reminder_sent' ? (
         <div className="mb-6 max-w-xl">
           <FormFeedbackBanner kind="success" message="Service reminder sent to the customer." />
+        </div>
+      ) : null}
+      {status === 'owner_changed' || status === 'owner_changed_open' ? (
+        <div className="mb-6 max-w-xl" data-testid="owner-changed">
+          <FormFeedbackBanner kind="success" message={status === 'owner_changed_open' ? 'The vehicle now belongs to its new owner. The job still open on it stays the previous owner’s job.' : 'The vehicle now belongs to its new owner. The previous owner’s jobs, invoices and payments stay theirs.'} />
         </div>
       ) : null}
       {status === 'vehicle_updated' ? (
@@ -358,6 +366,19 @@ export default async function VehiclePage({
                   <dd className="text-[var(--ejo-text)]"><CustomerLink id={vehicle.customerId} name={customerName(vehicle.customer, reveal)} canView={canSeeCustomers} /></dd>
                 </div>
               </dl>
+              {mayChangeOwner ? (
+                <details className="mt-4 border-t border-[var(--ejo-border)] pt-4" data-testid="new-owner">
+                  <summary className="cursor-pointer text-sm font-medium text-[var(--ejo-primary)]">Sold? Move it to the new owner</summary>
+                  <form action={changeVehicleOwnerFormAction} className="relative mt-3 space-y-2">
+                    <FormPendingOverlay />
+                    <input type="hidden" name="vehicleId" value={vehicle.id} />
+                    <CustomerSearchField name="newCustomerId" />
+                    <input name="note" maxLength={300} placeholder="Note (optional)" aria-label="Note (optional)" className="w-full rounded-[var(--ejo-radius-md)] border border-[var(--ejo-border)] bg-[var(--ejo-surface)] px-3 py-2 text-sm" />
+                    <p className="text-xs text-[var(--ejo-text-muted)]">The previous owner’s jobs, invoices and payments stay theirs, and the new owner never sees them.</p>
+                    <SubmitButton testId="new-owner-save" label="Move to the new owner" pendingLabel="Moving…" className="rounded-[var(--ejo-radius-md)] bg-[var(--ejo-primary)] px-4 py-2 text-sm font-semibold text-white" />
+                  </form>
+                </details>
+              ) : null}
               <div className="mt-4 border-t border-[var(--ejo-border)] pt-4">
                 <dt className="text-xs text-[var(--ejo-text-muted)]">Service Interval</dt>
                 <dd className="mt-0.5 text-sm text-[var(--ejo-text)]">

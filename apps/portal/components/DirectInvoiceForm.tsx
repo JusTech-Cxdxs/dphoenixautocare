@@ -47,7 +47,7 @@ export function DirectInvoiceForm({ vat, discountHint }: { vat: { vatEnabled: bo
   async function addVehicle() {
     if (addBusy) return;
     setAddError(null);
-    if (!newVehicle.make.trim() || !newVehicle.model.trim()) return setAddError('Enter the make and the model (the plate and the colour can wait).');
+    if (!newVehicle.make.trim() && !newVehicle.model.trim() && !newVehicle.plateNumber.trim()) return setAddError('Enter the make, the model or the plate (the rest can wait).');
     setAddBusy(true);
     try {
       const r = await addDirectInvoiceVehicle({ customerId, ...newVehicle });

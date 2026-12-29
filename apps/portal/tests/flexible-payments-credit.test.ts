@@ -62,7 +62,7 @@ test('row 18: the credit shows on the job, the customer, the MD’s owed page an
   assert.match(read('../website/lib/customer-portal/format.ts'), /overpaid: Math\.max\(0, round2\(netPaid - Math\.max\(0, total - \(o\.credited \?\? 0\)\)\)\),/);
 });
 
-test('row 20: the direct invoice adds the vehicle in place (make and model; plate and colour optional), with createVehicle’s checks', () => {
+test('row 20: the direct invoice adds the vehicle in place (the make, the model or the plate is enough), with createVehicle’s checks', () => {
   const a = read('lib/actions/direct-invoice.ts');
   const add = a.slice(a.indexOf('export async function addDirectInvoiceVehicle'), a.indexOf('export async function addDirectInvoiceVehicle') + 1800);
   assert.match(add, /await authorize\(DIRECT_INVOICE, undefined, 'directInvoice\.addVehicle'\);\n\s+await authorize\('workshop\.customer\.manage', undefined, 'createVehicle'\);/);
@@ -71,7 +71,7 @@ test('row 20: the direct invoice adds the vehicle in place (make and model; plat
   assert.match(add, /registerVehicleCore\(user\.id,/);
   const f = read('components/DirectInvoiceForm.tsx');
   assert.match(f, /data-testid="direct-add-vehicle"/);
-  assert.match(f, /Enter the make and the model \(the plate and the colour can wait\)\./);
+  assert.match(f, /Enter the make, the model or the plate \(the rest can wait\)\./);
 });
 
 test('row 21: an imported vehicle with no plate or VIN is kept (the workshop’s own number); the number is searched and printed', () => {
@@ -85,4 +85,25 @@ test('row 21: an imported vehicle with no plate or VIN is kept (the workshop’s
   assert.match(s, /text: \['fullName', 'email', 'customerCompany\.companyName'\], phones: \['phone', 'altPhone'\]/);
   assert.match(s, /numbers: \[\['JC', 'jobNumber'\]\], text: \['customer\.fullName', 'customer\.customerCompany\.companyName'\], codes: \['vehicle\.plateNumber', 'vehicle\.workshopNumber'\]/);
   assert.match(s, /codes: \['plateNumber', 'workshopNumber', 'chassisNumber', 'engineNumber'\]/);
+});
+
+test('extra A: "New owner" moves the car only; the old owner’s jobs and money keep their own customer and are never shown to the new one', () => {
+  const a = read('lib/actions/vehicle-owner.ts');
+  assert.match(a, /^'use server';/);
+  assert.match(a, /await authorize\('workshop\.customer\.manage', undefined, 'changeVehicleOwner'\);\n\s+await refuseDuringAssist\('changeVehicleOwner'\);/);
+  assert.match(a, /prisma\.customer\.findFirst\(\{ where: \{ id: String\(newCustomerId \?\? ''\), \.\.\.org \}/);
+  assert.match(a, /await lockExisting\(tx, 'customerVehicle', \[vehicle\.id\]/);
+  assert.match(a, /tx\.customerVehicle\.update\(\{ where: \{ id: vehicle\.id \}, data: \{ customerId: buyer\.id, isPrivate: buyer\.isPrivate, \.\.\.\(number \?\? \{\}\) \} \}\)/);
+  assert.match(a, /tx\.vehicleOwnerChange\.create\(/);
+  // Nothing else is moved: no job card, invoice, payment, refund or warranty is touched.
+  assert.doesNotMatch(a, /jobCard\.update|invoice\.update|payment\.update|refund\.update|warranty\.update/);
+  // The Client Portal reads only the signed-in customer's own records, so the old owner's never reach the new one.
+  const portal = read('../website/lib/customer-portal/data.ts');
+  assert.match(portal, /prisma\.jobCard\.findMany\(\{ where: \{ customerId \}/);
+  assert.match(portal, /prisma\.vehicleService\.findMany\(\{ where: \{ customerId \}/);
+  // A reminder to the new owner is from their own services only.
+  const r = read('lib/service-reminders-core.ts');
+  assert.match(r, /where: \{ primaryServiceDate: \{ not: null \}, customerId: ownerId \}/);
+  assert.match(r, /where: \{ \.\.\.SERVICE_JOB_CARD_WHERE, customerId: ownerId \}/);
+  assert.match(read('../../packages/database/prisma/schema.prisma'), /model VehicleOwnerChange \{[\s\S]*?@@map\("vehicle_owner_changes"\)/);
 });

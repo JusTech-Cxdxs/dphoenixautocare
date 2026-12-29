@@ -952,6 +952,8 @@ model CustomerVehicle {
   createdAt    DateTime @default(now())
 
   jobCards JobCard[]
+  /// Extra A: the owners it has had (VehicleOwnerChange).
+  ownerChanges VehicleOwnerChange[]
   vehicleServices VehicleService[]
   reminderLogs ServiceReminderLog[]
 
@@ -6162,4 +6164,21 @@ model InvoiceReminder {
   @@index([organisationId, sentAt])
   @@index([invoiceId])
   @@map("invoice_reminders")
+}
+
+/// Extra A (flexible steps): a sold car moved to its new owner. The old owner's jobs, invoices and money stay theirs
+/// (they keep their own customerId) and are never shown to the new owner. One row per change; never edited or deleted.
+model VehicleOwnerChange {
+  id             String   @id @default(cuid())
+  vehicleId      String
+  fromCustomerId String
+  toCustomerId   String
+  changedById    String
+  changedAt      DateTime @default(now())
+  note           String?
+
+  vehicle CustomerVehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, changedAt])
+  @@map("vehicle_owner_changes")
 }

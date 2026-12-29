@@ -202,6 +202,7 @@ DECLARE
     'vehicle_history_records',
     'vehicle_inspection_items',
     'vehicle_inspections',
+    'vehicle_owner_changes',
     'vehicle_service_cancellation_requests',
     'vehicle_service_close_requests',
     'vehicle_service_complaints',

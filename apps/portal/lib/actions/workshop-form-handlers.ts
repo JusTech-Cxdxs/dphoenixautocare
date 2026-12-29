@@ -2,6 +2,7 @@
 
 import { flashPaymentError } from '@/lib/payment-flash';
 import { applyCustomerCredit } from '@/lib/actions/customer-credit';
+import { changeVehicleOwner } from '@/lib/actions/vehicle-owner';
 import { throwIfRefused } from '@/lib/private-customers';
 import { jobsAssignedOnly } from '@/lib/authz/server';
 import { friendlyError } from '@/lib/errors';
@@ -649,4 +650,21 @@ export async function applyCustomerCreditFormAction(formData: FormData) {
     redirect(`/workshop/job-cards/${encodeURIComponent(jobCardId)}?paymentError=1#payment-error`);
   }
   revalidatePath(`/workshop/job-cards/${jobCardId}`);
+}
+
+/** Extra A: "New owner" for a sold car (the old owner's jobs and money stay theirs). */
+export async function changeVehicleOwnerFormAction(formData: FormData) {
+  const id = str(formData, 'vehicleId');
+  let message: string | null = null;
+  let openJob: string | null = null;
+  try {
+    const r = await changeVehicleOwner(id, str(formData, 'newCustomerId'), str(formData, 'note') || undefined);
+    if (!r.ok) message = r.message;
+    else openJob = r.openJobNumber;
+  } catch (err) {
+    message = friendlyError(err, 'Could not change the owner.', 'workshop-form-handlers');
+  }
+  if (message) redirect(`/workshop/vehicles/${encodeURIComponent(id)}/edit?error=${encodeURIComponent(message)}`);
+  revalidatePath(`/workshop/vehicles/${id}/edit`);
+  redirect(`/workshop/vehicles/${encodeURIComponent(id)}/edit?status=${openJob ? 'owner_changed_open' : 'owner_changed'}`);
 }
